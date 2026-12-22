@@ -55,6 +55,7 @@ import {
 } from "./settings";
 import { Information, type InformationRoute } from "./information";
 import "./style.css";
+import "./theme.css";
 import "./shell.css";
 import {
     useAppHistory,
@@ -208,6 +209,16 @@ function App() {
         look.artwork = preferences.showArtwork ? "on" : "off";
         look.marks = preferences.showMarks ? "on" : "off";
         look.motion = preferences.lessMotion ? "less" : "full";
+        const bright = matchMedia("(prefers-color-scheme: light)");
+        const paint = () => {
+            const light =
+                preferences.theme === "Light" ||
+                (preferences.theme === "System" && bright.matches);
+            look.theme = light ? "light" : "dark";
+        };
+        paint();
+        bright.addEventListener("change", paint);
+        return () => bright.removeEventListener("change", paint);
     }, [preferences]);
     // The lit navigation item is the root stored on the page showing (TOUCH-02).
     const rooted = withRoots(stack);

@@ -40,9 +40,9 @@
 /* Headings, text chunks and the disclosure take focus too: same lavender ring as controls. */
 .information [tabindex]:focus-visible,
 .information summary:focus-visible {
-    outline: 3px solid #eaddff;
+    outline: 3px solid var(--ring);
     outline-offset: 5px;
-    box-shadow: 0 0 0 8px #625071;
+    box-shadow: 0 0 0 8px var(--ring-halo);
 }
 .information .verdict {
     font-weight: 600;

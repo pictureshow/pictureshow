@@ -118,7 +118,7 @@
     top: 0;
     z-index: 1;
     width: fit-content;
-    background: #161b22;
+    background: var(--raised);
     padding: 0.22rem 0.75rem;
     border-radius: 0.5rem;
 }
@@ -220,7 +220,7 @@
     margin-block: 0;
 }
 .title-pictured .catalog-detail-copy {
-    text-shadow: 0 1px 10px rgb(9 10 14 / 60%);
+    text-shadow: 0 1px 10px rgb(var(--deep) / 60%);
 }
 .title-logo {
     height: clamp(5rem, 15vh, 8.5rem);
@@ -267,7 +267,7 @@
     margin: 0.6rem 0 0;
     font-size: 1rem;
     line-height: 1.45;
-    color: rgb(255 255 255 / 84%);
+    color: rgb(var(--ink) / 84%);
 }
 .catalog-metadata:empty {
     display: none;
@@ -306,8 +306,8 @@
 }
 .catalog-detail-actions .restart-button {
     margin-inline-end: 0.5rem;
-    background: rgb(29 27 34 / 55%);
-    border-color: rgb(255 255 255 / 26%);
+    background: var(--glass);
+    border-color: rgb(var(--ink) / 26%);
     font-weight: 500;
 }
 .catalog-detail-actions .primary small {
@@ -357,7 +357,7 @@
     text-align: center;
 }
 html:not([data-input="keyboard"]) .action-tile:hover {
-    background: rgb(255 255 255 / 10%);
+    background: rgb(var(--ink) / 10%);
 }
 .action-tile:disabled {
     opacity: 0.4;
@@ -509,7 +509,7 @@ html[data-input="keyboard"]
     padding: 0 1.1rem;
     border: 0;
     border-radius: 10px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-size: 0.9375rem;
     font-weight: 500;
 }
@@ -544,7 +544,7 @@ html[data-input="keyboard"]
     min-height: 60px;
     padding: 8px 16px;
     border-radius: 10px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
 }
 .title-page .chapter-strip :is(.chapter-art, a > img) {
     width: 100%;
@@ -811,9 +811,9 @@ html[data-input="keyboard"]
     .action-mark {
         width: var(--round);
         height: var(--round);
-        border: 1px solid rgb(255 255 255 / 26%);
+        border: 1px solid rgb(var(--ink) / 26%);
         border-radius: 50%;
-        background: rgb(20 19 26 / 72%);
+        background: var(--glass);
     }
     .action-mark .icon {
         width: 46%;
@@ -826,7 +826,7 @@ html[data-input="keyboard"]
         background: transparent;
     }
     html:not([data-input="keyboard"]) .action-tile:hover .action-mark {
-        background: rgb(74 68 88 / 92%);
+        background: var(--color-touch-secondaryContainer);
     }
     /* With keys the round button takes the light, not a box around it and its word. */
     html[data-input="keyboard"] .app-content .action-tile:focus-visible {
@@ -919,12 +919,12 @@ html[data-input="keyboard"]
     border: 0;
     border-radius: 99px;
     background: transparent;
-    color: rgb(255 255 255 / 80%);
+    color: rgb(var(--ink) / 80%);
     font-size: 0.9375rem;
     font-weight: 500;
 }
 html:not([data-input="keyboard"]) .catalog-tabs button:hover {
-    background: rgb(255 255 255 / 9%);
+    background: rgb(var(--ink) / 9%);
 }
 .catalog-tabs [aria-pressed="true"],
 html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
@@ -973,7 +973,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     padding: 0 1rem 0 2.6rem;
     border: 0;
     border-radius: 99px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-size: 0.9375rem;
     font-weight: 500;
     text-overflow: ellipsis;
@@ -982,7 +982,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     padding: 0 2.6rem 0 1rem;
 }
 .sort-field option {
-    background: #1d1b22;
+    background: var(--raised);
 }
 .tool-button {
     display: inline-flex;
@@ -995,7 +995,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     padding: 0 11px;
     border: 0;
     border-radius: 99px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-size: 0.875rem;
     font-weight: 600;
 }
@@ -1024,7 +1024,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
 }
 .catalog-queue-actions button:not(.primary) {
     border: 0;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-weight: 500;
 }
 .catalog-library-page .catalog-filter-chips {
@@ -1094,8 +1094,8 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
         .catalog-letter-rail
         button:not(:disabled):hover,
     .catalog-letter-rail button[aria-current="true"] {
-        background: rgb(255 255 255 / 12%);
-        color: #fff;
+        background: rgb(var(--ink) / 12%);
+        color: rgb(var(--ink));
     }
     .app-content:has(.catalog-letter-rail) {
         padding-inline-end: calc(var(--page-inset) - 6px);
@@ -1232,7 +1232,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
         inset-inline-start: 13px;
     }
     .sort-field option {
-        color: #fff;
+        color: rgb(var(--ink));
     }
 }
 /* The bar on a poster already says how far in you are; the line would push its row apart. */

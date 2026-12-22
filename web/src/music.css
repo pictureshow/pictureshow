@@ -114,7 +114,7 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
     padding: 0 1rem 0 2.6rem;
     border: 0;
     border-radius: 99px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-size: 0.9375rem;
 }
 [dir="rtl"] .music-library .music-search input[type="search"] {
@@ -187,9 +187,9 @@ body:has(.music-mini) .music-hero {
     background: linear-gradient(
         0deg,
         var(--color-app-window) 2%,
-        rgb(16 19 28 / 82%) 26%,
-        rgb(16 19 28 / 12%) 62%,
-        rgb(16 19 28 / 42%)
+        rgb(var(--paper) / 82%) 26%,
+        rgb(var(--paper) / 12%) 62%,
+        rgb(var(--paper) / 42%)
     );
 }
 /* Only a cover, no photo of the artist: its colors, not its letters. */
@@ -211,7 +211,7 @@ body:has(.music-mini) .music-hero {
         linear-gradient(
             0deg,
             var(--color-app-window) 0%,
-            rgb(16 19 28 / 80%) 26%,
+            rgb(var(--paper) / 80%) 26%,
             transparent 60%
         ),
         linear-gradient(270deg, var(--color-app-window) 0%, transparent 34%);
@@ -221,7 +221,7 @@ body:has(.music-mini) .music-hero {
         linear-gradient(
             0deg,
             var(--color-app-window) 0%,
-            rgb(16 19 28 / 80%) 26%,
+            rgb(var(--paper) / 80%) 26%,
             transparent 60%
         ),
         linear-gradient(90deg, var(--color-app-window) 0%, transparent 34%);
@@ -230,7 +230,7 @@ body:has(.music-mini) .music-hero {
     display: flex;
     align-items: flex-end;
     gap: 1.25rem;
-    text-shadow: 0 1px 10px rgb(9 10 14 / 60%);
+    text-shadow: 0 1px 10px rgb(var(--deep) / 60%);
 }
 .music-title .music-art {
     flex: none;
@@ -262,7 +262,7 @@ body:has(.music-mini) .music-hero {
 .music-title small {
     display: block;
     margin-top: 0.2rem;
-    color: rgb(255 255 255 / 78%);
+    color: rgb(var(--ink) / 78%);
     font-size: 0.875rem;
 }
 .music-hero .catalog-detail-actions {
@@ -282,7 +282,7 @@ body:has(.music-mini) .music-hero {
     border-radius: 12px;
 }
 html:not([data-input="keyboard"]) .music-track:hover {
-    background: rgb(255 255 255 / 7%);
+    background: rgb(var(--ink) / 7%);
 }
 .music-track button {
     flex: none;
@@ -356,7 +356,7 @@ html:not([data-input="keyboard"]) .music-track button:hover {
         background: linear-gradient(
             0deg,
             var(--color-app-window) 1%,
-            rgb(16 19 28 / 64%) 38%,
+            rgb(var(--paper) / 64%) 38%,
             transparent 72%
         );
     }
@@ -440,11 +440,11 @@ html:not([data-input="keyboard"]) .music-track button:hover {
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: rgb(20 19 26 / 62%);
-    color: #fff;
+    background: var(--glass);
+    color: rgb(var(--ink));
 }
 html:not([data-input="keyboard"]) .round-button:hover {
-    background: rgb(74 68 88 / 92%);
+    background: var(--color-touch-secondaryContainer);
 }
 .round-button[aria-pressed="true"] {
     background: var(--color-touch-secondaryContainer);
@@ -472,7 +472,7 @@ html:not([data-input="keyboard"]) .round-button:hover {
     --track: linear-gradient(
         90deg,
         var(--accent) var(--played),
-        rgb(255 255 255 / 32%) var(--played)
+        rgb(var(--ink) / 32%) var(--played)
     );
     display: block;
     width: 100%;
@@ -488,7 +488,7 @@ html:not([data-input="keyboard"]) .round-button:hover {
     --track: linear-gradient(
         270deg,
         var(--accent) var(--played),
-        rgb(255 255 255 / 32%) var(--played)
+        rgb(var(--ink) / 32%) var(--played)
     );
 }
 .music-now input::-webkit-slider-runnable-track {
@@ -519,7 +519,7 @@ html:not([data-input="keyboard"]) .round-button:hover {
 .music-times {
     display: flex;
     justify-content: space-between;
-    color: rgb(255 255 255 / 78%);
+    color: rgb(var(--ink) / 78%);
     font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
 }
@@ -547,7 +547,7 @@ html:not([data-input="keyboard"]) .round-button:hover {
     color: #fff;
 }
 html:not([data-input="keyboard"]) .music-transport button:hover {
-    background: rgb(255 255 255 / 14%);
+    background: rgb(var(--ink) / 14%);
 }
 .music-transport button .icon {
     width: 28px;
@@ -557,7 +557,7 @@ html:not([data-input="keyboard"]) .music-transport button:hover {
     color: var(--accent);
 }
 .music-side button[aria-pressed="true"] {
-    background: rgb(255 255 255 / 12%);
+    background: rgb(var(--ink) / 12%);
 }
 .music-transport button.music-play,
 html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
@@ -590,7 +590,7 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
     width: 100%;
     margin: 0;
     padding: 0.5rem 0.75rem;
-    color: rgb(255 255 255 / 62%);
+    color: rgb(var(--ink) / 62%);
     font-size: clamp(1.3rem, 2.4vw, 2.3rem);
     font-weight: 600;
     line-height: 1.35;
@@ -738,7 +738,7 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
     padding: 8px;
     overflow: hidden;
     border-radius: 16px;
-    background: #242838;
+    background: var(--floating);
     box-shadow: 0 6px 30px rgb(0 0 0 / 50%);
 }
 p.music-mini {
@@ -850,9 +850,9 @@ html[data-input="keyboard"]
     .music-grid
     button:is(:focus-visible, [data-ring]:focus)
     .music-art {
-    outline: 3px solid white;
+    outline: 3px solid rgb(var(--ink));
     outline-offset: 2px;
-    box-shadow: 0 0 0 7px rgba(9, 10, 14, 0.6);
+    box-shadow: 0 0 0 7px rgb(var(--deep) / 60%);
 }
 
 /* ---- From across the room */
@@ -945,7 +945,7 @@ html[data-input="keyboard"]
     color: var(--color-tv-buttonFocusedContent);
 }
 html[data-input="keyboard"] .music-now .music-play:focus-visible {
-    outline: 3px solid #fff;
+    outline: 3px solid rgb(var(--ink));
     outline-offset: 5px;
 }
 

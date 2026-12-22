@@ -36,7 +36,7 @@
 }
 .dvr-actions [role="alert"],
 .dvr-dialog [role="alert"] {
-    color: var(--color-app-error, #ffb4ab);
+    color: var(--color-app-error, var(--danger));
 }
 .dvr-dialog {
     width: min(38rem, 90vw);
@@ -52,7 +52,7 @@
 }
 .dvr-schedule [data-tone="Error"],
 .dvr-recording [data-tone="Error"] {
-    color: #ffb4ab;
+    color: var(--danger);
 }
 .dvr-schedule [data-tone="Live"],
 .dvr-recording [data-tone="Live"] {

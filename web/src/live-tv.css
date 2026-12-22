@@ -17,13 +17,13 @@
     margin-block: 0.75rem;
 }
 .live-tv [aria-current="page"] {
-    background: #fff;
-    color: #111;
+    background: rgb(var(--ink));
+    color: rgb(var(--paper));
 }
 .live-channels article,
 .live-tv > article {
     padding: 1rem 0;
-    border-bottom: 1px solid #56565e;
+    border-bottom: 1px solid var(--line);
 }
 .live-channels article {
     display: grid;
@@ -43,8 +43,8 @@
 }
 .live-tv dialog {
     color: inherit;
-    background: #17181d;
-    border: 1px solid #62636a;
+    background: var(--raised);
+    border: 1px solid var(--line);
     border-radius: 1rem;
     max-width: min(35rem, 90vw);
     max-height: 85dvh;
@@ -76,7 +76,7 @@
     display: grid;
     grid-template-columns: var(--channel-width) var(--timeline-width);
     width: max-content;
-    border-bottom: 1px solid #454650;
+    border-bottom: 1px solid var(--line);
 }
 .guide-channel {
     position: sticky;
@@ -84,8 +84,8 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    background: var(--bg, #18191e);
-    box-shadow: 1px 0 #56565e;
+    background: var(--raised);
+    box-shadow: 1px 0 var(--line);
     padding: 0 0.3rem;
     overflow: hidden;
 }
@@ -100,7 +100,7 @@
     background: repeating-linear-gradient(
         90deg,
         transparent 0 179px,
-        #393a43 179px 180px
+        var(--line) 179px 180px
     );
 }
 .guide-ruler .guide-track span,
@@ -119,15 +119,15 @@
     overflow: hidden;
     text-align: start;
     padding: 0;
-    background: #2d3039;
-    color: #fff;
-    border: 1px solid #636574;
+    background: var(--guide-cell);
+    color: rgb(var(--ink));
+    border: 1px solid var(--line);
     border-radius: 0.35rem;
     min-width: 0;
 }
 .guide-program[aria-current="time"] {
-    border-color: #b2c4f6;
-    background: #363e56;
+    border-color: var(--accent);
+    background: var(--guide-now);
 }
 .guide-program > span {
     display: block;
@@ -139,11 +139,11 @@
 }
 .guide-program small {
     display: block;
-    color: #c9ccd5;
+    color: var(--muted);
     font-variant-numeric: tabular-nums;
 }
 .guide-program:focus-visible {
-    outline: 3px solid #fff;
+    outline: 3px solid rgb(var(--ink));
     outline-offset: -3px;
     z-index: 1;
 }
@@ -157,7 +157,7 @@
 }
 .guide-linear-row {
     padding-block: 0.7rem;
-    border-bottom: 1px solid #454650;
+    border-bottom: 1px solid var(--line);
 }
 .guide-linear-track {
     display: flex;
