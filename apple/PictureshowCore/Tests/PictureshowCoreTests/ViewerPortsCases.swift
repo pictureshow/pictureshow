@@ -64,6 +64,10 @@ extension SharedPorts {
         next-episode-will-auto-advance-default|application/next-episode-will-auto-advance
         next-episode-will-auto-advance-paused-off|application/next-episode-will-auto-advance
         next-episode-will-auto-advance-sync-off|application/next-episode-will-auto-advance
+        quality-changed-fact-lifetime-and-no-replay|sync-phone-quality-cue/case
+        quality-conversion-priority-defers|sync-phone-quality-cue/case
+        quality-null-resets-reduction-episode|sync-phone-quality-cue/case
+        quality-sheet-priority-defers|sync-phone-quality-cue/case
         remote-device-identity-and-account|sync-phone-remote-chrome/case
         remote-search-ime-send-uses-guarded-submit|sync-phone-remote-search/case
         remote-search-reservation-stable-across-send-lifecycle|sync-phone-remote-search/case

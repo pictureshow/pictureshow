@@ -8,6 +8,7 @@ enum SyncPanelVectors {
     static func run(_ suite: String, profile: String?, input i: Object) throws -> Any {
         func read<T>(_ key: String) throws -> T { try XCTUnwrap(i[key] as? T) }
         switch (suite, profile) {
+        case ("sync-phone-quality-cue", _): return try QualityCueVectors.run(i, profile: profile)
         case ("sync-phone-remote-search", "deliberate-keyboard-submit"),
              ("sync-phone-remote-search", "search-feedback-geometry"):
             let target: Object = ["session": try read("session") as String, "device": "", "name": try read("deviceName") as String,
