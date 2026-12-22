@@ -3891,7 +3891,14 @@ export function Player({
                 !!video.current &&
                 video.current.readyState >= 3 &&
                 !replacing.current,
-            buffering,
+            // After a stall the group pauses the decoder. It can refill
+            // without a playing event or a moving clock to clear the UI hint.
+            // Waiting for either here would deadlock the entire group.
+            buffering:
+                !video.current ||
+                video.current.readyState < 3 ||
+                video.current.seeking ||
+                replacing.current,
             playing: !video.current?.paused,
             playWhenReady: !pauseIntent.current,
             seekable: !!duration && !!decision,

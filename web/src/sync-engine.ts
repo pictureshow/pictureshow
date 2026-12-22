@@ -82,6 +82,7 @@ export class SyncEngine {
     private prepared?: SyncCommand;
     private intended = false;
     private drift = stopSyncDrift();
+    private reports = Promise.resolve();
     private readiness: SyncReadinessState = { entryId: null, ready: null };
     private anchor: SyncClockAnchor | null = null;
     private lastClock?: number;
@@ -437,6 +438,10 @@ export class SyncEngine {
             }
         }
         if (after.phase === "Waiting") {
+            // A peer buffering starts a new server wait, even when this
+            // renderer stayed ready. Acknowledge once per transition.
+            if (before.phase !== "Waiting" && this.readiness.ready)
+                this.readiness = { entryId: null, ready: null };
             this.renderer?.apply(null, false, 1);
             this.estimate("UNKNOWN");
         }
@@ -517,15 +522,23 @@ export class SyncEngine {
         if (observation.report) {
             this.readiness = observation.state;
             if (!ready) r.apply(null, false, 1);
-            void this.send(
-                syncReadiness(
-                    ready,
-                    now / 10000n,
-                    s.positionTicks,
-                    syncRendererUnpaused(s),
-                    entry.playlistItemId,
-                ),
+            // Keep a quick recovery from overtaking its Buffering report.
+            const epoch = this.epoch;
+            const report = syncReadiness(
+                ready,
+                now / 10000n,
+                s.positionTicks,
+                syncRendererUnpaused(s),
+                entry.playlistItemId,
             );
+            this.reports = this.reports.then(async () => {
+                if (
+                    this.live &&
+                    epoch === this.epoch &&
+                    this.currentEntry?.playlistItemId === entry.playlistItemId
+                )
+                    await this.send(report);
+            });
         }
         const cmd = this.timeline;
         if (
