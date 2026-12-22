@@ -346,7 +346,7 @@ internal fun rememberTitleMenu(
                 try {
                     external.launch(
                         Intent.createChooser(
-                            ExternalPlayer.intent(account, shown.id, source.id.orEmpty(), shown.name, start, subtitle),
+                            ExternalPlayer.intent(account.server, shown.id, source.id.orEmpty(), shown.name, start, subtitle),
                             "Open in another app"
                         )
                     )
