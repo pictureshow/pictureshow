@@ -322,6 +322,13 @@ internal class PlaybackHostState(
             output.setSubtitleDelayMs(milliseconds)
         }
     }
+    var audioDelayMs by mutableIntStateOf(0)
+
+    /** PLAY-64: for this viewing, like the subtitles' delay. It moves without a restart, so a held button needs no wait. */
+    fun adjustAudioDelay(milliseconds: Int) {
+        audioDelayMs = milliseconds
+        output.setAudioDelayMs(milliseconds)
+    }
     var probe by mutableStateOf<DeviceCapabilityProbe?>(null)
     var controller by mutableStateOf<PlaybackSession?>(null)
     var setupError by mutableStateOf<String?>(null)

@@ -433,7 +433,10 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
         assertEquals(1, layouts.size)
         assertEquals(c.number("fontScale"), layouts.single().layoutInput.density.fontScale, .01f)
     }
+
+    /** The cases' first action is the gear, which has since been renamed Options. */
     private fun labels(c: Profile) = c.input.getValue("actionLabels").jsonArray.map { it.jsonPrimitive.content }
+        .map { if (it == "Playback settings") TV_PLAYER_OPTIONS else it }
 
     @Test fun tvRosterCountUpdatesAtNativeFontOneWithoutCommandsOrFocusChange() = roster("tv-roster-lifecycle-font-one")
 
@@ -534,7 +537,7 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
             "Actual title glyph ink, independently of layout box: $ink expectedLeft=$expectedLeft"
         )
         assertEquals(expectedLeft, nativeBounds(compose.onNodeWithTag("player:position")).left, 1f)
-        // Round 4: the row starts with Playback settings at the safe edge; Play/Pause sits centred.
+        // Round 4: the row starts with Options at the safe edge; Play/Pause sits centred.
         assertEquals(expectedLeft, nativeBounds(action(labels(c).first())).left, 1f)
         primary().assertIsDisplayed()
         val skip = compose.onNodeWithTag("skip:Intro").assertIsDisplayed()

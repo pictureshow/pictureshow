@@ -395,8 +395,11 @@ internal fun TvVodControlRow(
     }
 }
 
+/** The sheet of everything that isn't a track, by the same name on every screen. */
+internal const val TV_PLAYER_OPTIONS = "Options"
+
 /**
- * The settings sheet behind the gear: the actions whose icon alone wouldn't say what they do, as worded rows with
+ * The sheet behind the gear: the actions whose icon alone wouldn't say what they do, as worded rows with
  * their current value. Each opens its own sheet or acts at once (Stop).
  */
 @Composable
@@ -420,7 +423,9 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
     /** PLAY-34: current choice and time left; null hides the row (a SyncPlay group shares one timeline). */
     sleepTimer: String? = null,
     sleepTimerDetail: String? = null,
-    onSleepTimer: () -> Unit = {}
+    onSleepTimer: () -> Unit = {},
+    /** Why the server is converting this, when it is (PLAY-27); Playback info has the rest. */
+    converting: String? = null
 ) {
     val speedFocus = remember { FocusRequester() }
     val qualityFocus = remember { FocusRequester() }
@@ -453,7 +458,7 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            "Playback settings",
+            TV_PLAYER_OPTIONS,
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(start = 12.dp, bottom = 12.dp).clearAndSetSemantics { }
         )
@@ -467,6 +472,16 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
             enabled = qualityEnabled,
             indent = false
         )
+        sleepTimer?.let {
+            TvSheetLinkRow(
+                "Sleep timer",
+                onSleepTimer,
+                Modifier.focusRequester(sleepTimerFocus).testTag("player:sleep-timer"),
+                value = it,
+                detail = sleepTimerDetail,
+                indent = false
+            )
+        }
         dialogueBoost?.let {
             TvSheetLinkRow(
                 "Dialogue boost",
@@ -478,17 +493,7 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
                 chevron = dialogueBoostEnabled
             )
         }
-        sleepTimer?.let {
-            TvSheetLinkRow(
-                "Sleep timer",
-                onSleepTimer,
-                Modifier.focusRequester(sleepTimerFocus).testTag("player:sleep-timer"),
-                value = it,
-                detail = sleepTimerDetail,
-                indent = false
-            )
-        }
-        TvSheetLinkRow("Playback info", onInfo, Modifier.focusRequester(infoFocus).testTag("player:info"), indent = false)
+        TvSheetLinkRow("Playback info", onInfo, Modifier.focusRequester(infoFocus).testTag("player:info"), detail = converting, indent = false)
         TvSheetLinkRow(
             watchTogether,
             onWatchTogether,

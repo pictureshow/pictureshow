@@ -224,6 +224,9 @@ internal fun PlayerItemScreen(
     var subtitleDownloadOpen by remember { mutableStateOf(false) }
     // PLAY-11: Subtitle delay, its own sheet opened from the Subtitles sheet.
     var subtitleDelayOpen by remember { mutableStateOf(false) }
+
+    // The same card times the sound (PLAY-64).
+    var delayingAudio by remember { mutableStateOf(false) }
     var subtitleAppearanceOpen by remember { mutableStateOf(false) }
     val foreground by output.foreground.collectAsState()
     val pauseIntent by output.pauseIntent.collectAsState()
@@ -331,10 +334,10 @@ internal fun PlayerItemScreen(
     val timelineFocus = remember { FocusRequester() }
     var returnFocus by remember { mutableStateOf<FocusRequester?>(null) }
     fun dismissExtraPanel(title: String?, forceClose: Boolean = false) {
-        if (!forceClose && openedFromSettings && title != null && title != "Playback settings") {
+        if (!forceClose && openedFromSettings && title != null && title != TV_PLAYER_OPTIONS) {
             settingsReturnFrom = title
             openedFromSettings = false
-            extraPanel = "Playback settings"
+            extraPanel = TV_PLAYER_OPTIONS
         } else {
             settingsReturnFrom = null
             openedFromSettings = false
@@ -1391,10 +1394,10 @@ internal fun PlayerItemScreen(
                                 start = {
                                     TvChromeButton(
                                         tvIcon("settings"),
-                                        "Playback settings",
-                                        onClick = { openExtraPanel("Playback settings", moreFocus) },
+                                        TV_PLAYER_OPTIONS,
+                                        onClick = { openExtraPanel(TV_PLAYER_OPTIONS, moreFocus) },
                                         modifier = remembersAction(moreFocus).testTag("player:more").then(readerOpenerOnly("player:more"))
-                                            .playerTouchClick { openExtraPanel("Playback settings", moreFocus) }
+                                            .playerTouchClick { openExtraPanel(TV_PLAYER_OPTIONS, moreFocus) }
                                     )
                                 },
                                 center = {
@@ -1668,6 +1671,7 @@ internal fun PlayerItemScreen(
                         TvSubtitleDelayRow(subtitle, delivery, subtitleDelayValue(subtitleDelayMs)) {
                             close {
                                 closeChooser()
+                                delayingAudio = false
                                 subtitleDelayOpen = true
                             }
                         }
@@ -1709,7 +1713,15 @@ internal fun PlayerItemScreen(
                                         sheet = false,
                                         tracks = true,
                                         rowDescription = { _, label -> "Audio, $label" }
-                                    )
+                                    ) {
+                                        TvSheetLinkRow("Audio delay", {
+                                            close {
+                                                closeChooser()
+                                                delayingAudio = true
+                                                subtitleDelayOpen = true
+                                            }
+                                        }, Modifier.testTag("player:audio-delay"), value = subtitleDelayValue(host.audioDelayMs))
+                                    }
                                 }
                             },
                             subtitles = {
@@ -1763,19 +1775,20 @@ internal fun PlayerItemScreen(
                 // Where this viewing's subtitles aren't: at the top, unless they are placed up there.
                 val atBottom = remember { topCues || localPreferences.subtitleStyle.position == "Top" }
                 PlayerPanel(
-                    "Subtitle delay",
+                    if (delayingAudio) "Audio delay" else "Subtitle delay",
                     closeDelay,
                     scrollable = false,
                     alignment = if (atBottom) Alignment.BottomCenter else Alignment.TopCenter
                 ) {
                     SubtitleDelayBar(
-                        subtitleDelayMs,
+                        if (delayingAudio) host.audioDelayMs else subtitleDelayMs,
                         onChange = { value, held ->
-                            host.adjustSubtitleDelay(value, held)
+                            if (delayingAudio) host.adjustAudioDelay(value) else host.adjustSubtitleDelay(value, held)
                             interaction++
                         },
                         onDone = { close(closeDelay) },
-                        modifier = Modifier.padding(vertical = 28.dp)
+                        modifier = Modifier.padding(vertical = 28.dp),
+                        audio = delayingAudio
                     )
                 }
             }
@@ -1823,7 +1836,7 @@ internal fun PlayerItemScreen(
         extraPanel?.takeIf { error == null && !switching }?.let { title ->
             val dismiss: () -> Unit = { dismissExtraPanel(title) }
             val closeAll: () -> Unit = { dismissExtraPanel(title, forceClose = true) }
-            if (title == "Playback settings") {
+            if (title == TV_PLAYER_OPTIONS) {
                 PlayerPanel(title, closeAll, scrollable = false, inActivityWindow = true) {
                     TvPlaybackSettingsSheet(
                         speed = app.pictureshow.core.playback.PlaybackSpeeds.label(speedState.speed),
@@ -1852,6 +1865,14 @@ internal fun PlayerItemScreen(
                         },
                         onStop = { finish(reason = "stop-button") },
                         returnFrom = settingsReturnFrom,
+                        converting = state.decision?.let {
+                            app.pictureshow.core.playback.ConversionNotice.of(
+                                it,
+                                state.subtitleIndex,
+                                CONVERSION_NOTICE_DEVICE,
+                                localPreferences.tuning
+                            )?.reason
+                        },
                         dialogueBoost = dialogueBoostValue(localPreferences.tuning.dialogueBoost, speedState.encodedAudio),
                         dialogueBoostEnabled = !speedState.encodedAudio,
                         onDialogueBoost = {

@@ -124,7 +124,7 @@ class PlayerBackFeedbackTest {
             output.player.value != null && output.player.value !== firstPlayer
         }
         readyPaused()
-        // Round 4: Quality lives in the Playback settings sheet; closing the choice returns to the gear that opened it.
+        // Round 4: Quality lives in the Options sheet; closing the choice returns to the gear that opened it.
         compose.onNodeWithTag("player:more").assertIsDisplayed().assertIsFocused()
         openQuality(expected = "40 Mbps")
         compose.onNodeWithText("40 Mbps").assertIsFocused().assertIsSelected()
@@ -460,7 +460,7 @@ class PlayerBackFeedbackTest {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             compose.onAllNodesWithTag("player:conversion-notice").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Press Down, then Playback settings, Playback info.", substring = true).assertExists()
+        compose.onNodeWithText("Press Down, then Options, Playback info.", substring = true).assertExists()
         compose.onNodeWithTag("player:conversion-notice").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()

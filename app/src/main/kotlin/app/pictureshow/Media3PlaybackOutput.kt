@@ -236,11 +236,17 @@ internal class Media3PlaybackOutput(
     private var deferredMkvCues: DeferredMkvCues? = null
     var passthroughEnabled: Boolean = true
     val subtitleDelayMs: Int get() = subtitleDelay.milliseconds
+    private val audioDelay = AudioDelay()
 
     /** PLAY-35: applies at once to the engine playing now and to every one this output opens later. */
     fun setDialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
         dialogueBoost.mode = mode
         mpv?.dialogueBoost(mode)
+    }
+
+    /** PLAY-64: moves while playing, in the engine playing now and every one this output opens later. */
+    fun setAudioDelayMs(milliseconds: Int) {
+        if (audioDelay.set(milliseconds)) mpv?.audioDelayMs(audioDelay.milliseconds)
     }
 
     fun setSubtitleDelayMs(milliseconds: Int) {
@@ -401,7 +407,8 @@ internal class Media3PlaybackOutput(
                     passthroughEnabled,
                     captions,
                     disabledPassthrough,
-                    dialogueBoost
+                    dialogueBoost,
+                    audioDelay
                 ) { encoded ->
                     loadHandler.post {
                         onSourceAudioOutput(decision, sourceGeneration, next, encoded)
@@ -775,6 +782,7 @@ internal class Media3PlaybackOutput(
         }
         mpv = next
         next.subtitleDelayMs(subtitleDelay.milliseconds)
+        if (audioDelay.milliseconds != 0) next.audioDelayMs(audioDelay.milliseconds)
         if (dialogueBoost.mode != app.pictureshow.core.playback.DialogueBoostMode.Off) next.dialogueBoost(dialogueBoost.mode)
         PlaybackDiagnostics.write(
             decision,

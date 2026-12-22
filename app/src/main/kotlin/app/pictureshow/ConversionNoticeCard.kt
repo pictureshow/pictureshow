@@ -37,9 +37,9 @@ internal const val CONVERSION_NOTICE_DEVICE = "this TV"
 
 /**
  * Down always opens the player controls (OK may skip an intro instead); since round 4 Playback info is a row in the
- * Playback settings sheet the gear opens. Seven words, so the longest reason and fix still fit the 30-word line.
+ * Options sheet the gear opens. Six words, so the longest reason and fix still fit the 30-word line.
  */
-internal const val CONVERSION_NOTICE_ACTION = "Press Down, then Playback settings, Playback info."
+internal const val CONVERSION_NOTICE_ACTION = "Press Down, then Options, Playback info."
 
 /** What the player composes: the viewer's switch (SET-11) decides whether a qualifying decision becomes a notice. */
 @Composable

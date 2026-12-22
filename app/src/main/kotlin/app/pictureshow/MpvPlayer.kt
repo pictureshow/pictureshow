@@ -551,6 +551,11 @@ internal class MpvPlayer(
         if (!released) onMpv { api.setPropertyDouble(handle, "sub-delay", milliseconds / 1000.0) }
     }
 
+    /** PLAY-64: positive plays the sound later, as mpv's audio-delay does. */
+    fun audioDelayMs(milliseconds: Int) {
+        if (!released) onMpv { api.setPropertyDouble(handle, "audio-delay", milliseconds / 1000.0) }
+    }
+
     private var subtitleOptions = mpvSubtitleOptions(source.subtitles)
 
     /** SET-15 changed while playing. A choice taken back returns to mpv's own default, which only mpv knows. */

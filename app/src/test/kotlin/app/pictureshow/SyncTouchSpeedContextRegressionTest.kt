@@ -19,7 +19,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import app.pictureshow.core.Account
@@ -216,7 +215,9 @@ class SyncTouchSpeedContextRegressionTest {
             "Playing",
             false
         )
-        compose.onNodeWithTag("touch:open:Speed").performScrollTo().performClick()
+        compose.onNodeWithTag("touch:open:Options").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("touch:open:Speed").performClick()
         compose.waitForIdle()
         return case.getValue("expected").jsonObject
     }

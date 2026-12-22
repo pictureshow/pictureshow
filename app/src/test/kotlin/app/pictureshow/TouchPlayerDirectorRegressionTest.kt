@@ -397,46 +397,6 @@ class TouchPlayerDirectorRegressionTest {
         }
     }
 
-    @Test fun qualityPaintedRightEdgeMatchesTotalClockWithoutShrinkingItsTarget() {
-        val e = expected("quality-and-total-clock-painted-right-edge")
-        show()
-        val quality = compose.onNodeWithTag("touch:quality").assertIsDisplayed()
-        val target = quality.fetchSemanticsNode().touchBoundsInRoot
-        val targetDensity = quality.fetchSemanticsNode().layoutInfo.density.density
-        val frame = compose.onNodeWithTag("touch:player").fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            target.width / targetDensity >= e.number("minimumQualityTargetDp"),
-            "Actual expanded Quality touch width: $target density=$targetDensity"
-        )
-        assertTrue(
-            target.height / targetDensity >= e.number("minimumQualityTargetDp"),
-            "Actual expanded Quality touch height: $target density=$targetDensity"
-        )
-        assertTrue(
-            target.left >= frame.left && target.right <= frame.right && target.top >= frame.top && target.bottom <= frame.bottom,
-            "Actual expanded Quality target must remain inside player: target=$target frame=$frame"
-        )
-        val text = compose.onNodeWithText("Quality · Auto", useUnmergedTree = true)
-        val total = compose.onNodeWithTag("touch:total-time", useUnmergedTree = true)
-        val root = compose.onNodeWithTag("touch:player").fetchSemanticsNode()
-        val density = root.layoutInfo.density.density
-        fun inkRight(node: androidx.compose.ui.test.SemanticsNodeInteraction): Float {
-            val bounds = node.fetchSemanticsNode().boundsInRoot
-            val image = node.captureToImage().asAndroidBitmap()
-            // Both actual Text nodes sit above black video. Threshold excludes the black
-            // panel and retains disabled Quality's real ink, including its antialias fringe.
-            val inkColumns = (0 until image.width).filter { x -> (0 until image.height).any { y -> rgb(image.getPixel(x, y)).max() > 40 } }
-            assertTrue(inkColumns.isNotEmpty(), "Actual Text must paint non-background ink")
-            return bounds.left + inkColumns.last() + 1f
-        }
-        val qualityRight = inkRight(text)
-        val clockRight = inkRight(total)
-        assertTrue(
-            abs(qualityRight - clockRight) / density <= e.number("maximumInkRightEdgeDifferenceDp"),
-            "Actual last painted glyph edges must align, not just button containers: quality=${qualityRight / density} clock=${clockRight / density}"
-        )
-    }
-
     private fun overlayProfile(id: String): JsonObject {
         val roots = generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
         val file = roots.map { File(it, "spec/vectors/touch-player-director-clearance-paint-edges.json") }.first { it.isFile }
