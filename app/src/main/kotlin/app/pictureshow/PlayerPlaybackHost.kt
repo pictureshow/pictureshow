@@ -53,6 +53,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -937,11 +938,13 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     allowLiveCompletion = item.type != "TvChannel",
                     trackCarry = trackCarry,
                     // A title with a choice of its own follows what the viewer changes while watching it.
-                    onPicked = { source, audio, subtitle ->
-                        if (chosen != null) {
+                    onPicked = { now ->
+                        chosen?.saved?.let { before ->
+                            // The viewing may be closing, and its scope with it.
                             reportScope.launch {
-                                val now = app.pictureshow.core.playback.PlayChoices.of(source, audio, subtitle)
-                                preferences.choices.save(account, item.id, now)
+                                withContext(NonCancellable) {
+                                    preferences.choices.save(account, item.id, now.copy(versionPicked = before.versionPicked))
+                                }
                             }
                         }
                     }

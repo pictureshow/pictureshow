@@ -9,6 +9,8 @@ import app.pictureshow.core.playback.AudioOnlyRecovery
 import app.pictureshow.core.playback.DeviceCapabilities
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.PlayChoice
+import app.pictureshow.core.playback.PlayChoices
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlayOutcome
@@ -25,6 +27,7 @@ import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.PlaybackStopInfo
 import app.pictureshow.core.playback.SeekSteps
 import app.pictureshow.core.playback.TranscodeSeek
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -199,6 +202,9 @@ private const val BUFFER_STEP_MS = 1_000L
 private const val SLOW_BUFFER_MS = 10_000L
 private const val SILENT_SERVER_MS = 45_000L
 
+/** How far playback moves on before a picked track counts as playing. */
+private const val PICK_PLAYED_MS = 1_000L
+
 /** What a slow wait says; a server that hasn't sent anything yet is a different wait from a stalled one. */
 internal fun slowPlaybackMessage(state: PlaybackState): String = if (state.serverSilent) {
     "Waiting for the server to send this title. You can go back and try again."
@@ -239,8 +245,8 @@ internal class PlaybackSession(
      * Asked once, at the first preparation of a viewing that had no handoff tracks; null carries nothing.
      */
     private val trackCarry: (suspend (MediaSourceInfo, Int, Int) -> app.pictureshow.core.playback.TrackCarry.Choice?)? = null,
-    /** The viewer picked a track in the player; the audio and subtitle this viewing now plays, from this file. */
-    private val onPicked: (MediaSourceInfo, Int, Int) -> Unit = { _, _, _ -> }
+    /** The viewer picked a track in the player and it has played: the file and tracks of this viewing now. */
+    private val onPicked: (PlayChoice) -> Unit = {}
 ) {
     private val mutable = MutableStateFlow(PlaybackState())
     val state = mutable.asStateFlow()
@@ -256,6 +262,9 @@ internal class PlaybackSession(
     private var audioChosenByViewer = false
     private var subtitleChosenByViewer = false
     private var carryPending = false
+
+    /** Where the viewer picked a track that hasn't proved to play yet; a pick that never does is not told to [onPicked]. */
+    private var pickedAtMs: Long? = null
 
     // Retain the viewing even if replacement negotiation fails after retiring its old stream.
     private var reportingDecision: PlayDecision? = null
@@ -385,6 +394,8 @@ internal class PlaybackSession(
                     serverSilent = false,
                     error = if (answered) {
                         "Playback is taking too long to resume. Return to details and try again."
+                    } else {
+                        "The server hasn't sent any of this title. Return to details and try again."
                     }
                 )
                 output.release()
@@ -402,8 +413,24 @@ internal class PlaybackSession(
 
     fun progress(source: PlayDecision? = decision) = enqueue {
         if (source === decision && ready && pendingSeek == null && !seeking && mutable.value.error == null) {
+            if (pickedAtMs?.let { abs(output.position().milliseconds - it) >= PICK_PLAYED_MS } == true) pickPlayed()
             reportProgress()
         }
+    }
+
+    private fun pickPlayed() {
+        val current = decision ?: return
+        if (pickedAtMs == null) return
+        pickedAtMs = null
+        onPicked(
+            PlayChoices.of(
+                current.mediaSource,
+                mutable.value.audioIndex,
+                mutable.value.subtitleIndex,
+                audioPicked = audioChosenByViewer,
+                subtitlePicked = subtitleChosenByViewer
+            )
+        )
     }
 
     /** Relative remote input belongs to the viewing, even while Compose still holds a retiring player. */
@@ -495,6 +522,7 @@ internal class PlaybackSession(
         if (type == MediaStreamType.Audio && index < 0) return@enqueue
         if (type == MediaStreamType.Audio) audioChosenByViewer = true else subtitleChosenByViewer = true
         capture()
+        pickedAtMs = lastPosition.milliseconds
         val activeIndex = if (type == MediaStreamType.Audio) mutable.value.audioIndex else mutable.value.subtitleIndex
         // Compare inside the command queue, after any preceding preparation/selection completed.
         // Keep audio recovery policy and optional subtitle retry state intact for this same track.
@@ -510,7 +538,6 @@ internal class PlaybackSession(
         }
         val nextAudio = if (type == MediaStreamType.Audio) index else mutable.value.audioIndex
         val nextSubtitle = if (type == MediaStreamType.Subtitle) index else mutable.value.subtitleIndex
-        onPicked(current.mediaSource, nextAudio, nextSubtitle)
         val leavingAudioRecovery = type == MediaStreamType.Audio && index != mutable.value.audioIndex && audioRecoveryRequest != null
         val baseline = audioRecoveryRequest
         if (leavingAudioRecovery) {
@@ -571,6 +598,7 @@ internal class PlaybackSession(
         val current = decision ?: return@enqueue
         subtitleChosenByViewer = true
         capture()
+        pickedAtMs = lastPosition.milliseconds
         audioRecoveryRequest = audioRecoveryRequest?.copy(audioStreamIndex = audioIndex, subtitleStreamIndex = subtitleIndex)
         trace("subtitle-download", "stream=$subtitleIndex audio=$audioIndex positionMs=${lastPosition.milliseconds}")
         retireStream(releaseOutput = false)
@@ -1057,6 +1085,9 @@ internal class PlaybackSession(
         ticker?.cancel()
         val current = decision ?: reportingDecision ?: return false
         if (releaseOutput) output.release()
+        // Leaving soon after a pick keeps it, as long as it was ready to play.
+        if (ready && !failed) pickPlayed()
+        pickedAtMs = null
         if (ready) reportProgress()
         val stopped = reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed))
         // Retired encodes already have their two scoped DELETEs scheduled.
