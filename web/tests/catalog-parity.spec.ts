@@ -1333,7 +1333,9 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     // BROWSE-04: titles by item type through every folder level.
     const pages = () =>
         queries.filter(
-            (q) => q.get("fields") !== "SortName" && q.get("limit") !== "300",
+            (q) =>
+                q.get("fields") !== "SortName" &&
+                !["0", "300"].includes(q.get("limit")!),
         );
     expect(pages()[0].get("recursive")).toBe("true");
     expect(pages()[0].get("includeItemTypes")).toBe("Movie");
@@ -1343,9 +1345,14 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     const dialog = page.getByRole("dialog", { name: "Filters" });
     await expect(dialog.getByLabel("Genre")).toBeEnabled();
     await dialog.getByLabel("Genre").selectOption("Drama");
-    await dialog.getByLabel("Unwatched").check();
-    await dialog.getByRole("radio", { name: "Ada Lens" }).check();
-    await dialog.getByRole("button", { name: "Apply" }).click();
+    await dialog.getByLabel("Watched or not").selectOption("unwatched");
+    await dialog.getByRole("button", { name: /^Person/ }).click();
+    await dialog.getByRole("radio", { name: "Ada Lens" }).click();
+    await expect(
+        dialog.getByRole("button", { name: "Person Ada Lens" }),
+    ).toBeFocused();
+    // The button says how many it will show.
+    await dialog.getByRole("button", { name: "Show 70 movies" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
         page.getByRole("button", { name: "Filters, 3 on" }),

@@ -3,6 +3,7 @@
 // BROWSE-01 to BROWSE-06; cases in spec/vectors/home-browse.json).
 
 import { letterFold } from "../core/src/letter-fold";
+import { trackLanguage } from "./player-track-labels";
 
 export type Resolution = "ANY" | "SD" | "HD" | "FULL_HD" | "UHD";
 export const RESOLUTIONS: readonly {
@@ -48,7 +49,79 @@ export type LibraryFilters = {
     studio?: string | null;
     /** Display only: never a query parameter or a constraint of its own. */
     personName?: string | null;
+    inProgress?: boolean;
+    watched?: boolean;
+    tag?: string | null;
+    audio?: FilterLanguage | null;
+    subtitles?: FilterLanguage | null;
+    hasSubtitles?: boolean;
+    hasTrailer?: boolean;
+    hasExtras?: boolean;
+    status?: "Continuing" | "Ended" | null;
 };
+/** One language as a viewer knows it, with every code this library's files spell it by. */
+export type FilterLanguage = { name: string; codes: string[] };
+export type LanguageFacet = { Name?: string; Value?: string };
+/** One choice per language, by name. */
+export function filterLanguages(facets: LanguageFacet[]): FilterLanguage[] {
+    const byName = new Map<string, string[]>();
+    for (const { Name = "", Value = "" } of facets) {
+        if (!Value.trim()) continue;
+        const known = trackLanguage(Value),
+            name =
+                (known && known !== Value
+                    ? known
+                    : Name.replace(/ \([^(]*$/, "")) || Value,
+            codes = byName.get(name) ?? [];
+        if (!codes.includes(Value)) codes.push(Value);
+        byName.set(name, codes);
+    }
+    return [...byName]
+        .map(([name, codes]) => ({ name, codes }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+}
+/** A title is one of these at a time, so choosing one lets go of the others. */
+export const WATCH_STATES = [
+    ["", "Any"],
+    ["unwatched", "Unwatched"],
+    ["in-progress", "In progress"],
+    ["watched", "Watched"],
+] as const;
+export const watchState = (f: LibraryFilters) =>
+    f.unwatched
+        ? "unwatched"
+        : f.inProgress
+          ? "in-progress"
+          : f.watched
+            ? "watched"
+            : "";
+export const withWatchState = (
+    f: LibraryFilters,
+    key: string,
+    on = true,
+): LibraryFilters => ({
+    ...f,
+    unwatched: on && key === "unwatched",
+    inProgress: on && key === "in-progress",
+    watched: on && key === "watched",
+});
+/** What the button will show, before it is pressed. */
+export function filterResultLabel(
+    matching: number | undefined,
+    collectionType: string | null | undefined,
+    filtered: boolean,
+) {
+    const many =
+        collectionType === "movies"
+            ? "movies"
+            : collectionType === "tvshows"
+              ? "shows"
+              : "titles";
+    if (matching === undefined) return "Show results";
+    if (!matching) return `No ${many} match`;
+    if (matching === 1) return `Show 1 ${many.slice(0, -1)}`;
+    return `Show ${filtered ? "" : "all "}${matching.toLocaleString("en")} ${many}`;
+}
 export type ConstraintKey =
     | "genre"
     | "year"
@@ -57,24 +130,57 @@ export type ConstraintKey =
     | "favorite"
     | "resolution"
     | "person"
-    | "studio";
+    | "studio"
+    | "in-progress"
+    | "watched"
+    | "tag"
+    | "audio"
+    | "subtitles"
+    | "has-subtitles"
+    | "has-trailer"
+    | "has-extras"
+    | "status";
 
 const nonBlank = (value?: string | null) =>
     value != null && value.trim() !== "" ? value : undefined;
 const resolution = (value?: Resolution) =>
     RESOLUTIONS.find((r) => r.value === (value ?? "ANY")) ?? RESOLUTIONS[0];
 
-/** The exact Jellyfin `/Items` parameters; omitted keys carry no constraint. */
-export function filterParameters(f: LibraryFilters): Record<string, string> {
+/**
+ * The exact Jellyfin `/Items` parameters; omitted keys carry no constraint. A show has no width of
+ * its own, so a shows library asks whether the server holds HD or 4K episodes instead.
+ */
+export function filterParameters(
+    f: LibraryFilters,
+    shows = false,
+): Record<string, string> {
     const r = resolution(f.resolution),
         out: Record<string, string | undefined> = {
             genres: nonBlank(f.genre),
             years: f.year != null ? String(f.year) : undefined,
             officialRatings: nonBlank(f.officialRating),
-            isPlayed: f.unwatched ? "false" : undefined,
+            isPlayed: f.watched ? "true" : f.unwatched ? "false" : undefined,
+            filters: f.inProgress ? "IsResumable" : undefined,
             isFavorite: f.favorite ? "true" : undefined,
-            minWidth: r.minWidth != null ? String(r.minWidth) : undefined,
-            maxWidth: r.maxWidth != null ? String(r.maxWidth) : undefined,
+            ...(!shows
+                ? {
+                      minWidth:
+                          r.minWidth != null ? String(r.minWidth) : undefined,
+                      maxWidth:
+                          r.maxWidth != null ? String(r.maxWidth) : undefined,
+                  }
+                : r.value === "UHD"
+                  ? { is4K: "true" }
+                  : r.value !== "ANY"
+                    ? { isHd: String(r.value !== "SD") }
+                    : {}),
+            tags: nonBlank(f.tag),
+            audioLanguages: f.audio?.codes.join(","),
+            subtitleLanguages: f.subtitles?.codes.join(","),
+            hasSubtitles: f.hasSubtitles ? "true" : undefined,
+            hasTrailer: f.hasTrailer ? "true" : undefined,
+            hasSpecialFeature: f.hasExtras ? "true" : undefined,
+            seriesStatus: f.status ?? undefined,
             personIds: nonBlank(f.personId),
             studios: nonBlank(f.studio),
         };
@@ -90,10 +196,19 @@ export function constraintKeys(f: LibraryFilters): ConstraintKey[] {
     if (f.year != null) keys.push("year");
     if (nonBlank(f.officialRating)) keys.push("rating");
     if (f.unwatched) keys.push("unwatched");
+    if (f.inProgress) keys.push("in-progress");
+    if (f.watched) keys.push("watched");
     if (f.favorite) keys.push("favorite");
     if ((f.resolution ?? "ANY") !== "ANY") keys.push("resolution");
     if (nonBlank(f.personId)) keys.push("person");
     if (nonBlank(f.studio)) keys.push("studio");
+    if (nonBlank(f.tag)) keys.push("tag");
+    if (f.audio) keys.push("audio");
+    if (f.subtitles) keys.push("subtitles");
+    if (f.hasSubtitles) keys.push("has-subtitles");
+    if (f.hasTrailer) keys.push("has-trailer");
+    if (f.hasExtras) keys.push("has-extras");
+    if (f.status) keys.push("status");
     return keys;
 }
 
@@ -109,6 +224,15 @@ export function normalizeFilters(f: LibraryFilters): LibraryFilters {
     if (f.personId != null) out.personId = f.personId;
     if (f.studio != null) out.studio = f.studio;
     if (f.personName != null) out.personName = f.personName;
+    if (f.inProgress) out.inProgress = true;
+    if (f.watched) out.watched = true;
+    if (f.tag != null) out.tag = f.tag;
+    if (f.audio) out.audio = f.audio;
+    if (f.subtitles) out.subtitles = f.subtitles;
+    if (f.hasSubtitles) out.hasSubtitles = true;
+    if (f.hasTrailer) out.hasTrailer = true;
+    if (f.hasExtras) out.hasExtras = true;
+    if (f.status) out.status = f.status;
     return out;
 }
 
@@ -144,6 +268,33 @@ export function withoutConstraint(
         case "studio":
             next.studio = null;
             break;
+        case "in-progress":
+            next.inProgress = false;
+            break;
+        case "watched":
+            next.watched = false;
+            break;
+        case "tag":
+            next.tag = null;
+            break;
+        case "audio":
+            next.audio = null;
+            break;
+        case "subtitles":
+            next.subtitles = null;
+            break;
+        case "has-subtitles":
+            next.hasSubtitles = false;
+            break;
+        case "has-trailer":
+            next.hasTrailer = false;
+            break;
+        case "has-extras":
+            next.hasExtras = false;
+            break;
+        case "status":
+            next.status = null;
+            break;
     }
     return normalizeFilters(next);
 }
@@ -173,6 +324,24 @@ export function constraintLabel(f: LibraryFilters, key: string): string {
                 : "Selected person";
         case "studio":
             return f.studio ?? "Studio";
+        case "in-progress":
+            return "In progress";
+        case "watched":
+            return "Watched";
+        case "tag":
+            return f.tag ?? "Tag";
+        case "audio":
+            return `${f.audio?.name} audio`;
+        case "subtitles":
+            return `${f.subtitles?.name} subtitles`;
+        case "has-subtitles":
+            return "Has subtitles";
+        case "has-trailer":
+            return "Has a trailer";
+        case "has-extras":
+            return "Has extras";
+        case "status":
+            return f.status === "Ended" ? "Ended" : "Still running";
     }
     return "Filter";
 }
@@ -318,6 +487,7 @@ export function sortNamesParameters(
     sort: string,
     descending: boolean,
     filters: LibraryFilters,
+    shows = false,
 ) {
     return {
         parentId,
@@ -329,7 +499,7 @@ export function sortNamesParameters(
         enableImages: false,
         enableUserData: false,
         limit: 10000,
-        ...filterParameters(filters),
+        ...filterParameters(filters, shows),
     };
 }
 

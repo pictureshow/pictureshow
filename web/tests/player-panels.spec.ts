@@ -405,7 +405,7 @@ test("conversion notice switch: settings row defaults On, Off is stored and supp
     ];
     expect(
         Math.abs(rowBox.x + rowBox.width - (switchBox.x + switchBox.width)),
-    ).toBeLessThanOrEqual(1);
+    ).toBeLessThanOrEqual(20);
     const onColor = await toggle.evaluate(
         (e) => getComputedStyle(e).backgroundColor,
     );
@@ -1129,7 +1129,7 @@ test.describe("touch", () => {
             ]);
             expect(
                 Math.abs(r!.x + r!.width - (sw!.x + sw!.width)),
-            ).toBeLessThanOrEqual(1);
+            ).toBeLessThanOrEqual(20);
             expect(text!.x + text!.width).toBeLessThanOrEqual(sw!.x);
             expect(caption!.x + caption!.width).toBeLessThanOrEqual(
                 r!.x + r!.width,

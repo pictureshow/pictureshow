@@ -215,9 +215,12 @@ test("Settings: groups, read-only passthrough, Accessibility switch writes scree
         page.getByRole("heading", { name: "Account", exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: /Switch user or sign out/ }).click();
-    await expect(page.locator(".current-account")).toContainText(
-        "Signed in as Viewer on Evening Cinema.",
-    );
+    await expect(
+        page.getByRole("heading", { name: "Evening Cinema", exact: true }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "Continue as Viewer" }),
+    ).toContainText("Signed in");
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByLabel("Username")).toBeVisible();
 });

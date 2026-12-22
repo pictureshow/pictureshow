@@ -809,32 +809,28 @@ for (const [width, height] of [
         const clear = (await dialog
             .getByRole("button", { name: "Clear all", exact: true })
             .boundingBox())!;
-        const cancel = (await dialog
-            .getByRole("button", { name: "Cancel", exact: true })
+        const show = (await dialog
+            .getByRole("button", { name: /^(Show|No) / })
             .boundingBox())!;
-        expect.soft(Math.abs(clear.y - cancel.y)).toBeLessThanOrEqual(2);
+        expect.soft(Math.abs(clear.y - show.y)).toBeLessThanOrEqual(2);
+        await expect
+            .soft(dialog.getByRole("button", { name: "Cancel", exact: true }))
+            .toBeInViewport({ ratio: 1 });
         if (width === 390) {
-            const apply = (await dialog
-                .getByRole("button", { name: "Apply", exact: true })
-                .boundingBox())!;
-            expect.soft(apply.width).toBeGreaterThan(clear.width * 1.8);
-            expect.soft(apply.y).toBeLessThan(clear.y);
+            expect.soft(show.width).toBeGreaterThan(clear.width);
         } else {
-            // At 200% zoom, title, both toggle labels and the first two complete
-            // label/field pairs fit above the pinned footer, not just Genre.
+            // At 200% zoom, title, the watched choice, Favorites and the first
+            // server choice fit above the pinned footer.
             await expect
                 .soft(dialog.getByLabel("Genre", { exact: true }))
                 .toBeInViewport({ ratio: 1 });
-            await expect
-                .soft(dialog.getByLabel("Year", { exact: true }))
-                .toBeInViewport({ ratio: 1 });
-            const year = (await dialog
-                .getByLabel("Year", { exact: true })
+            const genre = (await dialog
+                .getByLabel("Genre", { exact: true })
                 .boundingBox())!;
             const footer = (await dialog
                 .locator(".library-filter-actions")
                 .boundingBox())!;
-            expect.soft(year.y + year.height).toBeLessThanOrEqual(footer.y);
+            expect.soft(genre.y + genre.height).toBeLessThanOrEqual(footer.y);
         }
     });
 }

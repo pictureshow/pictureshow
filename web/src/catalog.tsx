@@ -837,7 +837,7 @@ export function Libraries({ client, navigate, onError }: Props) {
     const ref = useScrollMemory(`libraries:${accountKey(client)}`, !!items);
     return (
         <div className="catalog-page" ref={ref}>
-            <h1>Libraries</h1>
+            <h1 className="libraries-title">Libraries</h1>
             {pulling && <p role="status">Refreshing libraries…</p>}
             {!items && !error && <p role="status">Loading libraries…</p>}
             {error && (
@@ -2760,7 +2760,9 @@ function browseQuery(
         includeItemTypes: scope.includeItemTypes,
         sortBy: sort,
         sortOrder: descending ? "Descending" : "Ascending",
-        ...(library ? filterParameters(filters) : {}),
+        ...(library
+            ? filterParameters(filters, parent.CollectionType === "tvshows")
+            : {}),
     };
 }
 /** BROWSE-06: Play or Shuffle queues the page's titles in its order or at random. */
@@ -2787,7 +2789,12 @@ async function startQueue(
                 sortOrder: descending && !shuffle ? "Descending" : "Ascending",
                 limit: QUEUE_LIMIT,
                 fields: "Overview",
-                ...(scope.filtered ? filterParameters(filters) : {}),
+                ...(scope.filtered
+                    ? filterParameters(
+                          filters,
+                          parent.CollectionType === "tvshows",
+                      )
+                    : {}),
             }),
     );
     const items = page.Items.filter(playable);
@@ -3120,6 +3127,7 @@ function BrowseGrid({
                         sort,
                         descending,
                         library ? filters : {},
+                        parent.CollectionType === "tvshows",
                     ),
                 ),
         )
@@ -3605,6 +3613,23 @@ function BrowseGrid({
                 <FilterDialog
                     client={client}
                     parentId={parent.Id}
+                    collectionType={parent.CollectionType}
+                    count={(draft) =>
+                        catalog<ItemPage>(
+                            client,
+                            "Items?" +
+                                query({
+                                    ...browseQuery(
+                                        parent,
+                                        sort,
+                                        descending,
+                                        draft,
+                                    ),
+                                    limit: 0,
+                                    enableTotalRecordCount: true,
+                                }),
+                        ).then((page) => page.TotalRecordCount)
+                    }
                     value={filters}
                     onApply={updateFilters}
                     onClose={() => {

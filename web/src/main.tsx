@@ -23,11 +23,11 @@ import {
     type Server,
     type Item,
 } from "@pictureshow/core";
-import { serverLabel } from "@pictureshow/core/parity";
 import { spatialKey } from "./navigation";
 import { forgetHomePreferences } from "./home-store";
 import { viewerLibraries } from "./home-data";
 import { RailLibraries, useSideRail } from "./home-rail";
+import { serverLabel } from "@pictureshow/core/parity";
 import { displayServer } from "../core/src/shell";
 import { installLastInput } from "./last-input";
 import { Player } from "./player";
@@ -103,6 +103,9 @@ function App() {
         [storageError, setStorageError] = useState(initial.error);
     const labelOf = (s: { id: string; name: string; url: string }) =>
         serverLabel(s, saved?.servers ?? []);
+    /** SHELL-01: a server inside a sentence; one with no real name is "this server". */
+    const inSentence = (s: { id: string; name: string; url: string }) =>
+        displayServer(s, saved?.servers ?? []) ?? "this server";
     const [account, setAccount] = useState(() =>
             initial.saved?.accounts.find(
                 (a) => accountKey(a) === initial.saved?.current,
@@ -1345,8 +1348,8 @@ function App() {
                 <Confirmation
                     question={
                         confirmation.account
-                            ? `Remove ${confirmation.account.user.Name} on ${labelOf(confirmation.account.server)} from this browser?`
-                            : `Remove ${labelOf(confirmation.server!)} and ${saved.accounts.filter((a) => a.server.id === confirmation.server!.id).length} saved account(s) from this browser?`
+                            ? `Remove ${confirmation.account.user.Name} on ${inSentence(confirmation.account.server)} from this browser?`
+                            : `Remove ${inSentence(confirmation.server!)} and ${saved.accounts.filter((a) => a.server.id === confirmation.server!.id).length} saved account(s) from this browser?`
                     }
                     busy={busy}
                     error={confirmError}

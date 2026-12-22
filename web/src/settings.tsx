@@ -763,7 +763,22 @@ export function Settings({
                                 wide && g.id === open ? "true" : undefined
                             }
                             data-focus={"settings-group:" + g.id}
-                            onFocus={() => {
+                            onFocus={(e) => {
+                                const list = e.currentTarget.parentElement!;
+                                // Coming from outside, focus lands on the open group.
+                                if (
+                                    wide &&
+                                    g.id !== open &&
+                                    document.documentElement.dataset.input ===
+                                        "keyboard" &&
+                                    e.relatedTarget &&
+                                    !list.contains(e.relatedTarget)
+                                ) {
+                                    list.querySelector<HTMLElement>(
+                                        "[aria-current]",
+                                    )?.focus();
+                                    return;
+                                }
                                 // With a remote the group beside the list follows the focus, as on TV.
                                 if (
                                     wide &&

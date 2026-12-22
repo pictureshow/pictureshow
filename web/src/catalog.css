@@ -607,12 +607,36 @@ dialog.library-filters {
     align-items: center;
     justify-content: space-between;
 }
-.library-filter-switches,
+.library-filters [hidden] {
+    display: none;
+}
+.library-filter-pick-top {
+    justify-content: flex-start;
+}
+.library-filter-fields button.library-filter-row {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    text-align: start;
+}
+button.library-filter-row > span {
+    margin-inline-start: auto;
+    color: var(--muted);
+    font-size: 0.9375rem;
+    font-weight: 400;
+    text-align: end;
+}
+.library-filter-row > .icon {
+    width: 18px;
+    height: 18px;
+    margin-inline-start: -0.5rem;
+}
 .library-filter-fields {
     display: flex;
     flex-direction: column;
 }
-.library-filter-switches label,
 .library-filter-row {
     display: flex;
     align-items: center;
@@ -638,6 +662,7 @@ dialog.library-filters {
     border: 0;
     border-radius: 99px;
     background-color: rgb(255 255 255 / 8%);
+    field-sizing: content;
     font-size: 0.9375rem;
     text-overflow: ellipsis;
 }
@@ -648,18 +673,6 @@ dialog.library-filters {
     padding: 0;
     border: 0;
 }
-.library-filter-people legend {
-    padding: 0 0 0.5rem;
-    font-size: 1rem;
-    font-weight: 500;
-}
-.library-filter-people > label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-}
 .library-filters .library-filter-people input[type="search"] {
     min-height: 44px;
     margin: 0;
@@ -669,24 +682,7 @@ dialog.library-filters {
     background: rgb(255 255 255 / 8%);
     font-size: 0.9375rem;
 }
-.library-filter-people button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    min-height: 44px;
-    border: 0;
-    background: rgb(255 255 255 / 8%);
-}
-.library-filter-people button .icon {
-    width: 18px;
-    height: 18px;
-}
-.library-filter-person-list {
-    max-height: 14rem;
-    overflow: auto;
-}
-.library-filter-person-list label {
+.library-filter-people label {
     display: flex;
     align-items: center;
     gap: 0.9rem;
@@ -697,7 +693,7 @@ dialog.library-filters {
     cursor: pointer;
 }
 /* Beats the app-wide text-field rule for these native controls. */
-.library-filters .library-filter-person-list input {
+.library-filters .library-filter-people input[type="radio"] {
     flex: none;
     width: 1.2rem;
     height: 1.2rem;
@@ -708,7 +704,7 @@ dialog.library-filters {
     accent-color: var(--color-app-accent);
 }
 /* The checked choice stays visible while the list scrolls. */
-.library-filter-person-list label:has(input:checked) {
+.library-filter-people label:has(input:checked) {
     color: var(--color-app-accent);
     font-weight: 600;
 }
@@ -742,16 +738,39 @@ dialog.library-filters {
 }
 @media (min-width: 1500px) {
     dialog.library-filters {
-        width: 34rem;
+        width: 40rem;
+        padding-inline: 2rem;
     }
-    .library-filter-switches label,
+    .library-filters .sheet-top h2 {
+        font-size: 1.9rem;
+    }
+    .library-filters .switch {
+        zoom: 1.4;
+    }
     .library-filter-row {
-        min-height: 68px;
-        font-size: 1.2rem;
+        min-height: 88px;
+        font-size: 1.6rem;
     }
     .library-filter-row select,
-    .library-filter-person-list label {
-        font-size: 1.1rem;
+    button.library-filter-row > span,
+    .library-filter-people label,
+    .library-filters .library-filter-people input[type="search"],
+    .library-filter-actions button {
+        font-size: 1.4rem;
+    }
+    .library-filter-row select,
+    .library-filter-people label,
+    .library-filters .library-filter-people input[type="search"] {
+        min-height: 68px;
+    }
+    /* A library is a wide card; four across fill the screen from the couch. */
+    .libraries-title ~ * .catalog-grid,
+    .libraries-title ~ .catalog-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 2rem 1.6rem;
+    }
+    .libraries-title ~ * .catalog-card strong {
+        font-size: 1.4rem;
     }
 }
 

@@ -507,7 +507,7 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
 .signin h2 {
     margin: 20px 0 12px;
 }
-.account-list button:first-child {
+.account-list .account-choice:first-child {
     min-width: 220px;
 }
 @media (min-width: 600px) and (max-width: 1499px) {
@@ -935,7 +935,7 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
     gap: 1.1rem;
     padding-inline: 0.15rem;
 }
-.setting-list .ps-choice span {
+.setting-list .ps-choice > span:not(.choice-copy) {
     text-align: end;
     overflow-wrap: anywhere;
 }
@@ -955,18 +955,6 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
     display: grid;
     gap: 1rem;
 }
-@media (min-width: 760px) {
-    .setting-list > label:not(.switch-row),
-    .setting-list fieldset label {
-        display: grid;
-        grid-template-columns: 1fr minmax(14rem, 55%);
-        align-items: center;
-    }
-    .setting-list select {
-        width: 100%;
-    }
-}
-
 .settings-picker {
     display: none;
 }
@@ -1249,12 +1237,14 @@ html:not([data-input="keyboard"])
 .setting-list :is(.choice-row, .ps-line) select {
     flex: 0 1 auto;
     width: auto;
-    max-width: 55%;
+    max-width: 60%;
     min-height: 44px;
     margin: 0;
     padding: 0 0.9rem;
     border: 0;
     border-radius: 99px;
+    /* As wide as what it is set to, not as its longest choice. */
+    field-sizing: content;
     background-color: rgb(255 255 255 / 7%);
     color: inherit;
     font-size: 0.9375rem;
@@ -1291,34 +1281,6 @@ html:not([data-input="keyboard"])
         max-width: 46rem;
     }
 }
-@media (max-width: 899px) {
-    .settings-page .settings-groups {
-        margin-inline: -0.5rem;
-    }
-    .setting-list {
-        margin-inline: -1rem;
-    }
-}
-@media (min-width: 1500px) {
-    .settings-page h1 {
-        font-size: 2.2rem;
-    }
-    .settings-groups button,
-    .setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
-    .setting-list :is(.switch-text, .setting-readonly .switch-text) {
-        font-size: 1.15rem;
-    }
-    .settings-groups small,
-    .choice-copy small,
-    .setting-list :is(.switch-caption, .setting-readonly .muted, p, h3) {
-        font-size: 0.95rem;
-    }
-    .setting-list :is(.choice-row, .ps-line) select,
-    .setting-list .ps-choice > span:not(.choice-copy) {
-        font-size: 1.05rem;
-    }
-}
-
 /* SET-28: how Pictureshow looks in this browser. */
 html[data-artwork="off"] :is(.home-backdrop, .title-backdrop),
 html[data-marks="off"] .catalog-badges {
@@ -1365,21 +1327,6 @@ html[data-motion="less"] *::backdrop {
     font-size: 1.2rem;
     font-weight: 600;
 }
-.current-account {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    padding: 1rem;
-    border: 0;
-    border-radius: 20px;
-    background: rgb(255 255 255 / 5%);
-}
-.current-account p {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    overflow-wrap: anywhere;
-}
 .account-page .account-list {
     display: flex;
     flex-wrap: wrap;
@@ -1390,8 +1337,9 @@ html[data-motion="less"] *::backdrop {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.4rem;
     width: 9rem;
+    height: 100%;
     padding: 1.1rem 0.75rem 0.9rem;
     border: 0;
     border-radius: 20px;
@@ -1409,9 +1357,32 @@ html[data-motion="less"] *::backdrop {
 html:not([data-input="keyboard"]) .account-card:hover {
     background: rgb(255 255 255 / 12%);
 }
+.account-add .account-face {
+    background: rgb(255 255 255 / 9%);
+    color: inherit;
+}
+.account-card small {
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+.account-page .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.account-page .actions button {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    gap: 0.6rem;
+}
+.account-page .actions .icon {
+    width: 20px;
+    height: 20px;
+}
 .account-page .actions button:not(.primary),
-.account-page .account-management button,
-.current-account button {
+.account-page .account-management button {
     border: 0;
     background: rgb(255 255 255 / 8%);
 }
@@ -1420,6 +1391,124 @@ html:not([data-input="keyboard"]) .account-card:hover {
 }
 .account-list .account-remove {
     margin-inline-start: 0;
+}
+
+@media (max-width: 899px) {
+    .settings-page .settings-groups {
+        margin-inline: -0.5rem;
+    }
+    .setting-list {
+        margin-inline: -1rem;
+    }
+    /* The value has the line under the name to itself, as on Android, so none is cut. */
+    .setting-list :is(.choice-row, .ps-line) {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0;
+    }
+    .setting-list .choice-row > .switch-copy {
+        display: contents;
+    }
+    .setting-list .choice-row .switch-caption {
+        order: 1;
+    }
+    .setting-list :is(.choice-row, .ps-line) select {
+        width: 100%;
+        max-width: none;
+        min-height: 44px;
+        margin-block: -8px;
+        padding: 0;
+        background-color: transparent;
+        color: var(--accent);
+    }
+}
+/* From the couch: Android TV's sizes. */
+@media (min-width: 1500px) {
+    .setting-list .switch,
+    .setting-list .ps-choice > .switch-face:not(.choice-copy) {
+        zoom: 1.4;
+    }
+    .settings-page {
+        max-width: none;
+        grid-template-columns: 28rem minmax(0, 52rem);
+    }
+    .settings-page h1,
+    .account-page h1 {
+        font-size: 2.4rem;
+    }
+    .settings-groups {
+        max-height: calc(100dvh - 8rem);
+    }
+    .settings-groups button {
+        min-height: 88px;
+        font-size: 1.6rem;
+    }
+    .settings-groups .icon {
+        width: 32px;
+        height: 32px;
+    }
+    .settings-groups small,
+    .choice-copy small,
+    .setting-list :is(.switch-caption, .setting-readonly .muted, p, h3) {
+        font-size: 1.2rem;
+    }
+    .setting-list {
+        max-width: none;
+    }
+    .setting-list > h2 {
+        font-size: 1.9rem;
+    }
+    .setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
+    .setting-list .setting-readonly {
+        min-height: 88px;
+    }
+    .setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
+    .setting-list :is(.switch-text, .setting-readonly .switch-text) {
+        font-size: 1.6rem;
+    }
+    .setting-list :is(.choice-row, .ps-line) select,
+    .setting-list .ps-choice > span:not(.choice-copy) {
+        min-height: 60px;
+        font-size: 1.4rem;
+    }
+    .setting-list .ps-choice > span:not(.choice-copy) {
+        min-height: 0;
+    }
+    .account-page {
+        max-width: none;
+    }
+    .account-page h2 {
+        font-size: 1.7rem;
+    }
+    .account-page h2 + p,
+    .account-card small,
+    .account-management {
+        font-size: 1.2rem;
+    }
+    .account-page .account-list {
+        gap: 1.6rem;
+    }
+    .account-page .account-list button.account-card {
+        width: 15rem;
+        padding: 1.6rem 1rem 1.2rem;
+        font-size: 1.6rem;
+    }
+    .account-card .account-face {
+        width: 10rem;
+        height: 10rem;
+        margin-bottom: 0.4rem;
+        font-size: 4rem;
+    }
+    .account-add .icon {
+        width: 64px;
+        height: 64px;
+    }
+    .account-page .actions button,
+    .account-page .account-management button {
+        min-height: 68px;
+        padding-inline: 1.8rem;
+        font-size: 1.4rem;
+    }
 }
 
 /* A pressed button that is a switch looks like one. */
@@ -1452,4 +1541,14 @@ html:not([data-input="keyboard"]) .account-card:hover {
 }
 body:has(.root-navigation) footer {
     display: none;
+}
+
+@media (max-width: 599px) {
+    .account-page .account-list {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+    .account-page .account-list button.account-card {
+        width: 100%;
+    }
 }

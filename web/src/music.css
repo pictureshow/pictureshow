@@ -126,7 +126,8 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
         gap: 0;
     }
     .music-library-head .catalog-tabs {
-        flex: 0 0 calc(100% + 2 * var(--page-inset) + 44px);
+        flex: 0 0 100vw;
+        box-sizing: border-box;
         margin-inline: calc(-1 * var(--page-inset) - 44px)
             calc(-1 * var(--page-inset));
         padding-inline: var(--page-inset);
@@ -840,6 +841,8 @@ body:has(.music-mini) main {
 html[data-input="keyboard"]
     .music-grid.music-grid
     button:is(:focus-visible, [data-ring]:focus) {
+    background: transparent;
+    color: inherit;
     outline: none;
     box-shadow: none;
 }

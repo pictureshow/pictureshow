@@ -31,7 +31,7 @@ test("saved accounts isolate device identities, Cancel restores opener, and loca
         .getByRole("button", { name: "Switch user", exact: true })
         .click();
     await page
-        .getByRole("button", { name: "Sign in another user on Evening Cinema" })
+        .getByRole("button", { name: "Add someone on Evening Cinema" })
         .click();
     await page.route(
         "https://jellyfin.example/Users/AuthenticateByName",
