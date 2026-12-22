@@ -248,7 +248,7 @@ class ActiveReadBandwidthDataSourceTest {
         try {
             session.start(73_000)
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             output.moment = PlaybackPosition(74_000, true)
             host.stateSource = mutableStateOf(session.state.value)

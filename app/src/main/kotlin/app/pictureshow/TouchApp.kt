@@ -825,7 +825,7 @@ internal fun TouchPictureshow(
                                     chooseRemote(
                                         castTitleRequest(
                                             castPlayItem(account.server, playable),
-                                            startMs = if (fromStart) 0 else position / 10_000,
+                                            placeMs = (position / 10_000).takeUnless { fromStart },
                                             choice = choice?.current,
                                             // On this phone a ready download is what plays, as the page's own Play does.
                                             onThisDevice = {

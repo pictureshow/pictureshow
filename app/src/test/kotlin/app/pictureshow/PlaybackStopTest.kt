@@ -144,7 +144,7 @@ class PlaybackStopTest {
             playback = PlaybackSession(gateway, output, backgroundScope, "en")
             playback.start(132_000)
             runCurrent()
-            playback.ready()
+            playback.plays()
             runCurrent()
             try {
                 if (anonymous) fixture.key(KeyEvent.ACTION_DOWN) else fixture.handle.session.player.stop()

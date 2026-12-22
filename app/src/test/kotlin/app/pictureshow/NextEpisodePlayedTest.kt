@@ -326,6 +326,7 @@ class NextEpisodePlayedTest {
     private fun ready() = compose.runOnIdle {
         output.player.value!!.pause()
         output.onReady(decision(), output.position(), output.position().milliseconds)
+        output.onMoved(decision())
         shadowOf(android.os.Looper.getMainLooper()).idle()
     }
 

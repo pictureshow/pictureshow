@@ -563,7 +563,7 @@ class TouchPlayerControlsTest {
         compose.runOnIdle {
             val session = PlaybackSession(gateway, still, scope, "en")
             session.start(0)
-            session.ready()
+            session.plays()
             host.controller = session
             host.stateSource = androidx.compose.runtime.mutableStateOf(session.state.value)
         }

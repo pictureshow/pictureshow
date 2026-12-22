@@ -56,6 +56,9 @@ internal interface PlaybackGateway {
         stopped(info).also { observe(it.reportOutcome()) }
     suspend fun closeLiveStream(liveStreamId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun stopEncoding(sessionId: String): ClientResult<Unit>
+
+    /** A conversion this viewing still wants, while it hasn't played and so reports no progress that would say so. */
+    suspend fun keepEncoding(sessionId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun played(): ClientResult<Unit> = ClientResult.Success(Unit)
 
     /** The viewing is over and never played, so there is no stop to report. */
@@ -145,6 +148,7 @@ internal class ServerPlaybackGateway(
         captionLanguage?.let { captionSubtitleIndex(source.copy(defaultSubtitleStreamIndex = null), it) }
     override suspend fun closeLiveStream(liveStreamId: String) = client.closeLiveStream(account, liveStreamId)
     override suspend fun stopEncoding(sessionId: String) = client.stopEncoding(account, sessionId)
+    override suspend fun keepEncoding(sessionId: String) = client.keepEncoding(account, sessionId)
     override suspend fun played() = markPlayed()
 }
 
@@ -174,6 +178,12 @@ internal interface PlaybackOutput {
     /** Record a viewer choice without changing the player or its selected loaders. */
     fun reselect(type: MediaStreamType, index: Int) = Unit
     fun beginSeek() = Unit
+
+    /**
+     * False while the subtitle file behind [index] hasn't arrived. Playback goes on without it, so that alone doesn't show it works.
+     * Still answers for the last stream after [release].
+     */
+    fun subtitleLoaded(index: Int): Boolean = true
 
     /** Bytes of picture or sound that have arrived for this source; null when the output can't tell. */
     fun received(): Long? = null
@@ -258,6 +268,14 @@ internal class PlaybackSession(
     private var decision: PlayDecision? = null
     private var requested = PlaybackRequest()
     private var ready = false
+
+    /** A stream of this viewing was ready once: from there the player knows whether it is paused. */
+    private var wasReady = false
+
+    /** The stream whose clock was last seen to move. */
+    private var moving: PlayDecision? = null
+
+    /** Picture or sound of this viewing has moved, and the server heard of it. Until then nothing is reported (PLAY-20). */
     private var started = false
 
     /** The stream that got as far as playing, known before its queued report runs. */
@@ -272,6 +290,10 @@ internal class PlaybackSession(
 
     /** Where the viewer picked a track that hasn't proved to play yet; a pick that never does is not told to [onPicked]. */
     private var pickedAtMs: Long? = null
+    private var audioPickOwed = false
+
+    /** The subtitle, and whether the viewer had picked it, before a subtitle pick that hasn't proved itself yet. */
+    private var subtitleBeforePick: Pair<Int, Boolean>? = null
 
     // Retain the viewing even if replacement negotiation fails after retiring its old stream.
     private var reportingDecision: PlayDecision? = null
@@ -341,17 +363,13 @@ internal class PlaybackSession(
             return
         }
         ready = true
+        wasReady = true
         mutable.value = mutable.value.copy(
             preparing = false,
             reportError = null,
             seekTargetMs = mutable.value.seekTargetMs.takeUnless { it == target && pendingSeek == null }
         )
-        if (started) {
-            reportProgress()
-        } else {
-            started = true
-            reportProgress(start = true)
-        }
+        if (moving === source && !started) reportStart() else reportProgress()
         ticker?.cancel()
         ticker = owner.launch {
             while (true) {
@@ -359,6 +377,18 @@ internal class PlaybackSession(
                 progress()
             }
         }
+    }
+
+    /** The clock of [source] has moved while it played ([app.pictureshow.core.playback.PlayedClock]). */
+    fun moved(source: PlayDecision? = decision) = enqueue {
+        if (source == null || source !== decision || mutable.value.error != null) return@enqueue
+        moving = source
+        if (ready && !started) reportStart()
+    }
+
+    private suspend fun reportStart() {
+        started = true
+        reportProgress(start = true)
     }
 
     /** Called on the player thread. Feedback must not wait behind a suspending session report. */
@@ -426,6 +456,8 @@ internal class PlaybackSession(
     fun progress(source: PlayDecision? = decision) = enqueue {
         if (source === decision && ready && pendingSeek == null && !seeking && mutable.value.error == null) {
             if (pickedAtMs?.let { abs(output.position().milliseconds - it) >= PICK_PLAYED_MS } == true) pickPlayed()
+            // Opened paused, by a group or behind another app: the conversion has to outlast the wait.
+            if (!started && source?.method == PlayMethod.Transcode) source.playSessionId?.let { gateway.keepEncoding(it) }
             reportProgress()
         }
     }
@@ -433,14 +465,21 @@ internal class PlaybackSession(
     private fun pickPlayed() {
         val current = decision ?: return
         if (pickedAtMs == null) return
-        pickedAtMs = null
+        // A subtitle whose file never comes plays like none at all: not this title's choice, unlike the sound picked with it.
+        val before = subtitleBeforePick?.takeUnless { output.subtitleLoaded(mutable.value.subtitleIndex) }
+        if (before != null && !audioPickOwed) return
+        audioPickOwed = false
+        if (before == null) {
+            subtitleBeforePick = null
+            pickedAtMs = null
+        }
         onPicked(
             PlayChoices.of(
                 current.mediaSource,
                 mutable.value.audioIndex,
-                mutable.value.subtitleIndex,
+                before?.first ?: mutable.value.subtitleIndex,
                 audioPicked = audioChosenByViewer,
-                subtitlePicked = subtitleChosenByViewer
+                subtitlePicked = before?.second ?: subtitleChosenByViewer
             )
         )
     }
@@ -532,7 +571,13 @@ internal class PlaybackSession(
             pickedIndex
         }
         if (type == MediaStreamType.Audio && index < 0) return@enqueue
-        if (type == MediaStreamType.Audio) audioChosenByViewer = true else subtitleChosenByViewer = true
+        if (type == MediaStreamType.Audio) {
+            audioChosenByViewer = true
+            audioPickOwed = true
+        } else {
+            if (subtitleBeforePick == null) subtitleBeforePick = mutable.value.subtitleIndex to subtitleChosenByViewer
+            subtitleChosenByViewer = true
+        }
         capture()
         pickedAtMs = lastPosition.milliseconds
         val activeIndex = if (type == MediaStreamType.Audio) mutable.value.audioIndex else mutable.value.subtitleIndex
@@ -609,6 +654,8 @@ internal class PlaybackSession(
         if (mutable.value.error != null) return@enqueue
         val current = decision ?: return@enqueue
         subtitleChosenByViewer = true
+        // The server renumbered the streams, so the one before has no number to go back to.
+        subtitleBeforePick = -1 to false
         capture()
         pickedAtMs = lastPosition.milliseconds
         audioRecoveryRequest = audioRecoveryRequest?.copy(audioStreamIndex = audioIndex, subtitleStreamIndex = subtitleIndex)
@@ -781,15 +828,9 @@ internal class PlaybackSession(
             enqueue { if (source === decision) finishDecision(failed = true) }
             return false
         }
-        if (PlaybackStops.endedEarly(
-                opened === source,
-                requested.startPosition.inWholeMilliseconds * 10_000,
-                source.mediaSource.runTimeTicks
-            )
-        ) {
-            enqueue { if (source === decision && mutable.value.error == null) recoverStart(source, "ended-before-start") }
-            return false
-        }
+        if (recoversEarlyEnd(source)) return false
+        // What plays to its end has played, however short it was.
+        val playedThrough = opened === source
         ending = true
         onCompletionPending(output.position().milliseconds, true)
         capture()
@@ -800,6 +841,7 @@ internal class PlaybackSession(
         // This command survives a close queued by navigation immediately after the decoder's EOS.
         commands.trySend {
             if (source === decision && mutable.value.error == null) {
+                if (playedThrough && ready && !started) reportStart()
                 val stopped = finishDecision()
                 if (stopped) {
                     reportPlayed()
@@ -810,6 +852,21 @@ internal class PlaybackSession(
             ending = false
         }
         return true
+    }
+
+    /**
+     * True when [source] was cut off before it played (PLAY-20). It is asked for again, and is nobody's reason to move on:
+     * not this viewing's, and not the group's.
+     */
+    fun recoversEarlyEnd(source: PlayDecision): Boolean {
+        val early = (!source.isLive || allowLiveCompletion) &&
+            PlaybackStops.endedEarly(
+                opened === source,
+                requested.startPosition.inWholeMilliseconds * 10_000,
+                source.mediaSource.runTimeTicks
+            )
+        if (early) enqueue { if (source === decision && mutable.value.error == null) recoverStart(source, "ended-before-start") }
+        return early
     }
 
     /** Snapshot before releasing the actual player. Final network work survives the screen's disposal. */
@@ -963,7 +1020,7 @@ internal class PlaybackSession(
                     lastPosition.milliseconds,
                     audio,
                     subtitle,
-                    if (started || seeking) output.position().paused else paused
+                    if (wasReady || seeking) output.position().paused else paused
                 )
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1037,6 +1094,7 @@ internal class PlaybackSession(
     }
 
     private suspend fun reportProgress(start: Boolean = false): ClientResult<Unit> {
+        if (!started) return ClientResult.Success(Unit)
         val info = progressInfo()
         val observe =
             reportDiagnostic(
@@ -1111,6 +1169,8 @@ internal class PlaybackSession(
         // Leaving soon after a pick keeps it, as long as it was ready to play.
         if (ready && !failed) pickPlayed()
         pickedAtMs = null
+        audioPickOwed = false
+        subtitleBeforePick = null
         if (ready) reportProgress()
         val stopped = if (PlaybackStops.reports(started, failed, current.isLive)) {
             reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed))

@@ -162,10 +162,13 @@ internal class OfflinePlaybackGateway(
         return ClientResult.Success(Unit)
     }
 
-    /** The viewing's last word before a handoff; a report already in flight either lands before it or not at all. */
+    /**
+     * The viewing's last word before a handoff; a report already in flight either lands before it or not at all. One that never
+     * played has none: the download keeps the place it had.
+     */
     suspend fun seal(positionTicks: Long) = gate.withLock {
         sealed = true
-        progress.viewing(entry.itemId, sequence, positionTicks)
+        if (played) progress.viewing(entry.itemId, sequence, positionTicks)
     }
 
     fun reopen() {
