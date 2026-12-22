@@ -34,7 +34,7 @@ struct OfflineAPI {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body { request.httpBody = body; request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(for: request) }
+        do { (data, response) = try await session.data(for: MediaRequests.adding(request)) }
         catch { if Task.isCancelled { throw CancellationError() }; throw Failure.unreachable }
         guard let http = response as? HTTPURLResponse, let final = http.url, ServerURLs.isSameOrigin(server.url, final) else { throw Failure.unreachable }
         // A sign-in page answers 200 too; it isn't this server.

@@ -99,7 +99,7 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
     }
 
     private func make(_ item: MusicEngineItem) -> AVPlayerItem {
-        let asset = AVURLAsset(url: item.url)
+        let asset = item.url.isFileURL ? AVURLAsset(url: item.url) : MediaRequests.asset(item.url)
         let playerItem = AVPlayerItem(asset: asset)
         // Music needs no look-ahead beyond what the window already holds; a few seconds keep Next quick.
         playerItem.preferredForwardBufferDuration = 30

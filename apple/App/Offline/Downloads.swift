@@ -797,7 +797,7 @@ struct DownloadOptions {
             guard let url else { continue }
             var request = URLRequest(url: url, timeoutInterval: 60)
             request.setValue(api.authorization(deviceID: device, token: token), forHTTPHeaderField: "Authorization")
-            guard let (data, response) = try? await sidecarSession.data(for: request), let http = response as? HTTPURLResponse,
+            guard let (data, response) = try? await sidecarSession.data(for: MediaRequests.adding(request)), let http = response as? HTTPURLResponse,
                   Self.servedBy(account.server.url, http), (200..<300).contains(http.statusCode), !(http.value(forHTTPHeaderField: "Content-Type") ?? "").contains("text/html") else { continue }
             let target = files.resourceURL(entryID, resource)
             guard (try? files.write(data, to: target)) != nil else { continue }
@@ -853,7 +853,7 @@ struct DownloadOptions {
                 request.setValue(api.authorization(deviceID: device, token: token), forHTTPHeaderField: "Authorization")
                 request.allowsExpensiveNetworkAccess = expensive
                 request.allowsConstrainedNetworkAccess = expensive
-                task = fileSession.downloadTask(with: request)
+                task = fileSession.downloadTask(with: MediaRequests.adding(request))
             }
             task.taskDescription = tag.description
             task.resume()
@@ -867,7 +867,7 @@ struct DownloadOptions {
             let hls = OfflineRequest(path: "/Videos/\(entry.itemId)/master.m3u8",
                                      query: request.query.filter { !["static", "container"].contains($0.name) })
             guard let url = try? requestURL(account.server, hls, extra: [URLQueryItem(name: "ApiKey", value: token)]) else { return }
-            let asset = AVURLAsset(url: url)
+            let asset = MediaRequests.asset(url)
             var options: [String: Any] = [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: 0]
             if !expensive { options[AVAssetDownloadTaskPrefersHDRKey] = false }
             guard let task = hlsSession.makeAssetDownloadTask(asset: asset, assetTitle: entry.labels.title, assetArtworkData: nil, options: options) else { return }

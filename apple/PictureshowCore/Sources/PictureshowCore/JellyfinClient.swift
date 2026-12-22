@@ -68,7 +68,7 @@ extension JellyfinClient {
               let base = reply["url"] as? String, let url = URL(string: base) else { return nil }
         var request = URLRequest(url: url)
         request.setValue(AuthorizationHeader.build(deviceID: account.deviceID, deviceName: deviceName, version: version, token: account.accessToken), forHTTPHeaderField: "Authorization")
-        return request
+        return addingHeaders(to: request)
     }
 
     /// Tells the server what this device obeys when another viewer's app sends it commands (REM-02/09). Only commands
