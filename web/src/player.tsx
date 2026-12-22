@@ -1121,7 +1121,8 @@ export function Player({
             return;
         }
         if (panel) {
-            if (panelParent) backToOptions();
+            // A menu on a computer closes; a sheet goes up one level, as its arrow does.
+            if (panelParent && !panelAnchor) backToOptions();
             else closePanel();
             return;
         }
@@ -5029,6 +5030,19 @@ export function Player({
                                         ?.focus();
                                 return;
                             }
+                        }
+                        // Past the end of a long text, Down reaches Done.
+                        if (
+                            scroller &&
+                            e.key === "ArrowDown" &&
+                            current === nodes.length - 1
+                        ) {
+                            e.currentTarget
+                                .querySelector<HTMLElement>(
+                                    ".player-panel-done",
+                                )
+                                ?.focus();
+                            return;
                         }
                         const offset =
                             e.key === "ArrowUp" || e.key === "ArrowLeft"

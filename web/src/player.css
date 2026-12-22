@@ -753,6 +753,17 @@ html:not([data-input="keyboard"])
     overflow: auto;
     overscroll-behavior: contain;
 }
+/* Cut-off rows fade out above Done, so it is plain there is more below. */
+.player-overlay .player-panel-body::after {
+    content: "";
+    position: sticky;
+    bottom: -8px;
+    display: block;
+    height: 20px;
+    margin-top: -12px;
+    background: linear-gradient(transparent, var(--panel-surface, #1c1b22));
+    pointer-events: none;
+}
 .player-overlay .player-panel p {
     line-height: 1.5;
 }
@@ -1567,4 +1578,10 @@ html[data-input="keyboard"]
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+/* TOUCH-10: a window whose smallest side reaches 600px follows the device, so no sideways button. */
+@media (min-width: 600px) and (min-height: 600px) {
+    .player-overlay .orientation-control {
+        display: none;
+    }
 }
