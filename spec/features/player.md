@@ -185,6 +185,13 @@ loaded plays on. `reconnect-wait` and `unanswered` in `playback-start.json`.
 On Apple platforms AVPlayer never reports a lost plain file: it waits for ever. So after three seconds in which nothing
 arrived the app asks the server whether it is there, and reconnects when it isn't. A conversion that stops is reported by the
 player about fourteen seconds after the last piece, or as the end of the film; both reconnect.
+The last picture stays behind the message. A piece the server was too slow with (`CoreMediaErrorDomain` -12889) is a server
+that didn't answer, never a broken file, and the player's own error numbers are never shown.
+
+Automatic quality on Apple platforms (PLAY-26): AVPlayer goes on when it expects to get through, not at five seconds loaded,
+and on a line too slow for the stream it never starts. So a player that waits counts as short of film however much it has,
+from the first piece on. Its reading of the line lags about half a minute behind one that slows, so it is held against the
+best second of the last ten.
 
 **PLAY-65 (what Play will open, Android).** A film's, episode's or video's page says in one quiet line under Play what
 will play ("4K · English · Subtitles off"), only when there is more than one version, audio track or any subtitles to
