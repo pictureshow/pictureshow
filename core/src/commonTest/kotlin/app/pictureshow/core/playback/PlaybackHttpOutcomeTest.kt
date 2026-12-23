@@ -6,6 +6,7 @@ package app.pictureshow.core.playback
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
 import io.ktor.client.HttpClient
@@ -94,6 +95,27 @@ class PlaybackHttpOutcomeTest {
             assertEquals(listOf(PlaybackHttpOutcome(null, PlaybackReportFailure.Network)), outcomes)
         } finally {
             http.close()
+        }
+    }
+
+    /** PLAY-66 waits for a server behind a proxy that answers 502 to 504 for it, and only the number tells that from a refusal. */
+    @Test
+    fun aRefusedQuestionKeepsItsStatusSoThatAProxysAnswerCountsAsNone() = runTest {
+        for (code in listOf(401, 403, 404, 500, 502, 503, 504)) {
+            val http = HttpClient(MockEngine) {
+                engine {
+                    dispatcher = StandardTestDispatcher(testScheduler)
+                    addHandler { respond("", HttpStatusCode.fromValue(code)) }
+                }
+            }
+            try {
+                val answer = PlaybackClient(http, ClientIdentity("TV", "fixture")).playbackInfo(account, "item", PlaybackInfoRequest(userId = "viewer"))
+                val error = (answer as ClientResult.Failure).error
+                assertEquals(code, error.status)
+                assertEquals(code in 502..504, PlaybackReconnect.unanswered(error.kind == ErrorKind.NETWORK, error.status))
+            } finally {
+                http.close()
+            }
         }
     }
 

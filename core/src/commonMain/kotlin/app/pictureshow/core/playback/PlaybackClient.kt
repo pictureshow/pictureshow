@@ -336,10 +336,15 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
                             decode("")
                         )
                     } else {
-                        failure(ErrorKind.SERVER, "The requested media is no longer available (404).")
+                        failure(ErrorKind.SERVER, "The requested media is no longer available (404).", 404)
                     }
-                    401 -> failure(ErrorKind.INVALID_CREDENTIALS, "The server no longer accepts this sign-in. Sign in again.")
-                    else -> failure(ErrorKind.SERVER, "The server could not complete the request (${response.status.value}).")
+                    401 -> failure(ErrorKind.INVALID_CREDENTIALS, "The server no longer accepts this sign-in. Sign in again.", 401)
+                    // The number travels with it: a proxy's 502 to 504 means the server gave no answer, and the player waits (PLAY-66).
+                    else -> failure(
+                        ErrorKind.SERVER,
+                        "The server could not complete the request (${response.status.value}).",
+                        response.status.value
+                    )
                 }
             } ?: run {
                 failure = PlaybackReportFailure.Timeout
@@ -362,7 +367,7 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
         }
     }
 
-    private fun failure(kind: ErrorKind, message: String) = ClientResult.Failure(ClientError(kind, message))
+    private fun failure(kind: ErrorKind, message: String, status: Int? = null) = ClientResult.Failure(ClientError(kind, message, status))
 
     companion object {
         fun playbackInfoRequest(account: Account, capabilities: DeviceCapabilities, playback: PlaybackRequest): PlaybackInfoRequest {
