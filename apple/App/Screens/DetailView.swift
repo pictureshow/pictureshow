@@ -770,33 +770,64 @@ private struct ChapterShelf: View {
                 SectionHeader(title: "Chapters").padding(.horizontal, Theme.gutter)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: Theme.cardSpacing) {
-                        ForEach(cards, id: \.index) { card in
-                            Button {
-                                app.play(item, startTicks: card.startTicks)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    if !item.chapterRowTimesOnly {
-                                        ChapterPicture(item: item, chapter: card, source: item.mediaSources.first?.id,
-                                                       seconds: Ticks.seconds(card.startTicks))
-                                            .frame(width: platformValue(tv: 340, touch: 178), height: platformValue(tv: 191, touch: 100)).clipped()
-                                            .background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 10))
-                                    }
-                                    Text(card.name).font(.headline).lineLimit(2)
-                                    Text(card.start).monospacedDigit().foregroundStyle(Theme.muted)
-                                }
-                                .frame(width: platformValue(tv: 340, touch: 178), alignment: .leading)
-                            }
-                            .disabled(app.syncPlay.participating)
-                            .accessibilityLabel("Play \(card.name) at \(card.start)")
-                            #if os(iOS)
-                            .buttonStyle(.plain)
-                            #endif
-                        }
-                    }.padding(.horizontal, Theme.gutter)
-                }.scrollClipDisabled()
+                        ForEach(cards, id: \.index) { card in chapter(card) }
+                    }
+                    .padding(.horizontal, Theme.gutter)
+                    #if os(tvOS)
+                    .padding(.vertical, 24)
+                    #endif
+                }
+                .scrollClipDisabled()
+                #if os(tvOS)
+                .focusSection()
+                #endif
             }
         }
     }
+
+    @ViewBuilder private func chapter(_ card: ChapterCard) -> some View {
+        #if os(tvOS)
+        // Like every other card: the picture lifts under the focus and its words stay below it.
+        if item.chapterRowTimesOnly {
+            play(card) { Text("\(card.name) · \(card.start)").monospacedDigit() }.buttonStyle(TVChipStyle())
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                play(card) { picture(card) }.buttonStyle(.card)
+                caption(card).accessibilityHidden(true)
+            }
+        }
+        #else
+        play(card) {
+            VStack(alignment: .leading, spacing: 6) {
+                if !item.chapterRowTimesOnly { picture(card).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                caption(card)
+            }
+        }
+        .buttonStyle(.plain)
+        #endif
+    }
+
+    private func play(_ card: ChapterCard, @ViewBuilder label: () -> some View) -> some View {
+        Button { app.play(item, startTicks: card.startTicks) } label: { label() }
+            .disabled(app.syncPlay.participating)
+            .accessibilityLabel("Play \(card.name) at \(card.start)")
+    }
+
+    private func picture(_ card: ChapterCard) -> some View {
+        ChapterPicture(item: item, chapter: card, source: item.mediaSources.first?.id, seconds: Ticks.seconds(card.startTicks))
+            .frame(width: Self.width, height: platformValue(tv: 191, touch: 100)).clipped().background(Theme.surface)
+    }
+
+    private func caption(_ card: ChapterCard) -> some View {
+        VStack(alignment: .leading, spacing: platformValue(tv: 2, touch: 6)) {
+            Text(card.name).font(platformValue(tv: .caption.weight(.semibold), touch: .headline)).lineLimit(2)
+            Text(card.start).font(platformValue(tv: .caption2, touch: .body)).monospacedDigit().foregroundStyle(Theme.muted)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(width: Self.width, alignment: .leading)
+    }
+
+    private static let width: CGFloat = platformValue(tv: 340, touch: 178)
 }
 
 /// Everything a person appears in.
