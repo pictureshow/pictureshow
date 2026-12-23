@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) Legitimate LLC.
  */
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 package app.pictureshow.desktop
 
 import androidx.compose.animation.Crossfade
@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalDensity
@@ -20,6 +21,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
@@ -94,7 +98,7 @@ private fun MusicListNotice(state: MusicListState, emptyText: String, onRetry: (
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (retry) OutlinedButton(onRetry, Modifier.controlFocus().probe("music:retry")) { Text("Retry") }
+        if (retry) QuietButton(onRetry, Modifier.controlFocus().probe("music:retry")) { Text("Retry") }
     }
 }
 
@@ -107,54 +111,33 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
     val s by model.state.collectAsState()
     val section = s.current
     val order = musicSorts(s.section)
-    var showFilters by remember(s.section) { mutableStateOf(false) }
-    val opener = remember { FocusRequester() }
-    val keys = DesktopMenuRegistration(showFilters, opener) { showFilters = false }
-    if (showFilters) {
-        var draft by remember { mutableStateOf(section.filter) }
-        val genres by produceState<List<MediaItem>>(emptyList(), model) { value = model.genres() }
-        AlertDialog(onDismissRequest = { showFilters = false }, modifier = Modifier.onPreviewKeyEvent(keys),
-            title = { Text("Filter") }, text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(draft.favorites, { draft = draft.copy(favorites = !draft.favorites) }, { Text("Favorites") }, Modifier.controlFocus())
-                    Choice("Genre", listOf(null to "Any") + genres.map { it.id to it.name }, draft.genreId, "music:genre") { id ->
-                        draft = draft.copy(genreId = id, genre = genres.firstOrNull { it.id == id }?.name)
-                    }
-                    if (s.section == MusicSection.ALBUMS || s.section == MusicSection.SONGS) {
-                        val decades = (java.time.Year.now().value / 10 * 10 downTo 1900 step 10)
-                        Choice("Decade", listOf(null to "Any") + decades.map { it to "${it}s" }, draft.decade, "music:decade") { draft = draft.copy(decade = it) }
+    val inset = LocalPageInset.current
+    Column(Modifier.fillMaxSize()) {
+        PageHeader(libraryItem.name) {
+            MusicSection.entries.forEach { tab -> PageTab(tab.title, s.section == tab, "music:tab:${tab.name}") { model.select(tab) } }
+        }
+        FlowRow(Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Text("${"%,d".format(section.page.total.coerceAtLeast(section.items.size))} ${s.section.title.lowercase()}", Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (order.size > 1) {
+                var sorting by remember(s.section) { mutableStateOf(false) }
+                val opener = remember { FocusRequester() }
+                Box {
+                    ToolButton(section.sort.title, app.pictureshow.touchActionIcon("sort"), "music:sort", Modifier.focusRequester(opener), opens = true) { sorting = true }
+                    DesktopSheet(sorting, "Sort by", opener, { sorting = false }, width = 280.dp, tag = "music:sort-sheet") {
+                        order.forEach { SheetChoice(it.title, it == section.sort, "music:sort:$it") { sorting = false; model.browse(it, section.filter) } }
                     }
                 }
-            }, confirmButton = { Button({ model.browse(section.sort, draft); showFilters = false }) { Text("Apply") } },
-            dismissButton = { TextButton({ draft = MusicFilter() }) { Text("Clear") } })
-    }
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            CatalogHeading(libraryItem.name, Modifier.weight(1f))
-            FilledTonalButton(onClick = { model.shuffleAll { tracks -> account.desktopMusicPlay(tracks, null, "MusicLibrary:${libraryItem.id}", libraryItem.name, shuffle = true)?.let(c.music::request) } },
-                enabled = !s.shuffling, modifier = Modifier.controlFocus().probe("music:shuffle-all")) { Text(if (s.shuffling) "Shuffling…" else "Shuffle all") }
-        }
-        PrimaryScrollableTabRow(selectedTabIndex = s.section.ordinal, edgePadding = 0.dp, modifier = Modifier.fillMaxWidth()) {
-            MusicSection.entries.forEach { tab ->
-                Tab(selected = s.section == tab, onClick = { model.select(tab) }, text = { Text(tab.title) },
-                    modifier = Modifier.controlFocus(RoundedCornerShape(6.dp), insetRing = true).probe("music:tab:${tab.name}"))
+            }
+            if (s.section !in listOf(MusicSection.FAVORITES, MusicSection.GENRES, MusicSection.PLAYLISTS)) MusicFilterButton(model, s.section, section.filter) { model.browse(section.sort, it) }
+            if (section.first > 0) TextButton({ model.browse(section.sort, section.filter, (section.first - MUSIC_PAGE).coerceAtLeast(0)) }, Modifier.controlFocus().probe("music:earlier")) { Text("Previous page") }
+            Spacer(Modifier.weight(1f))
+            ToolButton(if (s.shuffling) "Shuffling…" else "Shuffle all", app.pictureshow.tvIcon("shuffle"), "music:shuffle-all", enabled = !s.shuffling) {
+                model.shuffleAll { tracks -> account.desktopMusicPlay(tracks, null, "MusicLibrary:${libraryItem.id}", libraryItem.name, shuffle = true)?.let(c.music::request) }
             }
         }
-        DesktopToolRow {
-            Text("${section.page.total.coerceAtLeast(section.items.size)} ${s.section.title.lowercase()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (order.size > 1) Choice("Sort", order.map { it to it.title }, section.sort, "music:sort") { model.browse(it, section.filter) }
-            if (s.section !in listOf(MusicSection.FAVORITES, MusicSection.GENRES, MusicSection.PLAYLISTS)) {
-                OutlinedButton({ showFilters = true }, Modifier.focusRequester(opener).controlFocus().probe("music:filter")) {
-                    Text(if (section.filter.count == 0) "Filter" else "Filter (${section.filter.count})")
-                }
-            }
-            if (section.first > 0) TextButton({ model.browse(section.sort, section.filter, (section.first - MUSIC_PAGE).coerceAtLeast(0)) },
-                Modifier.controlFocus().probe("music:earlier")) { Text("Previous page") }
-            TextButton({ c.search() }, Modifier.controlFocus().probe("music:search")) { Text("Search") }
-        }
-        MusicMessage(s.message, "music:library-message", model::dismissMessage)
+        Box(Modifier.padding(horizontal = inset)) { MusicMessage(s.message, "music:library-message", model::dismissMessage) }
         val listState = musicListState(section.loading, section.items.size, section.error)
-        MusicListNotice(listState, "Nothing here yet.", model::retry)
+        Box(Modifier.padding(horizontal = inset)) { MusicListNotice(listState, "Nothing here yet.", model::retry) }
         if (section.items.isEmpty()) return@Column
         val open: (MediaItem) -> Unit = { item ->
             val role = if (s.section == MusicSection.ARTISTS) ArtistRole.ARTIST else null
@@ -166,7 +149,7 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
             if (s.section == MusicSection.SONGS) {
                 val list = rememberLazyListState()
                 LaunchedEffect(list, s.section) { snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect(model::nearEnd) }
-                LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp), state = list) {
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = inset - 12.dp, end = 20.dp, bottom = 24.dp)) {
                     itemsIndexed(section.items, key = { _, it -> it.id }) { index, track ->
                         MusicTrackRow(c, account, track, (index + 1).toString(), null,
                             onPlay = { account.desktopMusicPlay(section.items, track, "MusicLibrary:${libraryItem.id}:songs", libraryItem.name)?.let(c.music::request) })
@@ -177,23 +160,11 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
                 val grid = rememberLazyGridState()
                 LaunchedEffect(section.first) { if (section.first > 0) grid.scrollToItem(0) }
                 LaunchedEffect(grid, s.section) { snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect(model::nearEnd) }
-                LazyVerticalGrid(GridCells.Adaptive(156.dp), state = grid, modifier = Modifier.fillMaxSize().padding(end = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                LazyVerticalGrid(GridCells.Adaptive(168.dp), state = grid, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = inset, end = 20.dp, top = 6.dp, bottom = 32.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     items(section.items, key = { it.id }) { item ->
-                        if (item.type == "Audio") {
-                            MusicTrackRow(c, account, item, "", null, onPlay = { account.desktopMusicPlay(listOf(item), item, "Audio:${item.id}", item.name)?.let(c.music::request) })
-                        } else {
-                            Surface({ open(item) }, shape = RoundedCornerShape(10.dp), color = Color.Transparent,
-                                modifier = Modifier.fillMaxWidth().controlFocus(RoundedCornerShape(10.dp)).probe("music:card:${item.id}")) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    CatalogArtwork(item, account, false, Modifier.fillMaxWidth().aspectRatio(1f)
-                                        .clip(RoundedCornerShape(if (item.type == "MusicArtist") 50 else 5)))
-                                    Text(item.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(musicCardLine(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
+                        if (item.type == "Audio") MusicTrackRow(c, account, item, "", null, onPlay = { account.desktopMusicPlay(listOf(item), item, "Audio:${item.id}", item.name)?.let(c.music::request) })
+                        else MusicCard(item, account, Modifier.fillMaxWidth().probe("music:card:${item.id}"), "music:card:${item.id}") { open(item) }
                     }
                 }
                 VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
@@ -216,6 +187,42 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
             }
         }
         }
+        }
+    }
+}
+
+/** A square cover, or an artist's round face, with its name and one line. */
+@Composable
+private fun MusicCard(item: MediaItem, account: Account, modifier: Modifier, tag: String, onClick: () -> Unit) {
+    val artist = item.type == "MusicArtist"
+    val align = if (artist) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start
+    DesktopTile(onClick, listOf(item.name, musicCardLine(item)).filter(String::isNotBlank).joinToString(", "), tag, if (artist) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(8.dp), 1f, modifier,
+        art = { CatalogArtwork(item, account, false, Modifier.fillMaxSize()) }) {
+        Text(item.name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
+        if (!artist) Text(musicCardLine(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Favorites, genre and decade in one sheet beside its button; each choice shows at once. */
+@Composable
+private fun MusicFilterButton(model: DesktopMusicLibrary, section: MusicSection, filter: MusicFilter, change: (MusicFilter) -> Unit) {
+    var open by remember(section) { mutableStateOf(false) }
+    var page by remember(section) { mutableStateOf<String?>(null) }
+    val opener = remember { FocusRequester() }
+    val genres by produceState<List<MediaItem>>(emptyList(), model, open) { if (open) value = model.genres() }
+    Box {
+        ToolButton(when (filter.count) { 0 -> "Filter"; 1 -> "1 filter"; else -> "${filter.count} filters" }, app.pictureshow.touchActionIcon("filter"), "music:filter", Modifier.focusRequester(opener), on = filter.count > 0) { open = true }
+        DesktopSheet(open, page ?: "Filter", opener, { open = false; page = null }, width = 340.dp, tag = "music:filter-sheet", page = page ?: "all", onBack = if (page != null) ({ page = null }) else null) {
+            when (page) {
+                "Genre" -> (listOf(null to "Any") + genres.map { it.id to it.name }).forEach { (id, name) -> SheetChoice(name, filter.genreId == id, "music:genre:$id") { change(filter.copy(genreId = id, genre = name.takeIf { id != null })); page = null } }
+                "Decade" -> (listOf(null to "Any") + (java.time.Year.now().value / 10 * 10 downTo 1900 step 10).map { it to "${it}s" }).forEach { (decade, name) -> SheetChoice(name, filter.decade == decade, "music:decade:$decade") { change(filter.copy(decade = decade)); page = null } }
+                else -> {
+                    SheetSwitch("Favorites", filter.favorites, "music:favorites", entry = true) { change(filter.copy(favorites = it)) }
+                    SheetRow("Genre", filter.genre ?: "Any", "music:genre") { page = "Genre" }
+                    if (section == MusicSection.ALBUMS || section == MusicSection.SONGS) SheetRow("Decade", filter.decade?.let { "${it}s" } ?: "Any", "music:decade") { page = "Decade" }
+                    if (filter.count > 0) { SheetDivider(); SheetRow("Clear all", tag = "music:filter-clear", opens = false) { change(MusicFilter()) } }
+                }
+            }
         }
     }
 }
@@ -268,7 +275,7 @@ private fun MusicTrackRow(
         Box {
             DesktopTooltip("More for ${track.name}") {
                 IconButton(onClick = { menu = true }, modifier = Modifier.focusRequester(opener).controlFocus().probe("$tag:more").semantics { contentDescription = "More for ${track.name}" }) {
-                    Icon(DesktopGlyph.ChevronDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(app.pictureshow.touchActionIcon("more"), contentDescription = null, modifier = Modifier.size(20.dp))
                 }
             }
             DesktopDropdownMenu(menu, { menu = false }, opener, first) {
@@ -302,8 +309,8 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
     val s by model.state.collectAsState()
     var picker by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
-    val pickerOpener = remember { FocusRequester() }
-    val renameOpener = remember { FocusRequester() }
+    // Both dialogs open from More, so focus goes back there.
+    val moreOpener = remember { FocusRequester() }
     val head = s.item
     val albumArtist = albumArtistLine(head).ifBlank { null }
     fun play(tracks: List<MediaItem>, start: MediaItem? = null, shuffle: Boolean = false) {
@@ -330,33 +337,35 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
                         val facts = listOfNotNull(
                             albumArtist.takeIf { s.isAlbum },
                             head.productionYear?.toString(),
-                            s.tracks.size.takeIf { it > 0 && s.tracksComplete }?.let { "$it ${if (it == 1) "track" else "tracks"}" },
-                            total.takeIf { it > 0 && s.tracksComplete }?.let(::formatDesktopMusicTime),
+                            s.tracks.size.takeIf { it > 0 && s.tracksComplete }?.let { "$it ${if (it == 1) "song" else "songs"}" },
+                            total.takeIf { it > 0 && s.tracksComplete }?.let(::desktopMusicLength),
                             head.genres.takeIf { it.isNotEmpty() && s.isAlbum }?.take(3)?.joinToString(", ")
                         )
                         if (facts.isNotEmpty()) Text(facts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 val playable = s.tracks.any(::trackIsAvailable) || !s.tracksComplete
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ if (current) c.nowPlaying() else withAll { play(it) } }, enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:play")) {
-                        Icon(DesktopGlyph.Play, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (current) "Now playing" else "Play")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.Top) {
+                    Button({ if (current) c.nowPlaying() else withAll { play(it) } }, enabled = playable && !s.busy, contentPadding = PaddingValues(start = 20.dp, end = 26.dp),
+                        modifier = Modifier.padding(end = 10.dp).controlFocus().heightIn(min = 48.dp).probe("music:play")) {
+                        Icon(if (current) app.pictureshow.tvIcon("music") else DesktopGlyph.Play, null, Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)); Text(if (current) "Now playing" else "Play", style = MaterialTheme.typography.titleSmall)
                     }
-                    FilledTonalButton({ withAll { play(it, shuffle = true) } }, enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:shuffle")) { Text("Shuffle") }
-                    if (!s.isGenre) MusicIcon(if (head.userData.isFavorite) DesktopGlyph.Favorite else DesktopGlyph.FavoriteOutline,
-                        if (head.userData.isFavorite) "Remove from favorites" else "Add to favorites", "music:favorite", selected = head.userData.isFavorite) { model.favorite() }
+                    TitleAction(app.pictureshow.tvIcon("shuffle"), "Shuffle", "music:shuffle", enabled = playable && !s.busy) { withAll { play(it, shuffle = true) } }
+                    val favorite = head.userData.isFavorite
+                    if (!s.isGenre) TitleAction(app.pictureshow.touchActionIcon(if (favorite) "heart" else "heart-outline"), "Favorite", "music:favorite", on = favorite,
+                        spoken = if (favorite) "Remove from favorites" else "Add to favorites", state = if (favorite) "On" else "Off") { model.favorite() }
+                    if (s.isAlbum || s.isArtist || s.isGenre || s.isTrack) TitleAction(app.pictureshow.tvIcon("music"), "Instant mix", "music:mix", enabled = !s.busy) { model.instantMix(head.id) { play(it) } }
                     DesktopMusicDownload(c, account, s)
-                    TextButton({ more = !more }, Modifier.controlFocus().probe("music:more")) { Text(if (more) "Less" else "More…") }
-                }
-                if (more) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton({ withAll { tracks -> c.music.playNext(account, tracks.filter(::trackIsAvailable).map(account::desktopMusicTrack)) } },
-                        enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:play-next")) { Text("Play next") }
-                    OutlinedButton({ withAll { tracks -> c.music.append(account, tracks.filter(::trackIsAvailable).map(account::desktopMusicTrack)) } },
-                        enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:append")) { Text("Add to queue") }
-                    if (!s.isPlaylist) OutlinedButton({ picker = true }, enabled = !s.busy, modifier = Modifier.focusRequester(pickerOpener).controlFocus().probe("music:add-playlist")) { Text("Add to playlist…") }
-                    if (s.isAlbum || s.isArtist || s.isGenre || s.isTrack) OutlinedButton({ model.instantMix(head.id) { play(it) } }, enabled = !s.busy,
-                        modifier = Modifier.controlFocus().probe("music:mix")) { Text("Instant mix") }
-                    if (s.isPlaylist && s.canEdit) OutlinedButton({ rename = true }, enabled = !s.busy, modifier = Modifier.focusRequester(renameOpener).controlFocus().probe("music:rename")) { Text("Rename…") }
+                    Box {
+                        TitleAction(app.pictureshow.touchActionIcon("more"), "More", "music:more", Modifier.focusRequester(moreOpener)) { more = true }
+                        DesktopSheet(more, head.name, moreOpener, { more = false }, width = 320.dp, tag = "music:more-sheet") {
+                            val ready = playable && !s.busy
+                            SheetRow("Play next", tag = "music:play-next", opens = false, enabled = ready, entry = true) { more = false; withAll { tracks -> c.music.playNext(account, tracks.filter(::trackIsAvailable).map(account::desktopMusicTrack)) } }
+                            SheetRow("Add to queue", tag = "music:append", opens = false, enabled = ready) { more = false; withAll { tracks -> c.music.append(account, tracks.filter(::trackIsAvailable).map(account::desktopMusicTrack)) } }
+                            if (!s.isPlaylist) SheetRow("Add to playlist…", tag = "music:add-playlist", opens = false, enabled = !s.busy) { more = false; picker = true }
+                            if (s.isPlaylist && s.canEdit) SheetRow("Rename…", tag = "music:rename", opens = false, enabled = !s.busy) { more = false; rename = true }
+                        }
+                    }
                 }
                 if (s.isPlaylist && !s.loading && !s.canEdit) Text("You can play this playlist, but only its owner can change it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 head.overview?.takeIf { it.isNotBlank() && s.isArtist }?.let { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) }
@@ -367,25 +376,25 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
             Spacer(Modifier.height(rise))
             header()
         }
-        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (wide) .47f else 1f)
-            .background(Color.Black.copy(alpha = if (wide) .59f else .30f))) {
-        LazyColumn(Modifier.fillMaxSize().padding(end = 14.dp).probe("music:item"), state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!wide) item { Spacer(Modifier.height(104.dp)); header() }
+        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (wide) .62f else 1f)
+            .background(if (wide) Brush.horizontalGradient(0f to Color.Transparent, .24f to MusicInk.copy(alpha = .80f), 1f to MusicInk.copy(alpha = .86f)) else SolidColor(MusicInk.copy(alpha = .62f))))
+        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (wide) .47f else 1f)) {
+        LazyColumn(Modifier.fillMaxSize().probe("music:item"), state = list, contentPadding = PaddingValues(start = 20.dp, end = 28.dp, top = 64.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!wide) item { Spacer(Modifier.height(48.dp)); header() }
             item { MusicMessage(s.message, "music:item-message", model::dismissMessage) }
             if (s.albums.isNotEmpty()) {
-                item { CatalogHeading("Albums", Modifier.padding(top = 8.dp), section = true) }
+                item { Text("Albums", Modifier.padding(start = 12.dp, top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                         items(s.albums, key = { it.id }) { album ->
-                            CatalogCard(album, account, false, { c.musicItem(album, library = s.library) }, Modifier.width(156.dp).focusOutline().probe("music:album:${album.id}"),
-                                announcement = catalogAnnouncement(album), tag = "music:album:${album.id}", subtitle = musicCardLine(album))
+                            MusicCard(album, account, Modifier.width(168.dp).probe("music:album:${album.id}"), "music:album:${album.id}") { c.musicItem(album, library = s.library) }
                         }
                     }
                 }
             }
             val listState = musicListState(s.loading, s.tracks.size + s.albums.size, s.error)
             if (listState != MusicListState.READY) item { MusicListNotice(listState, if (s.isPlaylist) "This playlist is empty." else "No songs here.", model::reload) }
-            if (s.tracks.isNotEmpty() && (s.isArtist || s.isGenre)) item { CatalogHeading("Songs", Modifier.padding(top = 8.dp), section = true) }
+            if (s.tracks.isNotEmpty() && (s.isArtist || s.isGenre)) item { Text("Songs", Modifier.padding(start = 12.dp, top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
             if (s.isAlbum && s.discs.size > 1) {
                 val byId = s.tracks.associateBy(MediaItem::id)
                 s.discs.forEach { disc ->
@@ -410,8 +419,8 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
         VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
     }
-    if (picker) DesktopMusicPickerDialog(c, account, if (s.isTrack) listOf(head.id) else emptyList(), pickerOpener, fromItem = model.takeIf { !s.isTrack }) { picker = false }
-    if (rename) DesktopMusicNameDialog("Rename playlist", head.name, "Rename", "music:rename", renameOpener, onConfirm = { model.rename(it); rename = false }) { rename = false }
+    if (picker) DesktopMusicPickerDialog(c, account, if (s.isTrack) listOf(head.id) else emptyList(), moreOpener, fromItem = model.takeIf { !s.isTrack }) { picker = false }
+    if (rename) DesktopMusicNameDialog("Rename playlist", head.name, "Rename", "music:rename", moreOpener, onConfirm = { model.rename(it); rename = false }) { rename = false }
 }
 
 /** A small text dialog: rename a playlist, or name a new one. Escape and Cancel close it; Enter confirms. */
@@ -420,7 +429,7 @@ private fun DesktopMusicNameDialog(title: String, initial: String, confirm: Stri
     var name by remember { mutableStateOf(initial) }
     val field = remember { FocusRequester() }
     val keys = DesktopMenuRegistration(true, opener, onDismiss)
-    AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.onPreviewKeyEvent(keys), title = { Text(title) },
+    DesktopDialog(onDismissRequest = onDismiss, modifier = Modifier.onPreviewKeyEvent(keys), title = { Text(title) },
         text = {
             OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") },
                 modifier = Modifier.fillMaxWidth().focusRequester(field).probe("$tag:field"),
@@ -440,7 +449,7 @@ private fun DesktopMusicPickerDialog(c: DesktopController, account: Account, ids
     val tracks = resolved
     val keys = DesktopMenuRegistration(true, opener, onDismiss)
     if (tracks == null) {
-        AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.onPreviewKeyEvent(keys), title = { Text("Add to playlist") }, text = { CircularProgressIndicator() },
+        DesktopDialog(onDismissRequest = onDismiss, modifier = Modifier.onPreviewKeyEvent(keys), title = { Text("Add to playlist") }, text = { CircularProgressIndicator() },
             confirmButton = { TextButton(onDismiss, Modifier.controlFocus(allowInModal = true).probe("music:picker:cancel")) { Text("Cancel") } })
         return
     }
@@ -449,7 +458,7 @@ private fun DesktopMusicPickerDialog(c: DesktopController, account: Account, ids
     var naming by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     val newOpener = remember { FocusRequester() }
-    AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.onPreviewKeyEvent(keys), title = { Text("Add to playlist") },
+    DesktopDialog(onDismissRequest = onDismiss, modifier = Modifier.onPreviewKeyEvent(keys), title = { Text("Add to playlist") },
         text = {
             Column(Modifier.widthIn(min = 320.dp).heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 s.message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.primary) }
@@ -500,10 +509,10 @@ internal fun DesktopMusicMiniBar(c: DesktopController) {
                     }
                 }
                 if (LocalDensity.current.fontScale < 1.5f) Text("${formatDesktopMusicTime(ui.positionMs)} / ${formatDesktopMusicTime(duration)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                MusicIcon(DesktopGlyph.TransportBack, "Previous", "music:mini:previous", onClick = c.music::previous)
+                MusicIcon(app.pictureshow.touchActionIcon("previous"), "Previous", "music:mini:previous", onClick = c.music::previous)
                 val playing = ui.outputActive && ui.queue?.paused == false
                 MusicIcon(if (playing) DesktopGlyph.Pause else DesktopGlyph.Play, if (playing) "Pause" else "Play", "music:mini:toggle", onClick = c.music::toggle)
-                MusicIcon(DesktopGlyph.TransportForward, "Next", "music:mini:next", onClick = c.music::next)
+                MusicIcon(app.pictureshow.touchActionIcon("next"), "Next", "music:mini:next", onClick = c.music::next)
                 if (ui.message != null) TextButton(c.music::dismissMessage, Modifier.controlFocus().probe("music:mini:dismiss")) { Text("Dismiss") }
                 if (ui.canRetrySave) TextButton(c.music::retrySave, Modifier.controlFocus().probe("music:mini:retry-save")) { Text("Retry save") }
             }
@@ -526,7 +535,7 @@ internal fun DesktopMusicReplacePrompt(c: DesktopController, play: DesktopMusicP
     val cancel = remember { FocusRequester() }
     val keys = DesktopMenuRegistration(true, opener, c.music::dismissPrompt)
     val ui by c.music.state.collectAsState()
-    AlertDialog(onDismissRequest = c.music::dismissPrompt, modifier = Modifier.onPreviewKeyEvent(keys), title = { Text("Replace the queue?") },
+    DesktopDialog(onDismissRequest = c.music::dismissPrompt, modifier = Modifier.onPreviewKeyEvent(keys), title = { Text("Replace the queue?") },
         text = { Text("Playing ${play.contextName ?: "this"} replaces what's queued" + (ui.contextName?.let { " from $it" } ?: "") + ".") },
         dismissButton = { TextButton(c.music::dismissPrompt, Modifier.focusRequester(cancel).controlFocus(allowInModal = true).probe("music:replace:cancel")) { Text("Cancel") } },
         confirmButton = { TextButton(c.music::confirm, Modifier.controlFocus(allowInModal = true).probe("music:replace:confirm")) { Text("Replace queue") } })
@@ -540,10 +549,7 @@ internal fun DesktopMusicNowPage(c: DesktopController) {
     val row = ui.current
     val list = rememberLazyListState()
     if (row == null) {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CatalogHeading("Now playing")
-            Text("Nothing is queued. Play an album, playlist or song from a music library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        EmptyPage(app.pictureshow.tvIcon("music"), "Nothing is playing", "Play an album, playlist or song from a music library.", Modifier.fillMaxSize())
         return
     }
     val account = ui.account ?: return
@@ -617,62 +623,82 @@ internal fun DesktopMusicNowPage(c: DesktopController) {
             Column(Modifier.fillMaxWidth().alpha(opacity), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val duration = (ui.durationMs ?: 0).coerceAtLeast(0)
                 var dragging by remember(track.id) { mutableStateOf<Float?>(null) }
-                Slider(value = dragging ?: ui.positionMs.toFloat().coerceIn(0f, duration.toFloat().coerceAtLeast(1f)),
+                val focus = androidx.compose.ui.platform.LocalFocusManager.current
+                val grip = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val held by grip.collectIsDraggedAsState()
+                val over by grip.collectIsHoveredAsState()
+                val ringed by grip.collectIsFocusedAsState()
+                val at = dragging ?: ui.positionMs.toFloat().coerceIn(0f, duration.toFloat().coerceAtLeast(1f))
+                Slider(value = at,
                     onValueChange = { dragging = it }, onValueChangeFinished = { dragging?.let { c.music.seekTo(it.toLong()) }; dragging = null },
                     valueRange = 0f..duration.toFloat().coerceAtLeast(1f), enabled = duration > 0,
-                    modifier = Modifier.fillMaxWidth().controlFocus(RoundedCornerShape(8.dp)).probe("music:now:seek").semantics { contentDescription = "Position" })
+                    interactionSource = grip, thumb = { SeekThumb(ringed && DesktopInputMode.keyboard, held || over) },
+                    track = { SeekTrack(if (duration > 0) at / duration else 0f) },
+                    modifier = Modifier.fillMaxWidth().height(44.dp).hoverable(grip).onPreviewKeyEvent { e ->
+                        // Up and Down leave the bar, as in the film player.
+                        val away = when (e.key) { Key.DirectionUp -> androidx.compose.ui.focus.FocusDirection.Up; Key.DirectionDown -> androidx.compose.ui.focus.FocusDirection.Down; else -> return@onPreviewKeyEvent false }
+                        if (e.type == KeyEventType.KeyDown) focus.moveFocus(away)
+                        true
+                    }.probe("music:now:seek").semantics { contentDescription = "Position" })
                 Row(Modifier.fillMaxWidth()) {
                     Text(formatDesktopMusicTime(dragging?.toLong() ?: ui.positionMs), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.weight(1f))
                     Text(formatDesktopMusicTime(duration), style = MaterialTheme.typography.bodySmall)
                 }
 
-                Box(Modifier.fillMaxWidth()) {
-                    Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MusicIcon(DesktopGlyph.Shuffle, if (ui.shuffled) "Shuffle: on" else "Shuffle: off", "music:now:shuffle", selected = ui.shuffled, onClick = c.music::toggleShuffle)
-                        MusicIcon(DesktopGlyph.TransportBack, "Previous", "music:now:previous", onClick = c.music::previous)
-                        val playing = ui.outputActive && ui.queue?.paused == false
-                        FilledIconButton(c.music::toggle, Modifier.size(56.dp).controlFocus().probe("music:now:toggle").semantics { contentDescription = if (playing) "Pause" else "Play" }) {
-                            Icon(if (playing) DesktopGlyph.Pause else DesktopGlyph.Play, contentDescription = null, modifier = Modifier.size(28.dp))
-                        }
-                        MusicIcon(DesktopGlyph.TransportForward, "Next", "music:now:next", onClick = c.music::next)
-                        MusicIcon(DesktopGlyph.Repeat, desktopMusicRepeatLabel(ui.repeat), "music:now:repeat", selected = ui.repeat != "off", onClick = c.music::cycleRepeat)
-                        MusicIcon(DesktopGlyph.Stop, "Stop", "music:now:stop", enabled = ui.outputActive, onClick = c.music::stop)
-                    }
-
+                val lyrics = remember { FocusRequester() }
+                val queue = remember { FocusRequester() }
+                DesktopMenuRegistration(panel.isNotEmpty(), if (panel == "Lyrics") lyrics else queue) { panel = "" }
+                val heart = rememberSongHeart(c, account, track.id)
+                val modes: @Composable () -> Unit = {
+                    if (heart != null) MusicIcon(app.pictureshow.touchActionIcon(if (heart.on) "heart" else "heart-outline"), if (heart.on) "Remove from favorites" else "Add to favorites",
+                        "music:now:favorite", selected = heart.on, onClick = heart.toggle)
+                    MusicIcon(app.pictureshow.tvIcon("shuffle"), if (ui.shuffled) "Shuffle: on" else "Shuffle: off", "music:now:shuffle", selected = ui.shuffled, onClick = c.music::toggleShuffle)
+                    MusicIcon(app.pictureshow.tvIcon(if (ui.repeat == "one") "repeat-one" else "repeat"), desktopMusicRepeatLabel(ui.repeat), "music:now:repeat", selected = ui.repeat != "off", onClick = c.music::cycleRepeat)
                 }
-                DesktopToolRow {
-                    val opener = remember { FocusRequester() }
-                    DesktopMenuRegistration(panel.isNotEmpty(), opener) { panel = "" }
-                    FilterChip(panel == "Lyrics", { panel = if (panel == "Lyrics") "" else "Lyrics" }, { Text("Lyrics") },
-                        Modifier.focusRequester(opener).controlFocus().probe("music:lyrics"))
-                    FilterChip(panel == "Queue", { panel = if (panel == "Queue") "" else "Queue" }, { Text("Queue") },
-                        Modifier.controlFocus().probe("music:queue"))
-                    Icon(DesktopGlyph.Audio, "Volume", Modifier.size(20.dp))
+                val panels: @Composable () -> Unit = {
                     var volume by remember(ui.volume) { mutableStateOf(ui.volume.toFloat()) }
+                    MusicIcon(if (ui.volume > 0) app.pictureshow.playerActionIcon("audio") else DesktopGlyph.VolumeOff, if (ui.volume > 0) "Mute" else "Sound on", "music:now:mute") { if (ui.volume > 0) { sound = ui.volume; c.music.setVolume(0) } else c.music.setVolume(sound) }
                     Slider(volume, { volume = it }, onValueChangeFinished = { c.music.setVolume(volume.toInt()) }, valueRange = 0f..100f,
-                        modifier = Modifier.width(148.dp).controlFocus(RoundedCornerShape(8.dp)).probe("music:now:volume").semantics { contentDescription = "Music volume" })
-                    Text("${volume.toInt()}%")
+                        thumb = { VolumeThumb() }, track = { VolumeTrack(volume.toInt()) },
+                        modifier = Modifier.width(112.dp).controlFocus(androidx.compose.foundation.shape.CircleShape).probe("music:now:volume").semantics { contentDescription = "Music volume" })
+                    Box(Modifier.focusRequester(lyrics)) { MusicIcon(app.pictureshow.tvIcon("lyrics"), "Lyrics", "music:lyrics", selected = panel == "Lyrics") { panel = if (panel == "Lyrics") "" else "Lyrics" } }
+                    Box(Modifier.focusRequester(queue)) { MusicIcon(app.pictureshow.tvIcon("queue"), "Up next", "music:queue", selected = panel == "Queue") { panel = if (panel == "Queue") "" else "Queue" } }
+                    SongMenu(c, account, track)
                 }
+                Box(Modifier.fillMaxWidth()) {
+                    // Beside the transport while there is room for them, else on a line of their own.
+                    val oneLine = !compact && !side
+                    if (oneLine) Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) { modes() }
+                    Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MusicIcon(app.pictureshow.touchActionIcon("previous"), "Previous", "music:now:previous", onClick = c.music::previous)
+                        val playing = ui.outputActive && ui.queue?.paused == false
+                        DesktopTooltip(if (playing) "Pause" else "Play") {
+                            FilledIconButton(c.music::toggle, Modifier.size(60.dp).controlFocus(androidx.compose.foundation.shape.CircleShape).probe("music:now:toggle").semantics { contentDescription = if (playing) "Pause" else "Play" },
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color.Black)) {
+                                Icon(if (playing) DesktopGlyph.Pause else DesktopGlyph.Play, contentDescription = null, modifier = Modifier.size(30.dp))
+                            }
+                        }
+                        MusicIcon(app.pictureshow.touchActionIcon("next"), "Next", "music:now:next", onClick = c.music::next)
+                    }
+                    if (oneLine) Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) { panels() }
+                }
+                if (compact || side) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) { modes(); panels() }
             }
         }
         if (panel.isNotEmpty()) Column(Modifier.align(Alignment.CenterEnd).fillMaxWidth(if (compact) 1f else .42f)
-            .height(panelHeight).background(Color.Black.copy(alpha = if (compact) .95f else .64f)).padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CatalogHeading(panel, Modifier.weight(1f), section = true)
-                TextButton({ panel = "" }, Modifier.controlFocus().probe("music:close")) { Text("Close") }
+            .height(panelHeight).background(SheetColor.copy(alpha = if (compact) .98f else .92f)).padding(start = 18.dp, end = 12.dp, top = if (LocalWindowEdges.current.end > 0.dp) 48.dp else 12.dp)) {
+            Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (panel == "Queue") "Up next" else panel, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                if (panel == "Queue") {
+                    TextButton(c.music::clearUpcoming, enabled = ui.upNext.isNotEmpty(), modifier = Modifier.controlFocus().probe("music:now:clear-upcoming")) { Text("Clear up next") }
+                }
+                MusicIcon(app.pictureshow.touchActionIcon("close"), "Close", "music:close") { panel = "" }
             }
             if (panel == "Lyrics") SongLyrics(c, account, track.id, ui.positionMs)
             else Box(Modifier.weight(1f)) {
                     LazyColumn(Modifier.fillMaxSize().padding(end = 18.dp), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
 
-                    item {
-                        DesktopToolRow {
-                            Text("Up next")
-                            OutlinedButton(c.music::clearUpcoming, enabled = ui.upNext.isNotEmpty(), modifier = Modifier.controlFocus().probe("music:now:clear-upcoming")) { Text("Clear up next") }
-                            OutlinedButton(c.music::clear, modifier = Modifier.controlFocus().probe("music:now:clear")) { Text("Clear queue") }
-                        }
-                    }
                     val upNext = ui.upNext
                     if (upNext.isEmpty()) item { Text(if (ui.repeat == "all") "The queue starts over after this track." else "Nothing after this track.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     val order = ui.queue?.order.orEmpty()
@@ -681,7 +707,7 @@ internal fun DesktopMusicNowPage(c: DesktopController) {
                     }
                     val played = ui.played
                     if (played.isNotEmpty()) {
-                        item { CatalogHeading("Played", Modifier.padding(top = 16.dp), section = true) }
+                        item { Text("Played", Modifier.padding(start = 8.dp, top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
                         items(played, key = { it.entry }) { queued -> QueueRow(c, queued, order.indexOf(queued.entry), order.size, faded = true) }
                     }
                 }
@@ -691,12 +717,50 @@ internal fun DesktopMusicNowPage(c: DesktopController) {
     }
 }
 
+private class SongHeart(val on: Boolean, val toggle: () -> Unit)
+
+/** The playing song's favorite mark, read from the server for each song. None for a song the server doesn't answer for. */
+@Composable
+private fun rememberSongHeart(c: DesktopController, account: Account, id: String): SongHeart? {
+    val scope = rememberCoroutineScope()
+    var on by remember(account.key, id) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(account.key, id) { on = (c.client.item(account, id) as? ClientResult.Success)?.value?.userData?.isFavorite }
+    return on?.let { now ->
+        SongHeart(now) {
+            on = !now
+            scope.launch { on = (c.client.favorite(account, id, !now) as? ClientResult.Success)?.value?.isFavorite ?: now }
+        }
+    }
+}
+
+/** What else the playing song offers, in the order Android has it. */
+@Composable
+private fun SongMenu(c: DesktopController, account: Account, track: DesktopMusicTrack) {
+    var open by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(false) }
+    val opener = remember { FocusRequester() }
+    Box {
+        Box(Modifier.focusRequester(opener)) { MusicIcon(app.pictureshow.touchActionIcon("more"), "More", "music:now:more") { open = true } }
+        DesktopSheet(open, track.title, opener, { open = false }, width = 320.dp, tag = "music:now:sheet") {
+            fun then(action: () -> Unit) { open = false; action() }
+            val artist = track.artistId ?: track.albumArtistId
+            track.albumId?.let { id -> SheetRow("Go to album", tag = "music:now:album", opens = false, entry = true) { then { c.musicItem(MediaItem(id, track.album.orEmpty(), "MusicAlbum")) } } }
+            if (artist != null) SheetRow("Go to artist", tag = "music:now:artist", opens = false, entry = track.albumId == null) {
+                then { c.musicItem(MediaItem(artist, track.artist.orEmpty(), "MusicArtist"), if (track.artistId != null) ArtistRole.ARTIST else ArtistRole.ALBUM_ARTIST) }
+            }
+            SheetRow("Add to playlist…", tag = "music:now:playlist", opens = false, entry = track.albumId == null && artist == null) { then { picker = true } }
+            SheetRow("Stop and clear", tag = "music:now:clear", opens = false) { then(c.music::clear) }
+        }
+    }
+    if (picker) DesktopMusicPickerDialog(c, account, listOf(track.id), opener) { picker = false }
+}
+
 /** A queue row: click jumps to it; Move up, Move down and Remove are buttons, so reordering works from the keyboard. */
 @Composable
 private fun QueueRow(c: DesktopController, row: DesktopMusicRow, index: Int, count: Int, faded: Boolean) {
     val tag = "music:queue:${row.entry}"
     Row(Modifier.fillMaxWidth().height(with(LocalDensity.current) { 48.sp.toDp().coerceAtLeast(56.dp) }).alpha(if (faded) 0.6f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Surface(onClick = { c.music.jump(row.entry) }, shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface,
+        Surface(onClick = { c.music.jump(row.entry) }, shape = RoundedCornerShape(8.dp), color = Color.Transparent,
             modifier = Modifier.weight(1f).fillMaxHeight().controlFocus(RoundedCornerShape(8.dp), insetRing = true).probe(tag)
                 .semantics { contentDescription = "Play ${row.track.title}" + (row.track.artist?.let { ", $it" } ?: "") }) {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -720,6 +784,8 @@ private fun QueueRow(c: DesktopController, row: DesktopMusicRow, index: Int, cou
 internal fun musicMiniDescription(title: String, artist: String?, message: String?): String =
     "Now playing: $title" + (artist?.let { ", $it" } ?: "") + (message?.let { ". $it" } ?: "")
 
+private val MusicInk = Color(0xFF080A13)
+
 @Composable
 private fun ArtistBackground(c: DesktopController, account: Account, id: String, artists: List<String>, cover: String?) {
     key(account.key) {
@@ -737,8 +803,8 @@ private fun ArtistBackground(c: DesktopController, account: Account, id: String,
             AsyncImage(image, null, Modifier.fillMaxSize().then(if (photo) Modifier else Modifier.blur(52.dp)),
                 contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .10f),
-            Color.Black.copy(alpha = .20f), Color(0xEE080A13), Color(0xFF080A13)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .30f), .11f to Color.Black.copy(alpha = .14f),
+            .33f to Color.Black.copy(alpha = .20f), .67f to MusicInk.copy(alpha = .93f), 1f to MusicInk)))
     }
 }
 

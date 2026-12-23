@@ -4,17 +4,6 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package app.pictureshow.desktop
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.onSizeChanged
 import app.pictureshow.core.Account
 import app.pictureshow.core.playback.*
 import kotlinx.serialization.json.*
@@ -72,6 +61,8 @@ interface DesktopPlaybackEngine : AutoCloseable {
     fun picturePlaying(): Double? = null
     /** PLAY-63: show the picture zoomed toward [band] by [progress] (0 the whole frame, 1 the band filling the video area). */
     fun pictureZoom(band: PictureBand?, progress: Float, zoomed: Boolean) {}
+    /** Keeps captions above the player's bar while it covers the lowest [ratio] of the window; 0 puts them back. */
+    fun subtitleLift(ratio: Double) {}
 }
 data class DesktopSelectedTracks(
     val audioId: Int?, val subtitleId: Int?, val subtitleText: String, val subtitleVisible: Boolean,
@@ -100,7 +91,21 @@ internal fun nativeSubtitleOrdinal(streams: List<MediaStream>, index: Int): Int?
 data class EngineSnapshot(val positionSeconds: Double = 0.0, val durationSeconds: Double = 0.0, val paused: Boolean = false,
     val ready: Boolean = false, val ended: Boolean = false, val error: String? = null, val exitRequested: Boolean = false,
     val liveWindow: app.pictureshow.core.playback.ObservedLiveWindow? = null,
-    val received: DesktopReceivedFormats = DesktopReceivedFormats(), val informationOpen: Boolean = false)
+    val received: DesktopReceivedFormats = DesktopReceivedFormats(),
+    /** Whether the server has sent any of the title yet; null when this engine can't tell. */
+    val heard: Boolean? = null,
+    /** False while the file of the chosen subtitle hasn't arrived. The title plays on without it. */
+    val subtitleArrived: Boolean = true,
+    /** The player let go of the title without ever opening it. */
+    val gaveUp: Boolean = false) {
+    /** Until a picture shows, and once the player has failed, it counts from zero. That is never where the viewer is. */
+    fun place(known: Double): Double = if (ready) positionSeconds else known
+}
+
+/** Longer than [DesktopStartWait]'s patience, so the wait ends in words and not in a dropped request. */
+private const val SERVER_ANSWER_SECONDS = 60L
+private const val GAVE_UP_AFTER_NANOS = 1_000_000_000L
+private const val TICKS_PER_SECOND = 10_000_000
 
 /** A per-viewing loopback capability. Every redirect and HLS reference is checked before credentials leave the process. */
 internal class DesktopMediaProxy(private val account: Account, private val decision: PlayDecision) : AutoCloseable {
@@ -110,6 +115,13 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val secret = UUID.randomUUID().toString()
     private val bodies = ConcurrentHashMap.newKeySet<java.io.InputStream>()
+    /** True from the first byte of the title itself. Subtitle files come from elsewhere on the server and prove nothing about it. */
+    @Volatile var heard = false
+        private set
+    /** The newest thing asked of the title was refused or broke off on the server's side. The player only sees a stream that ended. */
+    @Volatile var cut = false
+        private set
+    private val turns = java.util.concurrent.atomic.AtomicLong()
     init {
         require(PlayDecisions.isSameOrigin(account.server, decision.url))
         server.executor = executor
@@ -118,7 +130,10 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                 val id = exchange.requestURI.path.substringAfterLast('/')
                 val target = requests[id] ?: run { exchange.sendResponseHeaders(404, -1); return@createContext }
                 if (exchange.requestMethod !in listOf("GET", "HEAD")) { exchange.sendResponseHeaders(405, -1); return@createContext }
-                val response = fetch(target, exchange.requestMethod, exchange.requestHeaders.getFirst("Range"), 0)
+                val turn = if (exchange.requestMethod == "GET" && ofTitle(target)) synchronized(turns) { turns.incrementAndGet() } else null
+                val response = fromServer(turn) { fetch(target, exchange.requestMethod, exchange.requestHeaders.getFirst("Range"), 0) }
+                // Asking past the last byte is how a player finds the end.
+                outcome(turn, response.statusCode() !in 200..299 && response.statusCode() != 416)
                 val body = response.body(); bodies.add(body)
                 try {
                     val type = response.headers().firstValue("Content-Type").orElse("application/octet-stream")
@@ -126,7 +141,8 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                     val manifest = type.contains("mpegurl", true) || response.uri().path.endsWith(".m3u8", true)
                     if (exchange.requestMethod == "HEAD") exchange.sendResponseHeaders(response.statusCode(), -1)
                     else if (manifest && response.statusCode() in 200..299) {
-                        val bytes = body.readNBytes(4 * 1024 * 1024 + 1)
+                        val bytes = fromServer(turn) { body.readNBytes(4 * 1024 * 1024 + 1) }
+                        if (bytes.isNotEmpty()) heard(target)
                         require(bytes.size <= 4 * 1024 * 1024) { "Manifest too large" }
                         val text = rewriteManifest(bytes.toString(Charsets.UTF_8), response.uri().toString())
                         val result = text.toByteArray(Charsets.UTF_8)
@@ -136,7 +152,13 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                     } else {
                         val length = response.headers().firstValueAsLong("Content-Length").orElse(0)
                         exchange.sendResponseHeaders(response.statusCode(), if (length == 0L) 0 else length)
-                        body.copyTo(exchange.responseBody, 64 * 1024)
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = fromServer(turn) { body.read(buffer) }
+                            if (n < 0) break
+                            heard(target)
+                            exchange.responseBody.write(buffer, 0, n)
+                        }
                     }
                 } finally { bodies.remove(body); body.close() }
             } catch (_: Exception) { runCatching { exchange.sendResponseHeaders(502, -1) } }
@@ -151,9 +173,15 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
         val id = existing ?: UUID.randomUUID().toString().also { requests[it] = url }
         return "http://127.0.0.1:${server.address.port}/$secret/$id"
     }
+    private fun ofTitle(url: String) = !url.contains("/Subtitles/", ignoreCase = true)
+    private fun heard(url: String) { if (ofTitle(url)) heard = true }
+    /** What fails in here failed on the server's side; a player that hangs up fails in the writing. */
+    private inline fun <T> fromServer(turn: Long?, block: () -> T): T = try { block() } catch (e: Exception) { outcome(turn, true); throw e }
+    /** What an older request does after a newer one was made (a seek leaves it behind) says nothing about what plays. */
+    private fun outcome(turn: Long?, broke: Boolean) = synchronized(turns) { if (turn == turns.get()) cut = broke }
     private fun fetch(url: String, method: String, range: String?, redirects: Int): HttpResponse<java.io.InputStream> {
         require(redirects <= 8 && PlayDecisions.isSameOrigin(account.server, url)) { "Unsafe media redirect" }
-        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).method(method, HttpRequest.BodyPublishers.noBody())
+        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(SERVER_ANSWER_SECONDS)).method(method, HttpRequest.BodyPublishers.noBody())
         decision.headers.forEach { (name, value) -> request.header(name, value) }
         if (range != null) request.header("Range", range)
         val response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream())
@@ -176,7 +204,6 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
 }
 
 class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine {
-    internal var linuxShortcut: (Int) -> Unit = {}
     private var window: Window? = null
     private var mpv: Mpv? = null
     private var proxy: DesktopMediaProxy? = null
@@ -208,6 +235,9 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         playbackInfoSections(DesktopPlaybackState(app.pictureshow.core.MediaItem(decision.itemId), decision,
             audioIndex = selectedAudioIndex, subtitleIndex = selectedSubtitleIndex, received = received), informationQualityMbps)
     @Volatile private var pendingExternalSubtitle: String? = null
+    @Volatile private var subtitleArrived = true
+    private var idleSince: Long? = null
+    private var playedTo = 0.0
     override fun profile(settings: DesktopSettings): DeviceProfile {
         // decoder-list is a documented read-only native property; query the loaded bytes,
         // with no media, audio or video surface, before advertising a server profile.
@@ -251,9 +281,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             if (hdr) { player.option("target-trc", "pq"); player.option("target-prim", "bt.2020"); player.option("target-peak", "10000"); player.option("fbo-format", "rgba16f"); player.option("dither-depth", "10") }
             player.option("video-timing-offset", "0")
             player.initialize()
-            linux = LinuxPlayerWindow(player, directory, hdr, ::togglePause, { seek(snapshot().positionSeconds + it) }, playerRelease::release, shortcut = linuxShortcut, info = {
-                informationSections(decision, receivedFormats(player::get, linux?.hdrOutput() ?: HdrOutput.Unknown))
-            }, layout = { w, h, controls -> linuxLayout.set(Triple(w, h, controls)); reapplyPictureZoom() })
+            linux = LinuxPlayerWindow(player, directory, hdr, window, playerRelease::release) { w, h -> linuxLayout.set(w to h); reapplyPictureZoom() }
             linux!!.start()
         } else {
             val w = requireNotNull(window) { "The player needs a desktop window" }
@@ -301,7 +329,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
                 finish = { target -> check(bridge.ps_finish(target) >= 0) { "Native GPU drain failed" } },
                 destroy = { target -> receiptAccess.close { surface = null; bridge.ps_destroy(target) } },
                 player = playerRelease,
-                failed = { if (!stopped.get()) failure.set("The video surface stopped. Return to the title and try again.") }
+                failed = { if (!stopped.get()) failure.set("The video surface stopped. Try again, or go back.") }
             )
             nativeOwner = owner
             render.submit(owner)
@@ -343,6 +371,12 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             pendingExternalSubtitle = proxy!!.url(url)
         }
     }
+    /** mpv is idle for a moment before it takes a title, and for good after one it couldn't open. */
+    private fun idleFor(p: Mpv, ready: Boolean): Long {
+        if (ready || p.get("idle-active") != "yes") { idleSince = null; return 0 }
+        val now = System.nanoTime()
+        return now - (idleSince ?: now.also { idleSince = it })
+    }
     @Synchronized override fun snapshot(): EngineSnapshot {
         val p = mpv ?: return EngineSnapshot(error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true)
         val position = p.get("time-pos")?.toDoubleOrNull()
@@ -354,16 +388,23 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         if (ready && zoomWrites.pending) reapplyPictureZoom()
         if (ready) pendingExternalSubtitle?.let { url ->
             pendingExternalSubtitle = null
-            p.command("sub-add", url, "cached")
+            subtitleArrived = runCatching { p.command("sub-add", url, "cached") }.isSuccess
         }
+        val duration = (p.get("duration")?.toDoubleOrNull() ?: 0.0) + offset
+        val eof = p.get("eof-reached") == "yes"
+        if (ready && !eof && reloadingAt == null) playedTo = position!! + offset
+        val brokeOff = eof && sourceDecision?.isLive != true &&
+            PlaybackStops.brokeOff(proxy?.cut == true, (playedTo * TICKS_PER_SECOND).toLong(), (duration * TICKS_PER_SECOND).toLong())
         val snapshot = EngineSnapshot(
-            positionSeconds = (reloadingAt ?: position ?: 0.0) + offset,
-            durationSeconds = (p.get("duration")?.toDoubleOrNull() ?: 0.0) + offset,
+            positionSeconds = if (brokeOff) playedTo else (reloadingAt ?: position ?: 0.0) + offset,
+            durationSeconds = duration,
             paused = p.get("pause") == "yes", ready = ready,
-            ended = p.get("eof-reached") == "yes", error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true,
+            ended = eof && !brokeOff, error = failure.get() ?: linux?.error() ?: "The video stopped loading. Try again, or go back.".takeIf { brokeOff }, exitRequested = linux?.exitRequested == true,
             liveWindow = if (sourceDecision?.isLive == true) desktopLiveWindow(p.get("demuxer-cache-state"), p.get("seekable") == "yes") else null,
             received = if (ready) receivedFormats(p::get, currentHdrOutput()) else DesktopReceivedFormats(),
-            informationOpen = linux?.informationOpen() == true
+            heard = proxy?.heard ?: true,
+            subtitleArrived = subtitleArrived && pendingExternalSubtitle == null,
+            gaveUp = idleFor(p, ready) >= GAVE_UP_AFTER_NANOS
         )
         if (ready && !stopped.get()) audioSwitch.poll(System.nanoTime(), p::get) { frozen, options ->
             // A seek queues behind a blocked demux read. Replace the input on the
@@ -396,7 +437,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     @Synchronized override fun selectSubtitle(index: Int): Boolean {
         val d = sourceDecision ?: return false
         if (d.method == PlayMethod.Transcode) return false
-        pendingExternalSubtitle = null
+        pendingExternalSubtitle = null; subtitleArrived = true
         if (index == -1) { mpv?.set("sid", "no"); selectedSubtitleIndex = index; return true }
         val stream = d.mediaSource.mediaStreams.firstOrNull { it.type == MediaStreamType.Subtitle && it.index == index } ?: return false
         if (d.localFile() != null) {
@@ -438,6 +479,16 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     override fun speed(value: Float): Boolean = !stopped.get() && runCatching { mpv?.set("speed", value.toString()) }.isSuccess && mpv != null
     override fun audioDelay(ms: Int) { if (!stopped.get()) mpv?.set("audio-delay", (ms / 1000.0).toString()) }
     override fun subtitleDelay(ms: Int) { if (!stopped.get()) runCatching { mpv?.set("sub-delay", (ms / 1000.0).toString()) } }
+    @Volatile private var lifted = 0
+    /** mpv counts from the top in percent of the window; black under the picture already keeps captions that far up. */
+    override fun subtitleLift(ratio: Double) {
+        if (stopped.get() || playbackPreferences.subtitleStyle.normalized().position in setOf("Middle", "Top")) return
+        val below = runCatching { mpv?.get("osd-dimensions")?.let { Json.parseToJsonElement(it).jsonObject }?.let { it.getValue("mb").jsonPrimitive.double / it.getValue("h").jsonPrimitive.double } }.getOrNull()?.takeIf { it.isFinite() } ?: 0.0
+        val lift = ((ratio - below).coerceIn(0.0, .5) * 100).toInt()
+        if (lift == lifted) return
+        lifted = lift
+        runCatching { mpv?.set("sub-pos", (100 - lift).toString()) }
+    }
     override fun passthroughActive(): Boolean = runCatching { mpv?.get("audio-out-params/format")?.startsWith("spdif") == true }.getOrDefault(false)
     override fun mute(muted: Boolean) { if (!stopped.get()) mpv?.set("mute", if (muted) "yes" else "no") }
     override fun viewport(topRatio: Double, bottomRatio: Double) {
@@ -517,7 +568,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     private val zoomTarget = AtomicReference(Triple<PictureBand?, Float, Boolean>(null, 0f, false))
     private val zoomQueued = AtomicBoolean(false)
     private val zoomWriter = Executors.newSingleThreadExecutor { r -> Thread(r, "pictureshow-picture-zoom").apply { isDaemon = true } }
-    private val linuxLayout = AtomicReference(Triple(0, 0, 0))
+    private val linuxLayout = AtomicReference(0 to 0)
     private val zoomWrites = DesktopPictureZoomWriter(
         set = { name, value -> mpv?.set(name, value) ?: error("no player") },
         awaitCrop = { crop -> awaitCropShown(crop) })
@@ -570,7 +621,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
                 val (aspect, rotate, w, h, subtitles) = inputs
                 val shown = desktopDisplayAspect(aspect as Float, rotate as Int)
                 val (cw, ch) = if (Platform.isLinux()) {
-                    val (lw, lh, _) = linuxLayout.get()
+                    val (lw, lh) = linuxLayout.get()
                     lw.toFloat() to lh.toFloat()
                 } else {
                     // The window's own size (set before this runs on a resize); mpv's osd-dimensions lag a frame behind.
@@ -686,174 +737,3 @@ internal fun runDesktopCleanupActions(vararg actions: () -> Unit): List<Throwabl
 }
 
 private fun Mpv.optionIfInitialized(name: String, value: String) = set(name, value)
-
-private interface DesktopWaylandApi : Library {
-    fun ps_wayland_preflight(hdr: Int): Int
-    fun ps_wayland_create(mpv: Pointer, receipt: String, hdr: Int): Pointer
-    fun ps_wayland_pump(ctx: Pointer): Int
-    fun ps_wayland_width(ctx: Pointer): Int
-    fun ps_wayland_height(ctx: Pointer): Int
-    fun ps_wayland_fullscreen(ctx: Pointer): Int
-    fun ps_wayland_fullscreen_set(ctx: Pointer, value: Int)
-    fun ps_wayland_title(ctx: Pointer, title: String)
-    fun ps_wayland_ui(ctx: Pointer, data: ByteArray, width: Int, height: Int)
-    fun ps_wayland_input(ctx: Pointer, event: IntArray): Int
-    fun ps_wayland_close(ctx: Pointer)
-}
-
-/** A native Wayland video window. Its changing controls use the qualified SDR shm overlay; video stays on the GPU. */
-private class LinuxPlayerWindow(
-    private val mpv: Mpv, private val out: File, private val hdr: Boolean,
-    private val pause: () -> Unit, private val skip: (Double) -> Unit, private val releasePlayer: () -> Unit,
-    private val shortcut: (Int) -> Unit,
-    private val info: () -> List<PlaybackInfoSection>,
-    /** PLAY-63: the window's size and the height of the controls drawn over the video's bottom, in pixels. */
-    private val layout: (Int, Int, Int) -> Unit = { _, _, _ -> }
-) : AutoCloseable {
-    @Volatile private var controlsHeight = 0
-    private val showingInfo = androidx.compose.runtime.mutableStateOf(false)
-    fun informationOpen() = showingInfo.value
-    private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "pictureshow-wayland-ui").apply { isDaemon = true } }
-    private val running = AtomicBoolean(true)
-    private val failure = AtomicReference<String?>(null)
-    private val fullscreenRequest = AtomicReference<Boolean?>(null)
-    private var job: Future<*>? = null
-    private val initialized = CompletableFuture<Unit>()
-    @Volatile var exitRequested = false
-        private set
-    fun hdrOutput(): HdrOutput = waylandHdrOutput(hdr, runCatching { File(out, "native-wayland.txt").readText() }.getOrDefault(""))
-    fun start() {
-        job = executor.submit {
-            var context: Pointer? = null
-            var scene: androidx.compose.ui.ImageComposeScene? = null
-            try {
-                require(!System.getenv("WAYLAND_DISPLAY").isNullOrBlank()) { "This player requires a Wayland desktop" }
-                val native = Native.load(System.getenv("SPIKE_WAYLAND_BRIDGE") ?: "pictureshow_wayland", DesktopWaylandApi::class.java)
-                check(native.ps_wayland_preflight(if (hdr) 1 else 0) == 0) { "The compositor does not support this video output" }
-                context = native.ps_wayland_create(mpv.handle, File(out, "native-wayland.txt").absolutePath, if (hdr) 1 else 0)
-                native.ps_wayland_title(context, "Pictureshow — player")
-                initialized.complete(Unit)
-                var width = 0; var height = 0
-                val paused = androidx.compose.runtime.mutableStateOf(false)
-                val infoScroll = androidx.compose.foundation.ScrollState(0)
-                var sections by androidx.compose.runtime.mutableStateOf(emptyList<PlaybackInfoSection>())
-                var focusedControl: Int? = null
-                var infoReturnFocus: Int? = null
-                var dirty = true
-                var lastUpdate = System.nanoTime()
-                val fakeComponent = java.awt.Canvas()
-                val event = IntArray(3)
-                while (running.get()) {
-                    val pumped = native.ps_wayland_pump(context)
-                    if (pumped == -3) { exitRequested = true; break }
-                    check(pumped >= 0)
-                    fullscreenRequest.getAndSet(null)?.let { native.ps_wayland_fullscreen_set(context, if (it) 1 else 0) }
-                    val w = native.ps_wayland_width(context); val h = native.ps_wayland_height(context)
-                    if (width != w || height != h) {
-                        scene?.close(); width = w; height = h
-                        layout(w, h, controlsHeight)
-                        scene = androidx.compose.ui.ImageComposeScene(width = w, height = h) {
-                            val focus = androidx.compose.runtime.remember { List(7) { androidx.compose.ui.focus.FocusRequester() } }
-                            androidx.compose.runtime.LaunchedEffect(showingInfo.value) {
-                                androidx.compose.runtime.withFrameNanos { }
-                                val index = if (showingInfo.value) 6 else infoReturnFocus
-                                index?.let { runCatching { focus[it].requestFocus() } }
-                            }
-                            androidx.compose.material.MaterialTheme(colors = androidx.compose.material.darkColors()) {
-                                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
-                                    if (showingInfo.value) {
-                                        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF141820)).padding(24.dp)) {
-                                            androidx.compose.material.Text("Playback info", style = androidx.compose.material.MaterialTheme.typography.h6)
-                                            androidx.compose.material.OutlinedButton(onClick = { showingInfo.value = false }, modifier = androidx.compose.ui.Modifier.focusRequester(focus[6])) { androidx.compose.material.Text("Close") }
-                                            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.weight(1f).verticalScroll(infoScroll), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                                                sections.forEach { section ->
-                                                    androidx.compose.material.Text(section.title, style = androidx.compose.material.MaterialTheme.typography.subtitle1)
-                                                    section.lines.forEach { androidx.compose.material.Text(it) }
-                                                    section.note?.let { androidx.compose.material.Text(it, color = androidx.compose.ui.graphics.Color.LightGray) }
-                                                    section.fields.forEach { (label, value) ->
-                                                        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                                                            androidx.compose.material.Text(label, androidx.compose.ui.Modifier.width(140.dp), color = androidx.compose.ui.graphics.Color.LightGray)
-                                                            androidx.compose.material.Text(value, androidx.compose.ui.Modifier.weight(1f))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    } else
-                                    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth()
-                                        .onSizeChanged { size -> if (size.height != controlsHeight) { controlsHeight = size.height; layout(w, h, size.height) } }
-                                        .background(androidx.compose.ui.graphics.Color(0xEE141820)).padding(12.dp)) {
-                                        androidx.compose.material.Text("Playback controls · Space pause · ←/→ seek · F fullscreen · Esc return", color = androidx.compose.ui.graphics.Color.White)
-                                        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                                            androidx.compose.material.OutlinedButton(onClick = { infoReturnFocus = 0; sections = info(); showingInfo.value = true }, modifier = androidx.compose.ui.Modifier.focusRequester(focus[0]).onFocusChanged { if (it.isFocused) focusedControl = 0 }) { androidx.compose.material.Text("Playback info (I)") }
-                                            androidx.compose.material.OutlinedButton(onClick = { exitRequested = true }, modifier = androidx.compose.ui.Modifier.focusRequester(focus[1]).onFocusChanged { if (it.isFocused) focusedControl = 1 }) { androidx.compose.material.Text("Back to title") }
-                                            androidx.compose.material.Button(onClick = pause, modifier = androidx.compose.ui.Modifier.focusRequester(focus[2]).onFocusChanged { if (it.isFocused) focusedControl = 2 }) { androidx.compose.material.Text(if (paused.value) "Play" else "Pause") }
-                                            androidx.compose.material.OutlinedButton(onClick = { skip(-10.0) }, modifier = androidx.compose.ui.Modifier.focusRequester(focus[3]).onFocusChanged { if (it.isFocused) focusedControl = 3 }) { androidx.compose.material.Text("Back 10s") }
-                                            androidx.compose.material.OutlinedButton(onClick = { skip(10.0) }, modifier = androidx.compose.ui.Modifier.focusRequester(focus[4]).onFocusChanged { if (it.isFocused) focusedControl = 4 }) { androidx.compose.material.Text("Forward 10s") }
-                                            androidx.compose.material.OutlinedButton(onClick = { fullscreenRequest.set(native.ps_wayland_fullscreen(context) == 0) }, modifier = androidx.compose.ui.Modifier.focusRequester(focus[5]).onFocusChanged { if (it.isFocused) focusedControl = 5 }) { androidx.compose.material.Text("Fullscreen") }
-                                        }
-                                        androidx.compose.material.Text("Choose audio, subtitles or the next episode in the main Pictureshow window.")
-                                    }
-                                }
-                            }
-                        }
-                        dirty = true
-                    }
-                    while (native.ps_wayland_input(context, event) > 0) {
-                        if (event[0] in 1..2) scene!!.sendPointerEvent(if (event[0] == 1) androidx.compose.ui.input.pointer.PointerEventType.Press else androidx.compose.ui.input.pointer.PointerEventType.Release,
-                            androidx.compose.ui.geometry.Offset(event[1].toFloat(), event[2].toFloat()))
-                        else {
-                            val code = when (event[1]) {
-                                50 -> java.awt.event.KeyEvent.VK_M
-                                26 -> java.awt.event.KeyEvent.VK_OPEN_BRACKET
-                                27 -> java.awt.event.KeyEvent.VK_CLOSE_BRACKET
-                                1 -> java.awt.event.KeyEvent.VK_ESCAPE; 15 -> java.awt.event.KeyEvent.VK_TAB; 28 -> java.awt.event.KeyEvent.VK_ENTER; 23 -> java.awt.event.KeyEvent.VK_I; 33 -> java.awt.event.KeyEvent.VK_F; 57 -> java.awt.event.KeyEvent.VK_SPACE; 102 -> java.awt.event.KeyEvent.VK_HOME; 107 -> java.awt.event.KeyEvent.VK_END; 104 -> java.awt.event.KeyEvent.VK_PAGE_UP; 109 -> java.awt.event.KeyEvent.VK_PAGE_DOWN; 103 -> java.awt.event.KeyEvent.VK_UP; 105 -> java.awt.event.KeyEvent.VK_LEFT; 106 -> java.awt.event.KeyEvent.VK_RIGHT; 108 -> java.awt.event.KeyEvent.VK_DOWN; else -> 0 }
-                            if (code != 0) {
-                                val pressed = event[0] == 3
-                                val awt = java.awt.event.KeyEvent(fakeComponent, if (pressed) java.awt.event.KeyEvent.KEY_PRESSED else java.awt.event.KeyEvent.KEY_RELEASED, System.currentTimeMillis(), 0, code, java.awt.event.KeyEvent.CHAR_UNDEFINED)
-                                val keyEvent = androidx.compose.ui.input.key.KeyEvent(awt)
-                                val scrollTarget = if (showingInfo.value && pressed) playbackInfoScrollTarget(keyEvent.key, infoScroll.value, infoScroll.maxValue) else null
-                                val consumed = if (scrollTarget != null) { kotlinx.coroutines.runBlocking { infoScroll.scrollTo(scrollTarget) }; true } else scene!!.sendKeyEvent(keyEvent)
-                                if (pressed && !consumed && (!showingInfo.value || code == java.awt.event.KeyEvent.VK_ESCAPE)) when (code) {
-                                    java.awt.event.KeyEvent.VK_ESCAPE -> if (showingInfo.value) showingInfo.value = false else exitRequested = true
-                                    java.awt.event.KeyEvent.VK_I -> { infoReturnFocus = focusedControl; sections = info(); showingInfo.value = true }
-                                    java.awt.event.KeyEvent.VK_SPACE -> pause()
-                                    java.awt.event.KeyEvent.VK_F -> fullscreenRequest.set(native.ps_wayland_fullscreen(context) == 0)
-                                    java.awt.event.KeyEvent.VK_LEFT -> skip(-10.0)
-                                    java.awt.event.KeyEvent.VK_RIGHT -> skip(10.0)
-                                    else -> shortcut(code)
-                                }
-                            }
-                        }
-                        dirty = true
-                    }
-                    if (System.nanoTime() - lastUpdate > 500_000_000) { lastUpdate = System.nanoTime(); paused.value = mpv.get("pause") == "yes"; if (showingInfo.value) sections = info(); dirty = true }
-                    val sc = scene!!
-                    if (dirty || sc.hasInvalidations()) {
-                        sc.render(System.nanoTime()).use { image ->
-                            val bytes = image.encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.use { it.bytes }
-                            val bitmap = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
-                            val ints = bitmap.getRGB(0, 0, w, h, null, 0, w); val pixels = ByteArray(w * h * 4)
-                            ints.forEachIndexed { n, argb -> val a = (argb ushr 24) and 255; val k = n * 4
-                                pixels[k] = ((argb and 255) * a / 255).toByte(); pixels[k+1] = (((argb ushr 8) and 255) * a / 255).toByte(); pixels[k+2] = (((argb ushr 16) and 255) * a / 255).toByte(); pixels[k+3] = a.toByte()
-                            }
-                            native.ps_wayland_ui(context, pixels, w, h)
-                        }; dirty = false
-                    }
-                    Thread.sleep(5)
-                }
-            } catch (_: Exception) { failure.set("The native Wayland player could not continue. Check libmpv and compositor support."); initialized.completeExceptionally(IllegalStateException("Wayland player could not initialize")) }
-            finally {
-                scene?.close()
-                context?.let { Native.load(System.getenv("SPIKE_WAYLAND_BRIDGE") ?: "pictureshow_wayland", DesktopWaylandApi::class.java).ps_wayland_close(it) }
-                // A timed-out caller must not free mpv while this native context is live.
-                // Its owning thread completes the deferred release after context destruction.
-                if (!running.get()) releasePlayer()
-            }
-        }
-        initialized.get(40, TimeUnit.SECONDS)
-    }
-    fun fullscreen(enabled: Boolean) { fullscreenRequest.set(enabled) }
-    fun error(): String? = failure.get()
-    override fun close() { running.set(false); job?.get(40, TimeUnit.SECONDS); executor.shutdown() }
-}

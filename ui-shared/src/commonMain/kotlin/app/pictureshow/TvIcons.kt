@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
  * Kinds the app already draws (home, search, play, heart, check, live TV, captions) come from those sets so a mark means
  * the same thing on every screen.
  */
-internal fun tvIcon(kind: String): ImageVector {
+fun tvIcon(kind: String): ImageVector {
     when (kind) {
         "home", "search", "libraries" -> return touchNavIcon(kind)
         "play", "heart", "heart-outline", "check", "eye", "eye-off", "more" -> return touchActionIcon(kind)
@@ -307,7 +307,7 @@ internal fun tvIcon(kind: String): ImageVector {
 }
 
 /** The rail mark for a library, from its collection type and name (YouTube/home videos ≠ TV Shows). */
-internal fun libraryIconKind(collectionType: String?, name: String? = null): String =
+fun libraryIconKind(collectionType: String?, name: String? = null): String =
     app.pictureshow.core.libraryRailIconKind(collectionType, name)
 
 private fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {

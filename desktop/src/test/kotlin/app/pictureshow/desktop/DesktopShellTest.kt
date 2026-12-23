@@ -74,6 +74,19 @@ class DesktopShellTest {
         assertInsideWindow("nav:settings")
     }
 
+    /** The mini player: the picture's own shape, and the side the viewer dragged stays theirs. */
+    @Test fun theMiniPlayerTakesThePicturesShape() {
+        fun size(w: Int, h: Int) = java.awt.Dimension(w, h)
+        assertEquals(size(522, 294), miniWindowSize(16f / 9f))
+        assertEquals(size(605, 253), miniWindowSize(2.39f))
+        assertEquals(size(452, 339), miniWindowSize(4f / 3f))
+        val first = size(522, 294)
+        assertEquals(size(800, 450), miniWindowSize(16f / 9f, size(800, 300), first), "the wider window keeps its width")
+        assertEquals(size(711, 400), miniWindowSize(16f / 9f, size(522, 400), first), "the taller window keeps its height")
+        assertEquals(size(240, 135), miniWindowSize(16f / 9f, size(100, 100), first))
+        assertEquals(first, miniWindowSize(16f / 9f, first, first), "a window that fits is left alone")
+    }
+
     @Test fun pinnedDestinationsAtTheDefaultWindow() = runDesktopComposeUiTest(1280, 800) {
         shell(views = 12, livingRoom = false)
         assertInsideWindow("nav:account")

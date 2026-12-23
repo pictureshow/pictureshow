@@ -116,36 +116,41 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
     val card = row?.items?.firstOrNull { it.id == cardId } ?: row?.items?.firstOrNull()
     val hero = card?.let { row?.heroItems?.get(it.id) ?: it }
     LaunchedEffect(account.key, listState) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.filter { along || (it != "watching" && it != "resume") }.toSet() }
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.filter { it !in setOf("hero", "notice", "empty") && (along || (it != "watching" && it != "resume")) }.toSet() }
             .collect { c.homeViewport(account.key, it) }
     }
     DisposableEffect(account.key) { onDispose { c.homeViewport(account.key, emptySet()) } }
     CatalogTabScope(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize().catalogPage()) {
-            val heroHeight = (maxHeight * .26f).coerceIn(92.dp, 180.dp)
-            Column(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 36.dp, top = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HomeHeadingRow(state, c, Modifier.catalogHeadingTarget(heading).probe("home-heading"))
-                    if (hero != null) DesktopHomeHero(account, hero, heroHeight)
-                }
-                Box(Modifier.weight(1f)) {
-                    LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).probe("home"), state = listState,
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (!state.busy && !lost && state.homeRows.isEmpty()) item { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::refreshHome) }
-                        val rows = state.homeRows
-                        items(rows, key = { it.key }) { shelf ->
-                            DesktopHomeShelf(state, c, account, shelf, heading.takeIf { shelf.key == rows.first().key }, frames, onAlong = { along = it }) { item ->
-                                if (shelf.key == watching?.key) lastIndex = ids.indexOf(item.id).coerceAtLeast(0)
-                                rowKey = shelf.key
-                                cardId = item.id
-                            }
-                        }
+            val page = maxWidth
+            // The first shelf stands on the picture's foot, so it is whole on the first screen of any window.
+            val words = ((maxHeight * .47f).coerceIn(300.dp, 560.dp) - (maxHeight * .11f).coerceIn(56.dp, 112.dp))
+            if (hero != null) DesktopHomePicture(account, hero, Modifier.fillMaxWidth().height(maxHeight * .8f)) {
+                if (listState.firstVisibleItemIndex > 0) 1f else listState.firstVisibleItemScrollOffset / (listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 1).coerceAtLeast(1).toFloat()
+            }
+            LazyColumn(Modifier.fillMaxSize().probe("home"), state = listState,
+                contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                item(key = "hero") {
+                    Box(Modifier.fillMaxWidth().heightIn(min = if (hero != null) words else 0.dp).padding(start = LocalPageInset.current, end = LocalPageInset.current, top = HEADER_HEIGHT)) {
+                        if (hero != null) DesktopHeroWords(account, hero, page, Modifier.catalogHeadingTarget(heading).probe("home-heading"))
+                        else CatalogHeading("Home", Modifier.catalogHeadingTarget(heading).probe("home-heading"))
+                        HomeActions(state, c, Modifier.align(Alignment.TopEnd))
                     }
-                    VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+                }
+                state.catalog.homeNotice?.let { item(key = "notice") { HomeNotice(it, state, c) } }
+                if (!state.busy && !lost && state.homeRows.isEmpty()) item(key = "empty") {
+                    Column(Modifier.padding(horizontal = LocalPageInset.current)) { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::refreshHome) }
+                }
+                val rows = state.homeRows
+                items(rows, key = { it.key }) { shelf ->
+                    DesktopHomeShelf(state, c, account, shelf, page, heading.takeIf { shelf.key == rows.first().key }, frames, onAlong = { along = it }) { item ->
+                        if (shelf.key == watching?.key) lastIndex = ids.indexOf(item.id).coerceAtLeast(0)
+                        rowKey = shelf.key
+                        cardId = item.id
+                    }
                 }
             }
+            VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = HEADER_HEIGHT, bottom = 4.dp, end = 2.dp))
         }
     }
 }
@@ -153,10 +158,10 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun DesktopHomeShelf(
-    state: DesktopState, c: DesktopController, account: Account, row: HomeRow,
+    state: DesktopState, c: DesktopController, account: Account, row: HomeRow, page: Dp,
     up: CatalogHeadingTarget?, frames: DesktopHomeFrames, onAlong: (Boolean) -> Unit, onSelect: (MediaItem) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         HomeRowHeading(row, state, c)
         CatalogLane(row.key, row.items.firstOrNull()?.id, up, Modifier.testTag("row:${row.key}")) {
             val watching = row.key == "watching" || row.key == "resume"
@@ -186,7 +191,7 @@ private fun DesktopHomeShelf(
                     first = ids.firstOrNull()
                 }
             }
-            LazyRow(Modifier.onFocusChanged {
+            DesktopLane(Modifier.onFocusChanged {
                 focused = it.hasFocus
                 if (!focused) navigated = false
             }.onPreviewKeyEvent { event ->
@@ -196,7 +201,7 @@ private fun DesktopHomeShelf(
                 false
             }.onPointerEvent(PointerEventType.Scroll) { scrolled = true }
                 .onPointerEvent(PointerEventType.Exit) { scrolled = false },
-                state = list, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                state = list) {
                 items(row.items, key = { it.id }) { item ->
                     val subtitle = homeSubtitle(row, item)
                     val spoken = catalogAnnouncement(item)
@@ -204,19 +209,16 @@ private fun DesktopHomeShelf(
                         .filterNot { spoken.contains(it, ignoreCase = true) }
                     val wide = row.wide || row.library
                     val frame = if (row.key in setOf("watching", "resume") && !artworkWithheld(item)) resumeTrickplayTarget(item) else null
-                    CatalogCard(item, account, wide, { onSelect(item); c.open(item) },
-                        Modifier.width(if (wide) 232.dp else 156.dp)
+                    val people = row.key == "personal:people"
+                    DesktopCard(item, account, wide, { onSelect(item); c.open(item) },
+                        Modifier.width(if (people) 132.dp else if (wide) stillWidth(page) else posterWidth(page))
                             .onPointerEvent(PointerEventType.Enter) { onSelect(item) }
                             .onFocusChanged { if (it.isFocused) { pastFirst = item.id != row.items.firstOrNull()?.id; onSelect(item) } }
-                            .catalogLaneItem(item.id).focusOutline().probe("card:${row.key}:${item.id}"),
+                            .catalogLaneItem(item.id).probe("card:${row.key}:${item.id}"),
                         announcement = (listOf(spoken) + extra).joinToString(", "), tag = "card:${row.key}:${item.id}",
-                        subtitle = subtitle,
+                        subtitle = subtitle, round = people,
                         artwork = when {
                             frame != null -> { modifier -> DesktopResumeArt(frames, account, item, frame, wide, modifier) }
-                            row.key == "personal:people" -> { _ ->
-                                CatalogArtwork(item, account, false, Modifier.fillMaxWidth().aspectRatio(1f)
-                                    .padding(8.dp).clip(androidx.compose.foundation.shape.CircleShape))
-                            }
                             else -> collageArtwork(item, account, wide, c)
                         })
                 }
@@ -358,133 +360,31 @@ internal fun ColumnScope.AllTitles(state: DesktopState, c: DesktopController) {
     LaunchedEffect(rows, state.items.size) { snapshotFlow { rows.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { if(state.catalog.listView && it >= state.items.size-12 && !state.busy && state.items.size < state.total) c.loadMore() } }
     LibraryJumpEffect(state, c) { index -> if (state.catalog.listView) rows.scrollToItem(index) else grid.scrollToItem(index) }
     LibraryToolbar(state, c)
-    state.catalog.queueMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("queue-message")) }
-    if (state.items.isEmpty() && !state.busy) Text(libraryEmptyLine(state), Modifier.probe("library-empty"))
-    Row(Modifier.weight(1f)) {
-        Box(Modifier.weight(1f)) {
-            if (state.catalog.listView) {
-                LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp), state = rows, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.items, key = { it.id }) { item -> LibraryListRow(item, account, c) }
-                }
-                VerticalScrollbar(rememberScrollbarAdapter(rows), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-            } else {
-                LazyVerticalGrid(GridCells.FixedSize(156.dp), state = grid, modifier = Modifier.fillMaxSize().padding(end = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(state.items, key = { it.id }) { item -> CatalogCard(item,account,false,{c.open(item)},Modifier.focusOutline().probe("grid:${item.id}"), announcement = catalogAnnouncement(item), tag = "grid:${item.id}", artwork = collageArtwork(item, account, false, c)) }
-                }
-                VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-            }
-        }
-        LetterRail(state, c)
-    }
-}
-
-
-@Composable
-internal fun DetailPage(state: DesktopState, c: DesktopController) {
-    val item = state.detail ?: return
-    val account = state.account ?: return
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-    // Detail content width excludes the persistent sidebar and top chrome; this
-    // breakpoint corresponds to a full window around 1440 dp wide.
-    val expansive = maxWidth >= 1120.dp
-    val compact = maxWidth < 740.dp || LocalDensity.current.fontScale >= 1.6f
-    val bannerHeight = minOf(260.dp, maxWidth * .44f, maxHeight * .38f)
-    var selection by rememberSaveable(item.id, stateSaver = DesktopSelectionSaver) { mutableStateOf(DesktopSelection()) }
-    var more by remember(item.id) { mutableStateOf(false) }
-    val detailState = rememberLazyListState()
-    Box(Modifier.fillMaxSize()) {
-    CatalogTabScope(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp).probe("detail"), state = detailState, contentPadding = PaddingValues(start = if (expansive) 40.dp else 24.dp, top = if (expansive) 40.dp else 24.dp, end = if (expansive) 40.dp else 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        item {
-            val base = MaterialTheme.colorScheme.surface
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(base)) {
-                val art = Modifier.fillMaxWidth().then(if (compact) Modifier.height(bannerHeight) else Modifier.matchParentSize())
-                key(item.id) {
-                    if (heroBackdrop(item) != null) DesktopHomeBackdrop(account, item, art)
-                    else CatalogArtwork(item, account, true, art)
-                }
-                Box(art.background(if (compact) androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, base))
-                    else androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(base, base.copy(alpha = .93f), base.copy(alpha = .10f)))))
-                Column(Modifier.fillMaxWidth(if (compact) 1f else .61f).padding(start = 16.dp, end = 16.dp,
-                    top = if (compact) (bannerHeight - 78.dp).coerceAtLeast(8.dp) else 32.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DesktopTitle(item, account, selection, state)
-                    // PLAY-17: the return from a viewing that played to its end says so, above the actions.
-                    state.finished?.takeIf { it.itemId == item.id }?.let { Text(it.line, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("finished")) }
-                    FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        LaunchedEffect(state.returnFocus, state.busy, item.id) { if (state.returnFocus == "play" && !state.busy) { withFrameNanos { }; DesktopUiProbe.requestFocus["play"]?.requestFocus(); c.returnFocusDone() } }
-                        val target = if (item.type == "Series") state.seriesNext else detailPlayItem(item, emptyList(), state.episodes)
-                        val (playLabel, playFromStart) = if (item.type in setOf("Series", "Season"))
-                            detailPrimaryLabel(item, target) to false else desktopDetailPlay(item, state.finished)
-                        val resume = target?.takeUnless { playFromStart }?.let(::resumeProgress)
-                        Button(onClick={c.play(item, playFromStart, selection = selection)},enabled=!state.busy && !item.isMissing,modifier = Modifier.widthIn(min = 180.dp).controlFocus().heightIn(min=48.dp).probe("play")) {
-                            Column(Modifier.width(IntrinsicSize.Max).semantics { resume?.remaining?.let { stateDescription = it } }) {
-                                Text(playLabel)
-                                if (resume != null) LinearProgressIndicator(progress = { resume.fraction }, modifier = Modifier.fillMaxWidth().height(3.dp))
-                            }
-                        }
-                        if(resume != null) OutlinedButton(onClick={c.play(item,true, selection = selection)},modifier = Modifier.controlFocus().heightIn(min=48.dp).probe("play-start")) { Text("Play from start") }
-                        TextButton(onClick = { more = !more }, modifier = Modifier.controlFocus()) { Text(if (more) "Less" else "More…") }
+    val inset = LocalPageInset.current
+    state.catalog.queueMessage?.let { Text(it, Modifier.padding(horizontal = inset).semantics { liveRegion = LiveRegionMode.Polite }.probe("queue-message")) }
+    if (state.items.isEmpty() && !state.busy) Text(libraryEmptyLine(state), Modifier.padding(horizontal = inset, vertical = 16.dp).probe("library-empty"))
+    BoxWithConstraints(Modifier.weight(1f)) {
+        val wide = state.catalog.wideView
+        val card = (if (wide) stillWidth(maxWidth) else posterWidth(maxWidth)) * state.catalog.posterSize.scale
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                val around = PaddingValues(start = inset, end = 20.dp, top = 6.dp, bottom = 32.dp)
+                if (state.catalog.listView) {
+                    LazyColumn(Modifier.fillMaxSize(), state = rows, contentPadding = PaddingValues(start = inset - 8.dp, end = 20.dp, bottom = 32.dp)) {
+                        items(state.items, key = { it.id }) { item -> LibraryListRow(item, account, c) }
                     }
-                    TitleTracks(item, selection) { selection = it }
-                    FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                        DesktopTooltip(if (item.isWatched) "Mark unwatched" else "Mark watched") {
-                            IconToggleButton(checked = item.isWatched, onCheckedChange = { c.toggleWatched() }, modifier = Modifier.controlFocus().probe("watched").semantics { contentDescription = "Watched"; stateDescription = if (item.isWatched) "Watched" else "Not watched" }) {
-                                Icon(if (item.isWatched) DesktopGlyph.Watched else DesktopGlyph.WatchedOutline, contentDescription = null, tint = if (item.isWatched) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        DesktopTooltip(if (item.userData.isFavorite) "Remove favorite" else "Add to favorites") {
-                            IconToggleButton(checked = item.userData.isFavorite, onCheckedChange = { c.toggleFavorite() }, modifier = Modifier.controlFocus().probe("favorite").semantics { contentDescription = "Favorite"; stateDescription = if (item.userData.isFavorite) "Favorite" else "Not favorite" }) {
-                                Icon(if (item.userData.isFavorite) DesktopGlyph.Favorite else DesktopGlyph.FavoriteOutline, contentDescription = null, tint = if (item.userData.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                    VerticalScrollbar(rememberScrollbarAdapter(rows), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp))
+                } else {
+                    LazyVerticalGrid(GridCells.Adaptive(card), state = grid, modifier = Modifier.fillMaxSize(), contentPadding = around, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        items(state.items, key = { it.id }) { item ->
+                            DesktopCard(item, account, wide, { c.open(item) }, Modifier.probe("grid:${item.id}"), announcement = catalogAnnouncement(item), tag = "grid:${item.id}", artwork = collageArtwork(item, account, wide, c))
                         }
                     }
-                    // OFF-04a: this title's own download, and the way to start one (OFF-01).
-                    val offlineState by c.offline.state.collectAsState()
-                    if (more) {
-                        if (item.type in setOf("Series", "Season")) OutlinedButton(
-                            onClick = { c.play(item, true, returnToOpener = true, allEpisodes = true) }, enabled = !state.busy,
-                            modifier = Modifier.controlFocus()) { Text("Play all from episode one") }
-                        if (!item.isFolder && item.type in DESKTOP_REMOTE_VIDEO_TYPES + "Audio") DesktopPlayOnButton(c, item)
-                        DesktopDetailDownload(item, offlineState, c.offline)
-                    }
-                    detailTagline(item)?.let { Text(it, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
-                    item.overview?.let { Text(it, Modifier.widthIn(max = 640.dp), style=MaterialTheme.typography.bodyLarge,
-                        maxLines = if (more) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis) }
-                    val credits = (item.genres + listOfNotNull(detailCreditsLine(item.people))).joinToString(" · ")
-                    if (credits.isNotBlank()) Text(credits, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp))
                 }
             }
+            LetterRail(state, c)
         }
-        if(state.seasons.isNotEmpty()) item {
-            Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                CatalogHeading("Seasons",section=true)
-                CatalogLane("seasons", state.selectedSeason?.id ?: state.seasons.firstOrNull()?.id) { DesktopShelf(10) { items(state.seasons, key={it.id}) { s -> FilterChip(selected=state.selectedSeason?.id==s.id,onClick={c.selectSeason(s)},label={Text(s.name)},modifier=Modifier.catalogLaneItem(s.id).probe("season:${s.id}")) } } }
-            }
-        }
-        if(state.episodes.isNotEmpty()) item { CatalogHeading("Episodes",section=true) }
-        items(state.episodes,key={it.id}) { episode ->
-            // D-10 (CAT-02): an episode row shows and announces watched and resume state, as catalog cards do.
-            OutlinedCard(onClick={c.detail(episode)},modifier=Modifier.fillMaxWidth().focusOutline().probe("episode:${episode.id}").semantics(mergeDescendants = true) { contentDescription = episodeRowAnnouncement(episode) }) {
-                Row(Modifier.padding(12.dp).clearAndSetSemantics {},horizontalArrangement=Arrangement.spacedBy(20.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Box(Modifier.width(160.dp).height(90.dp).clip(RoundedCornerShape(6.dp))) {
-                        CatalogArtwork(episode,account,true,Modifier.fillMaxSize())
-                        CatalogWatchedBadge(episode, Modifier.align(Alignment.TopEnd).padding(6.dp))
-                        CatalogResumeBar(episode, modifier = Modifier.align(Alignment.BottomStart).height(4.dp))
-                    }
-                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) { Text("${episodeLabel(episode)} · ${episode.name}",style=MaterialTheme.typography.titleMedium); Text(episode.overview.orEmpty(),maxLines=2,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant) }
-                    Text(runtimeLabel(episode.runTimeTicks))
-                }
-            }
-        }
-        item(key = "title-rows") { TitleRows(item, account, c, selection) }
-        item(key = "discovery") { DetailDiscoveryRows(state, c) }
-    }
-    }
-    VerticalScrollbar(rememberScrollbarAdapter(detailState), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-    }
     }
 }
 

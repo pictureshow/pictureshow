@@ -17,11 +17,15 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.core.*
 import app.pictureshow.core.playback.*
 import java.util.Properties
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -71,6 +75,10 @@ internal class DesktopServerPreferences(private val service: UserConfigurationSe
     private val mutable = MutableStateFlow(DesktopServerPreferencesState())
     val state: StateFlow<DesktopServerPreferencesState> = mutable.asStateFlow()
     @Volatile private var loadedFor: String? = null
+    private val turns = Mutex()
+    private val waiting = AtomicInteger()
+    /** The settings as the server last had them, without the changes still on their way. */
+    @Volatile private var known: UserConfiguration? = null
 
     fun load(force: Boolean = false) {
         val a = account() ?: return
@@ -80,6 +88,7 @@ internal class DesktopServerPreferences(private val service: UserConfigurationSe
         scope.launch {
             val result = service.configuration(a)
             if (loadedFor != a.key) return@launch
+            known = (result as? ClientResult.Success)?.value
             mutable.value = when (val r = result) {
                 is ClientResult.Success -> DesktopServerPreferencesState(configuration = r.value)
                 is ClientResult.Failure -> DesktopServerPreferencesState(error = "Your server preferences couldn't be loaded. ${r.error.message}")
@@ -90,18 +99,26 @@ internal class DesktopServerPreferences(private val service: UserConfigurationSe
     fun save(name: String, value: String) = change { it.withPreference(name, value) }
     fun save(name: String, value: Boolean) = change { it.withPreference(name, value) }
 
+    /**
+     * The server keeps a person's settings as one whole document. Every change starts from what it has now, so one made on
+     * another device stays, and they are made one after the other, so a quick second change is neither lost nor undoes the first.
+     */
     private fun change(edit: (UserConfiguration) -> UserConfiguration) {
         val a = account() ?: return
-        if (loadedFor != a.key || mutable.value.saving) return
-        val current = mutable.value.configuration ?: return
-        val next = edit(current)
-        mutable.value = mutable.value.copy(configuration = next, saving = true, error = null)
+        if (loadedFor != a.key || mutable.value.configuration == null) return
+        waiting.incrementAndGet()
+        mutable.update { it.copy(configuration = it.configuration?.let(edit), saving = true, error = null) }
         scope.launch {
-            val result = service.saveConfiguration(a, next)
-            if (loadedFor != a.key) return@launch
-            mutable.value = when (val r = result) {
-                is ClientResult.Success -> mutable.value.copy(saving = false)
-                is ClientResult.Failure -> mutable.value.copy(configuration = current, saving = false, error = "That change wasn't saved. ${r.error.message}")
+            turns.withLock {
+                val now = service.configuration(a)
+                val next = (now as? ClientResult.Success)?.value?.let(edit)
+                val failed = if (next == null) (now as? ClientResult.Failure)?.error else (service.saveConfiguration(a, next) as? ClientResult.Failure)?.error
+                val left = waiting.decrementAndGet()
+                if (loadedFor != a.key) return@withLock
+                // What the server has now; unknown when it didn't answer, and then what was last known.
+                (if (failed == null) next else (now as? ClientResult.Success)?.value)?.let { known = it }
+                mutable.update { s -> s.copy(configuration = if (left == 0) known ?: s.configuration else s.configuration, saving = left > 0,
+                    error = failed?.let { "That change wasn't saved. ${it.message}" } ?: s.error) }
             }
         }
     }
@@ -217,7 +234,7 @@ internal fun DesktopPlaybackSections(group: SettingsGroup, state: DesktopState, 
             server.loading -> Text("Loading your server preferences…")
             else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(server.error ?: "Sign in to change these.", Modifier.weight(1f))
-                if (server.error != null) OutlinedButton(onClick = { c.serverPreferences.load(force = true) }, modifier = Modifier.controlFocus().probe("languages-retry")) { Text("Try again") }
+                if (server.error != null) QuietButton(onClick = { c.serverPreferences.load(force = true) }, modifier = Modifier.controlFocus().probe("languages-retry")) { Text("Try again") }
             }
         }
         server.error?.takeIf { config != null }?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

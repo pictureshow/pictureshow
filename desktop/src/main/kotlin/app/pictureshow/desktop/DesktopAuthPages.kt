@@ -57,11 +57,13 @@ internal fun FormPage(title: String, subtitle: String, content: @Composable Colu
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.align(Alignment.TopCenter).fillMaxHeight().verticalScroll(scroll).padding(horizontal = 32.dp, vertical = 32.dp)) {
-        Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(top = 32.dp, end = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            CatalogHeading(title)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            content()
-        }
+            Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+                    if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                content()
+            }
         }
         VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
@@ -133,12 +135,36 @@ internal fun ServerForm(state: DesktopState, c: AuthActions) {
             modifier = Modifier.fillMaxWidth().focusRequester(addressFocus).probe("server-address")
         )
         Button(onClick = { c.connect(address) }, enabled = address.isNotBlank() && !state.busy, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("connect")) { Text(if (state.busy) "Connecting…" else "Connect") }
-        Text("On your network", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        state.rememberedServers.forEach { s -> OutlinedButton(onClick = { c.connect(s.url) }, modifier = Modifier.controlFocus()) { Text(serverLabel(s, state.rememberedServers)) } }
-        state.discovered.forEach { s -> OutlinedButton(onClick = { c.connect(s.address) }, modifier = Modifier.controlFocus()) { Text(s.name) } }
-        Text(if (state.discovering) "Looking for Jellyfin servers…" else if(state.discovered.isEmpty()) "No server found yet. You can always enter its address above." else "Select a server to connect.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val known = state.rememberedServers
+        val found = state.discovered.filter { d -> known.none { it.id.replace("-", "").equals(d.id.replace("-", ""), ignoreCase = true) } }
+        if (known.isNotEmpty() || found.isNotEmpty() || state.discovering) Text(if (known.isEmpty()) "On your network" else "Your servers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        // A container's id is no name (AUTH-20): such a server goes by what it is, with its address under it.
+        known.forEach { s -> ServerRow(serverDisplayName(s, known) ?: "Jellyfin server", s.url, !state.busy) { c.connect(s.url) } }
+        // AUTH-22: one nobody named needs no port either, unless two of them share an address.
+        found.forEach { d ->
+            val name = serverDisplayName(Server(d.id, d.name, d.address, ""), emptyList())
+            ServerRow(name ?: "Jellyfin server", if (name == null) discoveredServerLabel(d, state.discovered) else d.address, !state.busy) { c.connect(d.address) }
+        }
+        if (state.discovering) Text("Looking for Jellyfin servers…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (known.isEmpty() && found.isEmpty()) Text("No server found on your network. You can always enter its address above.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         InlineTextAction("Search again", "discover", c::discover, enabled = !state.discovering)
         if (state.accounts.isNotEmpty()) InlineTextAction("Remembered accounts", "remembered-accounts", c::accounts)
+    }
+}
+
+/** A server one click away: its name over its address. */
+@Composable
+private fun ServerRow(name: String, address: String, enabled: Boolean, onClick: () -> Unit) = Surface(
+    onClick, Modifier.fillMaxWidth().controlFocus(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)), enabled = enabled,
+    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = androidx.compose.ui.graphics.Color.White.copy(alpha = .06f)
+) {
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(app.pictureshow.touchActionIcon("computer"), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge)
+            Text(address.removePrefix("https://").removePrefix("http://").trimEnd('/'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -188,7 +214,7 @@ internal fun SignInForm(state: DesktopState, c: AuthActions) {
         else if (!state.busy) { submitted = true; c.signIn(username, password.text) }
     }
     val confirmedPick = picked?.takeIf { it == username }
-    FormPage("Sign in", state.server?.let { serverLabel(it, state.rememberedServers) } ?: "Your Jellyfin server") {
+    FormPage("Sign in", state.server?.let { serverDisplayName(it, state.rememberedServers) } ?: "Your Jellyfin server") {
         OutlinedTextField(
             username, { username = it; if (it.isNotBlank()) missing = false; c.clearError() },
             label = { Text("Username") },
@@ -221,7 +247,7 @@ internal fun SignInForm(state: DesktopState, c: AuthActions) {
             modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus).probe("password")
         )
         Button(onClick = { submit() }, enabled = username.isNotBlank() && !state.busy, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("sign-in")) { Text(if (state.busy && submitted) "Signing in…" else "Sign in") }
-        OutlinedButton(onClick = c::quickConnect, enabled = !state.busy, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("quick-connect")) { Text("Use Quick Connect") }
+        QuietButton(onClick = c::quickConnect, enabled = !state.busy, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("quick-connect")) { Text("Use Quick Connect") }
         val users = state.publicUsers
         if (users.isNotEmpty()) {
             HorizontalDivider()
@@ -275,19 +301,93 @@ internal fun accountInitials(name: String): String {
 internal fun userImageUrl(server: Server, user: User, size: Int = 96): String =
     "${server.url.trimEnd('/')}/Users/${user.id.encodeURLPathPart()}/Images/Primary?maxWidth=$size&maxHeight=$size&quality=90"
 
+/** A viewer's own colour behind their initial: steady per user id, dark enough for white type. */
+internal fun profileColor(userId: String): Color = Color.hsl(((userId.hashCode() and 0x7FFFFFFF) % 360).toFloat(), 0.42f, 0.36f)
+
+/** The viewer's picture in a circle; their initials on their colour until it loads, and for good when there is none (AUTH-20). */
 @Composable
-internal fun AccountAvatar(account: Account) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
-        Box(Modifier.size(40.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
-            Text(accountInitials(account.user.name), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.probe("initials:${account.key}"))
-            coil3.compose.AsyncImage(model = userImageUrl(account.server, account.user), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
+internal fun AccountAvatar(account: Account, size: Dp = 40.dp) {
+    var loaded by remember(account.key) { mutableStateOf(false) }
+    Box(Modifier.size(size).clip(CircleShape).background(profileColor(account.user.id)), contentAlignment = Alignment.Center) {
+        if (!loaded) Text(accountInitials(account.user.name), color = Color.White, modifier = Modifier.probe("initials:${account.key}"),
+            style = if (size >= 88.dp) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleSmall)
+        coil3.compose.AsyncImage(userImageUrl(account.server, account.user, (size.value * 2).toInt()), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+            onSuccess = { loaded = true }, onError = { loaded = false })
     }
 }
 
 @Composable
-internal fun AccountsPage(state: DesktopState, controller: DesktopController, onRemove: (Account) -> Unit) =
-    AccountsList(state, remember(controller) { controller.authActions() }, onFocusRestored = controller::returnFocusDone, onRemove = onRemove)
+internal fun AccountsPage(state: DesktopState, controller: DesktopController, onRemove: (Account) -> Unit) {
+    var managing by remember { mutableStateOf(false) }
+    val actions = remember(controller) { controller.authActions() }
+    if (!managing && state.accounts.isNotEmpty()) ProfilePicker(state, actions, controller::returnFocusDone) { managing = true }
+    else Box {
+        AccountsList(state, actions, onFocusRestored = controller::returnFocusDone, onRemove = onRemove)
+        if (state.accounts.isNotEmpty()) TextButton({ managing = false }, Modifier.align(Alignment.TopEnd).padding(12.dp).controlFocus().probe("profiles-done")) { Text("Done") }
+    }
+}
+
+/**
+ * AUTH-20: who is watching, as faces. A line under a name only when that viewer can't simply start; adding someone is a
+ * face of its own, and everything about saved sign-ins waits behind Manage profiles.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ProfilePicker(state: DesktopState, c: AuthActions, onFocusRestored: () -> Unit = {}, onManage: () -> Unit) {
+    val servers = (state.rememberedServers + state.accounts.map { it.server }).distinctBy { it.id to it.url }
+    val several = servers.distinctBy { it.id }.size > 1
+    val page = LocalDesktopPage.current
+    LaunchedEffect(state.busy, state.returnFocus, state.accounts.map { it.key }) {
+        if (state.busy) return@LaunchedEffect
+        val back = state.returnFocus?.takeIf { tag -> state.accounts.any { "account:${it.key}" == tag } }
+        val last = DesktopUiProbe.lastFocus[page]
+        val target = back ?: if (last == null || !last.startsWith("account:") || state.accounts.none { "account:${it.key}" == last }) "account:${(state.accounts.firstOrNull { it.key == state.account?.key } ?: state.accounts.first()).key}" else return@LaunchedEffect
+        DesktopUiProbe.lastFocus[page] = target
+        withFrameNanos { }
+        DesktopUiProbe.requestFocus[target]?.let { runCatching { it.requestFocus() } }
+        if (back != null) onFocusRestored()
+    }
+    val scroll = rememberScrollState()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(scroll).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text("Who's watching?", Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall)
+            Spacer(Modifier.height(40.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                state.accounts.forEach { a ->
+                    val signedOut = a.expired || a.accessToken.isBlank()
+                    val line = listOfNotNull(if (signedOut) "Signed out" else null, serverDisplayName(a.server, servers).takeIf { several }).joinToString(" · ")
+                    ProfileTile(a.user.name, line, "account:${a.key}", { c.selectAccount(a.key) }) { AccountAvatar(a, 112.dp) }
+                }
+                val home = state.account?.server ?: state.accounts.first().server
+                ProfileTile("Add user", "", "add-account:${home.id}", { c.addAccountOn(home) }, enabled = !state.busy) {
+                    Box(Modifier.size(112.dp).background(Color.White.copy(alpha = .09f), CircleShape), contentAlignment = Alignment.Center) { Icon(app.pictureshow.tvIcon("add"), null, Modifier.size(40.dp)) }
+                }
+            }
+            Spacer(Modifier.height(40.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(c::addServer, Modifier.controlFocus().probe("add-server")) { Text("Switch server") }
+                TextButton(onManage, Modifier.controlFocus().probe("manage-profiles")) { Text("Manage profiles") }
+            }
+        }
+        VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    }
+}
+
+@Composable
+private fun ProfileTile(name: String, line: String, tag: String, onClick: () -> Unit, enabled: Boolean = true, face: @Composable () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Column(
+        Modifier.width(148.dp).controlFocus(RoundedCornerShape(18.dp)).probe(tag).clip(RoundedCornerShape(18.dp)).background(if (hovered) Color.White.copy(alpha = .07f) else Color.Transparent)
+            .clickable(interaction, LocalIndication.current, enabled, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = listOf(name, line).filter(String::isNotEmpty).joinToString(", ") }.padding(vertical = 16.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.clearAndSetSemantics {}) { face() }
+        Text(name, Modifier.padding(top = 14.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (line.isNotEmpty()) Text(line, Modifier.padding(top = 2.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 
 @Composable
 internal fun AccountsList(state: DesktopState, c: AuthActions, onFocusRestored: () -> Unit = {}, onRemove: (Account) -> Unit) {
@@ -312,31 +412,31 @@ internal fun AccountsList(state: DesktopState, c: AuthActions, onFocusRestored: 
             if (first != null) DesktopUiProbe.lastFocus[page] = "account:${first.key}" else DesktopUiProbe.lastFocus.remove(page)
         }
     }
-    FormPage("Who's watching?", "Choose an account, or add one. Removing an account only forgets it on this computer.") {
+    FormPage("Manage profiles", "Removing someone only forgets them on this computer.") {
         state.account?.let { current ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp).probe("current-account"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Signed in as ${current.user.name} on ${serverLabel(current.server, servers)}.")
+                    Text("Signed in as ${current.user.name}" + serverDisplayName(current.server, servers)?.let { " on $it" }.orEmpty() + ".")
                     Text(SIGN_OUT_CONSEQUENCE_COPY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                OutlinedButton(onClick = c::signOut, enabled = !state.busy, modifier = Modifier.controlFocus().heightIn(min = 40.dp).probe("accounts-sign-out")) { Text("Sign out") }
+                QuietButton(onClick = c::signOut, enabled = !state.busy, modifier = Modifier.controlFocus().heightIn(min = 40.dp).probe("accounts-sign-out")) { Text("Sign out") }
             }
         }
         servers.forEach { s ->
-            val label = serverLabel(s, servers)
+            val label = serverDisplayName(s, servers) ?: "your server"
             val onServer = state.accounts.filter { it.server.id == s.id && it.server.url == s.url }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                Text(label.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 onServer.forEach { a -> AccountRow(a, current = a.key == state.account?.key, select = { c.selectAccount(a.key) }, remove = { onRemove(a) }) }
-                OutlinedButton(onClick = { c.addAccountOn(s) }, enabled = !state.busy, modifier = Modifier.controlFocus().heightIn(min = 40.dp).probe("add-account:${s.id}")) {
+                QuietButton(onClick = { c.addAccountOn(s) }, enabled = !state.busy, modifier = Modifier.controlFocus().heightIn(min = 40.dp).probe("add-account:${s.id}")) {
                     Text(if (onServer.isEmpty()) "Sign in on $label" else "Sign in another user on $label", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        OutlinedButton(onClick = c::addServer, modifier = Modifier.controlFocus().heightIn(min = 40.dp).probe("add-server")) { Text("Add a server") }
+        QuietButton(onClick = c::addServer, modifier = Modifier.controlFocus().heightIn(min = 40.dp).probe("add-server")) { Text("Add a server") }
     }
 }
 

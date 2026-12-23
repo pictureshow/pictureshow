@@ -45,6 +45,26 @@ class DesktopReturnInteractionTest {
         }
     }
 
+    /** The window asks for the topmost thing before it goes back a page; a dialog it doesn't know about loses the page behind it. */
+    @Test fun escapeBelongsToAnOpenDialogForAsLongAsItIsOpen() = runComposeUiTest {
+        val owner = DesktopMenuOwner()
+        var open by mutableStateOf(true)
+        var busy by mutableStateOf(true)
+        setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDesktopMenus provides owner) {
+                    if (open) DesktopDialog({ if (!busy) open = false }, { TextButton({}) { Text("Close") } }, title = { Text("Program") })
+                }
+            }
+        }
+        runOnIdle { assertTrue(owner.escape()) }
+        onNodeWithText("Program").assertExists()
+        runOnIdle { busy = false; assertTrue(owner.escape()) }
+        waitForIdle()
+        onNodeWithText("Program").assertDoesNotExist()
+        runOnIdle { assertFalse(owner.escape(), "closed, so Escape goes back again") }
+    }
+
     @Test fun escapeInDialogDropdownPreservesTheUnsavedDialog() = runComposeUiTest {
         var dialog by mutableStateOf(true)
         setContent {

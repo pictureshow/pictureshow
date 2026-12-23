@@ -21,6 +21,17 @@ display_spec.loader.exec_module(display)
 
 
 class FixtureSubtitleTimingTest(unittest.TestCase):
+    def test_a_native_crash_names_the_function_and_no_path(self):
+        log = ("#\n#  SIGSEGV (0xb) at pc=0x18f3eb91c, pid=1, tid=2\n# C  [libobjc.A.dylib+0x791c]  objc_retain+0x10\n"
+               "Command Line: /Users/someone/secret\nNative frames:\nC  [libobjc.A.dylib+0x791c]  objc_retain+0x10\n"
+               "C  [libpictureshow_window.dylib+0xef0]  -[PSWindowCall run]+0x20\n")
+        found = smoke.native_crash("", log)
+        self.assertEqual(["SIGSEGV"], found["reasons"])
+        self.assertEqual("libpictureshow_window.dylib -[PSWindowCall run]+0x20", found["nativeFrames"][1])
+        self.assertNotIn("someone", str(found))
+        self.assertEqual(["NSInvalidArgumentException"], smoke.native_crash(
+            "2026 app[1] *** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '/Users/x'")["reasons"])
+
     def test_zero_origin_and_measured_aac_mux_offset(self):
         for start in ["0.000000", "0.021000"]:
             actual = smoke.fixture_subtitle_timing({"packets": [{"pts_time": start, "duration_time": "180.000000"}]})

@@ -22,6 +22,7 @@ class DesktopControllerTest {
         override suspend fun write(value: String) { if (failure) error("write refused"); this.value = value }
     }
     private class Engine : DesktopPlaybackEngine {
+        private val clock = TestClock()
         var opened = false; var closed = false; var position = 12.0; var paused = false; var ready = true
         var openedAudio: Int? = null; var openedSubtitle: Int? = null
         var formats = DesktopReceivedFormats()
@@ -29,8 +30,8 @@ class DesktopControllerTest {
         var throwOpen = false; var throwSnapshot = false; var throwClose = false
         @Volatile var ended = false; @Volatile var error: String? = null; var muted = false
         override fun attach(window: java.awt.Window) {}
-        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { opened = true; openedAudio = audio; openedSubtitle = subtitle; this.position = position; if (throwOpen) error("startup failed after media opened") }
-        override fun snapshot(): EngineSnapshot { if (throwSnapshot) error("native property unavailable"); return EngineSnapshot(position, 180.0, paused, opened && !closed && ready, ended = ended, error = error, received = formats) }
+        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { clock.open(); opened = true; openedAudio = audio; openedSubtitle = subtitle; this.position = position; if (throwOpen) error("startup failed after media opened") }
+        override fun snapshot(): EngineSnapshot { if (throwSnapshot) error("native property unavailable"); val on = opened && !closed && ready; return EngineSnapshot(clock.at(position, on && !paused), 180.0, paused, on, ended = ended, error = error, received = formats) }
         override fun mute(muted: Boolean) { this.muted = muted }
         override fun togglePause() { paused = !paused }
         override fun seek(seconds: Double) { position = seconds }
@@ -63,7 +64,7 @@ class DesktopControllerTest {
         val reportCompletions = CopyOnWriteArrayList<String>()
         /** Item IDs the server already counts as played (the Stop report did it). */
         val serverPlayed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-        @Volatile var failStop = false
+        @Volatile var failStop = false; @Volatile var failProgress = false
         private fun episode(id: String, name: String, index: Int) =
             """{"Id":"$id","Name":"$name","Type":"Episode","SeriesId":"show","SeasonId":"season","ParentIndexNumber":1,"IndexNumber":$index,"RunTimeTicks":600000000,"UserData":{"Played":${id in serverPlayed}}}"""
         init {
@@ -99,6 +100,7 @@ class DesktopControllerTest {
                     path == "/Shows/show/Episodes" -> """{"Items":[${episode("e1", "Pilot", 1)},${episode("e2", "Second", 2)}],"TotalRecordCount":2}"""
                     path.startsWith("/UserPlayedItems/") -> { serverPlayed += path.substringAfterLast("/"); """{"Played":true,"PlayCount":1}""" }
                     path == "/Sessions/Playing/Stopped" && failStop -> { status = 500; "" }
+                    path == "/Sessions/Playing/Progress" && failProgress -> { status = 500; "" }
                     path.endsWith("/PlaybackInfo") && transcode -> playbackInfo(request, transcoding = true)
                     path.endsWith("/PlaybackInfo") -> playbackInfo(request)
                     path == "/Items" || path == "/Users/viewer/Items" -> """{"Items":[$movie],"TotalRecordCount":1}"""
@@ -822,8 +824,27 @@ class DesktopControllerTest {
                 c.play(e1)
                 c.endWhenReady { engines.first() }
                 val s = c.await { it.playback?.item?.id == "e2" && it.playback?.ready == true }
-                assertTrue(s.error.orEmpty().startsWith("Playback ended, but progress could not be saved."), s.error)
+                assertNull(s.error, "the next episode isn't covered by it")
+                assertTrue(s.playback?.note?.text.orEmpty().startsWith("Playback ended, but progress could not be saved."), "${s.playback?.note}")
+                assertEquals(2, f.count("/Sessions/Playing/Stopped"), "tried twice")
                 assertEquals(1, f.count("/UserPlayedItems/e1"), "a failed Stop still completes watched state")
+            }
+        }
+    }
+
+    /** A moment without the network used to cover the playing film with an error whose only button was Back. */
+    @Test fun aReportThatGetsLostLeavesTheFilmAlone(): Unit = runBlocking {
+        Fixture().use { f ->
+            f.failProgress = true
+            DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
+                c.login(f)
+                c.play(MediaItem("movie", "The first picture", "Movie"))
+                c.await { it.playback?.ready == true }; poll { f.count("/Sessions/Playing") == 1 }
+                c.toggleMute()
+                poll { f.count("/Sessions/Playing/Progress") >= 1 }; delay(300)
+                assertNull(c.state.value.error); assertEquals(DesktopRoute.Player, c.state.value.route)
+                f.failProgress = false; c.toggleMute()
+                poll { f.count("/Sessions/Playing/Progress") >= 2 }
             }
         }
     }

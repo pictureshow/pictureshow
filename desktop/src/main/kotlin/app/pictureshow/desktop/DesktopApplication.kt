@@ -20,6 +20,7 @@ import java.awt.Dimension
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import javax.swing.SwingUtilities
+import kotlin.math.roundToInt
 
 fun desktopMain(args: Array<String>) {
     val smoke = args.firstOrNull() == "app-smoke"
@@ -29,6 +30,7 @@ fun desktopMain(args: Array<String>) {
     val discoveryPort=if(smoke) System.getenv("PICTURESHOW_SMOKE_DISCOVERY_PORT")?.toInt() else null
     val discovery=if(discoveryPort!=null) app.pictureshow.core.JvmServerDiscovery(port=discoveryPort,targets={setOf(java.net.InetAddress.getByName("127.0.0.1"))}) else app.pictureshow.core.JvmServerDiscovery()
     val controller = DesktopController(discovery=discovery)
+    DesktopInputMode.keyboard = false
     val mac = com.sun.jna.Platform.isMac()
     // macOS puts a window's menu bar in the screen menu bar, the platform's place for it.
     if(mac) System.setProperty("apple.laf.useScreenMenuBar", "true")
@@ -36,6 +38,7 @@ fun desktopMain(args: Array<String>) {
         val state = rememberWindowState(width=1280.dp,height=800.dp,position=if(smoke && System.getenv("PICTURESHOW_SMOKE_WINDOW_X")!=null) WindowPosition.Absolute(System.getenv("PICTURESHOW_SMOKE_WINDOW_X").toInt().dp,(System.getenv("PICTURESHOW_SMOKE_WINDOW_Y") ?: "0").toInt().dp) else WindowPosition.PlatformDefault)
         var closing by remember { mutableStateOf(false) }
         var miniRestore by remember { mutableStateOf<java.awt.Rectangle?>(null) }
+        var miniFit by remember { mutableStateOf<Dimension?>(null) }
         var full by remember { mutableStateOf(false) }
         var macChrome by remember { mutableStateOf(false) }
         val keys = remember { java.util.concurrent.atomic.AtomicReference<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>({ false }) }
@@ -53,7 +56,22 @@ fun desktopMain(args: Array<String>) {
                 SwingUtilities.invokeLater { exitApplication() }
             }.start()
         }
-        Window(onCloseRequest={ close("window") },state=state,title="Pictureshow",undecorated=true,transparent=true,resizable=true,onPreviewKeyEvent={keys.get().invoke(it)},onKeyEvent={fallbackKeys.get().invoke(it)}) {
+        // Linux: the film has its own window (DesktopLinuxPlayer.kt) and this one steps aside for it, also over the short gap
+        // between two episodes. It stays for the smoke run, which drives the player from here.
+        val filmShows by LinuxPlayer.showing.collectAsState()
+        var filmElsewhere by remember { mutableStateOf(false) }
+        LaunchedEffect(filmShows, viewer.route, viewer.error) {
+            if (filmShows) filmElsewhere = !smoke
+            else {
+                if (viewer.route == DesktopRoute.Player && viewer.error == null) delay(700)
+                filmElsewhere = false
+            }
+        }
+        DisposableEffect(controller) {
+            LinuxPlayer.content = { LinuxPlayerContent(it, controller, probed = !smoke) }
+            onDispose { LinuxPlayer.content = null }
+        }
+        Window(onCloseRequest={ close("window") },state=state,visible=!filmElsewhere,title="Pictureshow",undecorated=true,transparent=true,resizable=true,onPreviewKeyEvent={keys.get().invoke(it)},onKeyEvent={fallbackKeys.get().invoke(it)}) {
             val signedIn = viewer.account != null && viewer.route in DESKTOP_SIDEBAR_ROUTES
             if(mac) {
                 // The app menu's Settings… item (⌘,) is the macOS convention; AppKit adds it once a handler exists.
@@ -75,9 +93,11 @@ fun desktopMain(args: Array<String>) {
             }
             fun toggleMini() {
                 val previous = miniRestore
-                val bounds = previous ?: java.awt.Rectangle(window.x, window.y, 520, 360)
+                val mini = miniWindowSize(controller.filmAspect() ?: (16f / 9f))
+                val bounds = previous ?: java.awt.Rectangle(window.x, window.y, mini.width, mini.height)
+                miniFit = mini
                 miniRestore = if (previous == null) java.awt.Rectangle(window.bounds) else null
-                window.minimumSize = if (previous == null) Dimension(400, 260) else Dimension(800, 600)
+                window.minimumSize = if (previous == null) Dimension(MINI_MIN, 100) else Dimension(800, 600)
                 if (window.isAlwaysOnTopSupported) window.isAlwaysOnTop = previous == null
                 state.placement = WindowPlacement.Floating
                 state.position = WindowPosition.Absolute(bounds.x.dp, bounds.y.dp)
@@ -85,6 +105,18 @@ fun desktopMain(args: Array<String>) {
             }
             LaunchedEffect(viewer.route) {
                 if (viewer.route != DesktopRoute.Player && miniRestore != null) toggleMini()
+            }
+            // The system's own "make it large" button means the full window here.
+            LaunchedEffect(state.placement) { if (miniRestore != null && state.placement != WindowPlacement.Floating) toggleMini() }
+            // Another film, a zoom past black bars or a drag at the edge: the window takes the picture's shape again.
+            val zoom = viewer.playback?.zoom
+            LaunchedEffect(miniRestore == null, state.size, viewer.playback?.item?.id, viewer.playback?.ready, zoom?.zoomed, zoom?.band) {
+                if (miniRestore == null) return@LaunchedEffect
+                delay(200)
+                val now = Dimension(state.size.width.value.roundToInt(), state.size.height.value.roundToInt())
+                val fit = miniWindowSize(controller.filmAspect() ?: return@LaunchedEffect, now, miniFit)
+                miniFit = fit
+                if (fit != now) state.size = DpSize(fit.width.dp, fit.height.dp)
             }
             fun fullscreen() {
                 if (miniRestore != null) { toggleMini(); return }
@@ -125,17 +157,18 @@ fun desktopMain(args: Array<String>) {
                     override fun windowIconified(e:WindowEvent) { controller.pauseForBackground() }
                 }
                 window.addWindowListener(listener)
-                onDispose { window.removeWindowListener(listener);controller.detachWindow() }
+                onDispose { macChromeWindow = null; window.removeWindowListener(listener);controller.detachWindow() }
             }
             PictureshowTheme {
                 DesktopApp(controller, ::fullscreen, full, { keys.set(it) }, macChrome,
-                    mini = miniRestore != null, onMini = { if (full) fullscreen() else toggleMini() }, windowFallbackKeys = { fallbackKeys.set(it) }, macShortcuts = mac,
+                    onPlayerControls = { if (macChrome) runCatching { showDesktopMacChrome(it) } }, mini = miniRestore != null, filmElsewhere = filmElsewhere, onMini = { if (full) fullscreen() else toggleMini() }, windowFallbackKeys = { fallbackKeys.set(it) }, macShortcuts = mac,
                     chrome = { content -> WindowDraggableArea(Modifier.fillMaxWidth()) { content() } },
                     windowControls = {
                         if (!macChrome) {
-                            TextButton(onClick={state.isMinimized=true},contentPadding=PaddingValues(horizontal=12.dp),modifier=Modifier.controlFocus().widthIn(min=40.dp)) { Text("—",Modifier.clearAndSetSemantics { contentDescription="Minimize window" }) }
-                            TextButton(onClick={state.placement=if(state.placement==WindowPlacement.Maximized) WindowPlacement.Floating else WindowPlacement.Maximized},contentPadding=PaddingValues(horizontal=12.dp),modifier=Modifier.controlFocus().widthIn(min=40.dp)) { Text("□",Modifier.clearAndSetSemantics { contentDescription="Maximize or restore window" }) }
-                            TextButton(onClick={ close("window-button") },contentPadding=PaddingValues(horizontal=12.dp),modifier=Modifier.controlFocus().widthIn(min=40.dp)) { Text("×",Modifier.clearAndSetSemantics { contentDescription="Close window" }) }
+                            WindowButton("Minimize", DesktopGlyph.Minimize) { state.isMinimized = true }
+                            val largest = state.placement == WindowPlacement.Maximized
+                            WindowButton(if (largest) "Restore" else "Maximize", DesktopGlyph.Maximize) { state.placement = if (largest) WindowPlacement.Floating else WindowPlacement.Maximized }
+                            WindowButton("Close", DesktopGlyph.Close) { close("window-button") }
                         }
                     })
             }
@@ -146,14 +179,25 @@ fun desktopMain(args: Array<String>) {
 private interface DesktopMacChrome : com.sun.jna.Library {
     fun ps_window_find(title: String): com.sun.jna.Pointer?
     fun ps_window_desktop_chrome(window: com.sun.jna.Pointer): Int
+    fun ps_window_chrome_visible(window: com.sun.jna.Pointer, visible: Int)
     fun ps_window_info(window: com.sun.jna.Pointer): String
 }
-private fun configureDesktopMacChrome(): Boolean {
+private val macChromeBridge by lazy {
     val layer = System.getenv("SPIKE_LAYER_BRIDGE") ?: System.getProperty("spike.layer.bridge")
     val path = layer?.let { java.io.File(java.io.File(it).parentFile, "libpictureshow_window.dylib").absolutePath } ?: "pictureshow_window"
-    val bridge = com.sun.jna.Native.load(path, DesktopMacChrome::class.java)
-    return bridge.ps_window_find("Pictureshow")?.let { bridge.ps_window_desktop_chrome(it) == 1 } ?: false
+    com.sun.jna.Native.load(path, DesktopMacChrome::class.java)
 }
+private var macChromeWindow: com.sun.jna.Pointer? = null
+private fun configureDesktopMacChrome(): Boolean {
+    macChromeWindow = macChromeBridge.ps_window_find("Pictureshow")
+    return macChromeWindow?.let { macChromeBridge.ps_window_desktop_chrome(it) == 1 } ?: false
+}
+/** The three window buttons leave the picture with the player's controls. */
+private fun showDesktopMacChrome(visible: Boolean) { macChromeWindow?.let { macChromeBridge.ps_window_chrome_visible(it, if (visible) 1 else 0) } }
+
+@Composable
+internal fun WindowButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) =
+    IconButton(onClick, Modifier.controlFocus().size(44.dp)) { Icon(icon, label, Modifier.size(20.dp), tint = Color.White.copy(alpha = .84f)) }
 
 internal fun recordDesktopMacChrome(file: java.io.File, window: java.awt.Window) {
     val layer = System.getenv("SPIKE_LAYER_BRIDGE") ?: System.getProperty("spike.layer.bridge") ?: return

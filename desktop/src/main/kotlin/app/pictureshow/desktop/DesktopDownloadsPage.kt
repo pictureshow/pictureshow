@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
@@ -78,13 +79,15 @@ internal fun DownloadsPage(s: DesktopOfflineState, owner: DesktopOffline, play: 
         DesktopUiProbe.requestFocus[first]?.let { runCatching { it.requestFocus() } }
     }
     CompositionLocalProvider(LocalModalOpen provides (LocalModalOpen.current || s.confirm != null)) {
-        LazyColumn(Modifier.fillMaxSize().focusProperties {
+        val inset = LocalPageInset.current
+        Column(Modifier.fillMaxSize()) {
+        PageHeader("Downloads")
+        LazyColumn(Modifier.weight(1f).widthIn(max = 1040.dp).fillMaxWidth().focusProperties {
             onExit = {
                 if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) cancelFocusChange()
             }
-        }.focusGroup().padding(horizontal = 20.dp), state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 12.dp)) {
-            item(key = "title") { Text("Downloads", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium) }
+        }.focusGroup().padding(horizontal = inset), state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
             if (s.serverUnreachable) item(key = "unreachable") {
                 Notice(OFFLINE_UNREACHABLE_TEXT, "Try the server again", "downloads:retry-server", retryServer)
             } else if (s.network == OfflineNetwork.none) item(key = "no-network") {
@@ -104,8 +107,7 @@ internal fun DownloadsPage(s: DesktopOfflineState, owner: DesktopOffline, play: 
                 item(key = "storage-folder") { StoreDownloadFolderRow(storage) }
             }
             if (sections.isEmpty && !s.library.recoverable) item(key = "empty") {
-                Text("Nothing downloaded yet. Open a movie or an episode and choose Download.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.probe("downloads:empty"))
+                EmptyPage(app.pictureshow.tvIcon("downloads"), "Nothing downloaded yet", "Open a movie, an episode or an album and choose Download.", Modifier.fillParentMaxWidth().fillParentMaxHeight(.72f).probe("downloads:empty"))
             }
             sections.ordered.forEach { (name, rows) ->
                 item(key = "section:$name") {
@@ -113,6 +115,7 @@ internal fun DownloadsPage(s: DesktopOfflineState, owner: DesktopOffline, play: 
                 }
                 items(rows, key = { "row:${it.key}" }) { row -> DownloadRow(row, s.watched, onAct = { action -> owner.act(row, action, play) }) }
             }
+        }
         }
     }
     when (val confirm = s.confirm) {
@@ -126,7 +129,7 @@ internal fun DownloadsPage(s: DesktopOfflineState, owner: DesktopOffline, play: 
                     "Delete ${confirm.row.title} from this computer? You can still stream it from your server."
                 } else "Stop downloading ${confirm.row.title} and delete what's saved so far?", "Delete")
             }
-            AlertDialog(onDismissRequest = owner::cancelConfirm, title = { Text(title) }, text = { Text(text) },
+            DesktopDialog(onDismissRequest = owner::cancelConfirm, title = { Text(title) }, text = { Text(text) },
                 dismissButton = { TextButton(owner::cancelConfirm, Modifier.focusRequester(cancel).controlFocus(allowInModal = true).probe("downloads:cancel")) { Text("Cancel") } },
                 confirmButton = { TextButton(owner::confirmed, Modifier.controlFocus(allowInModal = true).probe("downloads:confirm")) { Text(button) } })
         }
@@ -147,7 +150,7 @@ internal fun StoreDownloadFolderRow(storage: MacStoreStorage) {
             Text("The chosen folder is unavailable. Choose it again to use it after you restart Pictureshow.")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = !busy, modifier = Modifier.controlFocus(), onClick = {
+            QuietButton(enabled = !busy, modifier = Modifier.controlFocus(), onClick = {
                 busy = true
                 scope.launch {
                     try {
@@ -177,11 +180,11 @@ internal fun StoreDownloadFolderRow(storage: MacStoreStorage) {
 
 @Composable
 private fun Notice(text: String, action: String, tag: String, onClick: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(8.dp)) {
+    Surface(color = Color.White.copy(alpha = .08f), shape = RoundedCornerShape(12.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick, Modifier.controlFocus().probe(tag)) { Text(action) }
+            QuietButton(onClick, Modifier.controlFocus().probe(tag)) { Text(action) }
         }
     }
 }
@@ -189,7 +192,7 @@ private fun Notice(text: String, action: String, tag: String, onClick: () -> Uni
 @Composable
 private fun PasswordForm(failed: Boolean, submit: (String) -> Unit) {
     var password by remember { mutableStateOf("") }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(8.dp)) {
+    Surface(color = Color.White.copy(alpha = .08f), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(OFFLINE_PASSWORD_STATUS, style = MaterialTheme.typography.titleMedium)
             Text(OFFLINE_PASSWORD_REASON, style = MaterialTheme.typography.bodyMedium)
@@ -216,7 +219,7 @@ private fun StorageRow(s: DesktopOfflineState, owner: DesktopOffline) {
         Choice("Storage limit", choices.map { it to offlineBytes(it) }, sections.capBytes ?: choices.lastOrNull() ?: 0L, "downloads:cap",
             buttonWidth = 260.dp) { owner.setCap(it) }
         if (s.library.manifest.entries.isNotEmpty()) {
-            OutlinedButton(owner::confirmDeleteAll, Modifier.controlFocus().probe("downloads:delete-all")) { Text("Delete all") }
+            TextButton(owner::confirmDeleteAll, Modifier.controlFocus().probe("downloads:delete-all")) { Text("Delete all") }
         }
     }
 }
@@ -224,8 +227,8 @@ private fun StorageRow(s: DesktopOfflineState, owner: DesktopOffline) {
 @Composable
 private fun DownloadRow(row: OfflineRow, watched: Set<String>, onAct: (OfflineAction) -> Unit) {
     // A track under its open album or playlist sits indented beneath it.
-    Surface(Modifier.padding(start = if (row.parent != null) 32.dp else 0.dp), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(10.dp)) {
-        FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+    Surface(Modifier.padding(start = if (row.parent != null) 32.dp else 0.dp), color = Color.White.copy(alpha = .05f), shape = RoundedCornerShape(12.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.widthIn(min = 240.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -247,7 +250,7 @@ private fun DownloadRow(row: OfflineRow, watched: Set<String>, onAct: (OfflineAc
                 if (index == 0 && action != OfflineAction.Delete) {
                     Button({ onAct(action) }, Modifier.controlFocus().probe(tag).semantics { contentDescription = "$label ${row.title}" }) { Text(label) }
                 } else {
-                    OutlinedButton({ onAct(action) }, Modifier.controlFocus().probe(tag).semantics { contentDescription = "$label ${row.title}" }) { Text(label) }
+                    TextButton({ onAct(action) }, Modifier.controlFocus().probe(tag).semantics { contentDescription = "$label ${row.title}" }) { Text(label) }
                 }
             }
         }
@@ -260,24 +263,25 @@ internal fun DesktopDetailDownload(item: MediaItem, s: DesktopOfflineState, owne
     if (item.type !in setOf("Movie", "Episode", "Video", "Series", "Season")) return
     val entries = s.entriesFor(item.id).filter { it.detailVisible() }
     val rows = (s.sections.ordered.flatMap { it.second }).filter { r -> entries.any { it.id == r.entry.id } }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        rows.forEach { row ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Downloaded copy · ${offlinePresetLabel(row.entry.preset)} · ${row.status}", style = MaterialTheme.typography.bodyMedium,
-                    color = if (row.statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f, fill = false).probe("detail:download-status:${row.entry.preset.name}"))
-                row.actions.filter { it != OfflineAction.Play && it != OfflineAction.Tracks }.forEach { action ->
-                    TextButton({ owner.act(row, action) {} }, Modifier.controlFocus().probe("detail:download-${action.name.lowercase()}:${row.entry.preset.name}")) {
-                        Text(if (action == OfflineAction.Delete) "Remove download" else desktopOfflineActionLabel(action))
-                    }
+    var open by remember(item.id) { mutableStateOf(false) }
+    val opener = remember { FocusRequester() }
+    val more = item.type == "Series" || item.type == "Season"
+    val ready = rows.isNotEmpty() && rows.all { it.fraction == null && !it.statusIsError }
+    Box {
+        TitleAction(app.pictureshow.touchActionIcon("download"), if (rows.isEmpty()) "Download" else if (ready) "Downloaded" else rows.first().status, "detail:download", Modifier.focusRequester(opener), on = rows.isNotEmpty(),
+            spoken = when { rows.isNotEmpty() -> "Download, ${rows.first().status}"; item.type == "Series" -> "Download series"; item.type == "Season" -> "Download season"; else -> "Download" },
+            enabled = rows.isNotEmpty() || !s.serverUnreachable) { if (rows.isEmpty()) owner.openPreview(item) else open = true }
+        DesktopSheet(open, "Downloaded copy", opener, { open = false }, width = 400.dp, tag = "detail:download-sheet") {
+            rows.forEachIndexed { index, row ->
+                SheetHeading(offlinePresetLabel(row.entry.preset))
+                Text(row.status, Modifier.padding(horizontal = 12.dp, vertical = 2.dp).probe("detail:download-status:${row.entry.preset.name}"), style = MaterialTheme.typography.bodyMedium,
+                    color = if (row.statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                row.actions.filter { it != OfflineAction.Play && it != OfflineAction.Tracks }.forEachIndexed { i, action ->
+                    SheetRow(if (action == OfflineAction.Delete) "Remove download" else desktopOfflineActionLabel(action), opens = false, entry = index == 0 && i == 0,
+                        tag = "detail:download-${action.name.lowercase()}:${row.entry.preset.name}") { open = false; owner.act(row, action) {} }
                 }
             }
-        }
-        if (rows.isEmpty() || item.type == "Series" || item.type == "Season") {
-            OutlinedButton({ owner.openPreview(item) }, enabled = !s.serverUnreachable, modifier = Modifier.controlFocus().probe("detail:download")) {
-                Icon(DesktopGlyph.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                Text(when (item.type) { "Series" -> "Download series"; "Season" -> "Download season"; else -> "Download" })
-            }
+            if (more) { SheetDivider(); SheetRow("Download more episodes", opens = true, enabled = !s.serverUnreachable, tag = "detail:download-more") { open = false; owner.openPreview(item) } }
         }
     }
     s.preview?.let { DownloadDialog(it, owner) }
@@ -288,7 +292,7 @@ internal fun DesktopDetailDownload(item: MediaItem, s: DesktopOfflineState, owne
 private fun DownloadDialog(p: DesktopOfflinePreview, owner: DesktopOffline) {
     val first = remember { FocusRequester() }
     LaunchedEffect(p.state is OfflinePreviewState.Ready) { withFrameNanos { }; runCatching { first.requestFocus() } }
-    AlertDialog(onDismissRequest = owner::closePreview, modifier = Modifier.widthIn(max = 640.dp).probe("download-dialog"),
+    DesktopDialog(onDismissRequest = owner::closePreview, modifier = Modifier.widthIn(max = 640.dp).probe("download-dialog"),
         title = { Text("Download ${p.title}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -370,25 +374,21 @@ internal fun DesktopMusicDownload(c: DesktopController, account: Account, s: Des
     val ask by downloader.ask.collectAsState()
     val library = if (offline.accountKey == account.key) offline.library else c.offline.engine.libraries.collectAsState().value[account.key]
     val status = desktopMusicDownloadStatus(library, s.item.id, offline.network)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        status?.let {
-            Text(it.text, style = MaterialTheme.typography.bodyMedium, color = if (it.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.probe("music:download-status").semantics { liveRegion = LiveRegionMode.Polite })
-            it.fraction?.let { f -> LinearProgressIndicator(progress = { f }, modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().height(3.dp)) }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (status == null) {
-                OutlinedButton({ downloader.request(s) }, enabled = s.tracks.any(::trackIsAvailable) && s.tracksComplete && !s.busy && ask != DesktopMusicDownloadAsk.Checking,
-                    modifier = Modifier.controlFocus().probe("music:download")) {
-                    Icon(DesktopGlyph.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                    Text(if (ask == DesktopMusicDownloadAsk.Checking) "Checking…" else "Download")
-                }
-            } else {
-                OutlinedButton({ downloader.askRemove(s, status.ready) }, Modifier.controlFocus().probe("music:download-remove")) {
-                    Text(if (status.ready) "Remove download" else "Stop download")
-                }
-                TextButton(c::downloads, Modifier.controlFocus().probe("music:downloads")) { Text("Open Downloads") }
+    var open by remember(s.item.id) { mutableStateOf(false) }
+    val opener = remember { FocusRequester() }
+    val checking = ask == DesktopMusicDownloadAsk.Checking
+    Box {
+        TitleAction(app.pictureshow.touchActionIcon("download"), when { status?.ready == true -> "Downloaded"; status != null -> "Downloading"; checking -> "Checking…"; else -> "Download" },
+            if (status == null) "music:download" else "music:download-state", Modifier.focusRequester(opener), on = status != null, spoken = listOfNotNull("Download", status?.text).joinToString(", "),
+            enabled = status != null || s.tracks.any(::trackIsAvailable) && s.tracksComplete && !s.busy && !checking) { if (status == null) downloader.request(s) else open = true }
+        DesktopSheet(open && status != null, "Downloaded copy", opener, { open = false }, width = 360.dp, tag = "music:download-sheet") {
+            status?.let {
+                Text(it.text, Modifier.padding(horizontal = 12.dp, vertical = 4.dp).probe("music:download-status").semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium,
+                    color = if (it.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                it.fraction?.let { f -> LinearProgressIndicator(progress = { f }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().height(3.dp)) }
+                SheetRow(if (it.ready) "Remove download" else "Stop download", tag = "music:download-remove", opens = false, entry = true) { open = false; downloader.askRemove(s, it.ready) }
             }
+            SheetRow("Open Downloads", tag = "music:downloads", opens = true) { open = false; c.downloads() }
         }
     }
     val question = ask
@@ -397,13 +397,13 @@ internal fun DesktopMusicDownload(c: DesktopController, account: Account, s: Des
         LaunchedEffect(question) { withFrameNanos { }; runCatching { cancel.requestFocus() } }
         CompositionLocalProvider(LocalModalOpen provides true) {
             when (question) {
-                is DesktopMusicDownloadAsk.Confirm -> AlertDialog(onDismissRequest = downloader::dismiss, title = { Text("Download ${s.item.name}?") }, text = { Text(question.text) },
+                is DesktopMusicDownloadAsk.Confirm -> DesktopDialog(onDismissRequest = downloader::dismiss, title = { Text("Download ${s.item.name}?") }, text = { Text(question.text) },
                     dismissButton = { TextButton(downloader::dismiss, Modifier.focusRequester(cancel).controlFocus(allowInModal = true).probe("music:download:cancel")) { Text("Cancel") } },
                     confirmButton = { TextButton({ downloader.start(question.items) }, Modifier.controlFocus(allowInModal = true).probe("music:download:start")) { Text("Download") } })
-                is DesktopMusicDownloadAsk.Remove -> AlertDialog(onDismissRequest = downloader::dismiss, title = { Text(question.confirm + "?") }, text = { Text(question.text) },
+                is DesktopMusicDownloadAsk.Remove -> DesktopDialog(onDismissRequest = downloader::dismiss, title = { Text(question.confirm + "?") }, text = { Text(question.text) },
                     dismissButton = { TextButton(downloader::dismiss, Modifier.focusRequester(cancel).controlFocus(allowInModal = true).probe("music:download:cancel")) { Text("Cancel") } },
                     confirmButton = { TextButton(downloader::remove, Modifier.controlFocus(allowInModal = true).probe("music:download:remove")) { Text(question.confirm) } })
-                is DesktopMusicDownloadAsk.Notice -> AlertDialog(onDismissRequest = downloader::dismiss, title = { Text("Download") }, text = { Text(question.text) },
+                is DesktopMusicDownloadAsk.Notice -> DesktopDialog(onDismissRequest = downloader::dismiss, title = { Text("Download") }, text = { Text(question.text) },
                     confirmButton = { TextButton(downloader::dismiss, Modifier.focusRequester(cancel).controlFocus(allowInModal = true).probe("music:download:ok")) { Text("OK") } })
                 DesktopMusicDownloadAsk.Checking -> Unit
             }

@@ -98,7 +98,8 @@ class DesktopLiveTvTest {
         val seeks = CopyOnWriteArrayList<Double>()
         override fun attach(window: java.awt.Window) {}
         override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { opened = true }
-        override fun snapshot() = EngineSnapshot(position, 99999.0, paused, opened && !closed, ended, liveWindow = window)
+        private val clock = TestClock()
+        override fun snapshot() = EngineSnapshot(clock.at(position, opened && !closed && !paused), 99999.0, paused, opened && !closed, ended, liveWindow = window)
         override fun togglePause() { paused = !paused }
         override fun seek(seconds: Double) { seeks += seconds; position = seconds }
         override fun volume(value: Int) {}
@@ -276,12 +277,13 @@ class DesktopLiveTvTest {
         var saved: LiveSchedule? = null
         val original = LiveSchedule(buildJsonObject { put("Name", "Morning show"); put("PrePaddingSeconds", 0); put("ProviderOpaque", "keep") })
         setContent { MaterialTheme { DesktopLiveScheduleEditor(original, false, false, false, true, {}, { saves++; saved = it }) } }
-        onNodeWithTag("live:option:PrePaddingSeconds").performTextReplacement("30")
+        onNodeWithTag("live:option:PrePaddingSeconds").performClick()
+        onNodeWithTag("live:option:PrePaddingSeconds:300").performClick()
         onNodeWithTag("live:editor:review").performClick()
         runOnIdle { assertEquals(0, saves) }
         onNodeWithText("Records this airing once.").assertExists()
         onNodeWithTag("live:editor:confirm").performClick()
-        runOnIdle { assertEquals(1, saves); assertEquals("keep", saved?.string("ProviderOpaque")); assertEquals("30", saved?.string("PrePaddingSeconds")) }
+        runOnIdle { assertEquals(1, saves); assertEquals("keep", saved?.string("ProviderOpaque")); assertEquals("300", saved?.string("PrePaddingSeconds")) }
     }
     @Test fun reviewHasExplicitCancelWithoutWriting() = runComposeUiTest {
         var dismissed = 0; var saves = 0
@@ -298,12 +300,13 @@ class DesktopLiveTvTest {
         val original = LiveSchedule(buildJsonObject { put("Name", "Morning show"); put("PrePaddingSeconds", 0) })
         setContent { MaterialTheme { DesktopLiveScheduleEditor(original, false, false, false, fresh.value, {}, { saved = it },
             onRefresh = { refreshes++; fresh.value = true }) } }
-        onNodeWithTag("live:option:PrePaddingSeconds").performTextReplacement("30")
+        onNodeWithTag("live:option:PrePaddingSeconds").performClick()
+        onNodeWithTag("live:option:PrePaddingSeconds:300").performClick()
         onNodeWithTag("live:editor:review").performClick()
         onNodeWithTag("live:editor:confirm").assertIsNotEnabled()
         onNodeWithTag("live:editor:refresh").performClick()
         onNodeWithTag("live:editor:confirm").assertIsEnabled().performClick()
-        runOnIdle { assertEquals(1, refreshes); assertEquals("30", saved?.string("PrePaddingSeconds")) }
+        runOnIdle { assertEquals(1, refreshes); assertEquals("300", saved?.string("PrePaddingSeconds")) }
     }
     @Test fun newlyRefreshedGuideEnablesActionsWithoutWaitingForClockTick() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob())

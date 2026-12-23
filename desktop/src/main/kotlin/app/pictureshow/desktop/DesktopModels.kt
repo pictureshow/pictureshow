@@ -52,8 +52,15 @@ data class DesktopPlaybackState(
     val received: DesktopReceivedFormats = DesktopReceivedFormats(),
     val extras: DesktopPlayerExtras = DesktopPlayerExtras(),
     /** PLAY-63: zoom to a wide picture saved inside a tall frame. */
-    val zoom: DesktopPictureZoom = DesktopPictureZoom()
+    val zoom: DesktopPictureZoom = DesktopPictureZoom(),
+    /** What the viewer is told while the title still hasn't opened, once that takes longer than usual. */
+    val waiting: String? = null,
+    /** Something the title plays on through, said once over the picture. */
+    val note: DesktopPlayerNote? = null
 )
+
+/** Two notes with the same words are still two notes. */
+data class DesktopPlayerNote(val text: String, val at: Long = System.nanoTime())
 
 /**
  * The card shown after a genuine end. [next] null means "Finished" (a film or the last episode).

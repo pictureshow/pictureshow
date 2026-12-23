@@ -65,7 +65,7 @@ internal fun DesktopPinGate(c: DesktopController, modifier: Modifier = Modifier)
 internal fun DesktopPinDialogs(c: DesktopController) {
     val pins by c.pins.state.collectAsState()
     pins.prompt?.let { prompt ->
-        AlertDialog(onDismissRequest = c.pins::cancelPrompt, modifier = Modifier.probe("pin-dialog"),
+        DesktopDialog(onDismissRequest = c.pins::cancelPrompt, modifier = Modifier.probe("pin-dialog"),
             title = { Text(desktopPinTitle(prompt)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -78,7 +78,7 @@ internal fun DesktopPinDialogs(c: DesktopController) {
             dismissButton = { TextButton(onClick = c.pins::cancelPrompt, modifier = Modifier.controlFocus(allowInModal = true).probe("pin-dialog-cancel")) { Text("Cancel") } })
     }
     pins.setup?.let { setup ->
-        AlertDialog(onDismissRequest = c.pins::cancelSetup, modifier = Modifier.probe("pin-setup"),
+        DesktopDialog(onDismissRequest = c.pins::cancelSetup, modifier = Modifier.probe("pin-setup"),
             title = { Text(if (setup.first == null) "Choose a PIN" else "Type the PIN again") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -102,15 +102,15 @@ internal fun ProfilePinSettingsSection(state: DesktopState, c: DesktopController
     val lock = pins.locks[account.key]
     val name = account.user.name
     SettingsSection("Profile PIN") {
-        SettingRow(if (lock == null) "Set a PIN" else "Change PIN", if (lock == null) "Off. Anyone using this computer can open $name." else "On. Asked when switching to $name.") {
-            OutlinedButton(onClick = { c.pins.beginSetOrChange(account) }, modifier = Modifier.controlFocus().probe("settings:pin")) { Text(if (lock == null) "Set a PIN" else "Change PIN") }
+        SettingRow(if (lock == null) "Set a PIN" else "Change PIN", if (lock == null) "Off. Anyone using this computer can open $name." else if (lock.askOnStart) "On. Asked when switching to $name. Asks again after 5 minutes away." else "On. Asked when switching to $name.") {
+            QuietButton(onClick = { c.pins.beginSetOrChange(account) }, modifier = Modifier.controlFocus().probe("settings:pin")) { Text(if (lock == null) "Set a PIN" else "Change PIN") }
         }
         if (lock != null) {
             SettingSwitch("Ask when Pictureshow opens", if (lock.askOnStart) "On: the PIN is asked every time Pictureshow starts on $name." else "Off: asked only when someone switches to $name.", lock.askOnStart, "settings:pin-ask-on-open") { c.pins.setAskOnStart(account, it) }
             SettingRow("Turn off PIN", "The PIN stays on this computer. Ratings, libraries and viewing hours are set for each user on your Jellyfin server.") {
-                OutlinedButton(onClick = { c.pins.beginRemove(account) }, modifier = Modifier.controlFocus().probe("settings:pin-remove")) { Text("Turn off") }
+                QuietButton(onClick = { c.pins.beginRemove(account) }, modifier = Modifier.controlFocus().probe("settings:pin-remove")) { Text("Turn off") }
             }
-        } else Text("Five minutes or more away from Pictureshow (minimized, or in another app while nothing plays) counts as opening it again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         pins.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
@@ -121,16 +121,16 @@ internal fun QuickConnectApprovalSection(state: DesktopState, c: DesktopControll
     val account = state.account?.takeIf { it.signedIn } ?: return
     val approval by c.approval.state.collectAsState()
     SettingRow("Approve a sign-in code", "Enter the code a TV or another device shows to sign it in as you") {
-        OutlinedButton(onClick = c.approval::open, modifier = Modifier.controlFocus().probe("settings:approve")) { Text("Approve a code") }
+        QuietButton(onClick = c.approval::open, modifier = Modifier.controlFocus().probe("settings:approve")) { Text("Approve a code") }
     }
     if (approval.open) {
         var code by remember { mutableStateOf("") }
         val field = remember { FocusRequester() }
-        AlertDialog(onDismissRequest = c.approval::close, modifier = Modifier.probe("approve-dialog"),
+        DesktopDialog(onDismissRequest = c.approval::close, modifier = Modifier.probe("approve-dialog"),
             title = { Text("Approve a sign-in code") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("On the TV or other device, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as ${account.user.name} on ${account.server.name}.")
+                    Text("On the TV or other device, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as ${account.user.name}" + serverDisplayName(account.server, state.rememberedServers + account.server)?.let { " on $it" }.orEmpty() + ".")
                     OutlinedTextField(code, { code = it.take(32); c.approval.edited() }, singleLine = true, label = { Text("Code") }, enabled = !approval.busy,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { c.approval.approve(code) }),
                         modifier = Modifier.fillMaxWidth().focusRequester(field).probe("approve-code"))

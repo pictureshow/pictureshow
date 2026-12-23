@@ -124,6 +124,8 @@ extern "C" void *ps_create(void *viewPtr, void *mpvPtr) {
         s->video.contentView=view; s->video.ignoresMouseEvents=YES; s->video.releasedWhenClosed=NO;
         s->video.backgroundColor=NSColor.blackColor;
         s->overlay.opaque=NO; s->overlay.backgroundColor=NSColor.clearColor;
+        // Without this AppKit hands clicks on the clear parts, where only the film shows, to the window underneath.
+        s->overlay.ignoresMouseEvents=NO;
         [s->overlay addChildWindow:s->video ordered:NSWindowBelow];
         [s->video orderWindow:NSWindowBelow relativeTo:s->overlay.windowNumber];
         // Controlled-environment diagnostic, never a playback default. Match the
