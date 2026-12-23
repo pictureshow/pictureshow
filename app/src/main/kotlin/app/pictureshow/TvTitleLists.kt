@@ -209,7 +209,9 @@ internal fun TvPlaylistPage(
         }
         LazyColumn(
             state = list,
-            modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(titles).focusRestorer(firstRow).testTag("playlist:titles"),
+            // Asking for a row by name passes through here too, so the row to return to has to be the way in.
+            modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(titles)
+                .focusRestorer(if (returning != null) left else firstRow).testTag("playlist:titles"),
             contentPadding = PaddingValues(top = 36.dp, bottom = 36.dp, end = 48.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {

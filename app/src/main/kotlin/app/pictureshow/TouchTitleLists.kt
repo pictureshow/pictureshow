@@ -70,7 +70,14 @@ import app.pictureshow.ui.CatalogWatchedBadge
 /** A list's page on a phone or tablet: the bar takes the name once the page's own has scrolled under it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TouchListPage(name: String, tag: String, spacing: Int, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+private fun TouchListPage(
+    name: String,
+    tag: String,
+    spacing: Int,
+    onBack: () -> Unit,
+    alignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+    content: LazyListScope.() -> Unit
+) {
     val list = rememberLazyListState()
     val headGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     Column(Modifier.fillMaxSize()) {
@@ -85,7 +92,7 @@ private fun TouchListPage(name: String, tag: String, spacing: Int, onBack: () ->
             modifier = Modifier.fillMaxSize().testTag(tag),
             contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(spacing.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = alignment,
             content = content
         )
     }
@@ -306,10 +313,11 @@ internal fun TouchCollectionPage(
     onBack: () -> Unit
 ) {
     val rows = remember(state.items) { collectionRows(state.items) }
-    TouchListPage(state.parent.name, "touch:collection", 24, onBack) {
+    // Its rows start at the left edge of a wide window, so its head does too.
+    TouchListPage(state.parent.name, "touch:collection", 24, onBack, Alignment.Start) {
         item(key = "head") {
             Column(
-                Modifier.widthIn(max = TOUCH_LIST_WIDTH).fillMaxWidth().padding(horizontal = 20.dp),
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 val picture = state.parent.takeIf { heroBackdrop(it) != null } ?: state.items.firstOrNull { heroBackdrop(it) != null }

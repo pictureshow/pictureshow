@@ -6,6 +6,9 @@ package app.pictureshow
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -84,6 +88,48 @@ class TitleListPagesTest {
             assertEquals(listOf(0, 1), played)
             assertEquals(listOf("b"), opened)
         }
+    }
+
+    /** Seen 2026-12-23: Back from the third row's title put the remote on the first row. */
+    @Test fun backFromAPlaylistRowOrACollectionCardReturnsToIt() {
+        val films = listOf(film("a"), film("b"), film("c"))
+        var list by mutableStateOf(true)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            PictureshowTheme {
+                if (list) {
+                    val state = TitleListState(account, MediaItem("list", "Films", "Playlist"), films, 3, loading = false)
+                    TvPlaylistPage(state, {}, {}, { _, _ -> }, {}, {}, {})
+                } else {
+                    val state = TitleListState(account, MediaItem("set", "Set", "BoxSet"), films, 3, loading = false)
+                    TvCollectionPage(state, {}, {}, {}, {}, {}, {})
+                }
+            }
+        }
+        press(Key.DirectionRight)
+        repeat(2) { press(Key.DirectionDown) }
+        compose.onNodeWithTag("playlist:row:2").assertIsFocused()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("playlist:row:2").assertIsFocused()
+
+        compose.runOnIdle { list = false }
+        compose.onNodeWithTag("collection:play").assertIsFocused()
+        press(Key.DirectionDown)
+        press(Key.DirectionRight)
+        compose.onNodeWithTag("collection:b").assertIsFocused()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("collection:b").assertIsFocused()
+    }
+
+    /** An empty page has nothing to play, so its focus is on the button that is left. */
+    @Test fun anEmptyPageOffersNoPlay() {
+        var state by mutableStateOf(TitleListState(account, MediaItem("set", "Set", "BoxSet")))
+        compose.setContent { PictureshowTheme { TvCollectionPage(state, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag("collection:play").assertIsFocused()
+        compose.runOnIdle { state = state.copy(loading = false) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("collection:play").assertDoesNotExist()
+        compose.onNodeWithTag("collection:favorite").assertIsFocused()
     }
 
     @Test fun aCollectionLandsOnPlayWithItsKindsInRowsAndALongOneOpensWhole() {
