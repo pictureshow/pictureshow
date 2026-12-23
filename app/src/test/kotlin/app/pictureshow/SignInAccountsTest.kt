@@ -230,6 +230,13 @@ class SignInAccountsTest {
         waitForText("Who’s watching?")
     }
 
+    /** A new viewer's sign-in opens on the code; the password is one press below it (AUTH-04). */
+    private fun usePassword() {
+        waitForText("123456")
+        click("Use a password")
+        waitForText("Sign in to Screen room")
+    }
+
     private fun manage() {
         click("Manage profiles")
         waitForText("Manage profiles")
@@ -280,10 +287,7 @@ class SignInAccountsTest {
         authResult = ClientResult.Failure(ClientError(ErrorKind.INVALID_CREDENTIALS, refusal))
         chooser()
         click("Add user")
-        click("Use Quick Connect")
-        waitForText("123456")
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        waitForText("Sign in to Screen room")
+        usePassword()
         compose.onNodeWithContentDescription("Username").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         compose.onNodeWithContentDescription("Username").performTextInput("viewer")
@@ -304,15 +308,14 @@ class SignInAccountsTest {
     }
 
     @Test
-    fun quickConnectKeepsFocusOnBackAndAnnouncesWaitingStatus() {
+    fun aNewViewersCodeOffersThePasswordAndAnnouncesWaitingStatus() {
         chooser()
         click("Add user")
-        click("Use Quick Connect")
         waitForText("123456")
         compose.onNodeWithContentDescription("Quick Connect code 1 2 3 4 5 6")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
-        compose.onNodeWithText("Back").assertIsFocused()
+        compose.onNodeWithText("Use a password").assertIsFocused()
         compose.onNodeWithText("Waiting for approval").onParent()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         compose.onNodeWithText("Waiting for approval")
@@ -336,7 +339,7 @@ class SignInAccountsTest {
         )
         compose.onNodeWithContentDescription("Server address").assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
         compose.onNodeWithContentDescription("Server address").performImeAction()
-        waitForText("Sign in to Screen room")
+        usePassword()
         listOf("Username", "Password").forEach {
             compose.onNodeWithContentDescription(it).assert(SemanticsMatcher.expectValue(SemanticsProperties.IsEditable, true))
         }
@@ -347,7 +350,7 @@ class SignInAccountsTest {
     fun backFromLoginRestoresTheEntryThatOpenedIt() {
         chooser()
         click("Add user")
-        waitForText("Sign in to Screen room")
+        waitForText("123456")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForText("Who’s watching?")
         compose.onNodeWithContentDescription("Add user").assertIsFocused()
@@ -657,6 +660,7 @@ class SignInAccountsTest {
             } else {
                 click("Add user")
             }
+            usePassword()
         }
         waitForText("Sign in to Screen room")
         compose.onNodeWithContentDescription("Username").performSemanticsAction(SemanticsActions.SetText) {
@@ -679,7 +683,6 @@ class SignInAccountsTest {
     private fun sameAccountQuickConnect(authorized: Account) {
         chooser()
         click("Add user")
-        click("Use Quick Connect")
         waitForText("123456")
         quickAuthorized.complete(authorized)
         waitForText("Viewer one")

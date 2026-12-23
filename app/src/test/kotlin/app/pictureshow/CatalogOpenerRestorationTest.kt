@@ -271,10 +271,11 @@ class CatalogOpenerRestorationTest {
     }
 
     @Test fun disabledSavedActionFallsBackToAnAvailableLabelledAction() = withSpokenAccessibility {
+        // Home offers these two only while it has no rows; the account in the side menu does the rest of the time.
+        home = CatalogHomeState(emptyList(), loading = false)
         start()
-        repeat(rows.size) { compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) } }
         open("home:switch-user")
-        compose.runOnIdle { home = CatalogHomeState(rows, loading = false, busy = true) }
+        compose.runOnIdle { home = CatalogHomeState(emptyList(), loading = false, busy = true) }
         restoration.emulateSavedInstanceStateRestore()
         back()
         compose.onNodeWithTag("home:search").assertIsFocused().assertIsDisplayed()
