@@ -27,9 +27,13 @@ import kotlinx.coroutines.launch
 internal const val REMOVE_FROM_WATCHING = "Remove from Continue watching"
 internal const val PUT_BACK_IN_WATCHING = "Put back in Continue watching"
 
+/** An episode takes its show with it, so the note says when the show is back. */
+internal fun removedNote(item: MediaItem): String = "Removed from Continue watching." +
+    item.seriesName?.takeIf { item.type == "Episode" && it.isNotBlank() }?.let { " $it comes back when you watch it again." }.orEmpty()
+
 private val CARD_MENU_TYPES = setOf("Movie", "Episode", "Video", "Series", "Season")
 
-/** CAT-37: what holding OK (or the remote's Menu key, or a finger) on a title's card opens. Each change can be undone where it was made. */
+/** CAT-40: what holding OK (or the remote's Menu key, or a finger) on a title's card opens. Each change can be undone where it was made. */
 internal class CardMenuState(
     title: MediaItem,
     /** The card stands in Continue watching, the one place it can be taken out of. */
@@ -100,7 +104,7 @@ internal class CardMenuState(
                                 item = answer.value
                                 takenOut = !takenOut
                                 moved = true
-                                note = if (takenOut) "Removed from Continue watching." else null
+                                note = if (takenOut) removedNote(item) else null
                             }
                         }
                     }

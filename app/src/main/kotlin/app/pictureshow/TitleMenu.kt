@@ -155,20 +155,6 @@ internal class TitleMenuState(
                 }
             )
         }
-        watching?.let { choice ->
-            add(
-                TitleMenuRow("watching", if (choice.out) PUT_BACK_IN_WATCHING else REMOVE_FROM_WATCHING) {
-                    task {
-                        val answer = choice.change()
-                        memory.note = when {
-                            answer is ClientResult.Failure -> answer.error.message
-                            choice.out -> null
-                            else -> "Removed from Continue watching."
-                        }
-                    }
-                }
-            )
-        }
         add(TitleMenuRow("playlist", "Add to playlist", opens = true) { go(Place.Playlists) })
         if (memory.collections && item.type in setOf("Movie", "Series", "Video")) {
             add(TitleMenuRow("collection", "Add to collection", opens = true) { go(Place.Collections) })
@@ -179,6 +165,20 @@ internal class TitleMenuState(
             null -> null
         }
         add(TitleMenuRow("rate", "Rate", rated, opens = true) { go(Place.Rating) })
+        watching?.let { choice ->
+            add(
+                TitleMenuRow("watching", if (choice.out) PUT_BACK_IN_WATCHING else REMOVE_FROM_WATCHING) {
+                    task {
+                        val answer = choice.change()
+                        memory.note = when {
+                            answer is ClientResult.Failure -> answer.error.message
+                            choice.out -> null
+                            else -> removedNote(item)
+                        }
+                    }
+                }
+            )
+        }
         onFindSubtitles?.let { find ->
             add(
                 TitleMenuRow("subtitles", "Find subtitles") {
