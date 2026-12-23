@@ -1523,12 +1523,7 @@ internal fun Pictureshow(
                     } else {
                         TvCollectionPage(screen, { vm.play(0, play, nothing) }, shuffle, vm::favorite, open, openKind, vm::retry)
                     }
-                } else if ((
-                        item.isFolder &&
-                            item.type !in listOf("Series", "Season")
-                        ) ||
-                    item.type in listOf("CollectionFolder", "BoxSet", "Folder")
-                ) {
+                } else if (!opensDetail(item)) {
                     CompositionLocalProvider(LocalCardFrames provides cardFrames) {
                         TvLibraryPage(
                             account,

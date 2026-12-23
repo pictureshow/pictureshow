@@ -56,7 +56,8 @@ internal object PlayingLists {
 }
 
 /** What the player calls the title coming up: a film after a film isn't an episode. */
-internal fun nextTitleWord(next: MediaItem?): String = if (next?.type in setOf("Movie", "Video", "MusicVideo")) "Next title" else "Next episode"
+internal fun nextTitleWord(next: MediaItem?): String =
+    if (next?.type in setOf("Movie", "Video", "MusicVideo")) "Next title" else "Next episode"
 
 /** The show of an episode coming up in a list, where it needn't be the one on screen. */
 @Composable
@@ -86,6 +87,9 @@ internal data class TitleListState(
     val starting: String? = null
 ) {
     val length: Long get() = items.sumOf { it.runTimeTicks ?: 0L }
+
+    /** Read, and with no titles to show: the page offers nothing to play or put in order. */
+    val empty: Boolean get() = items.isEmpty() && !loading
 }
 
 /** A playlist's own orders on its page; the first is how its owner made it. */

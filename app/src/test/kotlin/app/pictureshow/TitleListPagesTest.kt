@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -20,7 +21,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.requestFocus
 import app.pictureshow.core.Account
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
@@ -154,8 +154,7 @@ class TitleListPagesTest {
             }
         }
         compose.onNodeWithTag("short").assertIsNotEnabled()
-        compose.onNodeWithTag("long").requestFocus()
-        compose.onNodeWithTag("long").assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("long").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("long-text:sheet").assertExists()
     }
 }

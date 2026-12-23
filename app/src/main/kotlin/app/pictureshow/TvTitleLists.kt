@@ -103,8 +103,9 @@ internal const val KIND_ROW_MOST = 20
 
 /** Focus goes back where the viewer left it once the page is drawn again: a row they played, a card they opened. */
 @Composable
-private fun RestoreListFocus(key: String?, ready: Boolean, requester: FocusRequester, fallback: FocusRequester) {
-    LaunchedEffect(ready) {
+private fun RestoreListFocus(key: String?, ready: Boolean, empty: Boolean, requester: FocusRequester, fallback: FocusRequester) {
+    // An empty page takes its Play away, so its focus moves on to the button that is left.
+    LaunchedEffect(ready, empty) {
         repeat(8) {
             withFrameNanos { }
             if ((if (key != null && ready) requester else fallback).requestIfAttached()) return@LaunchedEffect
@@ -138,7 +139,7 @@ internal fun TvPlaylistPage(
     // From the buttons, Right goes to the row last left, else to the first one, not to whichever is level with Play.
     val firstRow = remember { FocusRequester() }
     val titles = remember { FocusRequester() }
-    RestoreListFocus(returning?.toString(), returning != null, left, play)
+    RestoreListFocus(returning?.toString(), returning != null, state.empty, left, play)
     if (sorting) CatalogSortPicker(state.sortBy, state.descending, PLAYLIST_SORTS, onSort) { sorting = false }
     Row(
         Modifier.fillMaxSize().background(CatalogBackground).testTag("playlist"),
@@ -166,26 +167,42 @@ internal fun TvPlaylistPage(
                 )
             }
             Column(Modifier.onFocusChanged { if (it.hasFocus) place = null }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                DetailPillButton(
-                    label = "Play",
-                    icon = "play",
-                    primary = true,
-                    enabled = true,
-                    onClick = { onPlay(0) },
-                    modifier = Modifier.focusRequester(play)
-                        .focusProperties { if (state.items.isNotEmpty()) right = titles }.testTag("playlist:play"),
-                    working = state.starting == "play"
-                )
+                if (!state.empty) {
+                    DetailPillButton(
+                        label = "Play",
+                        icon = "play",
+                        primary = true,
+                        enabled = true,
+                        onClick = { onPlay(0) },
+                        modifier = Modifier.focusRequester(play)
+                            .focusProperties { if (state.items.isNotEmpty()) right = titles }.testTag("playlist:play"),
+                        working = state.starting == "play"
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DetailIconActionButton("Shuffle", "shuffle", true, onClick = onShuffle, modifier = Modifier.testTag("playlist:shuffle"))
-                    DetailIconActionButton("Sort", "sort", true, onClick = { sorting = true }, modifier = Modifier.testTag("playlist:sort"))
+                    if (!state.empty) {
+                        DetailIconActionButton(
+                            "Shuffle",
+                            "shuffle",
+                            true,
+                            onClick = onShuffle,
+                            modifier = Modifier.testTag("playlist:shuffle")
+                        )
+                        DetailIconActionButton(
+                            "Sort",
+                            "sort",
+                            true,
+                            onClick = { sorting = true },
+                            modifier = Modifier.testTag("playlist:sort")
+                        )
+                    }
                     DetailIconActionButton(
                         if (state.parent.userData.isFavorite) "Unfavorite" else "Favorite",
                         if (state.parent.userData.isFavorite) "heart" else "heart-outline",
                         true,
                         active = state.parent.userData.isFavorite,
                         onClick = onFavorite,
-                        modifier = Modifier.testTag("playlist:favorite")
+                        modifier = (if (state.empty) Modifier.focusRequester(play) else Modifier).testTag("playlist:favorite")
                     )
                 }
             }
@@ -209,7 +226,7 @@ internal fun TvPlaylistPage(
                     onFocused = { place = index }
                 )
             }
-            if (state.error != null || state.items.isEmpty() && !state.loading) {
+            if (state.error != null || state.empty) {
                 item(key = "notice") { TvListNotice(state.error, "This playlist is empty.", onRetry) }
             }
         }
@@ -349,7 +366,7 @@ internal fun TvCollectionPage(
         place?.takeIf { it in keys }
     }
     val list = rememberLazyListState()
-    RestoreListFocus(returning, returning != null, left, play)
+    RestoreListFocus(returning, returning != null, state.empty, left, play)
     val scope = rememberCoroutineScope()
 
     fun Modifier.card(key: String) = (if (key == returning) focusRequester(left) else this).onFocusChanged { if (it.isFocused) place = key }
@@ -374,8 +391,12 @@ internal fun TvCollectionPage(
                         Modifier.fillMaxWidth(.62f).onFocusChanged {
                             if (it.hasFocus) {
                                 place = null
-                                // The head fits the screen, so back on any of it the page shows all of it.
-                                scope.launch { list.animateScrollToItem(0) }
+                                // The head fits the screen, so back on any of it the page shows all of it. A frame later, so
+                                // this outlasts the smaller scroll that brings the focused button into view.
+                                scope.launch {
+                                    withFrameNanos { }
+                                    list.animateScrollToItem(0)
+                                }
                             }
                         },
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -400,29 +421,31 @@ internal fun TvCollectionPage(
                             Modifier.padding(top = 6.dp).focusRestorer(play).focusGroup(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            DetailPillButton(
-                                label = "Play",
-                                icon = "play",
-                                primary = true,
-                                enabled = true,
-                                onClick = onPlay,
-                                modifier = Modifier.focusRequester(play).testTag("collection:play"),
-                                working = state.starting == "play"
-                            )
-                            DetailIconActionButton(
-                                "Shuffle",
-                                "shuffle",
-                                true,
-                                onClick = onShuffle,
-                                modifier = Modifier.testTag("collection:shuffle")
-                            )
+                            if (!state.empty) {
+                                DetailPillButton(
+                                    label = "Play",
+                                    icon = "play",
+                                    primary = true,
+                                    enabled = true,
+                                    onClick = onPlay,
+                                    modifier = Modifier.focusRequester(play).testTag("collection:play"),
+                                    working = state.starting == "play"
+                                )
+                                DetailIconActionButton(
+                                    "Shuffle",
+                                    "shuffle",
+                                    true,
+                                    onClick = onShuffle,
+                                    modifier = Modifier.testTag("collection:shuffle")
+                                )
+                            }
                             DetailIconActionButton(
                                 if (state.parent.userData.isFavorite) "Unfavorite" else "Favorite",
                                 if (state.parent.userData.isFavorite) "heart" else "heart-outline",
                                 true,
                                 active = state.parent.userData.isFavorite,
                                 onClick = onFavorite,
-                                modifier = Modifier.testTag("collection:favorite")
+                                modifier = (if (state.empty) Modifier.focusRequester(play) else Modifier).testTag("collection:favorite")
                             )
                         }
                     }
@@ -432,7 +455,7 @@ internal fun TvCollectionPage(
                         TvKindRow(row, state.account, onOpen, onOpenKind) { key -> Modifier.card(key) }
                     }
                 }
-                if (state.error != null || rows.isEmpty() && !state.loading) {
+                if (state.error != null || state.empty) {
                     item(key = "notice") { TvListNotice(state.error, "This collection is empty.", onRetry) }
                 }
             }

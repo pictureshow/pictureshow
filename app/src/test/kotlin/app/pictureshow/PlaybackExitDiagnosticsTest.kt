@@ -114,6 +114,34 @@ class PlaybackExitDiagnosticsTest {
     @Test fun exitAfterNextFromTheSeriesPageKeepsTheSeriesPage() =
         assertEquals(listOf("home", "item:series"), exitScenario(MediaItem("series", "A series", "Series"), second))
 
+    /** Seen 2026-12-23: Back from a playlist's player left its page deaf to the remote, waiting for an answer it never gives. */
+    @Test fun onlyATitlesPageHoldsTheRemoteAfterThePlayer() {
+        val pages = listOf(first to true, MediaItem("list", "A playlist", "Playlist", isFolder = true) to false)
+        val handoff = PlaybackExitHandoff({ 0L }, {})
+        lateinit var nav: NavHostController
+        lateinit var exit: (MediaItem?) -> Unit
+        compose.setContent {
+            nav = rememberNavController()
+            exit = rememberPlaybackExit(nav, handoff)
+            NavHost(nav, startDestination = "home") {
+                composable("home") { BasicText("Home") }
+                composable("item?item={item}", listOf(navArgument("item") { type = NavType.StringType })) { BasicText("Page") }
+                composable("player") { BasicText("Player") }
+            }
+        }
+        for ((item, holds) in pages) {
+            compose.runOnIdle {
+                nav.navigate(itemRoute(item))
+                nav.navigate("player")
+            }
+            compose.waitForIdle()
+            compose.runOnIdle { exit(null) }
+            compose.waitForIdle()
+            assertEquals(holds, handoff.defer(android.view.KeyEvent.KEYCODE_DPAD_DOWN, true, 0) {}, item.type)
+            compose.runOnIdle { nav.popBackStack() }
+        }
+    }
+
     private fun decode(raw: String) = kotlinx.serialization.json.Json.decodeFromString(MediaItem.serializer(), raw)
 
     private fun exitScenario(detail: MediaItem, playing: MediaItem): List<String> {

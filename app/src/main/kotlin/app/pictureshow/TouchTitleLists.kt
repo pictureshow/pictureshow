@@ -107,10 +107,17 @@ private fun TouchListPlay(starting: Boolean, onPlay: () -> Unit) {
 private fun TouchListActions(state: TitleListState, onShuffle: () -> Unit, onFavorite: () -> Unit, onSort: ((String, Boolean) -> Unit)?) {
     val favorite = state.parent.userData.isFavorite
     val sorted = PLAYLIST_SORTS.firstOrNull { it.first == state.sortBy }?.second ?: "Sort"
-    TouchHeroIconRow(listOf("Shuffle", "Sort", "Favorite"), cells = if (onSort == null) 2 else 3) {
+    val cells = when {
+        state.empty -> 1
+        onSort == null -> 2
+        else -> 3
+    }
+    TouchHeroIconRow(listOf("Shuffle", "Sort", "Favorite"), cells) {
         val cell = Modifier.weight(1f)
-        TouchHeroIcon(tvIcon("shuffle"), "Shuffle", "Shuffle", true, cell.testTag("touch:list:shuffle"), onClick = onShuffle)
-        if (onSort != null) {
+        if (!state.empty) {
+            TouchHeroIcon(tvIcon("shuffle"), "Shuffle", "Shuffle", true, cell.testTag("touch:list:shuffle"), onClick = onShuffle)
+        }
+        if (onSort != null && !state.empty) {
             Box(cell) {
                 var open by remember { mutableStateOf(false) }
                 TouchHeroIcon(
@@ -205,7 +212,7 @@ internal fun TouchPlaylistPage(
                         }
                     }
                 }
-                TouchListPlay(state.starting == "play") { onPlay(0) }
+                if (!state.empty) TouchListPlay(state.starting == "play") { onPlay(0) }
                 TouchListActions(state, onShuffle, onFavorite, onSort)
             }
         }
@@ -327,7 +334,7 @@ internal fun TouchCollectionPage(
                         modifier = Modifier.testTag("touch:list:facts")
                     )
                 }
-                TouchListPlay(state.starting == "play", onPlay)
+                if (!state.empty) TouchListPlay(state.starting == "play", onPlay)
                 TouchListActions(state, onShuffle, onFavorite, null)
                 state.parent.overview?.let(::summaryWithoutLinks)?.takeIf(String::isNotBlank)?.let { TouchDetailSummary(it) }
             }

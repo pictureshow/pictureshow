@@ -48,12 +48,22 @@ internal fun rememberPlaybackExit(nav: NavHostController, handoff: PlaybackExitH
             } else {
                 nav.popBackStack()
             }
-            nav.currentBackStackEntry?.takeIf { it.destination.route?.substringBefore('?') == "item" }?.let {
-                handoff?.begin(it.id)
+            nav.currentBackStackEntry?.takeIf { it.destination.route?.substringBefore('?') == "item" }?.let { entry ->
+                val page = entry.arguments?.getString("item")
+                    ?.let { runCatching { Json.decodeFromString<MediaItem>(it) }.getOrNull() }
+                // Only a title's page tells the handoff when it is ready: on any other page the remote would stay held.
+                if (page == null || opensDetail(page)) handoff?.begin(entry.id)
             }
             scope.launch { reportPlaybackExitDestination(nav, host) }
         }
     }
+}
+
+/** Whether [item] opens a title's own page (film, show, season, episode), not a list of titles or a person. */
+internal fun opensDetail(item: MediaItem): Boolean = when (item.type) {
+    "Series", "Season" -> true
+    "Person", "CollectionFolder", "BoxSet", "Playlist", "Folder" -> false
+    else -> !item.isFolder
 }
 
 /**

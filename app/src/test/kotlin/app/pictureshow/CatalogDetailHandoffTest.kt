@@ -407,7 +407,9 @@ class CatalogDetailHandoffTest {
         val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
         val series = MediaItem("series", "Invented series", "Series")
         val episode = MediaItem("episode", "Invented episode", "Episode")
-        val state = mutableStateOf(CatalogDetailState(account, series, loading = false, nextUp = listOf(MediaItem("first", "First", "Episode"), episode)))
+        // Play names the first of these, so the shelf holds the second (CAT-06a).
+        val nextUp = listOf(MediaItem("first", "First", "Episode"), episode)
+        val state = mutableStateOf(CatalogDetailState(account, series, loading = false, nextUp = nextUp))
         compose.setContent {
             PictureshowTheme { CatalogDetail(state.value, {}, {}, {}, {}, {}, onPendingAction = { true }) }
         }
