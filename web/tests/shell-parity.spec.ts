@@ -7,7 +7,7 @@ import {
     movie,
     signedInAs,
     openSettings,
-    openGroup,
+    openGroup, openAccounts
 } from "./fixtures";
 async function scan(page: any) {
     await page.addScriptTag({ content: axe.source });
@@ -27,9 +27,7 @@ test("saved accounts isolate device identities, Cancel restores opener, and loca
 }) => {
     await fixture(page);
     await signIn(page);
-    await page
-        .getByRole("button", { name: "Switch user", exact: true })
-        .click();
+    await openAccounts(page);
     await page
         .getByRole("button", { name: "Add someone on Evening Cinema" })
         .click();
@@ -57,9 +55,7 @@ test("saved accounts isolate device identities, Cancel restores opener, and loca
     );
     expect(state.accounts).toHaveLength(2);
     expect(new Set(state.accounts.map((a: any) => a.deviceId)).size).toBe(2);
-    await page
-        .getByRole("button", { name: "Switch user", exact: true })
-        .click();
+    await openAccounts(page);
     await page
         .getByText("Manage saved sign-ins on Evening Cinema", { exact: true })
         .click();

@@ -2455,8 +2455,9 @@ export function Detail({
                                     shown.Type === "Series"
                                         ? seriesNetwork(shown)
                                         : undefined,
-                                    headerItem.OfficialRating ??
-                                        shown.OfficialRating,
+                                    listType !== "Playlist" &&
+                                        (headerItem.OfficialRating ??
+                                            shown.OfficialRating),
                                     typeof headerItem.CommunityRating ===
                                     "number"
                                         ? `★ ${headerItem.CommunityRating.toFixed(1)}`
@@ -2918,7 +2919,8 @@ export function Detail({
                                 </p>
                             )}
                             <Overview text={headerItem.Overview} />
-                            {shown.Genres?.length ? (
+                            {shown.Genres?.length &&
+                            listType !== "Playlist" ? (
                                 <p className="catalog-genres">
                                     {shown.Genres.join(" · ")}
                                 </p>

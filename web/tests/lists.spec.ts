@@ -137,7 +137,7 @@ test("HOME-32: a film leaves Continue watching and comes back to its place; an e
     await watching(page, "movie").click({ button: "right" });
     await row(page, "Remove from Continue watching").click();
     await expect.poll(() => home.writes).toEqual(["place movie 0"]);
-    await expect(watching(page, "movie")).toHaveCount(0);
+    // The menu that took it out can put it back.
     await row(page, "Put back in Continue watching").click();
     await expect
         .poll(() => home.writes)
@@ -145,10 +145,17 @@ test("HOME-32: a film leaves Continue watching and comes back to its place; an e
     await page.keyboard.press("Escape");
     await expect(watching(page, "movie")).toHaveCount(1);
 
+    await watching(page, "movie").click({ button: "right" });
+    await row(page, "Remove from Continue watching").click();
+    await expect.poll(() => home.writes.length).toBe(3);
+    await page.keyboard.press("Escape");
+    await expect(watching(page, "movie")).toHaveCount(0);
+
     await watching(page, "e2").click({ button: "right" });
     await row(page, "Remove from Continue watching").click();
+    await expect.poll(() => home.writes.at(-1)).toBe("place e2 0");
+    await page.keyboard.press("Escape");
     await expect(watching(page, "e2")).toHaveCount(0);
-    expect(home.writes.at(-1)).toBe("place e2 0");
     expect(
         JSON.stringify(home.prefs().CustomPrefs["pictureshow.putAway.v1"]),
     ).toContain("series");
@@ -162,6 +169,8 @@ test("CAT-40: a card's menu opens from its ⋯, a right click and the keyboard, 
         more = card.locator("xpath=..").getByRole("button", {
             name: "More options",
         });
+    await card.hover();
+    await page.mouse.move(5, 5);
     await card.hover();
     await expect(more).toHaveCSS("opacity", "1");
     await more.click();
@@ -224,7 +233,10 @@ test("BROWSE-12 and PLAY-67: a playlist plays on from its row, its strip picks a
     const strip = page.getByRole("region", { name: "Friday", exact: true });
     await expect(strip.locator("[aria-current]")).toContainText("Beta");
     await expect(strip.locator("[aria-current]")).toBeFocused();
-    await expect(strip.getByRole("button", { name: /Alpha|Beta|Gamma/ })).toHaveCount(3);
+    // Started from its row, the list plays from there.
+    await expect(
+        strip.getByRole("button", { name: /Alpha|Beta|Gamma/ }),
+    ).toHaveCount(2);
     await page.keyboard.press("ArrowUp");
     await expect(strip).toHaveCount(0);
     await expect(
@@ -241,6 +253,9 @@ test("BROWSE-12 and PLAY-67: a playlist plays on from its row, its strip picks a
     expect(
         home.reports.filter((r) => r.path === "/Sessions/Playing/Stopped"),
     ).not.toHaveLength(0);
-    await page.keyboard.press("Escape");
+    await expect(page.locator("video")).toBeVisible();
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
+    await page.getByRole("button", { name: "Stop and go back" }).click();
     await expect(page.locator('[data-focus="list:2:f3"]')).toBeFocused();
 });

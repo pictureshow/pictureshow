@@ -48,7 +48,8 @@ export function PlayerStrip({
     /** Another title, from where the viewer left it; `index` is its place in the list. */
     choose: (item: Item, index?: number) => void;
     seek: (seconds: number) => void;
-    close: () => void;
+    /** `picked` leaves the keys on the picture, where they seek. */
+    close: (picked?: boolean) => void;
 }) {
     const shelf = useRef<HTMLUListElement>(null),
         [season, setSeason] = useState<Item[]>([playing]),
@@ -115,7 +116,7 @@ export function PlayerStrip({
                 />
             ),
             choose: () => {
-                close();
+                close(true);
                 seek(c.startTicks / 1e7);
             },
         }));
@@ -226,7 +227,7 @@ export function PlayerStrip({
                     className="icon-control"
                     aria-label="Close"
                     title="Close"
-                    onClick={close}
+                    onClick={() => close()}
                 >
                     <Icon name="close" />
                 </button>

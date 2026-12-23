@@ -1912,7 +1912,7 @@ html .player-overlay .player-strip .strip-card.strip-card:is(:hover, :focus-visi
 .strip-card[aria-current] .strip-art {
     box-shadow: 0 0 0 2px var(--color-tv-primary);
 }
-html:not([data-input="keyboard"]) .strip-card:hover .strip-art {
+html[data-mouse] .strip-card:hover .strip-art {
     box-shadow: 0 0 0 2px rgb(255 255 255 / 70%);
 }
 html[data-input="keyboard"] .strip-card:focus .strip-art {
@@ -1942,6 +1942,22 @@ html[data-input="keyboard"] .strip-card:focus .strip-art {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 14rem;
+}
+/* Upright, the bar has no room for a third name: it stands in the middle under the others. */
+@media (max-width: 599px) and (min-height: 481px) {
+    .player-overlay .track-controls:has(.strip-button) {
+        flex-wrap: wrap;
+    }
+    .player-overlay .strip-button {
+        order: 1;
+        flex: 0 0 auto;
+        margin: 0 auto;
+    }
+    .player-overlay .track-controls:has(.strip-button)::after {
+        content: "";
+        order: 0;
+        flex: 0 0 100%;
+    }
 }
 @media (min-width: 1800px) {
     .player-strip li {

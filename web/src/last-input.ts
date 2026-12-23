@@ -35,9 +35,22 @@ export function installLastInput(target: Window = window) {
         (e) => set(e.pointerType === "mouse" ? "mouse" : "touch"),
         true,
     );
+    // Where the mouse is matters again once it moves; the page sliding under a still one doesn't count.
+    let at: number | undefined;
+    target.addEventListener(
+        "pointermove",
+        (e) => {
+            const now = e.screenX * 1e5 + e.screenY;
+            if (e.pointerType === "mouse" && at !== undefined && now !== at)
+                target.document.documentElement.dataset.mouse = "";
+            at = now;
+        },
+        { capture: true, passive: true },
+    );
     target.addEventListener(
         "keydown",
         (e) => {
+            delete target.document.documentElement.dataset.mouse;
             // A shortcut chord is not navigation; any other key is the keyboard or a remote.
             if (!e.metaKey && !e.ctrlKey && !e.altKey) set("keyboard");
         },

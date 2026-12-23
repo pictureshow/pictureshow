@@ -319,6 +319,13 @@ export async function openSettings(page: Page, group?: string) {
         .click();
     if (group) await openGroup(page, group);
 }
+/** The page of saved sign-ins, from Settings: Home has no way there while it has rows. */
+export async function openAccounts(page: Page) {
+    await openSettings(page, "Account");
+    await page
+        .getByRole("button", { name: "Switch user", exact: true })
+        .click();
+}
 export async function openGroup(page: Page, group: string) {
     await page
         .getByRole("navigation", { name: "Settings sections" })

@@ -1430,7 +1430,7 @@ html:not([data-input="keyboard"]) .play-choice:hover {
 
 /* BROWSE-12: a playlist. Beside each other on a computer, one under the other on a phone. */
 .list-art .playlist-collage {
-    width: min(20rem, 62vw);
+    width: min(20rem, 46vw, 36vh);
     border-radius: 10px;
     overflow: hidden;
 }
@@ -1544,11 +1544,11 @@ html:not([data-input="keyboard"]) .play-choice:hover {
     inset-inline-end: 12px;
 }
 @media (hover: hover) {
-    html:not([data-input="keyboard"]) .title-list li:hover {
+    html[data-mouse] .title-list li:hover {
         border-radius: 10px;
         background: rgb(var(--ink) / 6%);
     }
-    html:not([data-input="keyboard"]) .title-list li:hover > .card-more {
+    html[data-mouse] .title-list li:hover > .card-more {
         opacity: 1;
         pointer-events: auto;
     }
@@ -1586,6 +1586,9 @@ html[data-input="keyboard"] .title-list li:focus-within > .card-more {
     }
 }
 @media (max-width: 999px) {
+    .title-page .title-list {
+        margin-top: 0.75rem;
+    }
     .title-list .title-row {
         grid-template-columns: 1.5rem 96px minmax(0, 1fr);
         gap: 0 12px;

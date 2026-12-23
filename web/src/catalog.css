@@ -1020,7 +1020,7 @@ html:not([data-input="keyboard"]) .search-types [aria-pressed="true"]:hover {
     height: 20px;
 }
 @media (hover: hover) {
-    html:not([data-input="keyboard"]) li:hover > .card-more-place > .card-more {
+    html[data-mouse] li:hover > .card-more-place > .card-more {
         opacity: 1;
         pointer-events: auto;
     }

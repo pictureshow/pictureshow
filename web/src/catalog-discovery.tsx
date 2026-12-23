@@ -47,6 +47,22 @@ export function ChapterArt({
     item: CatalogItem;
     index: number;
 }) {
+    // A sheet of preview pictures is large, and a film has dozens of chapters: only those near the screen.
+    const place = useRef<HTMLSpanElement>(null),
+        [near, setNear] = useState(false);
+    useEffect(() => {
+        if (!place.current) return;
+        const watch = new IntersectionObserver(
+            (entries) => {
+                if (!entries.some((e) => e.isIntersecting)) return;
+                watch.disconnect();
+                setNear(true);
+            },
+            { rootMargin: "160px" },
+        );
+        watch.observe(place.current);
+        return () => watch.disconnect();
+    }, []);
     const tile = chapterTile(item, index),
         back = chapterBackdrop(item);
     let path: string | undefined;
@@ -75,9 +91,9 @@ export function ChapterArt({
             path = `Items/${encode(back.itemId)}/Images/Backdrop?tag=${encode(back.tag)}&maxWidth=320`;
     }
     return path ? (
-        <span className="chapter-art">
+        <span className="chapter-art" ref={place}>
             <span style={style}>
-                <PrivateImage client={client} path={path} />
+                {near && <PrivateImage client={client} path={path} />}
             </span>
         </span>
     ) : null;

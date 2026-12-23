@@ -262,7 +262,8 @@ const WAITS = [PREPARING, COMPATIBLE, STILL_WAITING, SERVER_SILENT];
 const noAnswer = (e: unknown) =>
     e instanceof ClientError &&
     unanswered(e.kind === "NETWORK", e.status ?? null);
-const CONTROLS_HIDDEN = "Controls hidden. Press Enter to show them.";
+const CONTROLS_HIDDEN = "Controls hidden. Press Enter to show them.",
+    CONTROLS_HIDDEN_TOUCH = "Controls hidden. Tap to show them.";
 const SUBTITLES_MISSING =
     "These subtitles didn't arrive from the server. You can choose others.";
 const rateLabel = (rate: number) => `${rate}×`;
@@ -1279,10 +1280,18 @@ export function Player({
     }
     /** PLAY-29: hidden controls say how to bring them back by keyboard. */
     function hiddenHint(ms: number) {
-        setNotice(CONTROLS_HIDDEN);
+        setNotice(
+            currentInput() === "touch"
+                ? CONTROLS_HIDDEN_TOUCH
+                : CONTROLS_HIDDEN,
+        );
         setTimeout(() => {
             if (alive.current)
-                setNotice((value) => (value === CONTROLS_HIDDEN ? "" : value));
+                setNotice((value) =>
+                    [CONTROLS_HIDDEN, CONTROLS_HIDDEN_TOUCH].includes(value)
+                        ? ""
+                        : value,
+                );
         }, ms);
     }
     const backGate = useRef(new BackPressGate());
@@ -1358,7 +1367,8 @@ export function Player({
         setStripOpen(true);
         setControls(true);
     }
-    function closeStrip() {
+    function closeStrip(picked?: boolean) {
+        if (picked) stripOpener.current = null;
         const key =
             stripOpener.current && stripOpener.current !== video.current
                 ? focusKey(stripOpener.current)
@@ -4057,7 +4067,7 @@ export function Player({
             e.preventDefault();
             e.stopPropagation();
             if (e.repeat) return;
-            if (e.key === "ArrowDown" && strip && !error && !stripOpen) {
+            if (e.key === "ArrowDown" && controls && strip && !error) {
                 openStrip();
                 return;
             }
@@ -4270,12 +4280,14 @@ export function Player({
         let frame: number | undefined;
         const overlays = Array.from(
             player.querySelectorAll<HTMLElement>(
-                ".player-bar, .player-messages, .trickplay-preview",
+                ".player-bar, .player-strip, .player-messages, .trickplay-preview",
             ),
         );
         const measure = () => {
             const bounds = media.getBoundingClientRect();
-            const bar = player.querySelector<HTMLElement>(".player-bar");
+            const bar = player.querySelector<HTMLElement>(
+                ".player-bar, .player-strip",
+            );
             const controlsTop =
                 bar && bar.getClientRects().length && bounds.height
                     ? Math.max(
@@ -4378,6 +4390,7 @@ export function Player({
         seekPreview,
         controls,
         panel,
+        stripOpen,
         size,
         preferences.subtitleSize,
         preferences.subtitleStyle,

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { isHomeLatest, openSettings } from "./fixtures";
+import { isHomeLatest, openSettings, openAccounts } from "./fixtures";
 import { test as base, expect, chromium, type Page } from "@playwright/test";
 import { fixture, signIn, movie } from "./fixtures";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -183,7 +183,10 @@ async function library(page: Page, box = false) {
                 : '[data-focus="libraries:library"]',
         )
         .click();
-    await expect(page.locator(".catalog-grid")).toBeVisible();
+    // A box set opens as a page of rows (BROWSE-12), a library as a grid.
+    await expect(
+        page.locator(box ? '[data-focus="queue-play"]' : ".catalog-grid"),
+    ).toBeVisible();
 }
 test("R3-1: pending password retains focus and failure selects the described password", async ({
     page,
@@ -585,8 +588,8 @@ test("R3-8/12: a box set counts titles without an empty art panel", async ({
     await library(page, true);
     await shot(page, "boxset");
     await expect
-        .soft(page.getByRole("heading", { name: "2 titles", exact: true }))
-        .toBeVisible();
+        .soft(page.locator(".catalog-metadata"))
+        .toContainText(/^2 (titles|movies)/);
     await expect
         .soft(page.locator(".catalog-detail-art.catalog-placeholder"))
         .toHaveCount(0);
@@ -597,9 +600,7 @@ test("R3-12: saved account removal takes an explicit management step rather than
 }) => {
     await fixture(page);
     await signIn(page);
-    await page
-        .getByRole("button", { name: "Switch user", exact: true })
-        .click();
+    await openAccounts(page);
     const remove = page.getByRole("button", {
         name: "Remove Viewer",
         exact: true,
@@ -905,10 +906,6 @@ test("R3 follow-up: pointer Options has quiet focus and labelled rows, keyboard 
         name: "Speed, 1×",
         exact: true,
     });
-    const chapters = dialog.getByRole("button", {
-        name: "Chapters",
-        exact: true,
-    });
     await expect(first).toBeFocused();
     expect(await first.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe(
         "none",
@@ -942,12 +939,14 @@ test("R3 follow-up: pointer Options has quiet focus and labelled rows, keyboard 
         .poll(() => first.evaluate((e) => getComputedStyle(e).backgroundColor))
         .not.toBe("rgba(0, 0, 0, 0)");
     await shot(page, "more-keyboard-phone");
-    await chapters.focus();
+    // Chapters have their own button on the bar (PLAY-67).
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Chapters", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(
         page
-            .getByRole("dialog", { name: "Chapters", exact: true })
-            .getByRole("button", { name: /Opening/ }),
+            .getByRole("region", { name: "Chapters", exact: true })
+            .locator("[aria-current]"),
     ).toBeFocused();
 });
 
@@ -956,9 +955,7 @@ test("R3-12: a remembered server can still be forgotten after its last saved sig
 }) => {
     await fixture(page);
     await signIn(page);
-    await page
-        .getByRole("button", { name: "Switch user", exact: true })
-        .click();
+    await openAccounts(page);
     const manage = page.locator(".account-management");
     await manage.locator("summary").click();
     await page

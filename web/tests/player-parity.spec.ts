@@ -268,11 +268,13 @@ test("chapters and trickplay seek once and return to opener; credible intro expo
                 .evaluate((v: HTMLVideoElement) => v.currentTime),
         )
         .toBeGreaterThanOrEqual(15);
-    await page.getByRole("button", { name: "Options", exact: true }).click();
     await page.getByRole("button", { name: "Chapters", exact: true }).click();
-    await page
-        .getByRole("button", { name: "The middle · 0:20", exact: true })
-        .click();
+    const chapters = page.getByRole("region", { name: "Chapters" });
+    await expect(chapters.locator("[aria-current]")).toContainText(
+        "Playing now · 0:00",
+    );
+    await chapters.getByRole("button", { name: "The middle 0:20" }).click();
+    await expect(chapters).toHaveCount(0);
     await expect(page.locator("video")).toBeFocused();
     await expect
         .poll(() =>
