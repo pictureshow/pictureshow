@@ -142,11 +142,64 @@ struct LibrariesView: View {
 
     init(library: MediaItem, genre: String? = nil) {
         fixedGenre = genre
+        key = genre == nil ? library.id : library.id + ":genre"
         query = LibraryQuery(parentID: library.id, collectionType: library.collectionType ?? (library.type == "BoxSet" ? "boxsetitems" : nil))
         query.facets.genre = genre
-        if let saved = UserDefaults.standard.string(forKey: "librarySort.\(library.id)"), let sort = LibraryQuery.Sort(rawValue: saved) {
-            query.sort = sort
-            query.descending = UserDefaults.standard.bool(forKey: "librarySortDescending.\(library.id)")
+    }
+
+    /// Under which the account keeps how this page is sorted, on every device. All genres of a library share one.
+    private let key: String
+    /// The order the account has, once it was read. Nil before.
+    private var kept: Order?
+    private struct Order: Equatable { let sort: LibraryQuery.Sort, descending: Bool }
+    private var order: Order {
+        get { Order(sort: query.sort, descending: query.descending) }
+        set { query.sort = newValue.sort; query.descending = newValue.descending }
+    }
+    private static func order(_ saved: LibraryDisplay?) -> Order? {
+        saved.flatMap { display in LibraryQuery.Sort(rawValue: display.sortBy).map { Order(sort: $0, descending: display.descending) } }
+    }
+    /// What was asked for last, so a query the page itself set isn't read twice.
+    private(set) var asked: LibraryQuery?
+
+    /// A page's titles in the order the account keeps for it, for a page that isn't open.
+    static func saved(_ library: MediaItem, in layout: HomePreferences) -> LibraryQuery {
+        let model = LibraryGridModel(library: library)
+        if let order = order(layout.libraries[model.key]) { model.order = order }
+        return model.query
+    }
+
+    private var readingOrder = false
+    /// Once, before the first titles: the order the account keeps, unless the viewer was quicker.
+    private func readOrder(app: AppModel) async {
+        let first = order, mine = generation
+        // The viewer sorted or filtered before the answer came: theirs stands.
+        if readingOrder { kept = Self.order(app.homeLayout.libraries[key]) ?? Order(sort: .name, descending: false); return }
+        readingOrder = true
+        func take() { if let saved = Self.order(app.homeLayout.libraries[key]) { order = saved; asked = query } }
+        take()
+        if let account = app.account, let client = app.client { await app.loadHomeLayout(account: account, client: client) }
+        guard mine == generation else { return }
+        take()
+        kept = order
+        // An order this device kept for itself, from before the account did.
+        let old = UserDefaults.standard, sortKey = "librarySort.\(key)", directionKey = "librarySortDescending.\(key)"
+        if app.homeLayout.libraries[key] == nil, order == first, let sort = old.string(forKey: sortKey).flatMap(LibraryQuery.Sort.init) {
+            order = Order(sort: sort, descending: old.bool(forKey: directionKey)); asked = query
+        }
+        old.removeObject(forKey: sortKey); old.removeObject(forKey: directionKey)
+    }
+
+    private func keepOrder(app: AppModel) {
+        guard let kept, kept != order else { return }
+        self.kept = order
+        let order = order, key = key
+        Task {
+            await app.editHomeLayout {
+                var display = $0.libraries[key] ?? .init()
+                display.sortBy = order.sort.rawValue; display.descending = order.descending
+                $0.libraries[key] = display
+            }
         }
     }
 
@@ -171,9 +224,16 @@ struct LibrariesView: View {
         if index == nil { names = []; letters = [] }
         generation += 1
         items = []; total = nil; error = nil
-        UserDefaults.standard.set(query.sort.rawValue, forKey: "librarySort.\(query.parentID)")
-        UserDefaults.standard.set(query.descending, forKey: "librarySortDescending.\(query.parentID)")
         let mine = generation
+        if kept == nil {
+            loading = true
+            await readOrder(app: app)
+            // The viewer sorted or filtered meanwhile, and that asks for the titles itself.
+            guard mine == generation else { return }
+            loading = false
+        }
+        asked = query
+        keepOrder(app: app)
         await loadMore(app: app)
         if mine == generation, index == nil, query.sort == .name, (total ?? 0) >= 30,
            let account = app.account, let client = app.client,
@@ -299,7 +359,7 @@ struct LibraryView: View {
             .task { await model.loadGenres(app: app) }
             .task(id: app.catalogRevision) { await loadPicks() }
             .task { await loadCollections() }
-            .onChange(of: model.query) { Task { await model.reset(app: app) } }
+            .onChange(of: model.query) { if model.query != model.asked { Task { await model.reset(app: app) } } }
     }
 
     // MARK: Apple TV
@@ -576,7 +636,7 @@ struct LibraryView: View {
     }
 
     private func listRow(_ item: MediaItem) -> some View {
-        let facts = [item.cardSubtitle, item.type == "Series" ? nil : Format.runtime(item.runTimeTicks), item.officialRating].compactMap { $0 }.joined(separator: " · ")
+        let facts = [item.cardSubtitle, item.type == "Series" ? nil : Format.remaining(item) ?? Format.runtime(item.runTimeTicks), item.officialRating].compactMap { $0 }.joined(separator: " · ")
         return NavigationLink(value: item.route(in: model.query)) {
             HStack(spacing: platformValue(tv: 28, touch: 14)) {
                 ArtworkImage(url: app.account.flatMap { app.client?.artworkURL(account: $0, item: item, kind: .poster, width: 200) }, placeholderSymbol: item.symbol)

@@ -212,10 +212,7 @@ enum Format {
 
     /// "38m left" for a partly watched item.
     static func remaining(_ item: MediaItem) -> String? {
-        guard let total = item.runTimeTicks, total > 0, item.userData.playbackPositionTicks > 0 else { return nil }
-        let left = max(0, total - item.userData.playbackPositionTicks)
-        let minutes = max(1, Int(left / 600_000_000))
-        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m left" : "\(minutes)m left"
+        Catalog.resumeProgress(item)?.remaining
     }
 
     /// "S1 · E3" style label for episodes, localized words left to the system where possible.

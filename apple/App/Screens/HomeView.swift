@@ -349,6 +349,7 @@ struct HomeHero: View {
     @EnvironmentObject private var app: AppModel
     let item: MediaItem
     @State private var full: MediaItem?
+    @AppStorage(LookSettings.backdrops) private var backdrops = true
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.horizontalSizeClass) private var width
@@ -363,7 +364,8 @@ struct HomeHero: View {
     var body: some View {
         let shown = full?.id == item.id ? (full ?? item) : item
         ZStack(alignment: platformValue(tv: .bottomLeading, touch: .topLeading)) {
-            ArtworkImage(url: backdropURL(shown), blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
+            if backdrops || isTelevision { ArtworkImage(url: backdrops ? backdropURL(shown) : nil, blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
+                .opacity(backdrops ? 1 : 0)
                 .frame(maxWidth: .infinity)
                 .frame(height: platformValue(tv: 450, touch: low ? 230 : tall ? 460 : 320))
                 .overlay(
@@ -376,6 +378,7 @@ struct HomeHero: View {
                 #endif
                 .accessibilityHidden(true)
                 .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV's safe area, or a phone's camera
+            }
             VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 10)) {
                 #if os(iOS)
                 // On a TV the row's own heading is right below and says it.
@@ -389,7 +392,7 @@ struct HomeHero: View {
                     let facts = shown.heroFacts(nowMillis: Int64(context.date.timeIntervalSince1970 * 1000))
                     if shown.showsHomeFacts(facts) {
                         let end = facts.endsAtEpochMillis.map { Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .omitted, time: .shortened) }
-                        let values = [facts.year.map(String.init), facts.runtime, facts.officialRating, facts.communityRating.map { "★ " + $0.formatted(.number.precision(.fractionLength(1))) }, end.map { "Ends at " + $0 }].compactMap { $0 }
+                        let values = [facts.year.map(String.init), Format.remaining(shown) ?? facts.runtime, facts.officialRating, facts.communityRating.map { "★ " + $0.formatted(.number.precision(.fractionLength(1))) }, end.map { "Ends at " + $0 }].compactMap { $0 }
                         if !values.isEmpty { Text(values.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.muted) }
                     }
                 }
@@ -413,7 +416,7 @@ struct HomeHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             #if os(iOS)
             .heroScrim()
-            .padding(.top, low ? 40 : tall ? 264 : 146)
+            .padding(.top, !backdrops ? 16 : low ? 40 : tall ? 264 : 146)
             #endif
         }
         .task(id: item.id) {
@@ -426,7 +429,7 @@ struct HomeHero: View {
 
     #if os(iOS)
     private func eyebrow(_ item: MediaItem) -> String {
-        if item.userData.playbackPositionTicks > 0 { return Format.remaining(item).map { "Continue watching · \($0)" } ?? "Continue watching" }
+        if item.userData.playbackPositionTicks > 0 { return "Continue watching" }
         if item.type == "Episode" { return "Up next" }
         return "New"
     }

@@ -18,6 +18,8 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var refusals = 0
     /// How long the server takes over a start report, and the reports it has answered, in order.
     nonisolated(unsafe) static var startDelay = 0.0
+    /// The account's own settings on the server.
+    nonisolated(unsafe) static var settings = "{}"
     /// Nobody answers.
     nonisolated(unsafe) static var away = false
     /// The film plays as it is, at this rate; otherwise the server converts it.
@@ -67,6 +69,10 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             let file = asked?["MediaSourceId"] as? String ?? "film"
             let plays = Self.plain && asked?["EnableDirectPlay"] as? Bool != false
             answer(200, #"{"PlaySessionId":"play","MediaSources":[\#(plays ? ViewerPicksTests.plainFile(file, rate: Self.rate) : ViewerPicksTests.file(file, ready: true))]}"#)
+        case "GET /DisplayPreferences/usersettings": answer(200, Self.settings)
+        case "POST /DisplayPreferences/usersettings":
+            Self.settings = String(decoding: data, as: UTF8.self)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { [self] in answer(204, "") }
         case "POST /Sessions/Playing": reported(line, after: Self.startDelay)
         case "POST /Sessions/Playing/Progress", "POST /Sessions/Playing/Stopped": reported(line, after: 0)
         default: line.hasPrefix("GET /MediaSegments/") ? answer(200, #"{"Items":[]}"#) : answer(204, "")
@@ -537,6 +543,35 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             XCTAssertEqual(asked.count, asks, "plain=\(plain) \(rate)")
             if asks == 2 { XCTAssertEqual((asked.last?["MaxStreamingBitrate"] as? NSNumber)?.intValue, 4_000_000) }
         }
+    }
+
+    /// The account keeps how a library is sorted. Another device's order is used, one made while something else is being saved
+    /// isn't lost, and what this version doesn't know about the library stays.
+    func testAnAccountKeepsHowALibraryIsSorted() async throws {
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let kept = #"{"libraries":{"films":{"sortBy":"DateCreated","descending":true,"size":"Large"},"shows":{"sortBy":"CommunityRating"}},"later":1}"#
+        FilmServer.settings = String(decoding: try JSONSerialization.data(withJSONObject: ["Id": "x", "CustomPrefs": ["pictureshow.home.v1": kept, "other": "y"]]), as: UTF8.self)
+        let app = try app()
+        let library = MediaItem(id: "films", name: "Films", type: "CollectionFolder")
+        let model = LibraryGridModel(library: library)
+        await model.reset(app: app)
+        XCTAssertEqual(model.query.sort, .dateAdded); XCTAssertTrue(model.query.descending)
+        XCTAssertTrue(FilmServer.bodies("POST /DisplayPreferences/usersettings").isEmpty, "opening a library changes nothing")
+
+        async let other: Void = app.setSeparateNextUp(true)
+        await wait { app.homeLayoutSaving }
+        model.query.sort = .runtime
+        await model.reset(app: app)
+        await other
+        await wait { !app.homeLayoutSaving && app.homeLayoutPending.isEmpty }
+        let document = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(FilmServer.settings.utf8)) as? [String: Any])
+        let custom = try XCTUnwrap(document["CustomPrefs"] as? [String: String])
+        let layout = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(try XCTUnwrap(custom["pictureshow.home.v1"]).utf8)) as? [String: Any])
+        let libraries = try XCTUnwrap(layout["libraries"] as? [String: [String: Any]])
+        XCTAssertEqual(libraries["films"]?["sortBy"] as? String, "Runtime"); XCTAssertEqual(libraries["films"]?["size"] as? String, "Large")
+        XCTAssertEqual(libraries["shows"]?["sortBy"] as? String, "CommunityRating")
+        XCTAssertEqual(layout["mergeWatching"] as? Bool, false); XCTAssertEqual(layout["later"] as? Int, 1); XCTAssertEqual(custom["other"], "y")
+        XCTAssertEqual(LibraryGridModel.saved(library, in: app.homeLayout).sort, .runtime)
     }
 
     /// One that really reaches its end is over.
