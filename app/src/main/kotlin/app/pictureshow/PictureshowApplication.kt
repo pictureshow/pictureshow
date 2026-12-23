@@ -109,7 +109,12 @@ class PictureshowApplication :
                             playing = {
                                 withContext(Dispatchers.Main) { PlaybackMediaSession.open || get<MusicHost>().state.value.sounding }
                             },
-                            opening = { account, home -> warmKeptHomePictures(this@PictureshowApplication, account, home) }
+                            opening = { account, home ->
+                                // A viewer with a PIN gets their pictures once it is typed, not before.
+                                val lock = get<app.pictureshow.core.ProfileLockStore>()
+                                lock.load()
+                                if (lock.lock(account.key) == null) warmKeptHomePictures(this@PictureshowApplication, account, home)
+                            }
                         )
                     }
                     single { SeerrStore(get()) }

@@ -40,7 +40,7 @@ internal class HomeKeep(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val playing: suspend () -> Boolean = { false },
     /** The current viewer's kept Home, as soon as a launch has read it. */
-    private val opening: (Account, KeptHome) -> Unit = { _, _ -> }
+    private val opening: suspend (Account, KeptHome) -> Unit = { _, _ -> }
 ) {
     private val files = Mutex()
     private val held = ConcurrentHashMap<String, KeptHome>()
@@ -72,7 +72,7 @@ internal class HomeKeep(
         files.withLock {
             held[account.key] ?: attempt {
                 if (!owns(account)) return@attempt null
-                val text = file(account.key).takeIf(File::isFile)?.readText() ?: return@attempt null
+                val text = file(account.key).takeIf { it.isFile && it.length() <= LARGEST_FILE }?.readText() ?: return@attempt null
                 decodeKeptHome(text, account)?.also {
                     held[account.key] = it
                     written[account.key] = text
@@ -135,5 +135,8 @@ internal class HomeKeep(
 
     private companion object {
         const val PLAYING_WAIT_MS = 5_000L
+
+        /** Six shelves take tens of kilobytes; anything near this was not written by [keep]. */
+        const val LARGEST_FILE = 2_000_000L
     }
 }
