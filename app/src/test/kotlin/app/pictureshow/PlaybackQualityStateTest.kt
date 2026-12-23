@@ -147,7 +147,10 @@ class PlaybackQualityStateTest {
         try {
             host.playConversion()
             // Six-second pieces of 10.8 MB, one every seven seconds, about four seconds ahead.
-            fun piece(step: Long) = host.bandwidthSample(14_270_000, 10_800_000, step * 7_000, 6_000 + step * 6_000, 2_000 + step * 6_000)
+            fun piece(step: Long) {
+                val place = 2_000 + step * 6_000
+                host.bandwidthSample(14_270_000, 10_800_000, step * 7_000, place + 4_000, place)
+            }
             for (step in 0L..2L) piece(step)
             assertNull(host.estimatedBandwidth)
             piece(3)
