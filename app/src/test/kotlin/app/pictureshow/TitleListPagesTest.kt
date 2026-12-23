@@ -6,7 +6,9 @@ package app.pictureshow
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -122,6 +124,22 @@ class TitleListPagesTest {
     }
 
     /** An empty page has nothing to play, so its focus is on the button that is left. */
+    @Test fun backFromATitleReachedInThePlayerLandsOnItsRow() {
+        val films = (0..40).map { film("$it") }
+        var on by mutableStateOf<String?>("30")
+        val state = TitleListState(account, MediaItem("list", "Films", "Playlist"), films, films.size, loading = false)
+        compose.setContent {
+            PictureshowTheme {
+                CompositionLocalProvider(LocalLeftOn provides on) {
+                    key(on) { TvPlaylistPage(state, {}, {}, { _, _ -> }, {}, {}, {}) }
+                }
+            }
+        }
+        compose.onNodeWithTag("playlist:row:30").assertIsFocused()
+        compose.runOnIdle { on = null }
+        compose.onNodeWithTag("playlist:play").assertIsFocused()
+    }
+
     @Test fun anEmptyPageOffersNoPlay() {
         var state by mutableStateOf(TitleListState(account, MediaItem("set", "Set", "BoxSet")))
         compose.setContent { PictureshowTheme { TvCollectionPage(state, {}, {}, {}, {}, {}, {}) } }

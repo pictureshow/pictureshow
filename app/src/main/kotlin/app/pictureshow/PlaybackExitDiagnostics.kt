@@ -8,11 +8,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import app.pictureshow.core.MediaItem
@@ -46,6 +48,8 @@ internal fun rememberPlaybackExit(nav: NavHostController, handoff: PlaybackExitH
                 // One transaction: the player and the left episode's page go, the playing episode's page opens.
                 nav.navigate(itemRoute(current)) { popUpTo(below.destination.id) { inclusive = true } }
             } else {
+                // The viewer moved on in the player: the season, playlist or collection page opens where they got to.
+                if (current != null && current.id != started?.id) below?.savedStateHandle?.set(LEFT_ON, current.id)
                 nav.popBackStack()
             }
             nav.currentBackStackEntry?.takeIf { it.destination.route?.substringBefore('?') == "item" }?.let { entry ->
@@ -58,6 +62,15 @@ internal fun rememberPlaybackExit(nav: NavHostController, handoff: PlaybackExitH
         }
     }
 }
+
+private const val LEFT_ON = "player:left-on"
+
+/** The title the viewer was on when they left the player, where it isn't the one this page started. */
+internal val LocalLeftOn = staticCompositionLocalOf<String?> { null }
+
+/** Read once: moving on this page and opening it again keeps the viewer's own place. */
+@Composable
+internal fun rememberLeftOn(entry: NavBackStackEntry): String? = remember(entry) { entry.savedStateHandle.remove<String>(LEFT_ON) }
 
 /** Whether [item] opens a title's own page (film, show, season, episode), not a list of titles or a person. */
 internal fun opensDetail(item: MediaItem): Boolean = when (item.type) {

@@ -1565,12 +1565,14 @@ internal fun Pictureshow(
                     val screen by vm.state.collectAsStateWithLifecycle()
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
                     val nothing = rememberNothingToPlay()
-                    val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles)) }
-                    val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true)) }, nothing) }
+                    val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles, name = item.name)) }
+                    val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }, nothing) }
                     val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
                     val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
                     if (item.type == "Playlist") {
-                        TvPlaylistPage(screen, { vm.play(it, play, nothing) }, shuffle, vm::sort, vm::favorite, open, vm::retry)
+                        CompositionLocalProvider(LocalLeftOn provides rememberLeftOn(entry)) {
+                            TvPlaylistPage(screen, { vm.play(it, play, nothing) }, shuffle, vm::sort, vm::favorite, open, vm::retry)
+                        }
                     } else {
                         TvCollectionPage(screen, { vm.play(0, play, nothing) }, shuffle, vm::favorite, open, openKind, vm::retry)
                     }
@@ -1618,7 +1620,7 @@ internal fun Pictureshow(
                             awaitCancellation()
                         }
                     }
-                    CompositionLocalProvider(LocalCardFrames provides cardFrames) {
+                    CompositionLocalProvider(LocalCardFrames provides cardFrames, LocalLeftOn provides rememberLeftOn(entry)) {
                         val choice = rememberPlayChoice(account, screen, catalog, local = false)
                         val opened = choice?.applied(screen) ?: screen
                         val menu = rememberTitleMenu(

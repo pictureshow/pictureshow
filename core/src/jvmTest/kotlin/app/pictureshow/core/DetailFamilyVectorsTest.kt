@@ -90,7 +90,8 @@ class DetailFamilyVectorsTest {
                     playerStrip(
                         item(),
                         List(input.getValue("chapters").jsonPrimitive.content.toInt()) { Chapter(it * 10_000_000L) },
-                        input.getValue("alone").jsonPrimitive.content.toBoolean()
+                        input.getValue("alone").jsonPrimitive.content.toBoolean(),
+                        input["inList"]?.jsonPrimitive?.content.toBoolean()
                     )?.name
                 )
                 "chapter-row-times-only" -> JsonPrimitive(chapterRowTimesOnly(item()))

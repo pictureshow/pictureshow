@@ -134,8 +134,18 @@ internal fun TvPlaylistPage(
     var place by rememberSaveable { mutableStateOf<Int?>(null) }
     var sorting by remember { mutableStateOf(false) }
     // Only what the page opened with: rows that arrive later never pull focus off a button.
-    val returning = remember { place?.takeIf { it in state.items.indices } }
+    val leftOn = LocalLeftOn.current
+    val returning = remember {
+        val places = state.items.indices
+        // Played on to another title: the row of that one, looking on from the row it was started from.
+        val reached = leftOn?.let { id -> places.filter { state.items[it].id == id } }.orEmpty()
+        reached.firstOrNull { it >= (place ?: 0) } ?: reached.firstOrNull() ?: place?.takeIf { it in places }
+    }
     val list = rememberLazyListState()
+    LaunchedEffect(list) {
+        val rows = list.layoutInfo.visibleItemsInfo
+        if (returning != null && rows.none { it.index == returning }) list.jumpTo((returning - 2).coerceAtLeast(0))
+    }
     // From the buttons, Right goes to the row last left, else to the first one, not to whichever is level with Play.
     val firstRow = remember { FocusRequester() }
     val titles = remember { FocusRequester() }

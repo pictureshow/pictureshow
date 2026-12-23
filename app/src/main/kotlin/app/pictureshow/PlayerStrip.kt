@@ -55,8 +55,9 @@ import app.pictureshow.core.isMissing
 import app.pictureshow.core.runtimeLabel
 
 /**
- * PLAY-67: what Down from the player's buttons opens over the running picture: the season's [episodes][PlayerStrip.Episodes]
- * or the film's [chapters][PlayerStrip.Chapters], on the one playing now. Up closes it, as Back does.
+ * PLAY-67: what Down from the player's buttons opens over the running picture: the season's [episodes][PlayerStrip.Episodes],
+ * the film's [chapters][PlayerStrip.Chapters] or, in a playlist or collection, its [titles][PlayerStrip.Titles], on the one
+ * playing now. Up closes it, as Back does.
  */
 @Composable
 internal fun TvPlayerStrip(
@@ -69,7 +70,8 @@ internal fun TvPlayerStrip(
     onEpisode: (MediaItem) -> Unit,
     onChapter: (Long) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    list: PlayingList? = null
 ) {
     Column(
         modifier.fillMaxWidth()
@@ -89,6 +91,7 @@ internal fun TvPlayerStrip(
             when (strip) {
                 PlayerStrip.Episodes -> EpisodeStrip(account, playing, session, onEpisode)
                 PlayerStrip.Chapters -> ChapterStrip(account, playing, positionMs, frames, onChapter)
+                PlayerStrip.Titles -> list?.let { TitleStrip(account, playing, it, onEpisode) }
             }
         }
     }
@@ -142,6 +145,44 @@ private fun EpisodeStrip(account: Account, playing: MediaItem, session: CatalogS
             modifier = modifier.testTag("strip:episode:${episode.id}")
         )
     }
+}
+
+/** The list being played, by its name. A title may stand in it twice, so each card is known by its place. */
+@Composable
+private fun TitleStrip(account: Account, playing: MediaItem, list: PlayingList, onTitle: (MediaItem) -> Unit) {
+    val current = remember(playing.id) { list.placeOf(playing.id) }
+    StripHeading(playerStripName(PlayerStrip.Titles, list))
+    StripRow(remember(list) { list.titles.withIndex().toList() }, current, { it.index }) { (place, title), modifier ->
+        val now = place == current
+        CatalogCard(
+            item = title,
+            account = account,
+            wide = true,
+            width = STRIP_CARD_WIDTH,
+            onClick = {
+                if (!now) list.choose(place)
+                onTitle(title)
+            },
+            subtitle = if (now) "Playing now" else stripTitleDetail(title),
+            announceSubtitle = now,
+            shelf = true,
+            modifier = modifier.testTag("strip:title:$place")
+        )
+    }
+}
+
+/** "Bob's Burgers · S4 E8" under an episode's name, "1991 · 1h 41m" under a film's: a list can hold any show. */
+private fun stripTitleDetail(title: MediaItem): String = if (title.type == "Episode") {
+    listOfNotNull(title.seriesName?.takeIf(String::isNotBlank), episodeMarker(title))
+} else {
+    listOfNotNull(title.productionYear?.toString(), runtimeLabel(title.runTimeTicks).takeIf(String::isNotBlank))
+}.joinToString(" · ")
+
+/** What the strip holds, for its heading and for the label under the player's buttons. */
+internal fun playerStripName(strip: PlayerStrip, list: PlayingList?): String = when (strip) {
+    PlayerStrip.Episodes -> "Episodes"
+    PlayerStrip.Chapters -> "Chapters"
+    PlayerStrip.Titles -> list?.name?.takeIf(String::isNotBlank) ?: "In this list"
 }
 
 @Composable

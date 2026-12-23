@@ -183,7 +183,9 @@ where the viewer left it, OK on the current one closes the strip. Anything else 
 pictures: the server's still, else the trickplay frame, else a quiet tile. OK jumps there. Up or Back closes the strip and
 returns to the button it was opened from; the controls and the skip offers stand aside while it is open. In a group, or
 offline, episodes can't be chosen, so an episode offers its own chapters there. Down from the seek bar still goes to the
-buttons. Which of the two: `player-strip-*` in `detail-family.json`. Every other platform owes it.
+buttons. A title playing in a playlist or collection gets that list's titles instead, under the list's name, on the one
+playing: that is where Next goes. OK on another, before or after it, plays it and the list goes on from there; a film's
+chapters stay on their own button. Which of the three: `player-strip-*` in `detail-family.json`. Every other platform owes it.
 
 **PLAY-66 (a lost connection comes back, Android and desktop; owed on the other platforms).** A title that was playing when the server
 stopped answering isn't over. The player says "Lost the connection. Reconnecting…" and asks for the same file, version and

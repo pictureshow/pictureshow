@@ -28,14 +28,25 @@ import kotlinx.coroutines.launch
  * BROWSE-06: a playlist or collection being played. The player asks it what comes after the title on screen, so the list
  * goes on in its own order instead of on to the next episode of whatever show a title belongs to.
  */
-internal class PlayingList(val titles: List<MediaItem>) {
+internal class PlayingList(val titles: List<MediaItem>, val name: String? = null) {
     private val ids = titles.map(MediaItem::id)
     private var at = 0
+    private var chosen: Int? = null
 
     /** The title after [playing]; null after the last, where the viewing ends. */
-    fun after(playing: String): MediaItem? {
-        at = listPlace(ids, at, playing)
-        return titles.getOrNull(at + 1)
+    fun after(playing: String): MediaItem? = titles.getOrNull(placeOf(playing) + 1)
+
+    /** Where [playing] stands in the list. */
+    fun placeOf(playing: String): Int {
+        val picked = chosen?.takeIf { ids.getOrNull(it) == playing }
+        if (picked != null) chosen = null
+        at = picked ?: listPlace(ids, at, playing)
+        return at
+    }
+
+    /** The viewer picked the title at [place], also an earlier one; the list goes on from there once it is on screen. */
+    fun choose(place: Int) {
+        chosen = place
     }
 }
 
@@ -65,9 +76,9 @@ internal fun nextShowName(next: MediaItem): String? =
     next.seriesName?.takeIf { LocalPlayingList.current != null && next.type == "Episode" && it.isNotBlank() }
 
 /** Plays [titles] in order. The first goes on from where the viewer left it, except in a shuffle. */
-internal fun listPlayerRoute(titles: List<MediaItem>, shuffled: Boolean = false): String {
+internal fun listPlayerRoute(titles: List<MediaItem>, shuffled: Boolean = false, name: String? = null): String {
     val first = titles.first()
-    return playerRoute(first, !shuffled && resumesOnPress(first)) + "&list=${PlayingLists.hold(PlayingList(titles))}"
+    return playerRoute(first, !shuffled && resumesOnPress(first)) + "&list=${PlayingLists.hold(PlayingList(titles, name))}"
 }
 
 /** A playlist or collection of videos has a page of its own; music keeps the music pages. */

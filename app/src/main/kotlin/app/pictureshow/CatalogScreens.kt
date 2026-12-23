@@ -1404,7 +1404,7 @@ internal fun CatalogHome(
 /** The words every Android sign-out question uses (AUTH-10); [device] is "TV", "phone" or "tablet". */
 internal fun signOutQuestion(user: String) = "Sign out of $user?"
 
-internal fun signOutConsequence(device: String) = "You'll need the password to sign in again. Your account stays saved on this $device."
+internal fun signOutConsequence(device: String) = "You'll have to sign in again. Your account stays saved on this $device."
 
 /** AUTH-10: Sign out asks first, starting on Cancel. Back is Cancel. */
 @Composable
@@ -2625,6 +2625,9 @@ internal fun CatalogDetail(
     // Play label and what Play starts always agree ("Play S1 E3 · Prisoners of Love" after resting on E3).
     val seasonEpisodes = item?.type == "Season" && !recordingContext
     var shownEpisodeId by rememberSaveable(item?.id) { mutableStateOf<String?>(null) }
+    // Back from an episode reached inside the player, the page names that one and not the one the viewer started from.
+    val leftOn = LocalLeftOn.current
+    LaunchedEffect(leftOn, item?.id) { if (leftOn != null && seasonEpisodes) shownEpisodeId = leftOn }
     fun playEpisode(nextUp: List<MediaItem>) = if (seasonEpisodes) {
         app.pictureshow.core.seasonPageEpisode(item, state.episodes, shownEpisodeId)
     } else {
@@ -4340,7 +4343,8 @@ internal fun CatalogDetail(
                 val savedId = if (savedSectionIndex < 0 && section == "seasons") state.selectedSeasonId else selectedId
                 val itemIndex = items.indexOfFirst { it.id == savedId }.coerceAtLeast(0)
                 val horizontal = rowStates.getValue(section)
-                list.jumpTo(sectionIndex + 1)
+                // As in moveSection: a Season page's strip sits whole under the header that describes its episode.
+                list.jumpTo(if (item?.type == "Season" && section == "episodes") 0 else sectionIndex + 1)
                 if (horizontal.layoutInfo.visibleItemsInfo.none { it.index == itemIndex }) horizontal.jumpTo(itemIndex)
                 targetKey = "$section:${items[itemIndex].id}"
                 targetSection = section

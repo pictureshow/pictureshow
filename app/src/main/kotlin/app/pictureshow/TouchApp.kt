@@ -766,8 +766,8 @@ internal fun TouchPictureshow(
                         val screen by vm.state.collectAsStateWithLifecycle()
                         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
                         val nothing = rememberNothingToPlay()
-                        val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles)) }
-                        val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true)) }, nothing) }
+                        val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles, name = item.name)) }
+                        val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }, nothing) }
                         val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
                         val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
                         if (item.type == "Playlist") {

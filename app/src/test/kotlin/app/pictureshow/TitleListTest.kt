@@ -136,6 +136,19 @@ class TitleListTest {
         assertNull(list.after("c"))
     }
 
+    @Test fun aTitleChosenInThePlayerMovesTheListThereAlsoBackwards() {
+        val list = PlayingList(listOf(film("a"), film("b"), film("a"), film("c")))
+        list.after("a")
+        list.after("b")
+        assertEquals("c", list.after("a")?.id)
+        list.choose(1)
+        assertEquals("c", list.after("a")?.id, "still on screen until the chosen one starts")
+        assertEquals("a", list.after("b")?.id)
+        list.choose(0)
+        assertEquals("b", list.after("a")?.id, "the first of two is the one that was chosen")
+        assertEquals("b", list.after("a")?.id)
+    }
+
     @Test fun onlyTheNewestListAnswersToItsKey() {
         val first = PlayingLists.hold(PlayingList(listOf(film("a"))))
         val second = PlayingLists.hold(PlayingList(listOf(film("b"))))

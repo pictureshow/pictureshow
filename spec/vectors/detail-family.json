@@ -1120,6 +1120,7 @@
     },
     {"id": "player-strip-episode", "operation": "player-strip", "input": {"item": {"Id": "e", "Name": "Pilot", "Type": "Episode", "SeriesId": "s", "SeasonId": "n"}, "chapters": 3, "alone": true}, "expected": "Episodes"},
     {"id": "player-strip-episode-in-a-group", "operation": "player-strip", "input": {"item": {"Id": "e", "Name": "Pilot", "Type": "Episode", "SeriesId": "s", "SeasonId": "n"}, "chapters": 3, "alone": false}, "expected": "Chapters"},
+    {"id": "player-strip-episode-in-a-playlist", "operation": "player-strip", "input": {"item": {"Id": "e", "Name": "Pilot", "Type": "Episode", "SeriesId": "s", "SeasonId": "n"}, "chapters": 3, "alone": true, "inList": true}, "expected": "Titles"},
     {"id": "player-strip-film", "operation": "player-strip", "input": {"item": {"Id": "m", "Name": "Film", "Type": "Movie"}, "chapters": 2, "alone": true}, "expected": "Chapters"},
     {"id": "player-strip-one-chapter", "operation": "player-strip", "input": {"item": {"Id": "m", "Name": "Film", "Type": "Movie"}, "chapters": 1, "alone": true}, "expected": null},
     {"id": "player-strip-episode-without-season", "operation": "player-strip", "input": {"item": {"Id": "e", "Name": "Pilot", "Type": "Episode", "SeriesId": "s"}, "chapters": 0, "alone": true}, "expected": null}

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -46,13 +47,15 @@ class PlayerStripTest {
     private val jumps = mutableListOf<Long>()
     private var closed = 0
 
-    private fun show(strip: PlayerStrip, playing: MediaItem, positionMs: Long = 0) {
+    private fun show(strip: PlayerStrip, playing: MediaItem, positionMs: Long = 0, list: PlayingList? = null) {
         val fake = CatalogModelsTest.FakeCatalog()
         fake.episodeBlock = { _, _ -> ClientResult.Success(ItemPage(season)) }
         val session = CatalogSession(fake, AccountStore(NoPersistence))
         compose.setContent {
             PictureshowTheme {
-                TvPlayerStrip(strip, account, playing, positionMs, session, null, { played += it.id }, { jumps += it }, { closed++ })
+                TvPlayerStrip(strip, account, playing, positionMs, session, null, {
+                    played += it.id
+                }, { jumps += it }, { closed++ }, list = list)
             }
         }
         compose.waitForIdle()
@@ -76,6 +79,20 @@ class PlayerStripTest {
         compose.onNodeWithTag("strip:episode:e4").assertIsFocused()
         key(Key.DirectionUp)
         assertEquals(1, closed)
+    }
+
+    @Test fun aListShowsItsOwnTitlesAndGoesOnFromTheOneChosen() {
+        val other = MediaItem("x", "Elsewhere", "Episode", seriesId = "other", seasonId = "two", seriesName = "Other show")
+        val list = PlayingList(listOf(season[0], other, season[0], season[5]), "Rainy days")
+        list.after("e1")
+        list.after("x")
+        show(PlayerStrip.Titles, other, list = list)
+        compose.onNodeWithText("Rainy days").assertExists()
+        compose.onNodeWithTag("strip:title:1").assertIsFocused()
+        key(Key.DirectionLeft)
+        key(Key.DirectionCenter)
+        assertEquals(listOf("e1"), played)
+        assertEquals("x", list.after("e1")?.id)
     }
 
     @Test fun okJumpsToTheChapterInFocus() {

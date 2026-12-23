@@ -114,13 +114,15 @@ fun chapterCards(chapters: List<Chapter>): List<ChapterCard> {
 }
 
 /** PLAY-67: what Down from the player's buttons opens. */
-enum class PlayerStrip { Episodes, Chapters }
+enum class PlayerStrip { Episodes, Chapters, Titles }
 
 /**
- * An episode offers its season; anything else its chapters, from two up. A group or a player away from the server ([alone]
+ * A title playing in a playlist or collection ([inList]) offers the titles of that list, which is where Next goes. By itself, an
+ * episode offers its season; anything else its chapters, from two up. A group or a player away from the server ([alone]
  * false) can't change episodes, so an episode there offers its own chapters. Null: Down has nothing to open.
  */
-fun playerStrip(item: MediaItem, chapters: List<Chapter>, alone: Boolean = true): PlayerStrip? = when {
+fun playerStrip(item: MediaItem, chapters: List<Chapter>, alone: Boolean = true, inList: Boolean = false): PlayerStrip? = when {
+    alone && inList -> PlayerStrip.Titles
     alone && item.type == "Episode" && !item.seriesId.isNullOrBlank() && !item.seasonId.isNullOrBlank() -> PlayerStrip.Episodes
     chapters.size >= 2 -> PlayerStrip.Chapters
     else -> null

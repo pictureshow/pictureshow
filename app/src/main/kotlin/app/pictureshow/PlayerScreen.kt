@@ -512,8 +512,13 @@ internal fun PlayerItemScreen(
     }
 
     // Null while someone else decides what plays (a group) or the server is away: then only chapters are left to offer.
-    val strip = app.pictureshow.core.playerStrip(item, metadata.chapters, alone = offline == null && host.sync?.participating != true)
-        .takeUnless { host.isLive }
+    val playingList = LocalPlayingList.current
+    val strip = app.pictureshow.core.playerStrip(
+        item,
+        metadata.chapters,
+        alone = offline == null && host.sync?.participating != true,
+        inList = playingList != null
+    ).takeUnless { host.isLive }
 
     fun openStrip(from: FocusRequester?) {
         stripFrom = from
@@ -531,6 +536,9 @@ internal fun PlayerItemScreen(
     fun handleBack() {
         when {
             switching -> finish(reason = "back-during-next")
+
+            // Its two buttons are all there is, so Back is the second one. Hiding the controls behind it would take their focus.
+            error != null -> finish(reason = "error-back")
 
             extraPanel != null -> dismissExtraPanel(extraPanel)
 
@@ -1550,7 +1558,7 @@ internal fun PlayerItemScreen(
                             )
                             strip?.let {
                                 PlayerStripHint(
-                                    if (it == app.pictureshow.core.PlayerStrip.Episodes) "Episodes" else "Chapters",
+                                    playerStripName(it, playingList),
                                     Modifier.align(Alignment.CenterHorizontally).then(readerOpenerOnly("player:strip-hint"))
                                 ) { openStrip(lastAction.current()) }
                             }
@@ -1643,6 +1651,7 @@ internal fun PlayerItemScreen(
                         }
                     },
                     onEpisode = { episode -> if (episode.id == item.id) closeStrip() else finish(episode, "episode-strip") },
+                    list = playingList,
                     onChapter = { target ->
                         host.seekTo(target)
                         position = target
