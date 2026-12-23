@@ -1224,11 +1224,11 @@ function Library({ item, open }: { item: Song; open: Open }) {
                 </div>
             </div>
             <div className="catalog-browse-heading">
-                <p className="catalog-count">
-                    {!personal &&
-                        total > 0 &&
-                        `${total.toLocaleString()} ${words}`}
-                </p>
+                {!personal && (
+                    <p className="catalog-count">
+                        {total > 0 && `${total.toLocaleString()} ${words}`}
+                    </p>
+                )}
                 <span className="sort-field music-search">
                     <Icon name="search" />
                     <input
