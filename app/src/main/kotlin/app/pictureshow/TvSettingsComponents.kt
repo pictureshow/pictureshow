@@ -103,6 +103,7 @@ import androidx.tv.material3.RadioButton
 import androidx.tv.material3.RadioButtonDefaults
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import app.pictureshow.core.tr
 
 /** Optional visual metadata for the measured, non-lazy SyncPlay viewport only. */
 private val LocalTvSettingsVisuals = staticCompositionLocalOf<TvSettingsVisuals?> { null }
@@ -470,7 +471,7 @@ internal fun TvSettingsRow(
         if (!readOnly) role = if (checked != null) Role.Switch else Role.Button
         if (!readOnly && checked != null) {
             toggleableState = ToggleableState(checked)
-            stateDescription = if (checked) "On" else "Off"
+            stateDescription = if (checked) tr("On") else tr("Off")
         } else if (!readOnly && valueLabel != null) {
             stateDescription = valueLabel
         }
@@ -905,7 +906,7 @@ internal fun TvSettingsRowPlaceholder(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            "Loading",
+            tr("Loading"),
             Modifier.clearAndSetSemantics {
             },
             color = Color.Transparent,
@@ -913,7 +914,7 @@ internal fun TvSettingsRowPlaceholder(modifier: Modifier = Modifier) {
             maxLines = 1
         )
         Text(
-            "Loading",
+            tr("Loading"),
             Modifier.clearAndSetSemantics {
             },
             color = Color.Transparent,

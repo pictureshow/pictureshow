@@ -189,7 +189,7 @@ class TouchParitySettingsTest {
     @Test fun sharedDiagnosticsAreNamedForTheDevice() {
         val intent = thisTvShareIntent(ThisTvReport("Summary", "{}"), "This phone")
         assertEquals("Pictureshow · This phone", intent.getStringExtra(Intent.EXTRA_SUBJECT))
-        assertEquals("Pictureshow · This TV", thisTvShareIntent(ThisTvReport("Summary", "{}")).getStringExtra(Intent.EXTRA_SUBJECT))
+        assertEquals("Pictureshow · This TV", thisTvShareIntent(ThisTvReport("Summary", "{}"), "This TV").getStringExtra(Intent.EXTRA_SUBJECT))
     }
 
     @Test fun aRecentSearchPutsTheCaretAtTheEndOfItsText() {

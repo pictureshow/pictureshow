@@ -238,16 +238,16 @@ NAMES = {'Pictureshow', 'Jellyfin', 'Dolby Vision', 'Dolby Digital', 'Dolby Digi
 # Text nobody sees: tags, logs, keys, errors for developers.
 UNSEEN = re.compile(
     r'(testTag|Log\.\w+|require|requireNotNull|check|checkNotNull|error|getString|putString|getBoolean|putBoolean|getInt|putInt|getLong|putLong|'
-    r'getSharedPreferences|write|mark|first|Regex|composable|navigate|associatedBy|format|label)\s*\($')
+    r'getSharedPreferences|Regex|composable|navigate|stringResource)\s*\($')
 
 
-def unwrapped(source, texts, notes, blank):
+def unwrapped(source, texts, notes, blank, sentences=False):
     wrapped = {id(t) for _, _, _, _, used in calls(source, texts, notes, blank) for t in used}
     for text in texts:
         words = text.value.replace('{}', ' ')
-        looks = re.search(r"[A-Za-z][a-z'’]+[,.:;?!…]*\s+(\S+\s+)*[a-zA-Z(]", words) or re.fullmatch(r"\s*[A-Z][a-z'’]+[.…?!]?\s*", words)
+        looks = re.search(r"[A-Za-z][a-z'’]+[,.:;?!…]*\s+(\S+\s+)*[a-zA-Z(]", words) or not sentences and re.fullmatch(r"\s*[A-Z][a-z'’]+[.…?!]?\s*", words)
         before, after = blank[:text.start].rstrip(' \n'), blank[text.end:text.end + 40]
-        if id(text) in wrapped or not looks or text.value in NAMES:
+        if id(text) in wrapped or not looks or text.value in NAMES or re.match(r'[a-z-]+:|https?:', text.value):
             continue
         # A value compared or matched on is a name in the code, not something shown.
         if re.search(r'(==|!=|\bin)\s*$', before) or re.match(r'\s*(->|==|!=|to\b)', after) or UNSEEN.search(before[-60:]):
@@ -324,13 +324,15 @@ def main():
     if sys.argv[1:] != ['check']:
         sys.exit(__doc__)
     moved = [row for row in (WORDS / 'moved.txt').read_text().splitlines() if row and not row.startswith('#')]
-    for name in moved:
+    for row in moved:
+        name, _, only = row.partition(' ')
         path = ROOT / name
         if not path.exists():
             problems.append(f'spec/words/moved.txt: {name} is gone')
             continue
         source = path.read_text(encoding='utf-8')
-        problems += [f'{name}:{at}: not through tr(): "{text}"' for at, text in unwrapped(source, *read(source, path.suffix))]
+        problems += [f'{name}:{at}: not through tr(): "{text}"' for at, text in
+                     unwrapped(source, *read(source, path.suffix), sentences=only.strip() == 'sentences')]
     translations(problems)
     if problems:
         sys.exit('\n'.join(problems) + f'\n{len(problems)} to fix. How words work: spec/words/README.md')

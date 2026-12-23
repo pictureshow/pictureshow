@@ -63,12 +63,23 @@ import app.pictureshow.core.playback.PlaybackSettingsPresentation
 import app.pictureshow.core.playback.PostCredits
 import app.pictureshow.core.playback.SubtitleBurnIn
 import app.pictureshow.core.playback.SubtitleStyle
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 
-/** How subtitles look (SET-15), also opened from the player's subtitle menu. */
-internal const val SUBTITLE_APPEARANCE = "Subtitle appearance"
+/** A page inside a group. */
+internal enum class SettingsPage {
+    /** How subtitles look (SET-15), also opened from the player's subtitle menu. */
+    SubtitleLook,
 
-/** SET-34: what to try when something won't play, kept off the pages people use every day. */
-internal const val TROUBLESHOOTING = "Playback troubleshooting"
+    /** SET-34: what to try when something won't play, kept off the pages people use every day. */
+    Troubleshooting;
+
+    val title: String
+        get() = when (this) {
+            SubtitleLook -> tr("Subtitle appearance")
+            Troubleshooting -> tr("Playback troubleshooting")
+        }
+}
 
 /** Settings opened over the video they change: the picture keeps its own light, or the change couldn't be judged. */
 internal val LocalSettingsOverVideo = staticCompositionLocalOf { false }
@@ -80,16 +91,16 @@ internal fun KeepVideoLight(window: android.view.Window?) {
 }
 
 /** Opens a page inside a group, on phones and tablets; null where the page opens over its group instead. */
-internal val LocalSettingsInnerPage = staticCompositionLocalOf<((String) -> Unit)?> { null }
+internal val LocalSettingsInnerPage = staticCompositionLocalOf<((SettingsPage) -> Unit)?> { null }
 
 /** The rows of [page], as a page of their own. */
 @Composable
 internal fun TouchSettingsInnerPage(
-    page: String,
+    page: SettingsPage,
     local: PlaybackPreferences,
     onLocal: ((PlaybackPreferences) -> PlaybackPreferences) -> Unit
 ) {
-    if (page == TROUBLESHOOTING) return TroubleshootingRows(local, true, Modifier, onLocal)
+    if (page == SettingsPage.Troubleshooting) return TroubleshootingRows(local, true, Modifier, onLocal)
     SubtitlePreview(local.appearance, true)
     SubtitleLookRows(local, true, Modifier, onLocal)
 }
@@ -97,7 +108,7 @@ internal fun TouchSettingsInnerPage(
 /** A page of settings over the one that opened it: a side panel on TV, a dialog over the player. */
 @Composable
 internal fun AdvancedPlaybackSettings(
-    group: String,
+    group: SettingsPage,
     local: PlaybackPreferences,
     touch: Boolean,
     onLocal: ((PlaybackPreferences) -> PlaybackPreferences) -> Unit,
@@ -106,7 +117,7 @@ internal fun AdvancedPlaybackSettings(
     val first = remember { FocusRequester() }
     val content: @Composable () -> Unit = {
         val firstRow = if (touch) Modifier else Modifier.focusRequester(first)
-        if (group == TROUBLESHOOTING) {
+        if (group == SettingsPage.Troubleshooting) {
             TroubleshootingRows(local, touch, firstRow, onLocal)
         } else {
             SubtitleLookRows(local, touch, firstRow, onLocal)
@@ -125,12 +136,12 @@ internal fun AdvancedPlaybackSettings(
             // own allocation so a portrait window cannot retain the two-pane landscape layout.
             BoxWithConstraints {
                 val compact = maxHeight < 480.dp
-                val besidePreview = compact && maxWidth >= 600.dp && group == SUBTITLE_APPEARANCE && picker == null
+                val besidePreview = compact && maxWidth >= 600.dp && group == SettingsPage.SubtitleLook && picker == null
                 // Keep transparent window insets separate from the painted, width-capped dialog.
                 Box(Modifier.padding(horizontal = 24.dp, vertical = if (compact) 16.dp else 24.dp)) {
                     androidx.compose.material3.Surface(
                         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().testTag("settings:touch-panel")
-                            .semantics { paneTitle = picker?.title ?: group },
+                            .semantics { paneTitle = picker?.title ?: group.title },
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
                         color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
@@ -150,7 +161,7 @@ internal fun AdvancedPlaybackSettings(
                                     androidx.compose.material3.TextButton(onClick = {
                                         picker = null
                                     }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                        androidx.compose.material3.Text("Cancel")
+                                        androidx.compose.material3.Text(tr("Cancel"))
                                     }
                                 }
                             }
@@ -162,14 +173,14 @@ internal fun AdvancedPlaybackSettings(
                             ) {
                                 Box(Modifier.width(240.dp)) { SubtitlePreview(local.appearance, touch, compact) }
                                 Column(Modifier.weight(1f)) {
-                                    TouchSettingsHeading(group)
+                                    TouchSettingsHeading(group.title)
                                     TouchSettingsList(onClose, groupScroll, rows)
                                 }
                             }
                         } else {
                             Column(panelModifier) {
-                                TouchSettingsHeading(group)
-                                if (group == SUBTITLE_APPEARANCE) SubtitlePreview(local.appearance, touch, compact)
+                                TouchSettingsHeading(group.title)
+                                if (group == SettingsPage.SubtitleLook) SubtitlePreview(local.appearance, touch, compact)
                                 TouchSettingsList(onClose, groupScroll, rows)
                             }
                         }
@@ -179,10 +190,10 @@ internal fun AdvancedPlaybackSettings(
         }
     } else {
         TvSettingsPanel(
-            title = group,
+            title = group.title,
             onClose = onClose,
             firstFocus = first,
-            preview = if (group == SUBTITLE_APPEARANCE) ({ SubtitlePreview(local.appearance, touch) }) else null
+            preview = if (group == SettingsPage.SubtitleLook) ({ SubtitlePreview(local.appearance, touch) }) else null
         ) { CompositionLocalProvider(LocalTvChoiceStepping provides true) { content() } }
     }
 }
@@ -239,7 +250,7 @@ private fun ColumnScope.TouchSettingsList(onClose: () -> Unit, scroll: ScrollSta
     if (scroll.canScrollForward) androidx.compose.material3.HorizontalDivider()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         androidx.compose.material3.TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) {
-            androidx.compose.material3.Text("Done")
+            androidx.compose.material3.Text(tr("Done"))
         }
     }
 }
@@ -253,7 +264,7 @@ private fun SubtitleLookRows(
 ) {
     val style = local.subtitleStyle
     SettingsChoice(
-        "Font size",
+        tr("Font size"),
         local.subtitleSize,
         SubtitleSize.entries,
         touch,
@@ -263,17 +274,24 @@ private fun SubtitleLookRows(
     ) { value ->
         onLocal { it.copy(subtitleSize = value) }
     }
-    SettingsChoice("Text color", style.foreground, SubtitleStyle.COLORS, touch, ::subtitleValueLabel, "settings:Text color") { value ->
+    SettingsChoice(tr("Text color"), style.foreground, SubtitleStyle.COLORS, touch, ::subtitleValueLabel, "settings:Text color") { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(foreground = value)) }
     }
-    SettingsChoice("Text opacity", style.textOpacity, listOf(100, 80, 60, 40, 20, 0), touch, { "$it%" }, "settings:Text opacity") { value ->
+    SettingsChoice(
+        tr("Text opacity"),
+        style.textOpacity,
+        listOf(100, 80, 60, 40, 20, 0),
+        touch,
+        ::percentLabel,
+        "settings:Text opacity"
+    ) { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(textOpacity = value)) }
     }
-    SettingsChoice("Edge", style.edge, SubtitleStyle.EDGES, touch, ::subtitleValueLabel, "settings:Edge") { value ->
+    SettingsChoice(tr("Edge"), style.edge, SubtitleStyle.EDGES, touch, ::subtitleValueLabel, "settings:Edge") { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(edge = value)) }
     }
     SettingsChoice(
-        "Edge color",
+        tr("Edge color"),
         style.edgeColor,
         SubtitleStyle.COLORS.drop(1),
         touch,
@@ -283,7 +301,7 @@ private fun SubtitleLookRows(
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(edgeColor = value)) }
     }
     SettingsChoice(
-        "Background",
+        tr("Background"),
         local.subtitleBackground,
         SubtitleBackground.entries,
         touch,
@@ -293,7 +311,7 @@ private fun SubtitleLookRows(
         onLocal { it.copy(subtitleBackground = value) }
     }
     SettingsChoice(
-        "Background color",
+        tr("Background color"),
         style.backgroundColor,
         SubtitleStyle.COLORS.drop(1),
         touch,
@@ -303,59 +321,81 @@ private fun SubtitleLookRows(
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(backgroundColor = value)) }
     }
     SettingsChoice(
-        "Background opacity",
+        tr("Background opacity"),
         style.backgroundOpacity,
         listOf(80, 100, 60, 40, 20, 0),
         touch,
-        { "$it%" },
+        ::percentLabel,
         "settings:Background opacity"
     ) { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(backgroundOpacity = value)) }
     }
     SettingsChoice(
-        "Position",
+        tr("Position"),
         style.position,
         SubtitleStyle.POSITIONS,
         touch,
         ::subtitleValueLabel,
         "settings:Position",
-        supporting = "Image subtitles keep their position from the file."
+        supporting = tr("Image subtitles keep their position from the file.")
     ) { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(position = value)) }
     }
-    SettingsToggle("Bold", style.bold, touch, "settings:Bold") {
+    SettingsToggle(tr("Bold"), style.bold, touch, "settings:Bold") {
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(bold = !it.subtitleStyle.bold)) }
     }
-    SettingsToggle("Italic", style.italic, touch, "settings:Italic") {
+    SettingsToggle(tr("Italic"), style.italic, touch, "settings:Italic") {
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(italic = !it.subtitleStyle.italic)) }
     }
     SettingsChoice(
-        "Image subtitle opacity",
+        tr("Image subtitle opacity"),
         style.imageOpacity,
         listOf(100, 80, 60, 40, 20, 0),
         touch,
-        { "$it%" },
+        ::percentLabel,
         "settings:Image subtitle opacity"
     ) { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(imageOpacity = value)) }
     }
     SettingsToggle(
-        "Use my style for styled subtitles",
+        tr("Use my style for styled subtitles"),
         style.overrideEmbedded,
         touch,
         "settings:Use my style for styled subtitles",
-        supporting = "Replaces fonts and colors in styled (ASS/SSA) subtitles. Subtitles burned into the video " +
-            "cannot use these changes."
+        supporting = tr(
+            "Replaces fonts and colors in styled (ASS/SSA) subtitles. Subtitles burned into the video " +
+                "cannot use these changes."
+        )
     ) {
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(overrideEmbedded = !it.subtitleStyle.overrideEmbedded)) }
     }
 }
 
-internal fun bitrateLabel(value: Int?) = value?.let { "$it Mbps" } ?: "Auto"
+private fun percentLabel(value: Int) = tr("{n}%", "n" to value)
+
+/** What the row says is chosen now: two things, each whole, so no language has to bend one word to fit another. */
+internal fun subtitleLookSummary(local: PlaybackPreferences): String {
+    val size = when (local.subtitleSize) {
+        SubtitleSize.System -> tr("Default size")
+        SubtitleSize.Small -> tr("Small size")
+        SubtitleSize.Normal -> tr("Normal size")
+        SubtitleSize.Large -> tr("Large size")
+        SubtitleSize.ExtraLarge -> tr("Extra large size")
+    }
+    val background = when (local.subtitleBackground) {
+        SubtitleBackground.System -> tr("default background")
+        SubtitleBackground.None -> tr("none background")
+        SubtitleBackground.Shadow -> tr("shadow background")
+        SubtitleBackground.Box -> tr("box background")
+    }
+    return "$size, $background"
+}
+
+internal fun bitrateLabel(value: Int?) = value?.let { tr("{n} Mbps", "n" to it) } ?: tr("Auto")
 internal fun bitrateOptionSupporting(value: Int?): String? = if (value ==
     null
 ) {
-    "Up to 200 Mbps"
+    tr("Up to 200 Mbps")
 } else {
     null
 }
@@ -368,9 +408,9 @@ internal fun passthroughLabel(value: PassthroughEncoding) = PlaybackSettingsPres
 internal fun capabilityLabel(value: CapabilityOverride) = PlaybackSettingsPresentation.capabilityLabel(value)
 internal fun capabilityConsequence(value: CapabilityOverride, hdr: Boolean) = PlaybackSettingsPresentation.capabilityConsequence(value, hdr)
 internal fun burnLabel(value: SubtitleBurnIn) = when (value) {
-    SubtitleBurnIn.Always -> "Always"
-    SubtitleBurnIn.ImageOnly -> "Only image formats"
-    else -> "Automatic"
+    SubtitleBurnIn.Always -> tr("Always")
+    SubtitleBurnIn.ImageOnly -> tr("Only image formats")
+    else -> tr("Automatic")
 }
 internal fun burnConsequence(value: SubtitleBurnIn) = PlaybackSettingsPresentation.burnConsequence(value)
 
@@ -382,7 +422,7 @@ internal fun SubtitlePreview(appearance: SubtitleAppearance, touch: Boolean = fa
     val cues = remember(appearance) {
         appearance.cues(
             listOf(
-                Cue.Builder().setText("Text subtitle").setPosition(0.25f).setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE)
+                Cue.Builder().setText(tr("Text subtitle")).setPosition(0.25f).setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE)
                     .setLine(0.5f, Cue.LINE_TYPE_FRACTION).setLineAnchor(Cue.ANCHOR_TYPE_MIDDLE).setSize(0.45f).build(),
                 Cue.Builder().setBitmap(image).setPosition(0.75f).setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE)
                     .setLine(0.5f, Cue.LINE_TYPE_FRACTION).setLineAnchor(Cue.ANCHOR_TYPE_MIDDLE).setSize(0.45f).build()
@@ -395,7 +435,7 @@ internal fun SubtitlePreview(appearance: SubtitleAppearance, touch: Boolean = fa
                 SubtitleView(it).apply {
                     isFocusable = false
                     contentDescription =
-                        "Live subtitle preview: Text subtitle; image subtitle sample"
+                        tr("Live subtitle preview: Text subtitle; image subtitle sample")
                 }
             },
             modifier = Modifier.fillMaxWidth().height(previewHeight).testTag("settings:subtitle-preview")
@@ -412,9 +452,9 @@ internal fun SubtitlePreview(appearance: SubtitleAppearance, touch: Boolean = fa
             }
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
-            listOf("Text", "Image").forEach { label ->
+            listOf("Text" to tr("Text"), "Image" to tr("Image")).forEach { (kind, label) ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    val modifier = Modifier.testTag("settings:subtitle-label:$label")
+                    val modifier = Modifier.testTag("settings:subtitle-label:$kind")
                     if (touch) {
                         androidx.compose.material3.Text(
                             label,
@@ -445,26 +485,39 @@ internal fun imageSubtitleSample(): Bitmap = createBitmap(480, 80, Bitmap.Config
         strokeJoin = Paint.Join.ROUND
     }
     val canvas = Canvas(image)
+    val sample = tr("Image subtitle")
+    // Longer in other languages: the words get smaller rather than run off the picture.
+    val room = image.width - 24f
+    val width = paint.measureText(sample)
+    if (width > room) paint.textSize *= room / width
     paint.style = Paint.Style.STROKE
     paint.strokeWidth = 8f
     paint.color = AndroidColor.BLACK
-    canvas.drawText("Image subtitle", 240f, 56f, paint)
+    canvas.drawText(sample, 240f, 56f, paint)
     paint.style = Paint.Style.FILL
     paint.color = AndroidColor.WHITE
-    canvas.drawText("Image subtitle", 240f, 56f, paint)
+    canvas.drawText(sample, 240f, 56f, paint)
 }
 
-internal fun stillWatchingLabel(value: app.pictureshow.core.playback.StillWatching): String =
-    if (value == app.pictureshow.core.playback.StillWatching.Off) "Never" else "After ${value.episodes} episodes"
+internal fun stillWatchingLabel(value: app.pictureshow.core.playback.StillWatching): String = if (value ==
+    app.pictureshow.core.playback.StillWatching.Off
+) {
+    tr("Never")
+} else {
+    trn(value.episodes, "After {n} episode", "After {n} episodes")
+}
 
 /** The time half of the still-watching limit, in the row's supporting text so the value stays short enough to read. */
 internal fun stillWatchingSupporting(value: app.pictureshow.core.playback.StillWatching): String {
-    if (value == app.pictureshow.core.playback.StillWatching.Off) return "Episodes keep playing until you stop them."
+    if (value == app.pictureshow.core.playback.StillWatching.Off) return tr("Episodes keep playing until you stop them.")
     val hours = value.minutes / 60
-    val time = when {
-        value.minutes % 60 == 30 -> "$hours½ hours"
-        hours == 1 -> "1 hour"
-        else -> "$hours hours"
+    return if (value.minutes % 60 == 30) {
+        tr("Also asks after {n}½ hours without a button press, before the next episode starts.", "n" to hours)
+    } else {
+        trn(
+            hours,
+            "Also asks after {n} hour without a button press, before the next episode starts.",
+            "Also asks after {n} hours without a button press, before the next episode starts."
+        )
     }
-    return "Also asks after $time without a button press, before the next episode starts."
 }

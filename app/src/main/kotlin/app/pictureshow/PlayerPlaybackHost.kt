@@ -1245,7 +1245,7 @@ internal data class EndStall(val positionMs: Long? = null, val stillMs: Long = 0
 internal fun PlayerSubtitleAppearance(host: PlaybackHostState, touch: Boolean, onClose: () -> Unit) {
     val store: PlaybackPreferencesStore = koinInject()
     CompositionLocalProvider(LocalSettingsOverVideo provides true) {
-        AdvancedPlaybackSettings(SUBTITLE_APPEARANCE, host.localPreferences, touch, onLocal = { change ->
+        AdvancedPlaybackSettings(SettingsPage.SubtitleLook, host.localPreferences, touch, onLocal = { change ->
             host.localPreferences = change(host.localPreferences)
             host.output.setSubtitleAppearance(host.localPreferences.appearance)
             // Outlives the panel: closing it right after a change must not lose the change.

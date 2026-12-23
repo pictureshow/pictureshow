@@ -435,7 +435,7 @@ private fun TouchTracks(
                             { host.subtitleDelayMs },
                             host::adjustSubtitleDelay
                         )
-                        if (!burnedIn) TouchOptionRow(SUBTITLE_APPEARANCE, "touch:subtitle-appearance", onClick = onAppearance)
+                        if (!burnedIn) TouchOptionRow(SettingsPage.SubtitleLook.title, "touch:subtitle-appearance", onClick = onAppearance)
                     }
                     if (offersDownload) {
                         TouchOptionRow(stringResource(R.string.subtitle_download_open), "touch:subtitle-download") { downloading = true }

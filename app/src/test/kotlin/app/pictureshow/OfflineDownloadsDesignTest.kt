@@ -330,7 +330,7 @@ class OfflineDownloadsDesignTest {
         start(corrupt = true)
         tv()
         settle()
-        compose.onNodeWithText(OFFLINE_RECOVERABLE_TEXT).assertExists()
+        compose.onNodeWithText(offlineRecoverableText).assertExists()
         compose.onNodeWithText("used", substring = true).assertDoesNotExist()
     }
 
@@ -339,7 +339,7 @@ class OfflineDownloadsDesignTest {
         start(corrupt = true)
         touch()
         settle()
-        compose.onNodeWithText(OFFLINE_RECOVERABLE_TEXT).assertExists()
+        compose.onNodeWithText(offlineRecoverableText).assertExists()
         compose.onNodeWithText("used", substring = true).assertDoesNotExist()
     }
 

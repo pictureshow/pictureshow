@@ -100,7 +100,7 @@ internal fun OfflineDownloadsTouchScreen(
             }
         }
         if (view.library.recoverable) {
-            Text(OFFLINE_RECOVERABLE_TEXT)
+            Text(offlineRecoverableText)
         }
         if (view.library.passwordNeeded()) OfflinePasswordTouch(controller)
         view.conflicts.keys.forEach { itemId ->

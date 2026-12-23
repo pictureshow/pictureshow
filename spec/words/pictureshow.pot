@@ -1,0 +1,2095 @@
+# Pictureshow. Copyright (c) Legitimate LLC. SPDX-License-Identifier: MPL-2.0
+# Written by tools/words.py; translations go in po/.
+msgid ""
+msgstr ""
+"Project-Id-Version: Pictureshow\n"
+"Report-Msgid-Bugs-To: https://github.com/pictureshow/pictureshow/issues\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "256 kbps on mobile data"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "4K and AV1 videos"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "4K plays in Full HD."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "A PIN is {least} to {most} digits."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "A report to share when you ask for help."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "A short note when your server has to change a video or a song for this phone, and how to avoid it."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "A short note when your server has to change a video or a song for this tablet, and how to avoid it."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "A short note when your server has to change a video or a song for this TV, and how to avoid it."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#, python-brace-format
+msgid "about a night left"
+msgid_plural "about {n} nights left"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "About Pictureshow"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Account"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Ads"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#, python-brace-format
+msgid "After a month without watching"
+msgid_plural "After {n} months without watching"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "After a year without watching"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#, python-brace-format
+msgid "After {n} episode"
+msgid_plural "After {n} episodes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app/src/main/kotlin/app/pictureshow/Screensaver.kt
+#, python-brace-format
+msgid "After {n} minute"
+msgid_plural "After {n} minutes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app/src/main/kotlin/app/pictureshow/Screensaver.kt
+#, python-brace-format
+msgid "Ages {n} and under"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "All titles"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#, python-brace-format
+msgid "Also asks after {n} hour without a button press, before the next episode starts."
+msgid_plural "Also asks after {n} hours without a button press, before the next episode starts."
+msgstr[0] ""
+msgstr[1] ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#, python-brace-format
+msgid "Also asks after {n}½ hours without a button press, before the next episode starts."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Always"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Always on"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/Screensaver.kt
+msgid "Any rating"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Anyone on the server"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "API key"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Appearance"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "Approve"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "Approve a TV sign-in"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+#, python-brace-format
+msgid "Approved. The TV signs in as {user} in a moment."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "Approving…"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Artwork behind titles"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "As in the file"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Ask for movies and series that aren't in your library yet, with Jellyseerr or Overseerr."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Ask if I'm still watching"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Ask when Pictureshow opens"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "At home"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Auto"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/MusicModels.kt
+msgid "Auto (256 kbps on metered networks)"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Automatic"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Automatic uses every speaker you have connected."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Away from home"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+msgid "Back"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Background"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Background color"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Background opacity"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Become a supporter"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Black"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Bold"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Bottom"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Box"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "box background"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "Can't reach Seerr. Check the address and that this device is on the same network, then try again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#: app/src/main/kotlin/app/pictureshow/CatalogScreens.kt
+#: app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Cancel"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+msgid "Capabilities unavailable"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Change PIN"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Checking connected receiver support."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Checking Google Play…"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Checking…"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Choose a lower number to use less data. Also for a hotspot."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Choose a PIN"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Choose the rows on Home and their order."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/PlayerSleep.kt
+msgid "Clear dialogue"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Clearer speech, and loud and quiet parts closer together. Works when this device decodes the sound."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Clears out shows you gave up on. Watch one again and it comes back."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Clock"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "Code"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "Codes are 6 letters and numbers. Check the code on the TV."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Connect"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Connect to Seerr"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#, python-brace-format
+msgid "Connected as {user}"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+#, python-brace-format
+msgid "Connected to {address} as {user}."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Connecting…"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Continue and Next up"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Continue watching"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Controls"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Convert on the server"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Convert to"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Converts HDR video to SDR. This may require video conversion on your server."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Could not complete the Google Play request. Try again later."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Could not reach Google Play. Check your connection and try again later."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Could not read capabilities. Select Refresh to try again."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/UserConfiguration.kt
+msgid "Could not read or save playback preferences. Check your connection and try again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/PlaybackSettingsScreen.kt
+msgid "Could not read playback settings. Try again."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/UserConfiguration.kt
+#, python-brace-format
+msgid "Could not save or read playback preferences ({status}). Try again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/PlaybackSettingsScreen.kt
+msgid "Could not save playback settings. Try again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Couldn't load seek previews"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
+msgid "Couldn't reach the server. Try again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Countdown to the next episode"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Counting videos…"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#, python-brace-format
+msgid "Counting videos… {done} of {total}"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Credits"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Cyan"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+msgid "D-pad Down/Up scrolls the full license and notices. Back returns to the library list."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Dark"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Default"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "default background"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Default size"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Delete last digit"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+#, python-brace-format
+msgid "Detected now: {formats}."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Devices & services"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Dialogue boost"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Disconnect"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Done"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Download over Wi-Fi only"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Download over Wi-Fi or Ethernet only"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Downloads"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Downmix is on, so passthrough is not used."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Draw subtitles into the video"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Drop shows from Next up"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Edge"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Edge color"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Edit Home"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Email info@legitimateapps.com with your request and supporter code."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Enter the code a TV shows to sign it in as you"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "Enter the current PIN for {user}"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "Enter the PIN for {user}"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Episodes keep playing until you stop them."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Evens out loud and quiet parts for late evenings."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Every film and episode starts at this speed."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Every preview is the exact moment. Off makes new previews from keyframes again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Every video"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Exact frames"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Extra large"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Extra large size"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Films mixed down from many speakers can come out quiet."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Fix playback problems, support, version"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Font size"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "For Dolby and DTS on a receiver or soundbar."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "For example, requests.example.com or seerr.home.example:5055"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "For the title, and for a show's next episodes."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "For two speakers or headphones."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "For videos that stutter here. It makes your server work harder."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Forgot the PIN? Sign in with the password"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Free and open-source under the Mozilla Public License 2.0"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "From Pictureshow or Jellyfin on another device."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+msgid "Full device profile JSON"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Go back a little when resuming"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Google Cast can't run until Google Play services is updated. This setting applies after that."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Google Play has not returned your code. Reopen this screen later."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Green"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Help & about"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Hide"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Hide controls after"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Hide device profile JSON"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Hide watched from Latest"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Home"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Image"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Image subtitle"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Image subtitle opacity"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Image subtitles are burned into the video, requiring video conversion. Supported text subtitles can still use your style. Unsupported text may also need conversion."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Image subtitles keep their position from the file."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "In every Jellyfin app you use."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "In Seerr: Settings, General, API Key. Requests are still made as you: your Jellyfin account must be imported into Seerr."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Intros"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Italic"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Jellyfin password"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Jellyfin username"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Jellyseerr and Overseerr let you ask for movies and series your server doesn't have yet. Enter the address you use to open it in a browser."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Keeps playing instead of stopping to load."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Keyframe previews for every video library. Fast: a library takes a night or a few."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Keyframes"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Language"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Languages"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Large"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Large size"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Left and Right buttons"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Less motion"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Let a receiver decode the sound"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Libraries"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Library"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Lifts voices above music and effects."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Light"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Lists the episodes your server doesn't have yet."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Live subtitle preview: Text subtitle; image subtitle sample"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TvSettingsComponents.kt
+msgid "Loading"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Loading ahead"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Loading…"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Logos, ticks, motion"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Longer"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Longer waits a few seconds more before playing, then rides out a connection that drops."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Looks better on a slow connection, if your server can make it."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Louder"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Loudest"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Lower quality when it's slow"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Made by Legitimate LLC"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Make room"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Making previews now"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Manage or cancel in Google Play"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Marks what you've watched and how many episodes are left."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Match the film's frame rate"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Middle"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Mix everything to stereo"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Most space downloads may use"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "MPV"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "MPV isn't available on this device, so the built-in player plays everything."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Much louder"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Music quality"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+msgid "Name"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+msgid "Name of this phone"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+msgid "Name of this tablet"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+msgid "Name of this TV"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Never"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Next episode"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Next episode when credits start"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/HomeCardLines.kt
+msgid "Next episodes follow what you're watching in one Continue watching row on Home."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Next up for shows you watch again"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/HomeCardLines.kt
+msgid "Next up has its own row on Home."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/PlayerSleep.kt
+msgid "Night mode"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "No compatible receiver detected now."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/PlaybackSettingsScreen.kt
+msgid "No preference"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "No videos to make previews for yet"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgctxt "subtitle edge or background"
+msgid "None"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "none background"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "None detected now."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgctxt "speed"
+msgid "Normal"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgctxt "text size"
+msgid "Normal"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgctxt "volume"
+msgid "Normal"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Normal size"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Not scheduled: no previews will be made."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Not set"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Nothing"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Nothing saved yet."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/PlayerSleep.kt
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#: app/src/main/kotlin/app/pictureshow/Screensaver.kt
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: app/src/main/kotlin/app/pictureshow/TouchTheme.kt
+#: app/src/main/kotlin/app/pictureshow/TvSettingsComponents.kt
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Off"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Off also uses a phone's hotspot."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Off also uses mobile data."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Off asks your server to repack every video first."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Off looks for your spoken language first."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Off."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "Off. Anyone using this device can open {user}."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "Off: asked only when someone switches to {user}."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Offers the next episode of a show you've finished and started over."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "OK"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#: app/src/main/kotlin/app/pictureshow/TouchTheme.kt
+#: app/src/main/kotlin/app/pictureshow/TvSettingsComponents.kt
+msgid "On"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "On mobile data"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "On the same network as your server."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "On the TV's home screen"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+#, python-brace-format
+msgid "On the TV, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as {user} on {server}."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "On when a compatible receiver is connected."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "On. Asked when switching to {user}."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "On: the PIN is asked every time Pictureshow starts on {user}."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
+msgid "Only a server admin can change this."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Only if your device supports it but Automatic gets it wrong. Video may fail to play."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Only image formats"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Only me"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Only when needed"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Open libraries on"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Open Requests"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Open-source licenses"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/MusicModels.kt
+msgid "Original"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Other storage"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Outline"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Pages and pictures change at once instead of sliding and fading."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "People your server lets control other devices."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Picture"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Picture decoding"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "Pictureshow can't reach your server right now. Check your connection and try again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Pictureshow is free and open source. Supporters pay monthly to have their feature requests read and considered first."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+msgid "Pictureshow is free and open source. Visit the project website."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Play"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Play files as they are"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Play to the end"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Playback"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Playback troubleshooting"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Player engine"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Plays a show's or film's theme quietly on its page, if your server has it."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Plays any scenes after the credits before the next episode starts."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Plays Dolby Vision when this device and display support it."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Plays HDR when this device and display support it."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Plays supported subtitles on this device. Your server converts the video when a selected subtitle cannot play here."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Position"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Prefer Dolby Vision over HDR10+"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Previews"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Previews are made on the server for everyone who uses it."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Privacy policy"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Quality"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Quality, mobile data, skipping, what plays next"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "Quick Connect is turned off on this server. A server administrator can turn it on in the server's Dashboard."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Reading device capabilities…"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Reading your Home…"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Recaps"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Recommended"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Redoes previews at the exact frame, a few each night. Slower; current previews stay until each is redone."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Refresh capabilities"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Remember the audio I pick"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Remember the subtitles I pick"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Remove what you've watched, or everything."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+#, python-brace-format
+msgid "Removes the Seerr sign-in from this device for {user}. Your requests stay on Seerr."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Renews monthly until cancelled. Cancel anytime in Google Play."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Replaces fonts and colors in styled (ASS/SSA) subtitles. Subtitles burned into the video cannot use these changes."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Reported capabilities, not a playback benchmark. Shared diagnostics contain no account or server information."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Requests (Seerr)"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Requests are not guaranteed to be built or delivered by a particular date."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Retry"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Rows, Next up, Latest"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Run every night"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#, python-brace-format
+msgid "Runs every night at {time}, on the server"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#, python-brace-format
+msgid "Runs every night at {time}, up to {n} h, on the server"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#, python-brace-format
+msgid "Runs every night at {time}, up to {n} min, on the server"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Runs on the server's own schedule."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Runs the server's preview task at 3:00 each night, as Jellyfin does by default."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Same as the rest of this phone"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Same as the rest of this tablet"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Same as the rest of this TV"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+msgid "Save"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Save new downloads on"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Saved encrypted on this device so Pictureshow can renew the Seerr sign-in when it lapses."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Saving…"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Say when a video is converted"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/Screensaver.kt
+msgid "Screensaver"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/Screensaver.kt
+msgid "Screensaver ratings"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Scroll for more options"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Seek previews"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Seerr address"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "Seerr answered with an error. Try again later."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "Seerr didn't accept that API key."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "Seerr didn't accept that Jellyfin username and password."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "Seerr has blocked requests for this title."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Separate Next up row"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Set a PIN"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsScreen.kt
+msgid "Settings"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Shadow"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "shadow background"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Share diagnostics and profile JSON"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Share This phone"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Share This tablet"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+msgid "Share This TV"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Show"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Show a Skip button"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Show controls"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Show missing episodes"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Show subtitles"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Shows a title's own lettering when it has any. Off writes the name out."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Shows your Cast devices when you choose where to play."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
+msgid "Sign in again to change this."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Sign in with Jellyfin"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/CatalogScreens.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Sign out"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/CatalogScreens.kt
+#, python-brace-format
+msgid "Sign out of {user}?"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#, python-brace-format
+msgid "Signed in as {user}"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#, python-brace-format
+msgid "Signed in as {user} on {server}"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Signing out…"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Size and look, spoken language"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Skip"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Skip back"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Skip forward"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Skip intros and ads"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Small"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Small size"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Smoother motion. The screen may go black for a moment when a video starts."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Software"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Software can fix a green or broken picture. 4K may be too much for it."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Sound"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Sound & picture"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Source code"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Speakers"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Spoken language"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Starting and ending"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+#, python-brace-format
+msgid "Stereo ({n})"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Stereo volume"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Subscribing needs Google Play billing, which is unavailable on this device or its Google account."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Subtitle appearance"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Subtitle language"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Subtitles & languages"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Subtitles that can't be shown here"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Support Pictureshow"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Surround sound, volume, HDR"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Switch user"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Switch user, PIN, sign out"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AppLanguage.kt
+msgid "Test language"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AppLanguage.kt
+msgid "Test language, right to left"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Text"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Text color"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Text opacity"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Text subtitle"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Thank you for supporting Pictureshow!"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "That code didn't work. It may have expired: the TV shows a new one by itself, so enter the code it shows now."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "That couldn't be saved. Free up some space and try again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "That doesn't look like a Seerr address. Use the address you open Seerr with in a browser, including http:// if it doesn't use https."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
+msgid "That library is no longer on the server."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "That PIN didn't match. Try again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "The large picture behind a film or show."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "The next episode starts during the credits, unless you cancel it."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "The PIN stays on this device. Ratings, libraries and viewing hours are set for each user on your Jellyfin server."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "The saved Seerr sign-in can't be read on this device. Connect again in Settings."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "The server couldn't approve the code. Try again in a moment."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
+#, python-brace-format
+msgid "The server didn't accept that ({status}). Try again."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
+msgid "The server didn't answer in time. Try again."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "The server draws every subtitle into the video. This converts the video, and your subtitle style and timing settings won't apply."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
+msgid "The server sent an unexpected reply."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/UserConfiguration.kt
+msgid "The server took too long to respond. Try again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "The Supporter subscription is not available in Google Play."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Theme"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Theme music"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "These follow your account to every Jellyfin app."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "This phone"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "This Seerr account can't make requests. Ask whoever runs Seerr to give it the Request permission."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
+msgid "This server didn't return that library's settings."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "This server has no preview task."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
+msgid "This server has no seek preview settings."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/UserConfiguration.kt
+msgid "This sign-in has expired. Sign in again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "This tablet"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+msgid "This TV"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+msgid "This TV couldn’t open the website. Visit pictureshow.app on another device."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "This viewer has a PIN on this device."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "This was already requested."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Those PINs didn't match. Type the new PIN again."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Ticks and counts on posters"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Title logos"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "To manage or cancel, open Google Play Store → Payments and subscriptions → Subscriptions."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "Too many tries. Try again in {n} min."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "Too many tries. Try again in {n} s."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Too many wrong PINs, so the PIN is off. Sign in with the password, then set a new PIN in Settings."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Top"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Try again"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Try these when a video won't play, stutters or has no sound."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Turn off PIN"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+msgid "Turn on"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+msgid "Type the PIN again"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "Type the same PIN again to turn it on for {user}."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Up to 200 Mbps"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Update Google Play services"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+msgid "Use an API key"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+msgid "Use my style for styled subtitles"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Use the file's main audio"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Uses another supported format or converts the video. This may require conversion on your server."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Uses MPV for every video. Live TV, downloads, SyncPlay and music stay on the built-in player."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Uses the built-in player, and MPV when it would stop the server converting the video."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Usual speed"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#, python-brace-format
+msgid "Version {version}"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+#, python-brace-format
+msgid "Version {version} ({build})"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Videos always play on black."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "View device profile JSON"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+msgid "Visit pictureshow.app"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Waiting for Google Play to confirm your payment."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Waits for you to choose Play next."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "What other devices and your server see."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "What this phone can play"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "What this tablet can play"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "What this TV can play"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "What's already saved stays where it is."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "When a video has both."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "When I don't speak it"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "When the credits start"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "When the sound isn't in your spoken language."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Where I left it"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "White"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Who can control this device, casting, requests"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Who can control this phone"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Who can control this tablet"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Who can control this TV"
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+msgid "Wi-Fi only, space, where they're kept"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Works almost everywhere."
+msgstr ""
+
+#: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+msgid "Yellow"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+msgid "You can't subscribe on this TV. Subscribing needs Google Play billing, which isn't available on this TV or its Google account."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/CatalogScreens.kt
+msgid "You'll have to sign in again. Your account stays saved on this phone."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/CatalogScreens.kt
+msgid "You'll have to sign in again. Your account stays saved on this tablet."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/CatalogScreens.kt
+msgid "You'll have to sign in again. Your account stays saved on this TV."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "You've reached your request limit on Seerr. Try again later."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/OfflineDownloadsModel.kt
+msgid "Your downloads couldn't be read, so they can't be changed. Nothing was deleted. Restarting Pictureshow may bring them back. If a newer version saved them, update the app."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "Your Jellyfin account isn't linked in Seerr, so requests can't be made as you. Ask whoever runs Seerr to import your Jellyfin user, or sign in with Jellyfin instead."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Your Jellyfin library, wherever you watch."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "Your Seerr account doesn't have permission to request. Ask whoever runs Seerr."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt
+msgid "Your Seerr sign-in has ended. Connect again in Settings."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Your server"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+msgid "Your sign-in on this device has ended. Sign in again, then approve the code."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+msgid "Your supporter code"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#, python-brace-format
+msgid "{done} of {total}"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "{least} to {most} digits. Pictureshow asks for it before anyone opens {user} on this device."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+#, python-brace-format
+msgid "{n} digit entered"
+msgid_plural "{n} digits entered"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app/src/main/kotlin/app/pictureshow/MusicModels.kt
+#, python-brace-format
+msgid "{n} kbps"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+#, python-brace-format
+msgid "{n} library · Press center to read a license and notices. Back returns to About."
+msgid_plural "{n} libraries · Press center to read a license and notices. Back returns to About."
+msgstr[0] ""
+msgstr[1] ""
+
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+#, python-brace-format
+msgid "{n} library. Tap a library to read its license and notices."
+msgid_plural "{n} libraries. Tap a library to read its license and notices."
+msgstr[0] ""
+msgstr[1] ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#, python-brace-format
+msgid "{n} Mbps"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#, python-brace-format
+msgid "{n} second"
+msgid_plural "{n} seconds"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#, python-brace-format
+msgid "{n}%"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#, python-brace-format
+msgid "{n}% made"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+#, python-brace-format
+msgid "{n}% of tonight's pass"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+#, python-brace-format
+msgid "{price} / month"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/OfflineDownloadsModel.kt
+#, python-brace-format
+msgid "{size} bytes"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/OfflineDownloadsModel.kt
+#, python-brace-format
+msgid "{size} GB"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/OfflineDownloadsModel.kt
+#, python-brace-format
+msgid "{size} KB"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/OfflineDownloadsModel.kt
+#, python-brace-format
+msgid "{size} MB"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#, python-brace-format
+msgid "{size} used now."
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+#, python-brace-format
+msgid "{speed}×"
+msgstr ""

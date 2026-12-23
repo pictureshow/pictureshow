@@ -44,6 +44,8 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import org.json.JSONObject
 
 internal data class LicenseEntry(val id: String, val name: String, val version: String, val license: String, val text: String)
@@ -83,13 +85,15 @@ private fun AboutScreen(onLicenses: () -> Unit, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Pictureshow", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
-        Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-        Text("Free and open-source under the Mozilla Public License 2.0")
-        Text("Made by Legitimate LLC")
+        Text(tr("Version {version} ({build})", "version" to BuildConfig.VERSION_NAME, "build" to BuildConfig.VERSION_CODE))
+        Text(tr("Free and open-source under the Mozilla Public License 2.0"))
+        Text(tr("Made by Legitimate LLC"))
         Text("https://github.com/pictureshow/pictureshow")
         Text("https://pictureshow.app/privacy/")
-        Button(onClick = onLicenses, modifier = Modifier.focusRequester(first).testTag("about:licenses")) { Text("Open-source licenses") }
-        Button(onClick = onBack) { Text("Back") }
+        Button(onClick = onLicenses, modifier = Modifier.focusRequester(first).testTag("about:licenses")) {
+            Text(tr("Open-source licenses"))
+        }
+        Button(onClick = onBack) { Text(tr("Back")) }
     }
     LaunchedEffect(Unit) { first.requestFocus() }
 }
@@ -104,8 +108,14 @@ private fun LicenseListScreen(onOpen: (Int) -> Unit, onBack: () -> Unit) {
     val first = remember { FocusRequester() }
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = restoreIndex)
     Column(Modifier.fillMaxSize().background(Color(0xFF10131C)).padding(48.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Open-source licenses", style = MaterialTheme.typography.headlineLarge)
-        Text("${libraries.size} libraries · Press center to read a license and notices. Back returns to About.")
+        Text(tr("Open-source licenses"), style = MaterialTheme.typography.headlineLarge)
+        Text(
+            trn(
+                libraries.size,
+                "{n} library · Press center to read a license and notices. Back returns to About.",
+                "{n} libraries · Press center to read a license and notices. Back returns to About."
+            )
+        )
         LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(libraries, key = { _, library -> library.id }) { index, library ->
                 Button(
@@ -125,7 +135,7 @@ private fun LicenseListScreen(onOpen: (Int) -> Unit, onBack: () -> Unit) {
                 }
                 if (index == restoreIndex) LaunchedEffect(Unit) { first.requestFocus() }
             }
-            item { Button(onClick = onBack) { Text("Back") } }
+            item { Button(onClick = onBack) { Text(tr("Back")) } }
         }
     }
 }
@@ -146,7 +156,7 @@ private fun LicenseTextScreen(library: LicenseEntry, onBack: () -> Unit) {
     ) {
         Text("${library.name} ${library.version}", style = MaterialTheme.typography.headlineSmall)
         Text(library.license)
-        Text("D-pad Down/Up scrolls the full license and notices. Back returns to the library list.")
+        Text(tr("D-pad Down/Up scrolls the full license and notices. Back returns to the library list."))
         chunks.forEachIndexed { index, chunk ->
             var focused by remember { mutableStateOf(false) }
             Text(
@@ -160,7 +170,7 @@ private fun LicenseTextScreen(library: LicenseEntry, onBack: () -> Unit) {
                     .focusable()
             )
         }
-        Button(onClick = onBack) { Text("Back") }
+        Button(onClick = onBack) { Text(tr("Back")) }
     }
     LaunchedEffect(Unit) { first.requestFocus() }
 }

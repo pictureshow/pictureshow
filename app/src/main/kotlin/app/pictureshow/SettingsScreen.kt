@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.SettingsGroup
 import app.pictureshow.core.settingsGroups
+import app.pictureshow.core.tr
 
 /** Below this a second column would squeeze both; the groups and the open group take turns instead. */
 private val TWO_PANE_WIDTH = 640.dp
@@ -95,7 +96,7 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
         }
     ) {
         androidx.tv.material3.Text(
-            "Settings",
+            tr("Settings"),
             style = androidx.tv.material3.MaterialTheme.typography.headlineLarge,
             modifier = Modifier.padding(start = 28.dp).semantics { heading() }
         )
@@ -152,7 +153,7 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
 internal fun TouchSettings(env: SettingsEnv, start: SettingsGroup? = null, taps: Int = 0) {
     val groups = env.groups()
     var open by rememberSaveable { mutableStateOf(start) }
-    var inner by rememberSaveable { mutableStateOf<String?>(null) }
+    var inner by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     val pages = rememberSaveableStateHolder()
     var seenTaps by rememberSaveable { mutableIntStateOf(taps) }
     LaunchedEffect(taps) {
@@ -176,7 +177,7 @@ private fun TouchSettingsPanes(
     env: SettingsEnv,
     groups: List<SettingsGroup>,
     open: SettingsGroup?,
-    inner: String?,
+    inner: SettingsPage?,
     pages: SaveableStateHolder,
     onInnerBack: () -> Unit,
     onOpen: (SettingsGroup?) -> Unit
@@ -184,7 +185,7 @@ private fun TouchSettingsPanes(
     @Composable
     fun Group(group: SettingsGroup, onBack: (() -> Unit)?) = pages.SaveableStateProvider(inner ?: group) {
         if (inner != null) {
-            TouchPage(inner, onBack = onInnerBack) { Column { TouchSettingsInnerPage(inner, env.state.local, env.onLocal) } }
+            TouchPage(inner.title, onBack = onInnerBack) { Column { TouchSettingsInnerPage(inner, env.state.local, env.onLocal) } }
         } else {
             TouchPage(group.title, onBack) { TouchGroupContent(group, env) }
         }
@@ -195,7 +196,7 @@ private fun TouchSettingsPanes(
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
                 Column(Modifier.width(280.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = 20.dp)) {
                     Text(
-                        "Settings",
+                        tr("Settings"),
                         Modifier.padding(start = 16.dp, bottom = 12.dp).semantics { heading() },
                         style = MaterialTheme.typography.headlineMedium
                     )
@@ -212,7 +213,7 @@ private fun TouchSettingsPanes(
                 Group(shown) { onOpen(null) }
             } else {
                 pages.SaveableStateProvider("groups") {
-                    TouchPage("Settings") {
+                    TouchPage(tr("Settings")) {
                         Column { groups.forEach { group -> TouchGroupRow(group) { onOpen(group) } } }
                     }
                 }

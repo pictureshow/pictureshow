@@ -21,7 +21,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -34,18 +33,23 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.QuickConnectApprovalResult
 import app.pictureshow.core.normalizeQuickConnectCode
+import app.pictureshow.core.tr
 import app.pictureshow.core.validQuickConnectCode
 import kotlinx.coroutines.launch
 
 /** The copy for each approval outcome (AUTH-15); never a raw HTTP status or server body. */
-internal fun quickConnectApprovalMessage(result: QuickConnectApprovalResult): Int = when (result) {
-    QuickConnectApprovalResult.APPROVED -> R.string.qc_approve_done
-    QuickConnectApprovalResult.INVALID_INPUT -> R.string.qc_approve_invalid
-    QuickConnectApprovalResult.WRONG_OR_EXPIRED -> R.string.qc_approve_wrong
-    QuickConnectApprovalResult.DISABLED -> R.string.qc_approve_disabled
-    QuickConnectApprovalResult.OFFLINE -> R.string.qc_approve_offline
-    QuickConnectApprovalResult.SIGN_IN_REQUIRED -> R.string.qc_approve_sign_in
-    QuickConnectApprovalResult.FAILED -> R.string.qc_approve_failed
+internal fun quickConnectApprovalMessage(result: QuickConnectApprovalResult, user: String): String = when (result) {
+    QuickConnectApprovalResult.APPROVED -> tr("Approved. The TV signs in as {user} in a moment.", "user" to user)
+    QuickConnectApprovalResult.INVALID_INPUT -> tr("Codes are 6 letters and numbers. Check the code on the TV.")
+    QuickConnectApprovalResult.WRONG_OR_EXPIRED -> tr(
+        "That code didn't work. It may have expired: the TV shows a new one by itself, so enter the code it shows now."
+    )
+    QuickConnectApprovalResult.DISABLED -> tr(
+        "Quick Connect is turned off on this server. A server administrator can turn it on in the server's Dashboard."
+    )
+    QuickConnectApprovalResult.OFFLINE -> tr("Pictureshow can't reach your server right now. Check your connection and try again.")
+    QuickConnectApprovalResult.SIGN_IN_REQUIRED -> tr("Your sign-in on this device has ended. Sign in again, then approve the code.")
+    QuickConnectApprovalResult.FAILED -> tr("The server couldn't approve the code. Try again in a moment.")
 }
 
 /**
@@ -82,9 +86,13 @@ internal fun TouchQuickConnectApproval(
             }
         }
     }
-    TouchPage(stringResource(R.string.qc_approve_title), onBack) {
+    TouchPage(tr("Approve a TV sign-in"), onBack) {
         Text(
-            stringResource(R.string.qc_approve_intro, account.user.name, serverName),
+            tr(
+                "On the TV, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as {user} on {server}.",
+                "user" to account.user.name,
+                "server" to serverName
+            ),
             style = MaterialTheme.typography.bodyLarge
         )
         Spacer(Modifier.height(16.dp))
@@ -96,7 +104,7 @@ internal fun TouchQuickConnectApproval(
                 field = if (cleaned == typed.text) typed else TextFieldValue(cleaned, TextRange(cleaned.length))
                 if (result != QuickConnectApprovalResult.APPROVED) result = null
             },
-            label = { Text(stringResource(R.string.qc_approve_field)) },
+            label = { Text(tr("Code")) },
             singleLine = true,
             enabled = !busy,
             isError = result == QuickConnectApprovalResult.INVALID_INPUT,
@@ -116,16 +124,12 @@ internal fun TouchQuickConnectApproval(
             enabled = !busy && code.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("qc-approve:submit")
         ) {
-            Text(stringResource(if (busy) R.string.qc_approve_busy else R.string.qc_approve_action))
+            Text(if (busy) tr("Approving…") else tr("Approve"))
         }
         result?.let { outcome ->
             Spacer(Modifier.height(16.dp))
             Text(
-                if (outcome == QuickConnectApprovalResult.APPROVED) {
-                    stringResource(R.string.qc_approve_done, account.user.name)
-                } else {
-                    stringResource(quickConnectApprovalMessage(outcome))
-                },
+                quickConnectApprovalMessage(outcome, account.user.name),
                 color = if (outcome == QuickConnectApprovalResult.APPROVED) {
                     MaterialTheme.colorScheme.onSurface
                 } else {

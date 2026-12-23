@@ -46,6 +46,10 @@ android {
         sourceSets.getByName("main").kotlin.srcDir("src/play/kotlin")
         sourceSets.getByName("test").kotlin.srcDir("src/testPlay/kotlin")
     }
+    // Play would otherwise leave out Android's own words for a language picked in the app but not on the device.
+    bundle.language.enableSplit = false
+    // One file per language, shared with the other apps (spec/words/README.md).
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("spec/words/po"))
     buildTypes {
         getByName("release") {
             // Keep function names in bundle metadata; APK libraries are still stripped.

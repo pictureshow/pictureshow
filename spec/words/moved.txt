@@ -1,9 +1,12 @@
-# Files whose text all goes through tr(). tools/words.py check fails on anything else in them. One path per line, sorted.
+# Files whose text all goes through tr(): tools/words.py check fails on anything else in them. One path a line, sorted.
+# "sentences" after a path leaves its single words alone, where they are names in the server's replies.
 app/src/main/kotlin/app/pictureshow/AboutScreens.kt
 app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
 app/src/main/kotlin/app/pictureshow/AppearanceSettings.kt
 app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+app/src/main/kotlin/app/pictureshow/PlaybackSettingsScreen.kt
 app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+app/src/main/kotlin/app/pictureshow/Screensaver.kt
 app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
 app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
 app/src/main/kotlin/app/pictureshow/SettingsRows.kt
@@ -14,8 +17,6 @@ app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
 app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
 app/src/main/kotlin/app/pictureshow/TvSettingsComponents.kt
 core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+core/src/commonMain/kotlin/app/pictureshow/core/UserConfiguration.kt sentences
 core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
-core/src/commonMain/kotlin/app/pictureshow/core/JellyfinClient.kt
-core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt
-app/src/main/kotlin/app/pictureshow/Screensaver.kt
-app/src/main/kotlin/app/pictureshow/PlaybackSettingsScreen.kt
+core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt sentences

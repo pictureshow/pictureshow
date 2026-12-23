@@ -161,6 +161,13 @@ class MainActivity : ComponentActivity() {
     private var entrySequence by mutableStateOf(0L)
     private val remoteTarget: RemoteTargetHost by lazy { org.koin.core.context.GlobalContext.get().get() }
 
+    // A new language arrives as a new activity, so the words are read here, before its first screen.
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        AppLanguage.load(base)
+        AppLanguage.override(base)?.let(::applyOverrideConfiguration)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         StartupProbe.mark("activity:onCreate")

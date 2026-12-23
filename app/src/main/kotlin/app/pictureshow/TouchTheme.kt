@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
+import app.pictureshow.core.tr
 
 @Composable
 internal fun TouchTheme(content: @Composable () -> Unit) {
@@ -337,7 +338,7 @@ internal fun TouchSwitchRow(title: String, caption: String?, checked: Boolean, t
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag)
             .toggleable(value = checked, role = Role.Switch, enabled = enabled, onValueChange = onChange)
-            .semantics { stateDescription = if (checked) "On" else "Off" }
+            .semantics { stateDescription = if (checked) tr("On") else tr("Off") }
             .padding(vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
