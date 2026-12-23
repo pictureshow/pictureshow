@@ -283,6 +283,7 @@ extension SharedPorts {
         quality-auto-floor.above-short-clip|quality-auto-floor/case
         quality-auto-floor.at-floor|quality-auto-floor/case
         quality-auto-floor.audio-conversion-copied-video-bound|quality-auto-floor/stream-bitrate
+        quality-auto-floor.below-the-old-floor|quality-auto-floor/case
         quality-auto-floor.budget-below-stream|quality-auto-floor/case
         quality-auto-floor.carried-despite-ladder-rounding|quality-auto-floor/case
         quality-auto-floor.converted-cap-below-source|quality-auto-floor/stream-bitrate
@@ -290,6 +291,7 @@ extension SharedPorts {
         quality-auto-floor.floor|quality-auto-floor/case
         quality-auto-floor.invalid-estimate|quality-auto-floor/case
         quality-auto-floor.ladder-rounding|quality-auto-floor/case
+        quality-auto-floor.one-step-under-four|quality-auto-floor/case
         quality-auto-floor.remux-may-omit-audio-tracks|quality-auto-floor/stream-bitrate
         quality-auto-floor.server-ceiling|quality-auto-floor/case
         quality-auto-floor.tiny-estimate|quality-auto-floor/case
