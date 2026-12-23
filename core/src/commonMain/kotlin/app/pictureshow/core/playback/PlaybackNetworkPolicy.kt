@@ -67,4 +67,14 @@ object PlaybackNetworkPolicy {
      */
     fun reroutes(cap: Int, estimate: Long, streamBitrate: Int?): Boolean =
         PlaybackQualityPresentation.affectsStream(cap, streamBitrate) && estimate > 0 && estimate / 5 * 4 < streamBitrate!!
+
+    /** Less film than this says little about a stream's rate: a quiet scene, one odd piece. */
+    const val MEASURED_MEDIA_MS = 5_000L
+
+    /**
+     * PLAY-26: the rate of a stream nobody states, as when the server converts: the [bytes] that arrived over the
+     * [mediaMs] of film they added to the buffer. Null until that is [MEASURED_MEDIA_MS].
+     */
+    fun measuredBitrate(bytes: Long, mediaMs: Long): Int? =
+        if (bytes <= 0 || mediaMs < MEASURED_MEDIA_MS) null else (bytes * 8_000 / mediaMs).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }

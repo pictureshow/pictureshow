@@ -227,6 +227,7 @@ internal class PlaybackHostState(
         }
     val qualityOverrideMbps get() = qualitySelection.overrideMbps
     private var qualityGuard = BandwidthQualityGuard()
+    private val convertedRate = ConvertedStreamRate()
     private var reducedStreamBitrate by mutableStateOf<Int?>(null)
     val effectiveSettings get() = localPreferences.deviceSettings(network, estimatedBandwidth, qualityOverrideMbps)
     val qualityLabel get() = app.pictureshow.core.playback.PlaybackQualityPresentation.choiceLabel(qualityOverrideMbps)
@@ -243,7 +244,10 @@ internal class PlaybackHostState(
     )
 
     /** PLAY-26: a paused viewer's reads say nothing about the connection; the next sample starts a fresh baseline. */
-    fun interruptQualitySamples() = qualityGuard.interrupt()
+    fun interruptQualitySamples() {
+        qualityGuard.interrupt()
+        convertedRate.reset()
+    }
 
     fun resetAutomaticQuality() {
         estimatedBandwidth = null
@@ -274,10 +278,11 @@ internal class PlaybackHostState(
     ) {
         if (!localPreferences.tuning.autoAdjustQuality || qualityOverrideMbps != null || atEnd) return
         if (state.preparing) {
-            qualityGuard.interrupt()
+            interruptQualitySamples()
             return
         }
         val streamBitrate = app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision)
+            ?: bufferedPositionMs?.let { convertedRate.sample(state.decision, bytes, it) }
         val lower = qualityGuard.reduction(
             effectiveSettings.maxStreamingBitrate,
             estimate,

@@ -123,6 +123,30 @@ internal class BandwidthQualityGuard {
     }
 }
 
+/** What a converted [stream] weighs, from its pieces as they arrive (PLAY-26). The first piece only sets where counting starts. */
+internal class ConvertedStreamRate {
+    private var stream: Any? = null
+    private var fromMs: Long? = null
+    private var lastMs = 0L
+    private var bytes = 0L
+
+    fun reset() {
+        fromMs = null
+    }
+
+    fun sample(stream: Any?, bytes: Long, bufferedPositionMs: Long): Int? {
+        if (stream !== this.stream || bufferedPositionMs < lastMs) fromMs = null
+        this.stream = stream
+        lastMs = bufferedPositionMs
+        val start = fromMs ?: bufferedPositionMs.also {
+            fromMs = it
+            this.bytes = -bytes
+        }
+        this.bytes += bytes
+        return PlaybackNetworkPolicy.measuredBitrate(this.bytes, bufferedPositionMs - start)
+    }
+}
+
 /** The card can appear near physical end while KeepScenes still forbids its early countdown. */
 internal fun playbackNextTriggerMs(durationMs: Long, segments: List<app.pictureshow.core.MediaSegment>, earlyNext: Boolean): Long? =
     app.pictureshow.core.nextEpisodeTriggerMs(durationMs, segments, earlyNext)

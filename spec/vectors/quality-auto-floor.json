@@ -216,6 +216,51 @@
         "url": "https://example.test/master.m3u8?VideoCodec=copy&AudioCodec=aac&AudioBitrate=99999999"
       },
       "expected": 3000000
+    },
+    {
+      "id": "quality-auto-floor.measured-conversion",
+      "operation": "measured-bitrate",
+      "input": {
+        "bytes": 32400000,
+        "mediaMs": 18000
+      },
+      "expected": 14400000
+    },
+    {
+      "id": "quality-auto-floor.measured-one-piece",
+      "operation": "measured-bitrate",
+      "input": {
+        "bytes": 10800000,
+        "mediaMs": 6000
+      },
+      "expected": 14400000
+    },
+    {
+      "id": "quality-auto-floor.measured-too-little-film",
+      "operation": "measured-bitrate",
+      "input": {
+        "bytes": 4000000,
+        "mediaMs": 4999
+      },
+      "expected": null
+    },
+    {
+      "id": "quality-auto-floor.measured-nothing-arrived",
+      "operation": "measured-bitrate",
+      "input": {
+        "bytes": 0,
+        "mediaMs": 12000
+      },
+      "expected": null
+    },
+    {
+      "id": "quality-auto-floor.measured-stalled-buffer",
+      "operation": "measured-bitrate",
+      "input": {
+        "bytes": 5000000,
+        "mediaMs": 0
+      },
+      "expected": null
     }
   ]
 }

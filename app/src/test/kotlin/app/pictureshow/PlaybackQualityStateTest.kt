@@ -139,6 +139,72 @@ class PlaybackQualityStateTest {
     }
 
     /**
+     * rc74's format test: a 4K film converted at 14.4 Mbps over a line of 14 stopped every few seconds and stayed at that
+     * quality, because nobody states a conversion's rate. It is measured from the pieces that arrived.
+     */
+    @Test fun aConversionTheLineCannotCarryIsLowered() {
+        val host = createHost()
+        try {
+            host.playConversion()
+            // Six-second pieces of 10.8 MB, one every seven seconds, about four seconds ahead.
+            fun piece(step: Long) = host.bandwidthSample(14_270_000, 10_800_000, step * 7_000, 6_000 + step * 6_000, 2_000 + step * 6_000)
+            for (step in 0L..2L) piece(step)
+            assertNull(host.estimatedBandwidth)
+            piece(3)
+            assertEquals(10_000_000, host.effectiveSettings.maxStreamingBitrate)
+            assertEquals("Lowered to 10 Mbps because the connection slowed. Choose Quality → Auto to try again.", host.adaptiveQualityNotice)
+        } finally {
+            host.reportScope.cancel()
+            host.output.release()
+        }
+    }
+
+    /** The server converts slower than the film plays: a stream of 6 Mbps on the same line. Fewer bits wouldn't help. */
+    @Test fun aSmallConversionIsKeptWhenTheServerIsTheSlowOne() {
+        val host = createHost()
+        try {
+            host.playConversion()
+            for (step in 0L..6L) {
+                host.bandwidthSample(14_270_000, 4_500_000, step * 7_000, 6_000 + step * 6_000, 2_000 + step * 6_000)
+            }
+            assertNull(host.estimatedBandwidth)
+            assertEquals(20_000_000, host.effectiveSettings.maxStreamingBitrate)
+        } finally {
+            host.reportScope.cancel()
+            host.output.release()
+        }
+    }
+
+    /** What arrived while the viewer had paused isn't counted against the film it added. */
+    @Test fun aPauseStartsTheMeasurementOver() {
+        val rate = ConvertedStreamRate()
+        val stream = Any()
+        assertNull(rate.sample(stream, 10_800_000, 6_000))
+        assertEquals(14_400_000, rate.sample(stream, 10_800_000, 12_000))
+        rate.reset()
+        assertNull(rate.sample(stream, 10_800_000, 60_000))
+        assertEquals(14_400_000, rate.sample(stream, 10_800_000, 66_000))
+        assertNull(rate.sample(Any(), 1_000_000, 72_000))
+        assertNull(rate.sample(stream, 1_000_000, 30_000))
+    }
+
+    private fun PlaybackHostState.playConversion() {
+        stateSource = androidx.compose.runtime.mutableStateOf(
+            PlaybackState(
+                preparing = false,
+                decision = app.pictureshow.core.playback.PlayDecision(
+                    "item",
+                    app.pictureshow.core.playback.MediaSourceInfo(bitrate = 60_000_000),
+                    app.pictureshow.core.playback.PlayMethod.Transcode,
+                    "https://example.test/master.m3u8?VideoCodec=h264&VideoBitrate=19808000",
+                    emptyMap(),
+                    null
+                )
+            )
+        )
+    }
+
+    /**
      * Review r3 finding 2: an 8 Mbps reading for a 5.7 Mbps file proposes 4 Mbps but doesn't reroute (quality-keep).
      * That non-change must not start the 30 s cooldown or end the shortage: when the link then falls to 3 Mbps in the
      * same shortage, the next sample lowers it.
