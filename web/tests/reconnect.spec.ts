@@ -170,7 +170,11 @@ test("a skip while it reconnects moves the place, and Back keeps it", async ({
         })
         .toBeLessThan(at - 5);
     await expect(feedback(page)).toHaveText("", { timeout: 20000 });
+    // It really plays on before the server goes again.
     const place = await clock(page);
+    await expect
+        .poll(() => clock(page), { timeout: 20000 })
+        .toBeGreaterThan(place);
     server.lose();
     await expect(feedback(page)).toHaveText(LOST, { timeout: 60000 });
     const stood = await clock(page);
