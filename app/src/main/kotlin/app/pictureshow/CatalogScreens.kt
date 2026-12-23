@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -34,8 +35,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -174,6 +177,7 @@ import app.pictureshow.core.jumpLetter
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.sortDirectionLabel
 import app.pictureshow.core.summaryWithoutLinks
+import app.pictureshow.ui.rememberPictureInMemory
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -264,7 +268,8 @@ private fun HomeHeroHeaderBlock(
     fallback: MediaItem?,
     account: Account,
     handoff: Boolean,
-    music: HomeMusic?
+    music: HomeMusic?,
+    arriving: Boolean
 ) {
     val heroShown = rememberHomeHeroShown(heroState, rows, fallback)
     val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
@@ -296,8 +301,32 @@ private fun HomeHeroHeaderBlock(
                 logoReady = heroLogo(heroShown)?.let { heroState.hero.image(it) } != null,
                 switch = heroState.hero
             )
-        } else {
+        } else if (!arriving) {
             CatalogHeading("Pictureshow")
+        }
+    }
+}
+
+/**
+ * What a TV shows for the second or so its first Home takes: the shapes of the two shelves that are coming, where they will be.
+ * A line of text on an empty page looked unfinished on every start. It says "Loading your home…" to a screen reader.
+ */
+@Composable
+private fun HomeArriving(modifier: Modifier) {
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, androidx.compose.animation.core.tween(300, delayMillis = 150)) }
+    val shape = Color(0xFF1A2030)
+    Column(modifier.graphicsLayer { alpha = shown.value }.semantics { contentDescription = "Loading your home…" }) {
+        for (wide in listOf(true, false)) {
+            Box(Modifier.padding(vertical = 6.dp).size(width = 168.dp, height = 16.dp).background(shape, RoundedCornerShape(4.dp)))
+            Row(Modifier.padding(top = 14.dp, bottom = 65.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                repeat(if (wide) 4 else 6) {
+                    Box(
+                        Modifier.requiredSize(if (wide) 240.dp else 144.dp, if (wide) 135.dp else 216.dp)
+                            .background(shape, RoundedCornerShape(12.dp))
+                    )
+                }
+            }
         }
     }
 }
@@ -420,7 +449,13 @@ internal fun CatalogHome(
     }
     // A new try after an error keeps the error's buttons while the remote is on one of them. Taken away under it, the
     // remote fell to the rail's first entry, the account, and Home took that for the viewer's choice (rc71, on a TV).
-    val errorText = if (onWatchDownloads != null && onHeaderSettings == null) OFFLINE_UNREACHABLE_TEXT else state.error
+    val errorText = when {
+        // HOME-09: what the page still shows is from earlier, and it says so.
+        state.unreachable && rows.isNotEmpty() ->
+            app.pictureshow.core.homeNotice(true, state.error, true, onWatchDownloads != null, account.server.name).text
+        onWatchDownloads != null && onHeaderSettings == null -> OFFLINE_UNREACHABLE_TEXT
+        else -> state.error
+    }
     var onErrorAction by remember { mutableStateOf(false) }
     val heldError = remember { HeldHomeError() }
     val askingAgain = errorText == null && onErrorAction && heldError.text != null
@@ -480,6 +515,9 @@ internal fun CatalogHome(
             if (returning && it.isFocused && homeLifecycle == Lifecycle.State.RESUMED) restored = true
         }
     }
+    // The shelf the viewer was last on keeps its number when a fresh Home puts another above it, for the way out of the rail.
+    var placeRow by remember { mutableStateOf<String?>(null) }
+    SideEffect { rows.indexOfFirst { it.key == placeRow }.let { if (it >= 0 && it != selectedRowIndex) selectedRowIndex = it } }
     fun select(rowIndex: Int, itemIndex: Int) {
         val row = rows[rowIndex]
         val item = row.items[itemIndex]
@@ -488,6 +526,7 @@ internal fun CatalogHome(
         selectedItem = item.id
         rowSelections = rowSelections + (row.key to item.id)
         rowPositions = rowPositions + (row.key to itemIndex)
+        placeRow = row.key
         refocusing = false
     }
     // HOME-20: the hero follows the focused card via HomeHeroState so focus moves only recompose the hero, not the shelves.
@@ -543,7 +582,9 @@ internal fun CatalogHome(
     // The header slot above the shelves holds only the loading line and the error (with its Retry); it is empty otherwise.
     var firstCardFocused by remember { mutableStateOf(false) }
     var firstHeaderShown by remember { mutableStateOf<Boolean?>(null) }
-    val headerShown = firstHeaderShown ?: (state.loading || shownError != null || shownWatchDownloads != null)
+    // What the first focus found stays, so nothing late pushes the shelves down; a server out of reach is said all the same.
+    val outOfReach = (state.unreachable || askingAgain) && shownError != null
+    val headerShown = outOfReach || (firstHeaderShown ?: (state.loading || shownError != null || shownWatchDownloads != null))
     val headerItems = if (headerShown || rows.isEmpty()) 1 else 0
     val libraryRowIndex = rows.indexOfFirst { it.library }
     val railLibraryItems = state.railLibraries ?: rows.getOrNull(libraryRowIndex)?.items.orEmpty()
@@ -639,7 +680,8 @@ internal fun CatalogHome(
 
                 else -> {
                     if (headerShown) list.jumpTo(0)
-                    focusRail(search)
+                    // The message over the shelves has buttons of its own; the rail is one further.
+                    if (!outOfReach || !focusAction("header", 0, retry)) focusRail(search)
                 }
             }
         }
@@ -846,13 +888,24 @@ internal fun CatalogHome(
         // The window behind Home is this same colour (app_background), so at rest Home skips one full-screen fill a frame
         // (TV GPUs are fill-bound). It paints its own while it isn't resumed: navigation fades it over or under a page.
         val opaque = if (homeLifecycle == Lifecycle.State.RESUMED) Modifier else Modifier.background(CatalogBackground)
-        Box(Modifier.fillMaxSize().then(opaque)) {
+        val coming = rows.isEmpty() && state.loading && shownError == null
+        val arriving = coming && !rememberAfterDelay(coming, HOME_ACTIONS_DELAY_MS)
+        Box(Modifier.fillMaxSize().then(opaque).clipToBounds()) {
             HomeHeroBackdropLayer(heroState, rows, heroFallback, account, homeMusic)
+            // Over the backdrop, whose shading would cut through the shapes.
+            if (arriving) {
+                val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
+                val hero = if (largeType) HOME_HERO_HEIGHT_LARGE_TYPE else HOME_HERO_HEIGHT
+                HomeArriving(
+                    Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
+                        .padding(start = RailCollapsedWidth + HOME_INSET, top = hero)
+                )
+            }
             // HOME-28: the time, top right over the hero with a subtle top scrim for contrast over bright art.
             BrowseClockOverlay(scrimOver = false)
             Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth).onFocusChanged { onShelves = it.hasFocus }) {
                 // HOME-20..22: the focused title's logo or name, facts and summary, above the shelves.
-                HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff, homeMusic)
+                HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff, homeMusic, arriving)
                 LazyColumn(
                     state = list,
                     modifier = reveal.then(listEnd).fillMaxWidth().weight(1f).testTag("home").accessibilityGroup().onPreviewKeyEvent {
@@ -880,7 +933,7 @@ internal fun CatalogHome(
                             modifier = Modifier.padding(start = HOME_INSET, end = 48.dp).accessibilityGroup(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (state.loading && !askingAgain) {
+                            if (state.loading && !askingAgain && !arriving) {
                                 Text("Loading your home…", modifier = Modifier.catalogFocusTarget(!handoff))
                             }
                             CatalogError(
@@ -967,9 +1020,12 @@ internal fun CatalogHome(
                                                                     }.toSet()
                                                                     currentRowsInView(visible)
                                                                     if (!returning) firstHeaderShown = headerShown
-                                                                    firstRailLibraries = railLibraryItems
-                                                                    firstLiveTv = railLiveTv
-                                                                    firstRequests = railRequests
+                                                                    // A kept Home's rail follows the fresh one.
+                                                                    if (!state.kept) {
+                                                                        firstRailLibraries = railLibraryItems
+                                                                        firstLiveTv = railLiveTv
+                                                                        firstRequests = railRequests
+                                                                    }
                                                                 }
                                                             }
                                                             if (it.isFocused &&
@@ -1166,7 +1222,8 @@ internal fun CatalogHome(
         )
     }
     // The offer comes and goes with each load. Each return puts the remote on it, unless the viewer went to another action.
-    val offered = shownWatchDownloads != null && headerShown
+    // Beside shelves it waits for them to come to it.
+    val offered = shownWatchDownloads != null && headerShown && rows.isEmpty()
     LaunchedEffect(offered) {
         if (offered && homeLifecycle == Lifecycle.State.RESUMED && selectedRow !in listOf("account", "search", "settings", "profile")) {
             focusAction("header", 0, retry)
@@ -1207,9 +1264,35 @@ internal fun CatalogHome(
         }
         if (!alongWatching) seenWatchingFirst = watchingFirst
     }
+    // The message comes in over the first shelf, which would otherwise keep its place and leave it out of sight.
+    LaunchedEffect(outOfReach) {
+        if (outOfReach && selectedRow == rows.firstOrNull()?.key) list.requestScrollToItem(0)
+    }
+    // Back in reach while the remote was on one of the message's buttons: it goes to the first shelf, then they leave.
+    LaunchedEffect(homeLifecycle, answered) {
+        if (answered && outOfReach && savedRow.isNotEmpty() && homeLifecycle == Lifecycle.State.RESUMED) focusRow(0)
+    }
+    // HOME-31: a shelf standing at its start shows what a fresh Home puts there, unless the remote is on that shelf.
+    val shelfFirsts = remember { mutableMapOf<String, String>() }
+    SideEffect {
+        rows.forEach { row ->
+            val first = row.items.first().id
+            val before = shelfFirsts.put(row.key, first)
+            val shelf = rowStates.getValue(row.key)
+            if (before != null &&
+                before != first &&
+                row.key != selectedRow &&
+                shelf.firstVisibleItemIndex == 0 &&
+                shelf.firstVisibleItemScrollOffset == 0
+            ) {
+                shelf.requestScrollToItem(0)
+            }
+        }
+    }
     // The first stable key owns the request. Slower shelves can append while its layout attaches.
     val firstRow = rows.firstOrNull()
     val firstCard = firstRow?.items?.firstOrNull()
+    var arrivedOn by remember { mutableStateOf<Pair<String, String>?>(null) }
     val firstCardEntry =
         !returning && !initialNavigation && (!restored || askingAgain) && savedRow.isEmpty() && firstCard != null
     LaunchedEffect(homeLifecycle, firstCardEntry, firstRow?.key, firstCard?.id) {
@@ -1225,6 +1308,26 @@ internal fun CatalogHome(
         while (!requester.requestFocus()) withFrameNanos { }
         select(0, 0)
         restored = true
+        arrivedOn = firstRow.key to firstCard.id
+    }
+    // HOME-31: until the viewer presses something, Home's first card is the first card, also when the fresh Home starts
+    // with another shelf or title than the kept one. Continue watching's own first title is HOME-30's, above.
+    LaunchedEffect(homeLifecycle, firstRow?.key, firstCard?.id) {
+        val (row, card) = arrivedOn ?: return@LaunchedEffect
+        if (homeLifecycle != Lifecycle.State.RESUMED || firstRow == null || firstCard == null) return@LaunchedEffect
+        if (initialNavigation || selectedRow != row || (rowPositions[row] ?: 0) > 0) {
+            arrivedOn = null
+            return@LaunchedEffect
+        }
+        if (firstRow.key == row && (firstCard.id == card || firstRow.key == watchingRow?.key)) {
+            arrivedOn = row to firstCard.id
+            return@LaunchedEffect
+        }
+        arrivedOn = firstRow.key to firstCard.id
+        list.requestScrollToItem(0)
+        rowStates.getValue(firstRow.key).requestScrollToItem(0)
+        movement?.cancel()
+        movement = scope.launch { focusRow(0, emptyMap(), emptyMap()) }
     }
     LaunchedEffect(
         homeLifecycle,
@@ -5394,7 +5497,9 @@ internal fun CatalogArtwork(
         val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
         // Outside art never falls back to the server: an empty override means none (a Seerr title without a poster).
         val url = if (artworkUrl != null) artworkUrl.takeIf(String::isNotBlank) else imageUrl(account.server, item, pixels, wide = wide)
-        var loaded by remember(url) { mutableStateOf(false) }
+        // A picture this device has at hand is there in the card's first frame, with no placeholder and no fade.
+        val ready = rememberPictureInMemory(url)
+        var loaded by remember(url) { mutableStateOf(ready != null) }
         // HOME-23: the tile's own BlurHash (or a tint) while the art loads, never flat grey.
         val ref = if (artworkUrl == null && url != null) cardImage(item, wide) else null
         val blurred = ref != null && blurHashFor(item, ref) != null
@@ -5426,7 +5531,15 @@ internal fun CatalogArtwork(
                 modifier = Modifier.size(iconSize).testTag("card:placeholder-icon")
             )
         }
-        if (url != null) {
+        if (ready != null) {
+            Image(
+                ready,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = alignment,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (url != null) {
             AsyncImage(
                 model = url,
                 contentDescription = null,

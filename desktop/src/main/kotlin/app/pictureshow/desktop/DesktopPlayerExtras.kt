@@ -83,6 +83,13 @@ internal fun desktopSubtitleBurnedIn(decision: PlayDecision, subtitleIndex: Int)
     subtitleIndex >= 0 && decision.method == PlayMethod.Transcode &&
         decision.mediaSource.mediaStreams.any { it.type == MediaStreamType.Subtitle && it.index == subtitleIndex && it.deliveryMethod == SubtitleDeliveryMethod.Encode }
 
+/** SET-27: the speed a new viewing starts at. Live TV and a group keep 1x, and so does sound that goes out undecoded. */
+internal fun desktopOpeningSpeed(prefs: PlaybackPreferences, audioCodec: String?, method: PlayMethod, live: Boolean, grouped: Boolean): Float {
+    val usual = prefs.tuning.normalized().defaultSpeed
+    val passes = when (audioCodec?.lowercase()) { "dca" -> "dts"; else -> audioCodec?.lowercase() } in desktopSpdifCodecs(prefs)
+    return if (live || grouped || !PlaybackSpeeds.allowed(usual, passes && method != PlayMethod.Transcode)) 1f else usual
+}
+
 /** mpv's names for the encoded formats it can pass through (`--audio-spdif`). */
 internal fun desktopSpdifCodecs(prefs: PlaybackPreferences): List<String> {
     if (!prefs.passthrough || prefs.tuning.downmix) return emptyList()
@@ -142,6 +149,14 @@ internal fun desktopMpvOptions(prefs: PlaybackPreferences): List<Pair<String, St
     if (style.bold) add("sub-bold" to "yes")
     if (style.italic) add("sub-italic" to "yes")
     if (style.overrideEmbedded) add("sub-ass-override" to "force")
+    // PLAY-35 and SET-33. mpv leaves sound it passes through alone.
+    mpvSoundFilter(prefs.tuning.dialogueBoost, if (prefs.tuning.downmix) prefs.tuning.downmixBoostDb else 0).takeIf(String::isNotEmpty)?.let { add("af" to it) }
+    // SET-34, for a computer whose video chip shows a broken picture, and for a connection that comes and goes.
+    if (prefs.tuning.decoder == DecoderChoice.Software) add("hwdec" to "no")
+    if (prefs.tuning.buffer == BufferChoice.Longer) {
+        add("cache-pause-initial" to "yes"); add("cache-pause-wait" to "15")
+        add("demuxer-max-bytes" to "600MiB"); add("demuxer-readahead-secs" to "300"); add("cache-secs" to "300")
+    }
     desktopSpdifCodecs(prefs).takeIf { it.isNotEmpty() }?.let { add("audio-spdif" to it.joinToString(",")) }
     when {
         prefs.tuning.downmix || prefs.tuning.maxAudioChannels == 2 -> add("audio-channels" to "stereo")

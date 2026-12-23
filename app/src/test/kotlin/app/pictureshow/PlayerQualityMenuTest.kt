@@ -80,7 +80,7 @@ class PlayerQualityMenuTest {
         }
         compose.runOnIdle { assertEquals(0, selections) }
         compose.onNodeWithTag("player:quality-choice:auto").assertIsSelected()
-        listOf("Auto", "120 Mbps", "80 Mbps", "40 Mbps", "20 Mbps", "10 Mbps", "4 Mbps").forEach {
+        listOf("Auto", "120 Mbps", "80 Mbps", "40 Mbps", "20 Mbps", "10 Mbps", "4 Mbps", "3 Mbps", "2 Mbps", "1 Mbps").forEach {
             compose.onNodeWithText(it).assertExists()
         }
         compose.onNodeWithTag("player:quality-choice:40").performScrollTo().performClick()
@@ -250,11 +250,11 @@ class PlayerQualityMenuTest {
     fun openingOnTheLastCapRevealsItsWholeRowWithoutChangingTheChoice() {
         var changes = 0
         compose.setContent {
-            TouchTheme { PlayerQualityMenu(4, "Up to 20 Mbps", null, true, { changes++ }, {}) }
+            TouchTheme { PlayerQualityMenu(1, "Up to 20 Mbps", null, true, { changes++ }, {}) }
         }
         compose.waitForIdle()
         val viewport = compose.onNodeWithTag("player:quality-menu").getBoundsInRoot()
-        val selected = compose.onNodeWithTag("player:quality-choice:4").assertIsSelected().assertIsDisplayed().getBoundsInRoot()
+        val selected = compose.onNodeWithTag("player:quality-choice:1").assertIsSelected().assertIsDisplayed().getBoundsInRoot()
         assertEquals(true, selected.top >= viewport.top && selected.bottom <= viewport.bottom, "Current cap is fully revealed on entry")
         compose.onNodeWithTag("player:quality-more-above", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("player:quality-more-below", useUnmergedTree = true).assertDoesNotExist()
@@ -315,7 +315,7 @@ class PlayerQualityMenuTest {
             }
         }
         compose.onNodeWithText("40 Mbps").assertIsFocused().assertIsSelected()
-        listOf("Auto", "120 Mbps", "80 Mbps", "40 Mbps", "20 Mbps", "10 Mbps", "4 Mbps").forEach {
+        listOf("Auto", "120 Mbps", "80 Mbps", "40 Mbps", "20 Mbps", "10 Mbps", "4 Mbps", "3 Mbps", "2 Mbps", "1 Mbps").forEach {
             compose.onNodeWithText(it).assertExists()
         }
         compose.onNodeWithText("Auto").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { check(it()) }

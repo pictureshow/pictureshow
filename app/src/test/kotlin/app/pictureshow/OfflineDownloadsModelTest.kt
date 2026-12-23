@@ -375,7 +375,7 @@ class OfflineDownloadsModelTest {
     }
 
     @Test
-    fun `Home offers downloads only when the server is out of reach and nothing else is on the page`() {
+    fun `Home offers downloads only when the server is out of reach, with or without an earlier page`() {
         val ready = library(row("a", OfflinePhase.ready))
         val failed = CatalogHomeState(loading = false, error = "x", unreachable = true)
         assertTrue(offlineHomeOffersDownloads(failed, ready))
@@ -385,7 +385,8 @@ class OfflineDownloadsModelTest {
         assertFalse("no library", offlineHomeOffersDownloads(failed, null))
         assertFalse("unreadable list", offlineHomeOffersDownloads(failed, library(row("a", OfflinePhase.ready), recoverable = true)))
         val rows = listOf(HomeRow("r", "R", listOf(MediaItem("m", "M", "Movie"))))
-        assertFalse("partial load", offlineHomeOffersDownloads(failed.copy(rows = rows), ready))
+        assertTrue("the page kept from earlier", offlineHomeOffersDownloads(failed.copy(rows = rows), ready))
+        assertFalse("a page that is up to date", offlineHomeOffersDownloads(CatalogHomeState(rows = rows, loading = false), ready))
     }
 
     @Test

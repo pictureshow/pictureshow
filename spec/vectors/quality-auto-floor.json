@@ -10,9 +10,9 @@
         "ceiling": 20000000
       },
       "expected": {
-        "cap": 4000000,
+        "cap": 1000000,
         "reroute": true,
-        "notice": "Lowered to 4 Mbps because the connection slowed. Choose Quality \u2192 Auto to try again."
+        "notice": "Lowered to 1 Mbps because the connection slowed. Choose Quality \u2192 Auto to try again."
       }
     },
     {
@@ -23,9 +23,9 @@
         "ceiling": 20000000
       },
       "expected": {
-        "cap": 4000000,
+        "cap": 1000000,
         "reroute": true,
-        "notice": "Lowered to 4 Mbps because the connection slowed. Choose Quality \u2192 Auto to try again."
+        "notice": "Lowered to 1 Mbps because the connection slowed. Choose Quality \u2192 Auto to try again."
       }
     },
     {
@@ -72,12 +72,38 @@
       "input": {
         "estimate": 100000,
         "streamBitrate": 8000000,
+        "ceiling": 1000000
+      },
+      "expected": {
+        "cap": 1000000,
+        "reroute": false,
+        "notice": null
+      }
+    },
+    {
+      "id": "quality-auto-floor.one-step-under-four",
+      "input": {
+        "estimate": 4500000,
+        "streamBitrate": 5728998,
+        "ceiling": 20000000
+      },
+      "expected": {
+        "cap": 3000000,
+        "reroute": true,
+        "notice": "Lowered to 3 Mbps because the connection slowed. Choose Quality \u2192 Auto to try again."
+      }
+    },
+    {
+      "id": "quality-auto-floor.below-the-old-floor",
+      "input": {
+        "estimate": 2500000,
+        "streamBitrate": 4000000,
         "ceiling": 4000000
       },
       "expected": {
-        "cap": 4000000,
-        "reroute": false,
-        "notice": null
+        "cap": 2000000,
+        "reroute": true,
+        "notice": "Lowered to 2 Mbps because the connection slowed. Choose Quality \u2192 Auto to try again."
       }
     },
     {
@@ -85,10 +111,10 @@
       "input": {
         "estimate": 100000,
         "streamBitrate": 3000000,
-        "ceiling": 2000000
+        "ceiling": 700000
       },
       "expected": {
-        "cap": 2000000,
+        "cap": 700000,
         "reroute": false,
         "notice": null
       }

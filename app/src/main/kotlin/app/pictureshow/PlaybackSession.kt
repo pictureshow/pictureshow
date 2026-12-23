@@ -161,7 +161,11 @@ internal const val PLAYBACK_SERVER_UNREACHED = "Couldn't reach your server. Chec
  * download, so this is for titles that have none, or a deliberate stream).
  */
 internal fun playbackStartFailureCopy(error: app.pictureshow.core.ClientError): String =
-    if (error.kind == app.pictureshow.core.ErrorKind.NETWORK && error.status == null) PLAYBACK_SERVER_UNREACHED else error.message
+    if (PlaybackReconnect.unanswered(error.kind == app.pictureshow.core.ErrorKind.NETWORK, error.status)) {
+        PLAYBACK_SERVER_UNREACHED
+    } else {
+        error.message
+    }
 
 internal data class PlaybackPosition(val milliseconds: Long, val paused: Boolean)
 

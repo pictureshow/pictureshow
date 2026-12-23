@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -126,17 +127,23 @@ internal fun Modifier.pictureRing(interaction: MutableInteractionSource, shape: 
 internal fun DesktopResumeBar(item: MediaItem, modifier: Modifier = Modifier) {
     val fraction = progress(item).coerceIn(0f, 1f)
     if (fraction <= 0f || item.isWatched || item.isEmptyContainer) return
-    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.Black.copy(alpha = .6f)).testTag("catalog:resume")) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(markGround(.6f)).testTag("catalog:resume")) {
         Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(CircleShape).background(MaterialTheme.colorScheme.primary))
     }
 }
 
-/** A tick in the corner of a title that has been watched; a container's vacuous flag never counts. */
+/** A tick in the corner of what has been watched, or how many episodes are left (SET-28). */
 @Composable
 internal fun DesktopWatchedMark(item: MediaItem, modifier: Modifier = Modifier) {
-    if (!item.isWatched || item.isEmptyContainer) return
-    Box(modifier.size(24.dp).background(Color.Black.copy(alpha = .72f), CircleShape).testTag("catalog:watched"), contentAlignment = Alignment.Center) {
-        Icon(touchActionIcon("check"), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+    if (!LocalDesktopLook.current.ticks) return
+    when (val badge = cardBadge(item)) {
+        CardBadge.Watched -> Box(modifier.size(24.dp).background(markGround(.72f), CircleShape).testTag("catalog:watched"), contentAlignment = Alignment.Center) {
+            Icon(touchActionIcon("check"), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        is CardBadge.Unplayed -> Box(modifier.heightIn(min = 24.dp).widthIn(min = 24.dp).background(markGround(.72f), CircleShape).padding(horizontal = 7.dp).testTag("catalog:left"), contentAlignment = Alignment.Center) {
+            Text(badge.label, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1)
+        }
+        null -> Unit
     }
 }
 
@@ -150,7 +157,8 @@ internal fun DesktopLane(modifier: Modifier = Modifier, state: LazyListState = r
     val scope = rememberCoroutineScope()
     Box(Modifier.onPointerEvent(PointerEventType.Enter) { over = true }.onPointerEvent(PointerEventType.Exit) { over = false }) {
         LazyRow(modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(horizontal = inset, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(gap), content = content)
-        fun turn(by: Int) { scope.launch { state.animateScrollBy(by * state.layoutInfo.viewportSize.width * .8f) } }
+        val still = LocalLessMotion.current
+        fun turn(by: Int) { scope.launch { val far = by * state.layoutInfo.viewportSize.width * .8f; if (still) state.scrollBy(far) else state.animateScrollBy(far) } }
         if (over && state.canScrollBackward) LaneArrow("Back along this row", true, Modifier.align(Alignment.CenterStart).padding(start = 10.dp)) { turn(-1) }
         if (over && state.canScrollForward) LaneArrow("Along this row", false, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)) { turn(1) }
     }
@@ -158,6 +166,6 @@ internal fun DesktopLane(modifier: Modifier = Modifier, state: LazyListState = r
 
 @Composable
 private fun LaneArrow(label: String, back: Boolean, modifier: Modifier, onClick: () -> Unit) =
-    Surface(onClick, modifier.offset(y = (-18).dp).focusProperties { canFocus = false }.size(44.dp), shape = CircleShape, color = Color(0xE61C1B22), shadowElevation = 6.dp) {
-        Box(contentAlignment = Alignment.Center) { Icon(touchActionIcon("chevron-right"), label, Modifier.size(24.dp).rotate(if (back) 180f else 0f), tint = Color.White) }
+    Surface(onClick, modifier.offset(y = (-18).dp).focusProperties { canFocus = false }.size(44.dp), shape = CircleShape, color = SheetColor.copy(alpha = .9f), shadowElevation = 6.dp) {
+        Box(contentAlignment = Alignment.Center) { Icon(touchActionIcon("chevron-right"), label, Modifier.size(24.dp).rotate(if (back) 180f else 0f), tint = Ink) }
     }

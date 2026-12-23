@@ -16,6 +16,23 @@ enum class DesktopRoute { Loading, Servers, Accounts, SignIn, QuickConnect, Home
     /** Stream E: SYN-01..11 and REM-01..09. */
     WatchTogether, Remote }
 
+/** SET-28: how Pictureshow looks on this computer. */
+enum class DesktopThemeChoice { Dark, Light, System }
+
+data class DesktopLook(
+    val theme: DesktopThemeChoice = DesktopThemeChoice.Dark,
+    /** The large picture behind a title. */
+    val backdrops: Boolean = true,
+    val logos: Boolean = true,
+    val ticks: Boolean = true,
+    /** Off follows the system. */
+    val lessMotion: Boolean = false,
+    val themeMusic: Boolean = false
+)
+
+/** SET-30: the tab a library opens on. */
+enum class DesktopLibraryOpens { Recommended, All, LastUsed }
+
 data class DesktopSettings(
     val bitrateMbps: Int? = null,
     val conversionNotice: Boolean = true,
@@ -25,7 +42,11 @@ data class DesktopSettings(
     /** MUS-06: "auto", "original", "256" or "128" (core MUSIC_QUALITIES). */
     val musicQuality: String = "auto",
     /** Stream A: subtitles, segments, audio output and tuning (SET-02..05, 13..19). Bitrate and notice stay above. */
-    val playback: PlaybackPreferences = desktopDefaultPlayback()
+    val playback: PlaybackPreferences = desktopDefaultPlayback(),
+    val look: DesktopLook = DesktopLook(),
+    val libraryOpens: DesktopLibraryOpens = DesktopLibraryOpens.Recommended,
+    /** SET-32: null goes by the computer's own name. */
+    val deviceName: String? = null
 ) {
     fun preferences() = playback.copy(bitrateMbps = PlaybackPreferences.decode(bitrateMbps = bitrateMbps).bitrateMbps, conversionNotice = conversionNotice)
 }
@@ -42,6 +63,8 @@ data class DesktopPlaybackState(
     val positionSeconds: Double = 0.0,
     val durationSeconds: Double = 0.0,
     val ready: Boolean = false,
+    /** The picture stands still until more of the title has arrived. */
+    val buffering: Boolean = false,
     val nextEpisode: MediaItem? = null,
     val muted: Boolean = false,
     /** Set once the viewing reached its physical end (PLAY-17): the end card replaces the transport. */

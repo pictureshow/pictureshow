@@ -180,7 +180,7 @@ internal fun StoreDownloadFolderRow(storage: MacStoreStorage) {
 
 @Composable
 private fun Notice(text: String, action: String, tag: String, onClick: () -> Unit) {
-    Surface(color = Color.White.copy(alpha = .08f), shape = RoundedCornerShape(12.dp)) {
+    Surface(color = veil(.08f), shape = RoundedCornerShape(12.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
@@ -192,7 +192,7 @@ private fun Notice(text: String, action: String, tag: String, onClick: () -> Uni
 @Composable
 private fun PasswordForm(failed: Boolean, submit: (String) -> Unit) {
     var password by remember { mutableStateOf("") }
-    Surface(color = Color.White.copy(alpha = .08f), shape = RoundedCornerShape(12.dp)) {
+    Surface(color = veil(.08f), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(OFFLINE_PASSWORD_STATUS, style = MaterialTheme.typography.titleMedium)
             Text(OFFLINE_PASSWORD_REASON, style = MaterialTheme.typography.bodyMedium)
@@ -227,7 +227,7 @@ private fun StorageRow(s: DesktopOfflineState, owner: DesktopOffline) {
 @Composable
 private fun DownloadRow(row: OfflineRow, watched: Set<String>, onAct: (OfflineAction) -> Unit) {
     // A track under its open album or playlist sits indented beneath it.
-    Surface(Modifier.padding(start = if (row.parent != null) 32.dp else 0.dp), color = Color.White.copy(alpha = .05f), shape = RoundedCornerShape(12.dp)) {
+    Surface(Modifier.padding(start = if (row.parent != null) 32.dp else 0.dp), color = veil(.05f), shape = RoundedCornerShape(12.dp)) {
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.widthIn(min = 240.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

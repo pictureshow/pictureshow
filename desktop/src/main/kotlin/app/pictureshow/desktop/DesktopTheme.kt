@@ -6,6 +6,7 @@ package app.pictureshow.desktop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,8 +39,16 @@ private val typography: Typography by lazy {
     }
 }
 
+/** SET-28. Without a look, as in the film's own window, it is the dark one. */
 @Composable
-internal fun DesktopTheme(content: @Composable () -> Unit) = PictureshowTheme { MaterialTheme(typography = typography, content = content) }
+internal fun DesktopTheme(look: DesktopLook = DesktopLook(), route: DesktopRoute = DesktopRoute.Player, content: @Composable () -> Unit) {
+    val light = desktopIsLight(look, route)
+    PictureshowTheme(light) {
+        MaterialTheme(typography = typography) {
+            CompositionLocalProvider(LocalDesktopLook provides look, LocalDesktopLight provides light, LocalLessMotion provides desktopLessMotion(look), content = content)
+        }
+    }
+}
 
 /** The focus ring is for people on the keyboard: a click puts it away, the next key brings it back. */
 internal object DesktopInputMode {

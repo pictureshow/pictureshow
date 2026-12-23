@@ -149,7 +149,8 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     val viewsRead = async { client.views(a) }
     val resume = async { client.resume(a) }
     val next = async {
-        client.nextUp(a).also { page ->
+        // SET-29: by the rule just read, not the one this computer had.
+        client.nextUpRow(a, prefsRead.await().preferences.nextUp).also { page ->
             val known = start.catalog.watchingEvidence.showWatched
             val undated = (page as? ClientResult.Success)?.value?.items.orEmpty().filterNot { it.id in known }
             val dates = readShowsLastWatched(undated, read = ::answeredItems)
@@ -324,7 +325,8 @@ fun DesktopController.changeHome(transform: (HomePreferences) -> HomePreferences
     val a = mutable.value.account ?: return
     if (mutable.value.catalog.preferences == null) return
     updateState { it.copy(catalog = it.catalog.copy(saving = true)) }
-    catalogSession.saveJob = scope.launch {
+    // Started in place, so that changes queue in the order they were made: on two threads the older one could be saved last.
+    catalogSession.saveJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
         val read = try { catalogSession.preferences.change(a, transform) } catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
         updateState { s ->

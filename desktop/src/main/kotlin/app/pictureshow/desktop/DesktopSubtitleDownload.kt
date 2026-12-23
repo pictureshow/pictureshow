@@ -37,7 +37,7 @@ internal fun desktopSubtitleDetails(result: RemoteSubtitle): String = RemoteSubt
 }.joinToString(" · ")
 
 /** The panel's status sentence, or null when the results speak for themselves (in the player). */
-internal fun desktopSubtitleStatus(state: RemoteSubtitleState): String? = when (state.phase) {
+internal fun desktopSubtitleStatus(state: RemoteSubtitleState, inPlayer: Boolean = true): String? = when (state.phase) {
     RemoteSubtitlePhase.Checking -> "Checking what your server can do…"
     RemoteSubtitlePhase.Blocked -> when (state.access) {
         RemoteSubtitleAccess.NotAllowed -> NOT_ALLOWED
@@ -54,7 +54,7 @@ internal fun desktopSubtitleStatus(state: RemoteSubtitleState): String? = when (
         RemoteSubtitleEmpty.Unreachable -> "Couldn't reach your server. Check your connection and try again."
     }
     RemoteSubtitlePhase.Downloading -> "Downloading ${state.chosen?.let(RemoteSubtitlePolicy::title).orEmpty()}…"
-    RemoteSubtitlePhase.Added -> "Added. Subtitles switched to ${state.languageName}."
+    RemoteSubtitlePhase.Added -> if (inPlayer) "Added. Subtitles switched to ${state.languageName}." else "Added. Choose it from Subtitles when you play this title."
     RemoteSubtitlePhase.NotListed -> "The server downloaded the file but hasn't listed it yet. It will appear under Subtitles once the server finishes scanning the title."
 }
 
@@ -68,8 +68,19 @@ private fun RemoteSubtitleState.retryable() = phase == RemoteSubtitlePhase.Resul
  * the viewing reopens at the same place with it selected. Escape or Close returns to the Subtitles button.
  */
 @Composable
-internal fun DesktopSubtitleDownloadDialog(c: DesktopController, close: () -> Unit) {
-    val search = remember { c.subtitleSearch() }
+internal fun DesktopSubtitleDownloadDialog(c: DesktopController, close: () -> Unit) = SubtitleDownload(remember { c.subtitleSearch() }, close) { c.adoptDownloadedSubtitle(it.subtitleIndex, it.audioIndex) }
+
+/** SUB-DL-04 from a title's page: nothing plays, so it says where the new subtitle is, and the page has it at once. */
+@Composable
+internal fun DesktopTitleSubtitleDialog(c: DesktopController, item: app.pictureshow.core.MediaItem, source: app.pictureshow.core.playback.MediaSourceInfo?, audioIndex: Int, close: () -> Unit) {
+    val search = remember { c.subtitleSearch(item, source, audioIndex) }
+    val phase = search?.state?.collectAsState()?.value?.phase
+    val leave = { if (phase == RemoteSubtitlePhase.Added || phase == RemoteSubtitlePhase.NotListed) c.refreshTitle(item); close() }
+    SubtitleDownload(search, leave, null)
+}
+
+@Composable
+private fun SubtitleDownload(search: RemoteSubtitleSearch?, close: () -> Unit, onAdopted: ((AdoptedSubtitle) -> Unit)?) {
     DisposableEffect(search) { onDispose { search?.close() } }
     if (search == null) { LaunchedEffect(Unit) { close() }; return }
     val state by search.state.collectAsState()
@@ -81,7 +92,7 @@ internal fun DesktopSubtitleDownloadDialog(c: DesktopController, close: () -> Un
     }
     DesktopDialog(onDismissRequest = close, modifier = Modifier.widthIn(max = 640.dp).probe("subtitle-download-dialog").onPreviewKeyEvent {
         if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { close(); true } else false
-    }, title = { Text("Download subtitles") }, text = {
+    }, title = { Text("Find subtitles") }, text = {
         Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (state.languages.isNotEmpty() && state.phase in setOf(RemoteSubtitlePhase.Searching, RemoteSubtitlePhase.Results)) {
                 CompositionLocalProvider(LocalModalOpen provides false) {
@@ -89,10 +100,10 @@ internal fun DesktopSubtitleDownloadDialog(c: DesktopController, close: () -> Un
                         state.language, "subtitle-download-language", buttonValue = "Language: ${state.languageName}", buttonWidth = 320.dp, menuMinWidth = 280.dp) { search.language(it) }
                 }
             }
-            desktopSubtitleStatus(state)?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("subtitle-download-status")) }
+            desktopSubtitleStatus(state, onAdopted != null)?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("subtitle-download-status")) }
             if (state.phase == RemoteSubtitlePhase.Results) state.results.forEachIndexed { i, result ->
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = .06f)), onClick = {
-                    search.download(result) { adopted -> c.adoptDownloadedSubtitle(adopted.subtitleIndex, adopted.audioIndex) }
+                Card(colors = CardDefaults.cardColors(containerColor = veil(.06f)), onClick = {
+                    search.download(result) { adopted -> onAdopted?.invoke(adopted) }
                 }, modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(firstResult) else Modifier).controlFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp), allowInModal = true).probe("subtitle-result:$i")) {
                     Column(Modifier.padding(12.dp)) {
                         Text(RemoteSubtitlePolicy.title(result), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -108,5 +119,5 @@ internal fun DesktopSubtitleDownloadDialog(c: DesktopController, close: () -> Un
         }
     })
     // Once adopted, the viewing reopens with the new subtitle; the panel's job is done.
-    LaunchedEffect(state.phase) { if (state.phase == RemoteSubtitlePhase.Added) { kotlinx.coroutines.delay(2000); close() } }
+    LaunchedEffect(state.phase) { if (onAdopted != null && state.phase == RemoteSubtitlePhase.Added) { kotlinx.coroutines.delay(2000); close() } }
 }

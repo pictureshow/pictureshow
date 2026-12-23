@@ -6,6 +6,11 @@ package app.pictureshow.desktop
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
@@ -22,6 +27,9 @@ internal fun delayWords(ms: Int): String = if (SubtitleTiming.normalize(ms) == 0
 @Composable
 internal fun BoxScope.TracksSheet(open: Boolean, p: DesktopPlaybackState, c: DesktopController, opener: FocusRequester, wide: Dp, close: () -> Unit, download: () -> Unit) {
     val beside = wide / LocalDensity.current.fontScale >= 720.dp && p.audioTracks.isNotEmpty() && (p.subtitleTracks.isNotEmpty() || subtitleDownloadOffered(p))
+    // The look is a page of this sheet, narrow and to the side, so the film's own subtitles show each change.
+    var look by remember(open) { mutableStateOf<String?>(null) }
+    if (look != null) { SubtitleLookSheet(open, look.orEmpty(), { look = it }, c, opener, close); return }
     DesktopSheet(open, "Audio & subtitles", opener, close, width = if (beside) 680.dp else 420.dp, tag = "tracks-sheet") {
         val audio: @Composable ColumnScope.() -> Unit = {
             SheetHeading("Audio")
@@ -36,7 +44,7 @@ internal fun BoxScope.TracksSheet(open: Boolean, p: DesktopPlaybackState, c: Des
             (listOf(-1 to "Off") + p.subtitleTracks.mapIndexed { i, track -> track.index to labels[i] }).forEach { (index, label) ->
                 SheetChoice(label, index == p.subtitleIndex, "subtitles:$index", entry = p.audioTracks.isEmpty() && index == p.subtitleIndex) { c.selectSubtitle(index) }
             }
-            SubtitleMenuFooter(p, c, download)
+            SubtitleMenuFooter(p, c, { look = "look" }, download)
         }
         if (beside) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Column(Modifier.weight(1f), content = audio); Column(Modifier.weight(1f), content = subtitles) }
         else { if (p.audioTracks.isNotEmpty()) audio(); subtitles() }
@@ -45,12 +53,30 @@ internal fun BoxScope.TracksSheet(open: Boolean, p: DesktopPlaybackState, c: Des
 
 /** PLAY-11 and SUB-DL under the subtitle choices: when the selected one shows, then finding another. */
 @Composable
-internal fun SubtitleMenuFooter(p: DesktopPlaybackState, c: DesktopController, onDownload: () -> Unit) {
+internal fun SubtitleMenuFooter(p: DesktopPlaybackState, c: DesktopController, onLook: () -> Unit = {}, onDownload: () -> Unit) {
     val delay = p.extras.subtitleDelayMs
     if (SubtitleTiming.section(p.subtitleIndex >= 0, desktopSubtitleBurnedIn(p.decision, p.subtitleIndex)) == SubtitleTiming.Section.Controls)
         SheetStepper("Subtitle delay", delayWords(delay), "subtitle", "Show subtitles earlier", "Show subtitles later",
             SubtitleTiming.canStep(delay, -1), SubtitleTiming.canStep(delay, 1), delay != 0, c::stepSubtitleDelay)
+    if (!desktopSubtitleBurnedIn(p.decision, p.subtitleIndex)) SheetRow("Subtitle appearance", tag = "subtitle-look", onClick = onLook)
     if (subtitleDownloadOffered(p)) SheetRow("Find subtitles", tag = "subtitle-download", onClick = onDownload)
+}
+
+/** SET-03/04/15 beside the film: what each part is set to, and its choices one page further. */
+@Composable
+private fun BoxScope.SubtitleLookSheet(open: Boolean, page: String, show: (String?) -> Unit, c: DesktopController, opener: FocusRequester, close: () -> Unit) {
+    val state by c.state.collectAsState()
+    val (choices, switches) = desktopSubtitleLook(state.settings.playback)
+    val one = choices.firstOrNull { it.tag == page }
+    var from by remember { mutableStateOf<String?>(null) }
+    DesktopSheet(open, one?.title ?: "Subtitle appearance", opener, close, width = 380.dp, tag = "subtitle-look-sheet", page = page, onBack = { if (one != null) { from = one.tag; show("look") } else show(null) }) {
+        if (one != null) one.options.forEachIndexed { i, (label, selected) -> SheetChoice(label, selected, "${one.tag}:$i") { c.tunePlaying { prefs -> desktopSubtitleLook(prefs).first.firstOrNull { it.tag == one.tag }?.choose?.invoke(i) ?: prefs } } }
+        else {
+            choices.forEachIndexed { i, look -> SheetRow(look.title, look.value, look.tag, entry = if (from == null) i == 0 else look.tag == from) { show(look.tag) } }
+            switches.forEach { look -> SheetSwitch(look.title, look.on, look.tag, note = look.caption.takeIf { look.tag == "subtitle-override" }) { on -> c.tunePlaying { prefs -> desktopSubtitleLook(prefs).second.first { it.tag == look.tag }.change(on) } } }
+            SheetNote("Image subtitles keep the look they have in the file.")
+        }
+    }
 }
 
 /** One list of names and what each is set to; the longer choices open as a page of the same sheet. */
@@ -60,9 +86,12 @@ internal fun BoxScope.OptionsSheet(page: String?, p: DesktopPlaybackState, state
     val movie = p.item.type == "Movie"
     val chapters = p.extras.chapters.takeUnless { p.isLiveChannel }.orEmpty()
     val chapter = desktopCurrentChapter(chapters, (p.positionSeconds * 1000).toLong())
+    val tuning = state.settings.playback.tuning
+    // Sound that goes to the receiver undecoded can't be shaped here.
+    val encoded = remember(page, p.audioIndex, p.ready) { page == "options" && c.soundPassesThrough() }
     fun chapterName(i: Int) = chapters[i].name.trim().ifEmpty { "Chapter ${i + 1}" }
-    val title = when (page) { "speed" -> "Speed"; "quality" -> "Quality"; "sleep" -> "Sleep timer"; "chapters" -> "Chapters"; "info" -> "Playback info"; else -> "Options" }
-    DesktopSheet(page != null, title, opener, { show(null) }, width = if (page == "info") 480.dp else 380.dp, tag = "options-sheet", page = page, onBack = if (page == "options") null else ({ show("options") })) {
+    val title = when (page) { "speed" -> "Speed"; "quality" -> "Quality"; "sleep" -> "Sleep timer"; "chapters" -> "Chapters"; "info" -> "Playback info"; "boost" -> "Dialogue boost"; "stereo" -> "Stereo volume"; "together" -> "Watch together"; else -> "Options" }
+    DesktopSheet(page != null, title, opener, { show(null) }, width = if (page == "info" || page == "together") 480.dp else 380.dp, tag = "options-sheet", page = page, onBack = if (page == "options") null else ({ show("options") })) {
         when (page) {
             "speed" -> {
                 PlaybackSpeeds.choices.forEachIndexed { i, speed -> SheetChoice(if (speed == 1f) "Normal" else PlaybackSpeeds.label(speed), speed == p.extras.speed, "speed:$i") { c.setSpeed(speed) } }
@@ -72,6 +101,13 @@ internal fun BoxScope.OptionsSheet(page: String?, p: DesktopPlaybackState, state
                 SheetChoice(PlaybackQualityPresentation.choiceLabel(rate), rate == p.extras.qualityMbps, "quality:$i", note = if (rate == null) "As set in Settings" else null) { show("options"); if (rate != p.extras.qualityMbps) c.quality(rate) }
             }
             "sleep" -> SleepTimerChoice.entries.forEachIndexed { i, choice -> SheetChoice(sleepTimerLabel(choice, movie), choice == state.sleep.choice, "sleep:$i") { c.sleepAfter(choice); show("options") } }
+            "boost" -> DialogueBoostMode.entries.forEachIndexed { i, mode ->
+                SheetChoice(desktopBoostLabel(mode), mode == tuning.dialogueBoost, "boost:$i", note = desktopBoostNote(mode)) { c.tunePlaying { it.copy(tuning = it.tuning.copy(dialogueBoost = mode)) } }
+            }
+            "stereo" -> PlaybackTuning.DOWNMIX_BOOSTS.forEachIndexed { i, db ->
+                SheetChoice(desktopLoudnessLabel(db), db == tuning.downmixBoostDb, "stereo:$i") { c.tunePlaying { it.copy(tuning = it.tuning.copy(downmixBoostDb = db)) } }
+            }
+            "together" -> DesktopTogetherInPlayer(c)
             "chapters" -> chapters.forEachIndexed { i, item -> SheetChoice(chapterName(i), i == chapter, "chapters:$i", trailing = clock(item.startMs / 1000.0)) { show(null); c.seekChapter(i) } }
             "info" -> PlaybackInfo(playbackInfoSections(p, p.extras.qualityMbps ?: state.settings.bitrateMbps))
             else -> {
@@ -80,10 +116,16 @@ internal fun BoxScope.OptionsSheet(page: String?, p: DesktopPlaybackState, state
                     if (p.decision.localFile() == null) SheetRow("Quality", PlaybackQualityPresentation.choiceLabel(p.extras.qualityMbps), "option-quality") { show("quality") }
                     SheetRow("Sleep timer", sleepTimerLabel(state.sleep.choice, movie), "option-sleep") { show("sleep") }
                 }
+                val passes = "Unavailable with passthrough".takeIf { encoded }
+                SheetRow("Dialogue boost", desktopBoostLabel(tuning.dialogueBoost).takeIf { passes == null }, "option-boost", note = passes, enabled = passes == null, entry = p.isLiveChannel) { show("boost") }
+                if (tuning.downmix) SheetRow("Stereo volume", desktopLoudnessLabel(tuning.downmixBoostDb), "option-stereo") { show("stereo") }
                 if (p.zoom.offered) SheetRow("Zoom", if (p.zoom.zoomed) "Zoomed to picture" else "Whole frame", "picture-zoom", opens = false) { c.togglePictureZoom() }
                 if (chapters.isNotEmpty()) SheetRow("Chapters", chapterName(chapter), "option-chapters") { show("chapters") }
                 if (mini != null) SheetRow("Mini player", tag = "mini", opens = false) { show(null); mini() }
-                SheetRow("Playback info", if (p.decision.method == PlayMethod.Transcode) "Converting" else null, "playback-info", entry = p.isLiveChannel) { show("info") }
+                SheetRow("Playback info", if (p.decision.method == PlayMethod.Transcode) "Converting" else null, "playback-info") { show("info") }
+                if (c.together != null && !p.isLiveChannel) (p.decision.localFile() != null).let { local ->
+                    SheetRow("Watch together", tag = "option-together", note = if (local) "Not with a download." else null, enabled = !local) { show("together") }
+                }
                 SheetRow("Keyboard shortcuts", tag = "option-shortcuts") { show(null); openHelp() }
             }
         }

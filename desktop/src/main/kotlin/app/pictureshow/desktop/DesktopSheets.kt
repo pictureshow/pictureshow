@@ -42,7 +42,7 @@ import app.pictureshow.playerActionIcon
 import app.pictureshow.touchActionIcon
 import kotlinx.coroutines.launch
 
-internal val SheetColor = Color(0xFF1C1B22)
+internal val SheetColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = if (LocalDesktopLight.current) Color.White else Color(0xFF1C1B22)
 
 /** A question or a short form in the middle of the window, in the sheets' colour and shape. Escape is for it and not for the page behind it. */
 @Composable
@@ -115,7 +115,7 @@ internal fun BoxScope.DesktopSheet(
                 color = SheetColor.copy(alpha = .98f),
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 12.dp,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = .08f)),
+                border = BorderStroke(1.dp, veil(.08f)),
                 modifier = Modifier.width(across).heightIn(max = room).onPreviewKeyEvent(keys).onKeyEvent { e ->
                     val direction = when (e.key) {
                         Key.DirectionDown -> FocusDirection.Down
@@ -146,7 +146,7 @@ internal fun BoxScope.DesktopSheet(
                         if (scroll.maxValue in 1 until Int.MAX_VALUE) VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 2.dp))
                     }
                     if (footer != null) {
-                        HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.White.copy(alpha = .08f))
+                        HorizontalDivider(Modifier.padding(top = 8.dp), color = veil(.08f))
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = footer)
                     }
                 }
@@ -263,7 +263,7 @@ internal fun SheetNote(text: String, modifier: Modifier = Modifier) = Text(
 )
 
 @Composable
-internal fun SheetDivider() = HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White.copy(alpha = .08f))
+internal fun SheetDivider() = HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = veil(.08f))
 
 /** Where a scrolling page goes for this key, or null when the key doesn't scroll. */
 internal fun playbackInfoScrollTarget(key: Key, value: Int, max: Int): Int? = when (key) {

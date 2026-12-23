@@ -563,7 +563,7 @@ internal fun DesktopMusicNowPage(c: DesktopController) {
         asleep = false
         if (ui.isPlaying && panel != "Queue") { delay(10_000); asleep = true }
     }
-    val opacity by androidx.compose.animation.core.animateFloatAsState(if (asleep) 0f else 1f, tween(260))
+    val opacity by androidx.compose.animation.core.animateFloatAsState(if (asleep) 0f else 1f, moving(260))
     BoxWithConstraints(Modifier.fillMaxSize()
         .onPointerEvent(PointerEventType.Move) { wake() }
         .onPointerEvent(PointerEventType.Press) { wake() }
@@ -799,7 +799,7 @@ private fun ArtistBackground(c: DesktopController, account: Account, id: String,
             }
             art = if (photo != null) imageRefUrl(account.server, photo, 1920) to true else cover to false
         }
-        Crossfade(art, animationSpec = tween(500)) { (image, photo) ->
+        Crossfade(art, animationSpec = moving(500)) { (image, photo) ->
             AsyncImage(image, null, Modifier.fillMaxSize().then(if (photo) Modifier else Modifier.blur(52.dp)),
                 contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         }
@@ -829,8 +829,9 @@ private fun SongLyrics(c: DesktopController, account: Account, id: String, posit
     LaunchedEffect(scrolled) {
         if (scrolled > 0) { delay(4000); scrolled = 0L }
     }
+    val still = LocalLessMotion.current
     LaunchedEffect(id, now, scrolled) {
-        if (now >= 0 && scrolled == 0L) list.animateScrollToItem(now, -list.layoutInfo.viewportSize.height / 3)
+        if (now >= 0 && scrolled == 0L) { val up = -list.layoutInfo.viewportSize.height / 3; if (still) list.scrollToItem(now, up) else list.animateScrollToItem(now, up) }
     }
     Box {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(end = 16.dp)

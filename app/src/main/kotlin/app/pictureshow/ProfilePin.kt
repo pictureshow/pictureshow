@@ -450,6 +450,9 @@ internal fun ProfilePinSetup(tv: Boolean, name: String, onDone: (String) -> Unit
     }
 }
 
+/** Reading the saved PINs takes a moment; past this the app draws its own mark instead of holding the system's. */
+private const val LOCK_HOLD_MS = 2_500L
+
 /**
  * Renders the app-wide lock when the current viewer needs its PIN and returns true; the caller then composes nothing
  * else. Also drops PINs of viewers no longer saved here. A signed-out or expired viewer needs its password anyway.
@@ -472,8 +475,12 @@ internal fun profileLockGate(
     val scope = rememberCoroutineScope()
     val saved = snapshot.accounts.map { it.key }.toSet()
     LaunchedEffect(ready, saved) { if (ready) store.retain(saved) }
+    val holdUntil = remember { android.os.SystemClock.uptimeMillis() + LOCK_HOLD_MS }
     if (!ready) {
-        PinSurface(tv) {}
+        // Every start passes here, PIN or not: the start's own page, so nothing flashes between the mark and Home. The
+        // system's splash stays over it, or its mark would fade out just as this one arrives.
+        if (!tv || splashFades) HoldSplash(holdUntil)
+        StartupMark()
         return true
     }
     if (tv) StartupProbe.first("lock:ready")

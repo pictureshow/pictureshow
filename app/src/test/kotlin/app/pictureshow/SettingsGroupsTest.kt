@@ -29,6 +29,7 @@ import app.pictureshow.core.SegmentMode
 import app.pictureshow.core.SegmentType
 import app.pictureshow.core.SettingsGroup
 import app.pictureshow.core.UserConfiguration
+import app.pictureshow.core.cleanDeviceName
 import app.pictureshow.core.playback.ArrowKeys
 import app.pictureshow.core.playback.BufferChoice
 import app.pictureshow.core.playback.ConvertVideo

@@ -34,6 +34,7 @@ internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: M
     var page by remember(item.id) { mutableStateOf<String?>(null) }
     var from by remember(item.id) { mutableStateOf<String?>(null) }
     var note by remember(item.id) { mutableStateOf<String?>(null) }
+    var subtitles by remember(item.id) { mutableStateOf(false) }
     var busy by remember(item.id) { mutableStateOf(false) }
     var collections by remember(account.key) { mutableStateOf(false) }
     var lists by remember(item.id, page) { mutableStateOf<List<MediaItem>?>(null) }
@@ -92,6 +93,7 @@ internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: M
                         if (collections && item.type in setOf("Movie", "Series", "Video")) SheetRow("Add to collection", tag = "title-menu:collection", icon = tvIcon("collection"), entry = from == "collection") { go("collection") }
                         SheetRow("Rate", when (likes) { true -> "Liked"; false -> "Not for me"; null -> null }, "title-menu:rate", icon = DesktopGlyph.StarOutline, entry = from == "rate") { go("rate") }
                     }
+                    if (item.type in PLAYABLE) SheetRow("Find subtitles", tag = "title-menu:subtitles", icon = AudioSubtitlesIcon) { close(); subtitles = true }
                     state.catalog.trailers.firstOrNull()?.takeIf { state.catalog.discoveryFor == item.id }?.let { SheetRow("Watch the trailer", tag = "title-menu:trailer", icon = tvIcon("videos"), opens = false) { close(); c.openTrailer(it) } }
                     if (item.type in PLAYABLE && c.together != null) SheetRow("Watch together", tag = "title-menu:together", icon = playerActionIcon("syncplay"), opens = false) { close(); c.watchTogether() }
                     if (item.type in PLAYABLE && source != null) SheetRow("File details", tag = "title-menu:file", icon = playerActionIcon("info"), entry = from == "file") { go("file") }
@@ -99,6 +101,7 @@ internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: M
             }
             note?.let { SheetNote(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         }
+        if (subtitles) DesktopTitleSubtitleDialog(c, item, source, opens?.audioIndex ?: source?.defaultAudioStreamIndex ?: -1) { subtitles = false; runCatching { opener.requestFocus() } }
     }
 }
 

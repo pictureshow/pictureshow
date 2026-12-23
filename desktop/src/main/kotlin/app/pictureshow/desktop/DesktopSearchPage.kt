@@ -87,7 +87,7 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
                             } else false
                         },
                     singleLine = true, shape = RoundedCornerShape(28.dp),
-                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White.copy(alpha = .06f), focusedContainerColor = Color.White.copy(alpha = .08f), unfocusedBorderColor = Color.White.copy(alpha = .14f)),
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = veil(.06f), focusedContainerColor = veil(.08f), unfocusedBorderColor = veil(.14f)),
                     placeholder = { Text("Movies, shows, people, music…") },
                     leadingIcon = { Icon(app.pictureshow.tvIcon("search"), null, Modifier.padding(start = 6.dp).size(22.dp)) },
                     trailingIcon = { if (search.query.isNotEmpty()) DesktopTooltip("Clear") { IconButton(onClick = { c.searchQuery(""); field.requestFocus() }, modifier = Modifier.controlFocus().probe("search-clear")) { Icon(app.pictureshow.touchActionIcon("close"), "Clear", Modifier.size(20.dp)) } } },
