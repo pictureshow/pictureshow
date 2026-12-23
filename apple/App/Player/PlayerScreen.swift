@@ -41,13 +41,16 @@ struct PlayerScreen: View {
     @Published var controller: PlaybackController?
 }
 
-/// Drawn on every platform over the video: subtitles, the conversion notice, skip and next-episode prompts.
+/// The room the system's controls take at the bottom of an Apple TV: the title, the time and the two tabs under it.
+let tvControlsHeight: CGFloat = 290
+
+/// Drawn on every platform over the video: what it waits for, a subtitle that did not arrive, an error; and off Apple TV the subtitles.
 struct PlayerOverlays: View {
     @ObservedObject var controller: PlaybackController
     @ObservedObject var zoom: PictureZoomModel
     var controlsVisible: Bool
     /// The room the controls take at the bottom while they are up.
-    var controlsHeight: CGFloat = platformValue(tv: 220, touch: 176)
+    var controlsHeight: CGFloat = platformValue(tv: tvControlsHeight, touch: 176)
     /// False while the picture is in the picture-in-picture window, which always shows the whole frame.
     var zoomShown = true
     /// Where the caption on screen is, in global coordinates (so the controls can keep the notice off it).
@@ -55,28 +58,10 @@ struct PlayerOverlays: View {
 
     var body: some View {
         ZStack {
-            if let cue = controller.cue {
-                GeometryReader { geometry in
-                    let rect = subtitleRect(geometry)
-                    let bottom: CGFloat = controlsVisible ? controlsHeight : platformValue(tv: 80, touch: 36)
-                    VStack {
-                        if controller.subtitleStyle.position != "Top" { Spacer() }
-                        SubtitleText(style: controller.subtitleStyle, text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { captionFrame?($0) }
-                            // PLAY-63: zoomed, the same distance from the bottom of the screen when the band reaches it,
-                            // otherwise just inside the band's lower edge.
-                            .padding(.top, controller.subtitleStyle.position == "Top" ? 32 : 0)
-                            .padding(.bottom, ["Middle", "Top"].contains(controller.subtitleStyle.position) ? 0 : max(bottom - (geometry.size.height - rect.maxY), 12))
-                            .padding(.horizontal, rect.width < geometry.size.width ? 16 : 40)
-                        if ["Middle", "Top"].contains(controller.subtitleStyle.position) { Spacer() }
-                    }
-                    .frame(width: rect.width, height: rect.height)
-                    .position(x: rect.midX, y: rect.midY)
-                }
-                .allowsHitTesting(false)
-                .animation(.easeOut(duration: 0.2), value: controlsVisible)
-                .animation(.easeInOut(duration: pictureZoomSeconds), value: zoom.zoomed && zoomShown)
-            }
+            #if os(iOS)
+            PlayerCaptions(controller: controller, zoom: zoom, controlsVisible: controlsVisible, controlsHeight: controlsHeight,
+                           zoomShown: zoomShown, captionFrame: captionFrame)
+            #endif
             if controller.isBuffering, controller.error == nil {
                 VStack(spacing: 18) {
                     ProgressView().controlSize(.large).tint(.white)
@@ -102,6 +87,43 @@ struct PlayerOverlays: View {
             }
             if let error = controller.error {
                 PlayerError(title: controller.viewingBegan ? nil : "This video didn't play", message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
+            }
+        }
+    }
+}
+
+/// The subtitles. On Apple TV they lie between the picture and the system's controls, whose panels then cover them.
+struct PlayerCaptions: View {
+    @ObservedObject var controller: PlaybackController
+    @ObservedObject var zoom: PictureZoomModel
+    var controlsVisible: Bool
+    var controlsHeight: CGFloat
+    var zoomShown = true
+    var captionFrame: ((CGRect) -> Void)? = nil
+
+    var body: some View {
+        ZStack {
+            if let cue = controller.cue {
+                GeometryReader { geometry in
+                    let rect = subtitleRect(geometry)
+                    let bottom: CGFloat = controlsVisible ? controlsHeight : platformValue(tv: 80, touch: 36)
+                    VStack {
+                        if controller.subtitleStyle.position != "Top" { Spacer() }
+                        SubtitleText(style: controller.subtitleStyle, text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { captionFrame?($0) }
+                            // PLAY-63: zoomed, the same distance from the bottom of the screen when the band reaches it,
+                            // otherwise just inside the band's lower edge.
+                            .padding(.top, controller.subtitleStyle.position == "Top" ? 32 : 0)
+                            .padding(.bottom, ["Middle", "Top"].contains(controller.subtitleStyle.position) ? 0 : max(bottom - (geometry.size.height - rect.maxY), 12))
+                            .padding(.horizontal, rect.width < geometry.size.width ? 16 : 40)
+                        if ["Middle", "Top"].contains(controller.subtitleStyle.position) { Spacer() }
+                    }
+                    .frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                }
+                .allowsHitTesting(false)
+                .animation(.easeOut(duration: 0.2), value: controlsVisible)
+                .animation(.easeInOut(duration: pictureZoomSeconds), value: zoom.zoomed && zoomShown)
             }
         }
     }
@@ -298,7 +320,7 @@ struct PlayerContent: View {
                          showPreview: { seeking = true }, findSubtitles: { findingSubtitles = true })
                 // The remote goes to the message's buttons; the empty player would keep it.
                 .disabled(controller.error != nil)
-            PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: false)
+            PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controller.transportVisible)
             if controller.transportVisible && !controller.adjustingSubtitleTiming && controller.error == nil {
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
                     VStack(alignment: .leading, spacing: 6) {
@@ -392,6 +414,15 @@ private struct TelevisionSeek: View {
     }
 }
 
+/// The subtitles inside the system player, under its controls; they move up while the time bar shows.
+struct TVCaptions: View {
+    @ObservedObject var controller: PlaybackController
+    let zoom: PictureZoomModel
+    var body: some View {
+        PlayerCaptions(controller: controller, zoom: zoom, controlsVisible: controller.transportVisible, controlsHeight: tvControlsHeight)
+    }
+}
+
 struct SystemPlayer: UIViewControllerRepresentable {
     @ObservedObject var controller: PlaybackController
     /// PLAY-63: the band and the viewer's choice.
@@ -419,6 +450,15 @@ struct SystemPlayer: UIViewControllerRepresentable {
             zoomView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             zoomView.isHidden = true
             overlay.addSubview(zoomView)
+            let captions = context.coordinator.captions
+            captions.safeAreaRegions = []
+            captions.view.backgroundColor = .clear
+            captions.view.isUserInteractionEnabled = false
+            captions.view.frame = overlay.bounds
+            captions.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            vc.addChild(captions)
+            overlay.addSubview(captions.view)
+            captions.didMove(toParent: vc)
         }
         update(vc, context.coordinator)
         return vc
@@ -426,7 +466,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
 
     func updateUIViewController(_ vc: AVPlayerViewController, context: Context) { update(vc, context.coordinator) }
 
-    func makeCoordinator() -> Coordinator { Coordinator(controller: controller) }
+    func makeCoordinator() -> Coordinator { Coordinator(controller: controller, zoom: zoom) }
 
     private func update(_ vc: AVPlayerViewController, _ coordinator: Coordinator) {
         coordinator.zoomView.isHidden = zoom.band == nil
@@ -559,7 +599,11 @@ struct SystemPlayer: UIViewControllerRepresentable {
     final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
         let controller: PlaybackController
         let zoomView = PictureZoomView()
-        init(controller: PlaybackController) { self.controller = controller }
+        let captions: UIHostingController<TVCaptions>
+        init(controller: PlaybackController, zoom: PictureZoomModel) {
+            self.controller = controller
+            captions = UIHostingController(rootView: TVCaptions(controller: controller, zoom: zoom))
+        }
         nonisolated func playerViewController(_ playerViewController: AVPlayerViewController,
             willTransitionToVisibilityOfTransportBar visible: Bool,
             with coordinator: AVPlayerViewControllerAnimationCoordinator) {
