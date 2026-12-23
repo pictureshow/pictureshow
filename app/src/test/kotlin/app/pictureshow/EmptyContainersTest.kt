@@ -94,7 +94,7 @@ class EmptyContainersTest {
             compose.runOnIdle { item.value = counted }
             compose.onNodeWithTag("empty").assertContentDescriptionEquals("Empty collection")
         }
-        compose.onNodeWithTag("full").assertContentDescriptionEquals("Full collection, Watched, 0 unplayed")
+        compose.onNodeWithTag("full").assertContentDescriptionEquals("Full collection, Watched, 2 titles")
         // The decorative badge is in the unmerged tree; only the populated card should expose one.
         assertEquals(
             1,
