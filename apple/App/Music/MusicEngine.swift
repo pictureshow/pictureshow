@@ -131,7 +131,8 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
     }
 
     func isLong(_ item: AVPlayerItem, _ seconds: Double) {
-        guard ours(item), seconds.isFinite else { return }
+        // Only a stream in pieces can lose some of them, and the length of a plain MP3 can be a guess.
+        guard ours(item), seconds.isFinite, (item.asset as? AVURLAsset)?.url.pathExtension == "m3u8" else { return }
         lengths[ObjectIdentifier(item)] = max(lengths[ObjectIdentifier(item)] ?? 0, seconds)
     }
 
