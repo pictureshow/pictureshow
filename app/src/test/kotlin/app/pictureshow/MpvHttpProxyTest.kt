@@ -110,7 +110,8 @@ class MpvHttpProxyTest {
         upstream.enqueue(MockResponse().setBody("the rest"))
         assertEquals("the rest", local.openStream().readBytes().decodeToString())
         reader.join()
-        assertTrue(requireNotNull(old).isFailure)
+        // Java's client reports a body that broke off as an error or as a short one.
+        assertTrue(requireNotNull(old).getOrDefault(ByteArray(0)).size < 200_000, "The old request broke off")
         assertFalse(proxy.cut)
     }
 
