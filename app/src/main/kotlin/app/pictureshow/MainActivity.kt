@@ -193,26 +193,31 @@ class MainActivity : ComponentActivity() {
                 navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
             )
         }
+        val cardMenus = CardMenus()
         setContent {
             if (touch) {
                 TouchTheme {
-                    TouchPictureshow(
-                        searchEntry = searchEntry,
-                        consumeSearchEntry = { searchEntry = null },
-                        playbackEntry = playbackEntry,
-                        entrySequence = entrySequence,
-                        consumePlaybackEntry = { playbackEntry = null }
-                    )
+                    CompositionLocalProvider(LocalCardMenus provides cardMenus) {
+                        TouchPictureshow(
+                            searchEntry = searchEntry,
+                            consumeSearchEntry = { searchEntry = null },
+                            playbackEntry = playbackEntry,
+                            entrySequence = entrySequence,
+                            consumePlaybackEntry = { playbackEntry = null }
+                        )
+                    }
                 }
             } else {
                 PictureshowTheme {
-                    Pictureshow(
-                        searchEntry = searchEntry,
-                        consumeSearchEntry = { searchEntry = null },
-                        playbackEntry = playbackEntry,
-                        entrySequence = entrySequence,
-                        consumePlaybackEntry = { playbackEntry = null }
-                    )
+                    CompositionLocalProvider(LocalCardMenus provides cardMenus) {
+                        Pictureshow(
+                            searchEntry = searchEntry,
+                            consumeSearchEntry = { searchEntry = null },
+                            playbackEntry = playbackEntry,
+                            entrySequence = entrySequence,
+                            consumePlaybackEntry = { playbackEntry = null }
+                        )
+                    }
                 }
             }
         }
@@ -1537,6 +1542,7 @@ internal fun Pictureshow(
                             onFindSubtitles = { subtitleTarget = it },
                             onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
                             onChanged = vm::reload,
+                            session = catalog,
                             onWatchTogether = sync::show
                         )
                         ThemeMusic(account, screen.item ?: item, catalog)
@@ -1588,6 +1594,7 @@ internal fun Pictureshow(
             }
         }
     }
+    CardMenuHost(activeAccount, catalog, nav, touch = false)
     TvMusicDock(
         music,
         barShown = musicBarShown,

@@ -1070,6 +1070,7 @@ internal fun CatalogHome(
                                                             showResumeFrame = firstCardFocused &&
                                                                 (row.key == "resume" || row.key == "watching"),
                                                             shelf = true,
+                                                            watching = row.key == "resume" || row.key == "watching",
                                                             onClick = {
                                                                 select(rowIndex, itemIndex)
                                                                 onOpen(item)
@@ -5071,8 +5072,11 @@ internal fun CatalogCard(
      * A shelf card (Home, Recommended): the title on one line, scrolling in full while focused, and the line under it always
      * held, so every card in a shelf is the same height and the year never drops below the screen.
      */
-    shelf: Boolean = false
+    shelf: Boolean = false,
+    /** The card stands in Continue watching (CAT-37). */
+    watching: Boolean = false
 ) {
+    val onHold = onLongClick ?: if (artworkUrl == null) LocalCardMenus.current?.hold(item, watching) else null
     // Read only inside drawWithContent so moving focus never recomposes the card subtree.
     val focusState = remember { mutableStateOf(false) }
     // A missing episode says so wherever its card appears (CAT-21).
@@ -5102,7 +5106,7 @@ internal fun CatalogCard(
     val poster = !compact
     Card(
         onClick = onClick,
-        onLongClick = onLongClick,
+        onLongClick = onHold,
         colors = if (poster) {
             CardDefaults.colors(
                 containerColor = Color.Transparent,
@@ -5125,6 +5129,16 @@ internal fun CatalogCard(
             else -> CardDefaults.border()
         },
         modifier = modifier.onFocusChanged { focusState.value = it.isFocused }.then(selection).then(
+            if (onHold == null) {
+                Modifier
+            } else {
+                Modifier.onPreviewKeyEvent {
+                    if (it.key != Key.Menu) return@onPreviewKeyEvent false
+                    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) onHold()
+                    true
+                }
+            }
+        ).then(
             if (width == null) Modifier.fillMaxWidth() else Modifier.width(width)
         )
     ) {

@@ -158,7 +158,8 @@ internal class WatchNextCoordinator(
                         dismissals.retainAccounts(prefixes)
                         if (account == null || wanted == LauncherTitles.Nothing) return@collectLatest
                         val resume = catalog.resume(account)
-                        val next = catalog.nextUpRow(account, accounts.snapshots.value.homePreferences[account.key]?.nextUp ?: NextUpRule())
+                        val home = accounts.snapshots.value.homePreferences[account.key]
+                        val next = catalog.nextUpRow(account, home?.nextUp ?: NextUpRule())
                         // AccountStore can change while either request is in flight, including token expiration.
                         if (accounts.snapshots.value.currentAccount != account || !admitted(account)) return@collectLatest
                         val failure = listOf(resume, next).filterIsInstance<ClientResult.Failure>().firstOrNull()
@@ -171,7 +172,9 @@ internal class WatchNextCoordinator(
                         sync.replace(
                             account,
                             (resume as ClientResult.Success).value.items,
-                            (next as ClientResult.Success).value.items.takeIf { wanted == LauncherTitles.WatchingAndNext }.orEmpty(),
+                            (next as ClientResult.Success).value.items.takeIf { wanted == LauncherTitles.WatchingAndNext }.orEmpty()
+                                // HOME-31: a show taken out of Continue watching leaves the launcher's row with it.
+                                .filterNot { it.seriesId in home?.putAway.orEmpty() },
                             System.currentTimeMillis()
                         )
                     } catch (cancelled: CancellationException) {

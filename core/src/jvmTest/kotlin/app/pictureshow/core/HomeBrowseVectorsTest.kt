@@ -185,6 +185,12 @@ class HomeBrowseVectorsTest {
                         }
                     )
                 }
+                "watching-removal" -> wire.encodeToJsonElement(
+                    watchingRemoval(
+                        wire.decodeFromJsonElement<MediaItem>(input.getValue("item")),
+                        input["showLastWatched"]?.jsonPrimitive?.content
+                    )
+                )
                 "home-duplicate-ids" -> Json.encodeToJsonElement(
                     wireRows(input).let { rows ->
                         val duplicates = homeDuplicateIds(rows)

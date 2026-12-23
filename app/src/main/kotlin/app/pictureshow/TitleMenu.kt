@@ -19,12 +19,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.TitleClient
 import app.pictureshow.core.isMissing
+import app.pictureshow.core.isResumable
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayMethod
@@ -57,6 +59,18 @@ internal class TitleMenuPage(
     val naming: Pair<String, (String) -> Unit>? = null
 )
 
+/** A menu of pages over a title's page or its card, drawn as a side sheet on TV and a bottom sheet on touch. */
+internal interface TitleMenuHost {
+    val isOpen: Boolean
+
+    /** One page in, so Back steps out of it rather than closing. */
+    val inside: Boolean
+    val page: TitleMenuPage
+
+    fun close()
+    fun back()
+}
+
 /** Everything a title offers beyond its buttons, in one order, and only what applies to it. */
 internal class TitleMenuState(
     private val item: MediaItem,
@@ -70,8 +84,9 @@ internal class TitleMenuState(
     private val onPlayAll: ((MediaItem) -> Unit)?,
     private val onOpenWith: (() -> Unit)?,
     private val onWatchTogether: (() -> Unit)?,
+    private val watching: WatchingChoice?,
     private val onShare: () -> Unit
-) {
+) : TitleMenuHost {
     enum class Place { Closed, Menu, Playlists, NewPlaylist, Collections, NewCollection, Rating, File }
 
     /** Outlives the page's refreshes, which make a new menu around the same open sheet. */
@@ -84,12 +99,12 @@ internal class TitleMenuState(
         var collections by mutableStateOf(false)
     }
 
-    val isOpen get() = memory.place != Place.Closed
-    val inside get() = memory.place != Place.Menu
+    override val isOpen get() = memory.place != Place.Closed
+    override val inside get() = memory.place != Place.Menu
 
     fun open() = go(Place.Menu)
-    fun close() = go(Place.Closed)
-    fun back() = go(
+    override fun close() = go(Place.Closed)
+    override fun back() = go(
         when (memory.place) {
             Place.NewPlaylist -> Place.Playlists
             Place.NewCollection -> Place.Collections
@@ -106,7 +121,7 @@ internal class TitleMenuState(
 
     private val likes get() = memory.likes?.takeIf { it.first == item.id }.let { if (it == null) item.userData.likes else it.second }
 
-    val page: TitleMenuPage
+    override val page: TitleMenuPage
         get() = when (memory.place) {
             Place.Playlists -> lists(collections = false)
             Place.Collections -> lists(collections = true)
@@ -135,6 +150,20 @@ internal class TitleMenuState(
                                 close()
                                 play(it)
                             } ?: run { memory.note = "There are no episodes to play." }
+                        }
+                    }
+                }
+            )
+        }
+        watching?.let { choice ->
+            add(
+                TitleMenuRow("watching", if (choice.out) PUT_BACK_IN_WATCHING else REMOVE_FROM_WATCHING) {
+                    task {
+                        val answer = choice.change()
+                        memory.note = when {
+                            answer is ClientResult.Failure -> answer.error.message
+                            choice.out -> null
+                            else -> "Removed from Continue watching."
                         }
                     }
                 }
@@ -263,6 +292,9 @@ internal class TitleMenuState(
     }
 }
 
+/** HOME-31: a started title can be taken [out] of Continue watching, and one just taken out can be put back. */
+internal class WatchingChoice(val out: Boolean, val change: suspend () -> ClientResult<Unit>)
+
 /** What a person might want to know about the file, in the order they would ask. */
 internal fun fileFacts(source: MediaSourceInfo): List<Pair<String, String>> = buildList {
     source.path?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf(String::isNotBlank)?.let { add("Name" to it) }
@@ -290,6 +322,7 @@ internal fun rememberTitleMenu(
     onFindSubtitles: ((MediaItem) -> Unit)?,
     onPlay: (MediaItem, Boolean) -> Unit,
     onChanged: () -> Unit,
+    session: CatalogSession,
     /** Null where watching together has a home of its own: the phone's device list. */
     onWatchTogether: (() -> Unit)? = null
 ): TitleMenuState? {
@@ -325,6 +358,21 @@ internal fun rememberTitleMenu(
     val client = remember(http, account.key) {
         TitleClient(http, ClientIdentity(deviceDisplayName(context), account.deviceId.orEmpty(), BuildConfig.VERSION_NAME))
     }
+    val takenOut by session.takenOut.collectAsStateWithLifecycle()
+    val out = shown.id in takenOut && !shown.isResumable
+    val watching = if (shown.type in PLAY_CHOICE_TYPES && (out || shown.isResumable)) {
+        WatchingChoice(out) {
+            when (val answer = if (out) session.putBackInWatching(account, shown) else session.takeOutOfWatching(account, shown)) {
+                is ClientResult.Failure -> answer
+                is ClientResult.Success -> {
+                    session.watchingChanged(answer.value, out = !out)
+                    ClientResult.Success(Unit)
+                }
+            }
+        }
+    } else {
+        null
+    }
     LaunchedEffect(client, memory) { memory.collections = client.managesCollections(account) }
     return TitleMenuState(
         shown,
@@ -357,7 +405,8 @@ internal fun rememberTitleMenu(
         } else {
             null
         },
-        onWatchTogether
+        onWatchTogether,
+        watching
     ) { share(context, account, shown) }
 }
 

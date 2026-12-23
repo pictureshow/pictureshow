@@ -4,21 +4,23 @@
 package app.pictureshow.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,9 +31,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -70,23 +74,22 @@ fun CatalogCard(
     subtitle: String? = null,
     /** Art from outside the server (a Seerr title's TMDB poster), loaded without any server credentials. */
     artworkUrl: String? = null,
-    artwork: (@Composable (Modifier) -> Unit)? = null
+    artwork: (@Composable (Modifier) -> Unit)? = null,
+    /** CAT-37: a long press opens the title's menu. */
+    onHold: (() -> Unit)? = null
 ) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp).testTag(tag).semantics(mergeDescendants = true) {
-            contentDescription = announcement
-        },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-    ) {
+    val body: @Composable ColumnScope.() -> Unit = {
         val poster = catalogCardIsPoster(item, wide)
         val artModifier = if (artHeight != null && (poster || wide)) {
             Modifier.fillMaxWidth().height(artHeight)
         } else {
             Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f)
         }
-        if (artwork == null) CatalogArtwork(item, account, wide, artModifier, artworkUrl = artworkUrl)
-        else artwork(artModifier)
+        if (artwork == null) {
+            CatalogArtwork(item, account, wide, artModifier, artworkUrl = artworkUrl)
+        } else {
+            artwork(artModifier)
+        }
         // Always 4 dp tall, so progress on one card doesn't step it out of its row.
         Box(Modifier.fillMaxWidth().height(4.dp)) {
             if (showProgress) CatalogResumeBar(item, artworkProgress)
@@ -129,6 +132,22 @@ fun CatalogCard(
             }
         }
     }
+    val shape = modifier.heightIn(min = 48.dp).testTag(tag)
+    val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    if (onHold == null) {
+        Card(onClick, shape.semantics(mergeDescendants = true) { contentDescription = announcement }, colors = colors, content = body)
+        return
+    }
+    Card(
+        shape.clip(CardDefaults.shape).combinedClickable(
+            role = Role.Button,
+            onLongClickLabel = "More",
+            onLongClick = onHold,
+            onClick = onClick
+        ).semantics(mergeDescendants = true) { contentDescription = announcement },
+        colors = colors,
+        content = body
+    )
 }
 
 @Composable
@@ -185,7 +204,9 @@ fun CatalogArtwork(
 fun CatalogResumeBar(item: MediaItem, artworkProgress: Float? = null, modifier: Modifier = Modifier) {
     val fraction = (artworkProgress ?: progress(item)).coerceIn(0f, 1f)
     if (fraction > 0 && (artworkProgress != null || !item.isWatched) && !item.isEmptyContainer) {
-        LinearProgressIndicator(progress = { fraction }, modifier = modifier.fillMaxWidth().testTag("catalog:resume").clearAndSetSemantics {})
+        LinearProgressIndicator(progress = {
+            fraction
+        }, modifier = modifier.fillMaxWidth().testTag("catalog:resume").clearAndSetSemantics {})
     }
 }
 
@@ -199,7 +220,12 @@ fun CatalogWatchedBadge(item: MediaItem, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(CatalogGlyphs.Check, contentDescription = null, tint = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.size(14.dp))
+        Icon(
+            CatalogGlyphs.Check,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.inverseOnSurface,
+            modifier = Modifier.size(14.dp)
+        )
         Text("Watched", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.inverseOnSurface)
     }
 }

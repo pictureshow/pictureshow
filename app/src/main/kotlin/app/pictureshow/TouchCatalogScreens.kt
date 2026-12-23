@@ -264,6 +264,7 @@ internal fun TouchCatalogHome(
                     onTitle,
                     subtitle = { item -> homeRowSubtitle(row, item) },
                     fromStartOnNewFirst = row.key == "watching" || row.key == "resume",
+                    watching = row.key == "watching" || row.key == "resume",
                     onOpen = onOpen
                 )
             }
@@ -1230,6 +1231,8 @@ internal fun TouchCatalogShelf(
     artworkUrl: (MediaItem) -> String? = { null },
     /** HOME-30: Continue watching shows from its start when what it shows first changes. */
     fromStartOnNewFirst: Boolean = false,
+    /** The row is Continue watching, so its cards can be taken out of it (CAT-37). */
+    watching: Boolean = false,
     onOpen: (MediaItem) -> Unit
 ) {
     val shortWindow = isShortTouchWindow()
@@ -1274,7 +1277,8 @@ internal fun TouchCatalogShelf(
                         reserveLines = reserveLines,
                         subtitle = subtitle(item),
                         announceSubtitle = announceSubtitle,
-                        artworkUrl = artworkUrl(item)
+                        artworkUrl = artworkUrl(item),
+                        watching = watching
                     )
                 }
             }
@@ -1354,7 +1358,9 @@ internal fun TouchCatalogCard(
     showProgress: Boolean = true,
     subtitle: String? = null,
     announceSubtitle: Boolean = false,
-    artworkUrl: String? = null
+    artworkUrl: String? = null,
+    /** The card stands in Continue watching (CAT-37). */
+    watching: Boolean = false
 ) = app.pictureshow.ui.CatalogCard(
     item,
     account,
@@ -1373,7 +1379,8 @@ internal fun TouchCatalogCard(
         { art -> TouchCatalogArtwork(item, account, wide, art) }
     } else {
         null
-    }
+    },
+    onHold = if (artworkUrl == null) LocalCardMenus.current?.hold(item, watching) else null
 )
 
 @Composable

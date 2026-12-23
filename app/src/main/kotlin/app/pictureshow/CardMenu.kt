@@ -1,0 +1,209 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.navigation.NavHostController
+import app.pictureshow.core.Account
+import app.pictureshow.core.BrowseQuery
+import app.pictureshow.core.ClientResult
+import app.pictureshow.core.MediaItem
+import app.pictureshow.core.isEmptyContainer
+import app.pictureshow.core.isMissing
+import app.pictureshow.core.isResumable
+import app.pictureshow.core.isWatched
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+internal const val REMOVE_FROM_WATCHING = "Remove from Continue watching"
+internal const val PUT_BACK_IN_WATCHING = "Put back in Continue watching"
+
+private val CARD_MENU_TYPES = setOf("Movie", "Episode", "Video", "Series", "Season")
+
+/** CAT-37: what holding OK (or the remote's Menu key, or a finger) on a title's card opens. Each change can be undone where it was made. */
+internal class CardMenuState(
+    title: MediaItem,
+    /** The card stands in Continue watching, the one place it can be taken out of. */
+    private val inWatching: Boolean,
+    private val account: Account,
+    private val session: CatalogSession,
+    private val scope: CoroutineScope,
+    private val onPlay: (MediaItem) -> Unit,
+    private val onOpen: (MediaItem) -> Unit,
+    private val onClosed: () -> Unit
+) : TitleMenuHost {
+    private var item by mutableStateOf(title)
+    private var note by mutableStateOf<String?>(null)
+    private var takenOut by mutableStateOf(false)
+    private var busy = false
+    private var changed = false
+    private var moved = false
+    override var isOpen by mutableStateOf(true)
+        private set
+    override val inside = false
+    override val page get() = TitleMenuPage(app.pictureshow.core.episodeTitle(item), rows(), note)
+
+    override fun back() = close()
+
+    /** The page behind hears of the changes once the menu is gone, so its card never leaves from under an open menu. */
+    override fun close() {
+        if (!isOpen) return
+        isOpen = false
+        if (moved) {
+            session.watchingChanged(item, out = takenOut)
+        } else if (changed) {
+            session.changed(item)
+        }
+        onClosed()
+    }
+
+    private fun rows(): List<TitleMenuRow> = buildList {
+        if (item.type != "Season" && !item.isMissing && !item.isEmptyContainer) {
+            add(TitleMenuRow("play", if (item.isResumable) "Resume" else "Play", onClick = ::play))
+        }
+        add(
+            TitleMenuRow("open", "Open") {
+                close()
+                onOpen(item)
+            }
+        )
+        if (!item.isMissing && !item.isEmptyContainer) {
+            add(
+                TitleMenuRow("watched", if (item.isWatched) "Mark unwatched" else "Mark watched") {
+                    session.playedChoice(item.id)
+                    change { played(account, item.id, !item.userData.played) }
+                }
+            )
+        }
+        add(
+            TitleMenuRow("favorite", if (item.userData.isFavorite) "Remove from favorites" else "Add to favorites") {
+                change { favorite(account, item.id, !item.userData.isFavorite) }
+            }
+        )
+        if (inWatching) {
+            add(
+                TitleMenuRow("watching", if (takenOut) PUT_BACK_IN_WATCHING else REMOVE_FROM_WATCHING) {
+                    task {
+                        val answer = if (takenOut) session.putBackInWatching(account, item) else session.takeOutOfWatching(account, item)
+                        when (answer) {
+                            is ClientResult.Failure -> note = answer.error.message
+                            is ClientResult.Success -> {
+                                item = answer.value
+                                takenOut = !takenOut
+                                moved = true
+                                note = if (takenOut) "Removed from Continue watching." else null
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private fun play() {
+        if (item.type != "Series") {
+            close()
+            onPlay(item)
+            return
+        }
+        task {
+            val next = session.call(account) { nextUp(account, item.id) }
+            val first = (next as? ClientResult.Success)?.value?.items?.firstOrNull()
+            val answer = if (first != null) ClientResult.Success(first) else firstEpisode()
+            when (answer) {
+                is ClientResult.Failure -> note = answer.error.message
+                is ClientResult.Success -> answer.value?.let {
+                    close()
+                    onPlay(it)
+                } ?: run { note = "There are no episodes to play." }
+            }
+        }
+    }
+
+    /** A show nobody has begun, or one watched to its end: its first episode, as its page's Play does. */
+    private suspend fun firstEpisode(): ClientResult<MediaItem?> {
+        val query = BrowseQuery(item.id, "Episode", recursive = true, sortBy = "ParentIndexNumber,IndexNumber", limit = 100)
+        return when (val answer = session.call(account) { items(account, query) }) {
+            is ClientResult.Failure -> answer
+            is ClientResult.Success -> {
+                val playable = answer.value.items.filter { !it.isMissing }
+                ClientResult.Success(playable.firstOrNull { (it.parentIndexNumber ?: 0) > 0 } ?: playable.firstOrNull())
+            }
+        }
+    }
+
+    private fun change(send: suspend app.pictureshow.core.CatalogService.() -> ClientResult<app.pictureshow.core.ItemUserData>) = task {
+        when (val answer = session.call(account, send)) {
+            is ClientResult.Failure -> note = answer.error.message
+            is ClientResult.Success -> {
+                item = item.copy(userData = answer.value)
+                changed = true
+                note = null
+            }
+        }
+    }
+
+    /** One change at a time: a second press while the server answers would undo the first. */
+    private fun task(run: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                run()
+            } finally {
+                busy = false
+            }
+        }
+    }
+}
+
+/** Where cards ask for their menu. [opener] is null while nobody is signed in, and a card then has none. */
+internal class CardMenus {
+    var opener by mutableStateOf<((MediaItem, Boolean) -> Unit)?>(null)
+
+    /** What holding [item]'s card does, or null for what has no menu (a person, a library, a genre). */
+    fun hold(item: MediaItem, inWatching: Boolean): (() -> Unit)? {
+        val open = opener?.takeIf { item.type in CARD_MENU_TYPES && item.extraType == null } ?: return null
+        return { open(item, inWatching) }
+    }
+}
+
+internal val LocalCardMenus = staticCompositionLocalOf<CardMenus?> { null }
+
+/** Draws the open menu over the whole app and answers for its cards. */
+@Composable
+internal fun CardMenuHost(account: Account?, session: CatalogSession, nav: NavHostController, touch: Boolean) {
+    val menus = LocalCardMenus.current ?: return
+    val scope = rememberCoroutineScope()
+    var open by remember(account?.key) { mutableStateOf<CardMenuState?>(null) }
+    val current by rememberUpdatedState(session)
+    DisposableEffect(menus, account) {
+        menus.opener = account?.let { viewer ->
+            { item, inWatching ->
+                if (open == null) {
+                    open = CardMenuState(
+                        item,
+                        inWatching,
+                        viewer,
+                        current,
+                        scope,
+                        onPlay = { nav.navigate(playerRoute(it, resumesOnPress(it))) },
+                        onOpen = { nav.navigate(itemRoute(it)) },
+                        onClosed = { open = null }
+                    )
+                }
+            }
+        }
+        onDispose { menus.opener = null }
+    }
+    open?.let { if (touch) TouchTitleMenu(it) else TvTitleMenu(it) }
+}

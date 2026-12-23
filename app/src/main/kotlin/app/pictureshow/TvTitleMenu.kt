@@ -42,7 +42,7 @@ import androidx.tv.material3.Text
 
 /** The phone's More menu as a TV side sheet: the same pages, one step of Back at a time. */
 @Composable
-internal fun TvTitleMenu(menu: TitleMenuState) {
+internal fun TvTitleMenu(menu: TitleMenuHost) {
     if (!menu.isOpen) return
     PlayerPanel("More", menu::close, scrollable = false) {
         BackHandler(enabled = menu.inside, onBack = menu::back)

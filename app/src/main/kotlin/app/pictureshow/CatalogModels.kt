@@ -26,7 +26,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -297,6 +299,66 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         return result
     }
 
+    private val mutableTakenOut = MutableStateFlow<Map<String, MediaItem>>(emptyMap())
+
+    /** HOME-31: what was taken out of Continue watching since the app started, as it was, so each can be put back. */
+    internal val takenOut = mutableTakenOut.asStateFlow()
+
+    internal data class WatchingChange(val item: MediaItem, val out: Boolean)
+    private val mutableWatchingChanges = MutableSharedFlow<WatchingChange>(extraBufferCapacity = 8)
+    internal val watchingChanges = mutableWatchingChanges.asSharedFlow()
+
+    /**
+     * HOME-31: forgets where the viewer stopped and nothing else: watched, the play count and the favorite stay. An episode's
+     * show stays out with it, or its next episode would take the card's place at once. Gives the title as it is now;
+     * [watchingChanged] then tells the pages.
+     */
+    internal suspend fun takeOutOfWatching(account: Account, item: MediaItem): ClientResult<MediaItem> {
+        // The card's copy can be old: what is put back must be the place the server had.
+        val before = when (val read = call(account) { item(account, item.id) }) {
+            is ClientResult.Failure -> return read
+            is ClientResult.Success -> read.value
+        }
+        val newest = item.seriesId?.takeIf { item.type == "Episode" && it.isNotBlank() }?.let { series ->
+            val query = BrowseQuery(series, "Episode", recursive = true, sortBy = "DatePlayed", descending = true, limit = 1, fields = "")
+            when (val read = call(account) { items(account, query) }) {
+                is ClientResult.Failure -> return read
+                is ClientResult.Success -> read.value.items.firstOrNull()?.userData?.lastPlayedDate.orEmpty()
+            }
+        }
+        val removal = app.pictureshow.core.watchingRemoval(before, newest)
+        val after = removal.positionTicks?.let { place ->
+            when (val answer = call(account) { resumePoint(account, item.id, place) }) {
+                is ClientResult.Failure -> return answer
+                is ClientResult.Success -> answer.value
+            }
+        } ?: before.userData
+        removal.seriesId?.let { series ->
+            homePreferences.change(account) { it.copy(putAway = it.putAway + (series to removal.lastWatched.orEmpty())) }
+        }
+        mutableTakenOut.update { it + (item.id to before) }
+        return ClientResult.Success(item.copy(userData = after))
+    }
+
+    internal suspend fun putBackInWatching(account: Account, item: MediaItem): ClientResult<MediaItem> {
+        val before = takenOut.value[item.id] ?: return ClientResult.Success(item)
+        val after = before.userData.playbackPositionTicks.takeIf { it > 0 }?.let { place ->
+            when (val answer = call(account) { resumePoint(account, item.id, place) }) {
+                is ClientResult.Failure -> return answer
+                is ClientResult.Success -> answer.value
+            }
+        } ?: before.userData
+        before.seriesId?.let { series -> homePreferences.change(account) { it.copy(putAway = it.putAway - series) } }
+        mutableTakenOut.update { it - item.id }
+        return ClientResult.Success(item.copy(userData = after))
+    }
+
+    /** Home drops the card at once, even while the viewer is along the row, and then reads itself again. */
+    internal fun watchingChanged(item: MediaItem, out: Boolean) {
+        mutableWatchingChanges.tryEmit(WatchingChange(item, out))
+        changed(item)
+    }
+
     /** Keep the report's write guard, but do not wait for an obsolete read after Retry succeeds. */
     internal suspend fun completionItem(account: Account, id: String): ClientResult<MediaItem> {
         val key = account.key to id
@@ -482,6 +544,25 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     reload()
                 }
                 revision = changes.revision
+            }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            session.watchingChanges.collect { change ->
+                if (!change.out) return@collect
+                heldWatching = null
+                val gone = change.item
+                val show = gone.seriesId?.takeIf { gone.type == "Episode" }
+                mutableState.update { current ->
+                    current.copy(
+                        rows = current.rows.map { row ->
+                            if (row.key !in setOf("watching", "resume", "nextup")) return@map row
+                            row.copy(items = row.items.filterNot { it.id == gone.id || show != null && it.seriesId == show })
+                        }
+                    )
+                }
             }
         }
     }
@@ -749,6 +830,9 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     )
                 }
                 if (!unreachable) {
+                    // HOME-31: a show watched again is an ordinary show from then on.
+                    val back = app.pictureshow.core.showsWatchedAgain(rows, preferences.preferences, dated(evidence))
+                    if (back.isNotEmpty()) session.homePreferences.change(account) { it.copy(putAway = it.putAway - back) }
                     val upcoming = rows.firstOrNull { it.key == "nextup" }?.items.orEmpty()
                     val shownDates = showWatched
                     if (showDates == ShowDates.KEPT) {

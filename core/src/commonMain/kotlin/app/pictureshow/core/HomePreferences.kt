@@ -64,7 +64,9 @@ data class HomePreferences(
     /** HOME-15: optional personal Home rows the viewer enabled in the Home editor (off by default). */
     val optionalRows: Set<String> = emptySet(),
     /** SET-29: which episodes Next up offers. */
-    val nextUp: NextUpRule = NextUpRule()
+    val nextUp: NextUpRule = NextUpRule(),
+    /** HOME-31: shows taken out of Continue watching, by series id, with the date each had last been watched by then. */
+    val putAway: Map<String, String> = emptyMap()
 )
 
 /**
@@ -306,14 +308,48 @@ suspend fun readShowsLastWatched(
     }.awaitAll().filterNotNull().flatten().toMap()
 }
 
+/**
+ * HOME-31: a show taken out of Continue watching stays out, its next episode and its other started episodes included, until
+ * something of it is watched after that. Both dates are the server's, so no clock of ours can bring it back or lose it.
+ */
+private fun MediaItem.isPutAway(preferences: HomePreferences, evidence: HomeWatchingEvidence): Boolean {
+    val since = preferences.putAway[homeSeriesId() ?: return false] ?: return false
+    val watched = (if (isResumable) activity() else nextActivity(evidence)) ?: return true
+    return runCatching { Instant.parse(since.trim()) }.getOrNull()?.let { watched <= it } == true
+}
+
+/** The put-away shows something has been watched of since, which Home then forgets. */
+fun showsWatchedAgain(rows: List<HomeRow>, preferences: HomePreferences, evidence: HomeWatchingEvidence): Set<String> =
+    rows.filter { it.key == "resume" || it.key == "nextup" }.flatMap { it.items }
+        .filterNot { it.isPutAway(preferences, evidence) }.mapNotNull { it.homeSeriesId() }.filter { it in preferences.putAway }.toSet()
+
+/** What "Remove from Continue watching" writes (HOME-31). Neither part touches played, the play count or the favorite. */
+@Serializable
+data class WatchingRemoval(
+    /** The new resume point, or null when the title hadn't been started (a next episode). */
+    val positionTicks: Long? = null,
+    /** The show that stays out, and when it was last watched. */
+    val seriesId: String? = null,
+    val lastWatched: String? = null
+)
+
+/** [showLastWatched] is the date of the show's most recently played episode; blank when it has none. */
+fun watchingRemoval(item: MediaItem, showLastWatched: String? = null): WatchingRemoval {
+    val series = item.homeSeriesId()
+    val newest = listOfNotNull(item.userData.lastPlayedDate, showLastWatched).map(String::trim)
+        .mapNotNull { text -> runCatching { Instant.parse(text) }.getOrNull()?.let { it to text } }.maxByOrNull { it.first }?.second
+    return WatchingRemoval(0L.takeIf { item.isResumable }, series, newest.orEmpty().takeIf { series != null })
+}
+
 /** Most recent evidenced activity per series wins; hiding Next Up never removes a Resume entry or marks it played. */
 fun customizedHome(
     rows: List<HomeRow>,
     preferences: HomePreferences,
     evidence: HomeWatchingEvidence = HomeWatchingEvidence()
 ): List<HomeRow> {
-    val resume = rows.firstOrNull { it.key == "resume" }?.items.orEmpty()
-    val next = rows.firstOrNull { it.key == "nextup" }?.items.orEmpty().filterNot { it.seriesId in preferences.hiddenSeries }
+    val resume = rows.firstOrNull { it.key == "resume" }?.items.orEmpty().filterNot { it.isPutAway(preferences, evidence) }
+    val next = rows.firstOrNull { it.key == "nextup" }?.items.orEmpty()
+        .filterNot { it.seriesId in preferences.hiddenSeries || it.isPutAway(preferences, evidence) }
     val prepared = if (preferences.mergeWatching) {
         val aliases = seriesAliases(evidence.series)
         fun seriesKey(item: MediaItem) = item.homeSeriesId()?.let { aliases[it] ?: it }
@@ -335,7 +371,13 @@ fun customizedHome(
         listOf(HomeRow("watching", "Continue watching", combined, wide = true, captions = captions)) +
             rows.filterNot { it.key in listOf("resume", "nextup") }
     } else {
-        rows.map { if (it.key == "nextup") it.copy(items = next) else it }
+        rows.map {
+            when (it.key) {
+                "nextup" -> it.copy(items = next)
+                "resume" -> it.copy(items = resume)
+                else -> it
+            }
+        }
     }
     return prepared.filter { isHomeRowVisible(it.key, preferences) && it.items.isNotEmpty() }
         .sortedWith(compareBy({ homeRowSlot(it.key, preferences.order).first }, { homeRowSlot(it.key, preferences.order).second }))

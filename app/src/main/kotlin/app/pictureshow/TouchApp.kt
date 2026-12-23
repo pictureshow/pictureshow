@@ -333,6 +333,7 @@ internal fun TouchPictureshow(
             consumeSearchEntry()
         }
         RemoteTargetBinding(state.snapshot.currentAccount, catalog, nav, remoteTarget)
+        CardMenuHost(state.snapshot.currentAccount?.takeUnless { it.expired }, catalog, nav, touch = true)
         NavHost(
             navController = nav,
             startDestination = "waiting",
@@ -807,7 +808,8 @@ internal fun TouchPictureshow(
                             touch = true,
                             onFindSubtitles = { subtitleTarget = it },
                             onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
-                            onChanged = vm::reload
+                            onChanged = vm::reload,
+                            session = catalog
                         )
                         ThemeMusic(account, screen.item ?: item, catalog)
                         TouchCatalogDetail(
