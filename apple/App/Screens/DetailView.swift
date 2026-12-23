@@ -499,43 +499,37 @@ struct SeasonBrowser: View {
     @State private var readRevision = 0
     @State private var loading = false
     @State private var loadError: String?
-    @FocusState private var focusedSeason: String?
 
     var body: some View {
         if seasons.isEmpty { EmptyView() } else {
             VStack(alignment: .leading, spacing: 16) {
                 if seasons.count > 1 || series.type == "Series" {
                     ScrollView(.horizontal, showsIndicators: false) {
+                        #if os(tvOS)
+                        // Going past a season doesn't open it (each one is read from the server); OK does.
+                        TVTabs(tabs: seasons.map { ($0.id, $0.name) }, open: current ?? "", menu: { id in
+                            AnyView(Group {
+                                if let season = seasons.first(where: { $0.id == id }) {
+                                    ItemActions(item: season)
+                                    NavigationLink(value: Route.item(season)) { Label("Details", systemImage: "info.circle") }
+                                }
+                            })
+                        }) { selected = $0 }
+                        .padding(.horizontal, Theme.gutter).padding(.vertical, 12)
+                        #else
                         HStack(spacing: 12) {
                             ForEach(seasons) { season in
-                                #if os(tvOS)
-                                NavigationLink(value: Route.item(season)) { Text(season.name).font(.callout.weight(.semibold)) }
-                                    .buttonStyle(.bordered)
-                                    .focused($focusedSeason, equals: season.id)
-                                    .tint(season.id == current ? Theme.accent : nil)
-                                    .onChange(of: focusedSeason) { _, id in if let id { selected = id } }
-                                #else
                                 Button { selected = season.id } label: {
                                     Text(season.name).font(.callout.weight(.semibold))
-                                        #if !os(tvOS)
                                         .padding(.horizontal, 16).padding(.vertical, 8)
                                         .background(Capsule().fill(season.id == current ? Theme.accent : Theme.surface))
                                         .foregroundStyle(season.id == current ? Theme.onAccent : .primary)
-                                        #endif
                                 }
-                                #if os(tvOS)
-                                .buttonStyle(.bordered)
-                                .tint(season.id == current ? Theme.accent : nil)
-                                #else
                                 .buttonStyle(.plain)
-                                #endif
                                 .accessibilityAddTraits(season.id == current ? .isSelected : [])
-                                #endif
                             }
                         }
                         .padding(.horizontal, Theme.gutter)
-                        #if os(tvOS)
-                        .padding(.vertical, 12)
                         #endif
                     }
                     .scrollClipDisabled()

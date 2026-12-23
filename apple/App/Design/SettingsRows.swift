@@ -529,6 +529,8 @@ struct TVTabs<Value: Hashable>: View {
     let open: Value
     /// The page these tabs head, when it has another row of buttons it could open on instead.
     var page: Namespace.ID?
+    /// What a long press on a tab offers.
+    var menu: ((Value) -> AnyView)?
     let choose: (Value) -> Void
     @FocusState private var focused: Value?
     @Namespace private var alone
@@ -542,12 +544,20 @@ struct TVTabs<Value: Hashable>: View {
                     .focused($focused, equals: value)
                     .prefersDefaultFocus(value == open, in: page ?? alone)
                     .accessibilityAddTraits(value == open ? .isSelected : [])
+                    .modifier(TabMenu(content: menu?(value)))
             }
         }
         .focusSection()
         .defaultFocus($focused, open, priority: .userInitiated)
         // Up from the page lands on the nearest tab; the one that is open is where the viewer was.
         .onChange(of: focused) { before, now in if before == nil, let now, now != open { focused = open } }
+    }
+}
+
+private struct TabMenu: ViewModifier {
+    let content: AnyView?
+    func body(content tab: Content) -> some View {
+        if let content { tab.contextMenu { content } } else { tab }
     }
 }
 

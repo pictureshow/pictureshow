@@ -104,7 +104,7 @@ struct SearchView: View {
                     ForEach(words, id: \.self) { word in Button(word) { query = word } }
                     Button("Clear") { clear() }.accessibilityLabel("Clear recent searches")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(TVChipStyle())
                 .padding(.horizontal, Theme.gutter).padding(.vertical, 16)
             }
             .scrollClipDisabled()
