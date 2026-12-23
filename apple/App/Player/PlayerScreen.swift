@@ -46,6 +46,8 @@ struct PlayerOverlays: View {
     @ObservedObject var controller: PlaybackController
     @ObservedObject var zoom: PictureZoomModel
     var controlsVisible: Bool
+    /// The room the controls take at the bottom while they are up.
+    var controlsHeight: CGFloat = platformValue(tv: 220, touch: 176)
     /// False while the picture is in the picture-in-picture window, which always shows the whole frame.
     var zoomShown = true
     /// Where the caption on screen is, in global coordinates (so the controls can keep the notice off it).
@@ -56,7 +58,7 @@ struct PlayerOverlays: View {
             if let cue = controller.cue {
                 GeometryReader { geometry in
                     let rect = subtitleRect(geometry)
-                    let bottom: CGFloat = controlsVisible ? platformValue(tv: 220, touch: 176) : platformValue(tv: 80, touch: 36)
+                    let bottom: CGFloat = controlsVisible ? controlsHeight : platformValue(tv: 80, touch: 36)
                     VStack {
                         if controller.subtitleStyle.position != "Top" { Spacer() }
                         SubtitleText(style: controller.subtitleStyle, text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
@@ -93,7 +95,7 @@ struct PlayerOverlays: View {
                     .frame(maxWidth: platformValue(tv: 900, touch: 340))
                     // Where the subtitles would have been.
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, controlsVisible ? platformValue(tv: 220, touch: 176) : platformValue(tv: 80, touch: 36))
+                    .padding(.bottom, controlsVisible ? controlsHeight : platformValue(tv: 80, touch: 36))
                     .allowsHitTesting(false)
                     .transition(.opacity)
                     .onAppear { AccessibilityNotification.Announcement(line).post() }
@@ -580,6 +582,8 @@ struct PlayerContent: View {
     @State private var controlsVisible = true
     /// The top bar's measured height, kept free in the layout of the centre buttons and scrubber.
     @State private var topBarHeight: CGFloat = 0
+    /// What the timeline and the buttons under it take, with a little air: captions and Skip sit right on top of it.
+    @State private var controlsHeight: CGFloat = 132
     /// Measured rectangles (global) the conversion notice must stay clear of.
     @State private var noticeFrame: CGRect = .zero
     @State private var centerFrame: CGRect = .zero
@@ -661,7 +665,7 @@ struct PlayerContent: View {
                 .accessibilityElement(children: .combine)
             }
             if !pip.active {
-                PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controlsVisible) { frame in
+                PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controlsVisible, controlsHeight: controlsHeight) { frame in
                     captionTallest = max(captionTallest, frame.height)
                     if controlsVisible { captionBottom = frame.maxY }
                 }
@@ -681,7 +685,7 @@ struct PlayerContent: View {
                 }
             }
             .padding(.trailing, 24)
-            .padding(.bottom, controlsVisible ? 156 : 40)
+            .padding(.bottom, controlsVisible ? controlsHeight + 8 : 40)
             .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -785,12 +789,15 @@ struct PlayerContent: View {
                 centerButtons.opacity(scrubbing == nil ? 1 : 0)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { centerFrame = $0 }
                 Spacer()
-                if controller.isLive {
-                    LiveTimeline(controller: controller) { scheduleHide() }
-                } else {
-                    scrubber
+                VStack(spacing: 0) {
+                    if controller.isLive {
+                        LiveTimeline(controller: controller) { scheduleHide() }
+                    } else {
+                        scrubber
+                    }
+                    sheetButtons.padding(.top, 2).padding(.horizontal, -12)
                 }
-                sheetButtons.padding(.top, 2).padding(.horizontal, -12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 + 20 }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -822,11 +829,11 @@ struct PlayerContent: View {
     }
 
     /// Whether the conversion notice clears the centre buttons and the room captions take above the controls: from the
-    /// lowest a caption sat with the controls up (else the usual 176 pt clearance), the tallest caption so far. A taller
+    /// lowest a caption sat with the controls up (else right above the timeline), the tallest caption so far. A taller
     /// caption later hides the notice again rather than sit under it.
     private func noticeFits(in geometry: GeometryProxy) -> Bool {
         guard noticeFrame.height > 0 else { return false }
-        let bottom = captionBottom ?? geometry.frame(in: .global).maxY - 176
+        let bottom = captionBottom ?? geometry.frame(in: .global).maxY - controlsHeight
         // Measured once a caption has shown; until then two lines at the viewer's size, if subtitles are on.
         let reserve = captionTallest > 0 ? captionTallest : controller.selectedSubtitle >= 0 ? 2 * 20 * controller.subtitleScale * 1.25 : 0
         let captionTop = bottom - reserve
