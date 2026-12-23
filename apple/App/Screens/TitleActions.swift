@@ -284,7 +284,12 @@ struct TitleIconLabel: LabelStyle {
         } else {
             VStack(spacing: 5) {
                 configuration.icon.symbolRenderingMode(.monochrome).font(.system(size: 21, weight: .regular)).frame(height: 28).foregroundStyle(on ? Theme.accent : .primary)
-                configuration.title.font(.caption2.weight(.medium)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineLimit(2)
+                ViewThatFits(in: .horizontal) {
+                    // "Mark watched" is a hair wider than its fifth of a phone; its neighbours leave the room.
+                    configuration.title.lineLimit(1).fixedSize().padding(.horizontal, -6)
+                    configuration.title.lineLimit(2).multilineTextAlignment(.center)
+                }
+                .font(.caption2.weight(.medium)).foregroundStyle(Theme.muted)
             }
             .padding(.top, 8).frame(maxWidth: .infinity, minHeight: 60, alignment: .top).contentShape(Rectangle())
         }

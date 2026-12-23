@@ -511,7 +511,7 @@ struct QualitySheet: View {
                     ProgressView()
                 }
             }
-            .navigationTitle("Download \(title)")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
