@@ -3458,7 +3458,12 @@ export function Player({
                     : (find('[aria-checked="true"], [aria-current="true"]') ??
                       find(".player-panel-body [data-panel-first]") ??
                       find("[data-panel-first]"));
-            selected?.focus();
+            // Firefox marks a row focused by code only if the one before it was marked, which a mouse leaves off.
+            selected?.focus(
+                currentInput() === "keyboard"
+                    ? ({ focusVisible: true } as FocusOptions)
+                    : undefined,
+            );
             selected?.scrollIntoView({ block: "nearest" });
         } else if (!panel && panelElement.current?.open)
             panelElement.current.close();
