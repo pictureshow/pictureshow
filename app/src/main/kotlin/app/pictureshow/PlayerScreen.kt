@@ -115,7 +115,7 @@ import kotlinx.serialization.json.Json
 import org.koin.compose.koinInject
 
 /** Shared horizontal safe edge for TV player chrome and transient actions. */
-private val TV_PLAYER_SIDE_INSET = 48.dp
+internal val TV_PLAYER_SIDE_INSET = 48.dp
 
 /** A restored route is a recovery destination, not a request to replay its original start offset. */
 @Composable
@@ -259,7 +259,12 @@ internal fun PlayerItemScreen(
     val duration by host::duration
     var rootFocused by remember { mutableStateOf(false) }
     var focusControls by remember { mutableStateOf(false) }
-    var chaptersOpen by remember { mutableStateOf(false) }
+    var chapterPanelOpen by remember { mutableStateOf(false) }
+    // PLAY-67: the strip under the buttons, and the button Down left for it.
+    var stripOpen by remember { mutableStateOf<app.pictureshow.core.PlayerStrip?>(null) }
+    var stripTop by remember { mutableStateOf<Int?>(null) }
+    var stripFrom by remember { mutableStateOf<FocusRequester?>(null) }
+    val chaptersOpen = chapterPanelOpen || stripOpen != null
     var seekOpen by remember { mutableStateOf(false) }
     var restoringSeekFocus by remember { mutableStateOf(false) }
     var pauseFocusPending by remember { mutableStateOf(false) }
@@ -506,6 +511,23 @@ internal fun PlayerItemScreen(
         interaction++
     }
 
+    // Null while someone else decides what plays (a group) or the server is away: then only chapters are left to offer.
+    val strip = app.pictureshow.core.playerStrip(item, metadata.chapters, alone = offline == null && host.sync?.participating != true)
+        .takeUnless { host.isLive }
+
+    fun openStrip(from: FocusRequester?) {
+        stripFrom = from
+        stripOpen = strip
+        seekPreview = null
+        interaction++
+    }
+
+    fun closeStrip() {
+        stripOpen = null
+        returnFocus = stripFrom ?: playFocus
+        interaction++
+    }
+
     fun handleBack() {
         when {
             switching -> finish(reason = "back-during-next")
@@ -518,8 +540,10 @@ internal fun PlayerItemScreen(
                 returnFocus = subtitleFocus
             }
 
+            stripOpen != null -> closeStrip()
+
             chaptersOpen -> {
-                chaptersOpen = false
+                chapterPanelOpen = false
                 returnFocus = chaptersFocus
             }
 
@@ -620,7 +644,8 @@ internal fun PlayerItemScreen(
             returnFocus = null
             seekOpen = false
             chooserRequest = null
-            chaptersOpen = false
+            chapterPanelOpen = false
+            stripOpen = null
             extraPanel = null
             openedFromSettings = false
             settingsReturnFrom = null
@@ -635,7 +660,8 @@ internal fun PlayerItemScreen(
         settingsReturnFrom = null
         chooserRequest = null
         subtitleDelayOpen = false
-        chaptersOpen = false
+        chapterPanelOpen = false
+        stripOpen = null
         seekOpen = false
         controls = false
     }
@@ -850,7 +876,11 @@ internal fun PlayerItemScreen(
                     )
                 )
             }
-            val overlayTop = listOfNotNull(controlsTop.takeIf { controlsVisible }, actionsTop.takeIf { actionsVisible }).minOrNull()
+            val overlayTop = listOfNotNull(
+                controlsTop.takeIf { controlsVisible },
+                actionsTop.takeIf { actionsVisible },
+                stripTop.takeIf { stripOpen != null }
+            ).minOrNull()
             PlayerSubtitles(
                 player,
                 localPreferences.appearance,
@@ -1318,7 +1348,7 @@ internal fun PlayerItemScreen(
                                         scale = playerButtonScale(),
                                         icon = if (host.isLive) null else playerActionIcon("chapters"),
                                         onClick = {
-                                            chaptersOpen = true
+                                            chapterPanelOpen = true
                                             seekPreview = null
                                         },
                                         modifier = remembersAction(chaptersFocus).then(readerOpenerOnly("player:chapters"))
@@ -1412,6 +1442,11 @@ internal fun PlayerItemScreen(
                                     // PLAY-03: Up from any control lands on the seek bar right above, and Down comes back to it.
                                     // A screen reader reaches the position control instead.
                                     Modifier.onPreviewKeyEvent { event ->
+                                        if (event.key == Key.DirectionDown && strip != null) {
+                                            val fresh = event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0
+                                            if (fresh && !sheetOpen) openStrip(lastAction.current())
+                                            return@onPreviewKeyEvent true
+                                        }
                                         if (event.key != Key.DirectionUp || accessibleControls) return@onPreviewKeyEvent false
                                         if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 && !sheetOpen) {
                                             barFrom = lastAction.current()
@@ -1497,7 +1532,7 @@ internal fun PlayerItemScreen(
                                             playerActionIcon("chapters"),
                                             "Chapters",
                                             onClick = {
-                                                chaptersOpen = true
+                                                chapterPanelOpen = true
                                                 seekPreview = null
                                             },
                                             modifier = remembersAction(chaptersFocus).then(readerOpenerOnly("player:chapters"))
@@ -1513,6 +1548,12 @@ internal fun PlayerItemScreen(
                                     )
                                 }
                             )
+                            strip?.let {
+                                PlayerStripHint(
+                                    if (it == app.pictureshow.core.PlayerStrip.Episodes) "Episodes" else "Chapters",
+                                    Modifier.align(Alignment.CenterHorizontally).then(readerOpenerOnly("player:strip-hint"))
+                                ) { openStrip(lastAction.current()) }
+                            }
                         }
                     }
                 }
@@ -1588,9 +1629,35 @@ internal fun PlayerItemScreen(
                     }
                 }
             }
-            if (chaptersOpen && error == null) {
+            stripOpen?.takeIf { error == null && !switching }?.let { open ->
+                TvPlayerStrip(
+                    open,
+                    account,
+                    if (metadata.id == item.id) metadata else item,
+                    position,
+                    catalog,
+                    frames = { title, at ->
+                        val source = state.decision?.mediaSourceId
+                        chooseTrickplay(title, source, STRIP_FRAME_WIDTH)?.let { trickplayTile(it, at) }?.let { tile ->
+                            tiles?.thumbnail(source.orEmpty(), tile)
+                        }
+                    },
+                    onEpisode = { episode -> if (episode.id == item.id) closeStrip() else finish(episode, "episode-strip") },
+                    onChapter = { target ->
+                        host.seekTo(target)
+                        position = target
+                        closeStrip()
+                    },
+                    onClose = ::closeStrip,
+                    modifier = Modifier.align(Alignment.BottomCenter).onGloballyPositioned {
+                        // Subtitles stand above its heading, as they do above the controls' title line.
+                        stripTop = it.positionInRoot().y.toInt() + with(density) { STRIP_FADE.roundToPx() }
+                    }
+                )
+            }
+            if (chapterPanelOpen && error == null) {
                 PlayerPanel("Chapters", {
-                    chaptersOpen = false
+                    chapterPanelOpen = false
                     returnFocus = chaptersFocus
                 }, scrollable = false) {
                     ChapterPanel(account, item.id, metadata.chapters, position) { target ->
@@ -1599,7 +1666,7 @@ internal fun PlayerItemScreen(
                             position = target
                             interaction++
                         }) {
-                            chaptersOpen = false
+                            chapterPanelOpen = false
                             returnFocus = chaptersFocus
                         }
                     }
@@ -2172,4 +2239,4 @@ internal fun PlayerWaitIndicator(modifier: Modifier = Modifier) {
 }
 
 /** The OSD's title line and end time: near white, so they read over a light picture through the scrim. */
-private val OsdLineText = Color(0xFFE8EBF3)
+internal val OsdLineText = Color(0xFFE8EBF3)

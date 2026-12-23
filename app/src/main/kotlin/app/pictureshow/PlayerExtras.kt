@@ -220,7 +220,10 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
                                 color = LocalContentColor.current.copy(alpha = 0.7f)
                             )
                         }
-                        TvSheetRadioDot(index == current)
+                        // A place to jump to, not a setting: only where the film is now says so.
+                        if (index == current) {
+                            Text("Now", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
