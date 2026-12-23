@@ -109,6 +109,9 @@ class HomeKeepTest {
         assertFalse(shown.kept)
         assertEquals(1, kept.size)
 
+        // Watched on another device, and a new film, since then.
+        fake.resumeItems = ClientResult.Success(ItemPage(listOf(film.copy(userData = ItemUserData(playbackPositionTicks = 9_000)))))
+        fake.latestItems = mapOf("movies" to ClientResult.Success(listOf(MediaItem("added", "Added", "Movie"), newest)))
         gate = CompletableDeferred()
         val keep = launchApp()
         runCurrent()
@@ -121,9 +124,6 @@ class HomeKeepTest {
         assertEquals(shown.rows, second.state.value.rows, "The server hasn't answered and nothing on the page changed")
         assertFalse(second.state.value.preferencesReady, "The editor waits for the read")
 
-        // Watched on another device, and a new film.
-        fake.resumeItems = ClientResult.Success(ItemPage(listOf(film.copy(userData = ItemUserData(playbackPositionTicks = 9_000)))))
-        fake.latestItems = mapOf("movies" to ClientResult.Success(listOf(MediaItem("added", "Added", "Movie"), newest)))
         gate?.complete(Unit)
         runCurrent()
         val fresh = second.state.value
