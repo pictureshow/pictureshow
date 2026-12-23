@@ -134,3 +134,46 @@ jobs:
             web/test-results
           retention-days: 5
           if-no-files-found: ignore
+
+  # Firefox has a player of its own, so it runs the same browser tests, beside the job above and not after it.
+  firefox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+
+      - run: npm ci
+
+      - name: Install Firefox and ffmpeg
+        timeout-minutes: 20
+        run: |
+          sudo tee /etc/apt/apt.conf.d/90-pictureshow-ci > /dev/null <<'APT'
+          DPkg::Lock::Timeout "120";
+          Acquire::Retries "3";
+          Acquire::http::Timeout "60";
+          Acquire::https::Timeout "60";
+          APT
+          npx --no-install playwright install --with-deps firefox
+          command -v ffmpeg >/dev/null 2>&1 || sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Firefox browser tests
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/web/artifacts/firefox-tests.xml
+        run: npm run test:e2e -- --project=firefox --reporter=junit
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: web-firefox-test-results
+          path: |
+            web/artifacts
+            web/test-results
+          retention-days: 5
+          if-no-files-found: ignore
