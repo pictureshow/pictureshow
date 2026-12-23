@@ -1049,8 +1049,6 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         position = target
         askedSeconds = target
         heldAtEnd = false
-        // PLAY-26: what was short before a skip says nothing about the place it leads to.
-        interruptQualityReadings()
         ownSeeks += 1
         lastOwnSeek = Date()
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] landed in
