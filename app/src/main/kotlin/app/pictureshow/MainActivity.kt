@@ -15,7 +15,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -667,15 +666,20 @@ internal fun Pictureshow(
             val found = screen.discovered.filter { server -> remembered.none { it.id == server.id } }
             val start = remembered.indexOf(state.snapshot.lastServer).coerceAtLeast(0)
             val discoveryFocus = rememberDiscoveryFocus(found.firstOrNull()?.id.takeIf { remembered.isEmpty() }, screen.connecting)
-            val searchAgain = remember { FocusRequester() }
+            // The first server, or the search when there is none: what Left from the address comes to, never the line of text.
+            val beside = remember { FocusRequester() }
             ServerDiscoveryPage(
                 modifier = discoveryFocus.container,
-                // The first server, or the search when there is none: never the line of text between them.
-                beside = searchAgain.takeIf { remembered.isEmpty() && found.isEmpty() },
+                beside = beside,
                 servers = {
                     remembered.forEachIndexed { index, server ->
                         val named = state.snapshot.serverDisplayName(server) ?: shortServerHost(server.url)
-                        Action("Sign in to $named", initial = index == start, enabled = !screen.connecting) {
+                        Action(
+                            "Sign in to $named",
+                            if (index == 0) Modifier.focusRequester(beside) else Modifier,
+                            initial = index == start,
+                            enabled = !screen.connecting
+                        ) {
                             nav.navigate(serverRoute("login", server)) { launchSingleTop = true }
                         }
                     }
@@ -683,7 +687,11 @@ internal fun Pictureshow(
                         Action(
                             discoveredServerLabel(server, screen.discovered),
                             enabled = !screen.connecting,
-                            modifier = if (index == 0) discoveryFocus.firstServer else Modifier
+                            modifier = when {
+                                index > 0 -> Modifier
+                                remembered.isEmpty() -> discoveryFocus.firstServer.focusRequester(beside)
+                                else -> discoveryFocus.firstServer
+                            }
                         ) { vm.connectDiscovered(server.address) }
                     }
                     StatusLine(
@@ -694,7 +702,12 @@ internal fun Pictureshow(
                             else -> "Search finished."
                         }
                     )
-                    Action("Search again", Modifier.focusRequester(searchAgain), enabled = !screen.scanning, onClick = vm::scan)
+                    Action(
+                        "Search again",
+                        if (remembered.isEmpty() && found.isEmpty()) Modifier.focusRequester(beside) else Modifier,
+                        enabled = !screen.scanning,
+                        onClick = vm::scan
+                    )
                     if (remembered.isNotEmpty()) {
                         Action("Remembered accounts") {
                             // Reuse the original chooser; discard this entire Add a server flow.
@@ -1661,8 +1674,8 @@ internal fun Pictureshow(
 /** The servers to choose from beside the address to type: both in view at once, each side scrolling under the heading by itself. */
 @Composable
 private fun ServerDiscoveryPage(
+    beside: FocusRequester,
     modifier: Modifier = Modifier,
-    beside: FocusRequester? = null,
     servers: @Composable ColumnScope.() -> Unit,
     address: @Composable ColumnScope.() -> Unit
 ) {
@@ -1676,16 +1689,15 @@ private fun ServerDiscoveryPage(
             modifier = Modifier.padding(horizontal = 8.dp).semantics { heading() }
         )
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
-            val list = remember { FocusRequester() }
             Column(
-                Modifier.weight(1f).focusRequester(list).focusGroup().verticalScroll(rememberScrollState()).padding(8.dp),
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 content = servers
             )
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp).focusProperties {
                     // Named, because a focused button grows past the field's edge and would count as beside it.
-                    left = beside ?: list
+                    left = beside
                     right = FocusRequester.Cancel
                 },
                 verticalArrangement = Arrangement.spacedBy(16.dp),
