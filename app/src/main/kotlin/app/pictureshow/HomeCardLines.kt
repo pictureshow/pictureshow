@@ -11,7 +11,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavController
 import app.pictureshow.core.Account
 import app.pictureshow.core.CatalogService
@@ -56,6 +58,15 @@ internal fun rememberHomeLayout(
     }
 }
 
+/** Home's model for this viewer alone: a page left open under a locked or switched profile never lends its rows to the next. */
+@Composable
+internal fun homeModel(
+    account: Account,
+    catalog: CatalogSession,
+    owner: ViewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
+): CatalogHomeViewModel =
+    koinViewModel(key = "home:${account.key}", viewModelStoreOwner = owner, parameters = { parametersOf(account, catalog) })
+
 /**
  * Edit Home, opened from Settings: the same editor over Home's own model, so Home shows the change at once. Null while
  * Home isn't in the back stack (an entry straight into Settings).
@@ -63,7 +74,7 @@ internal fun rememberHomeLayout(
 @Composable
 internal fun rememberHomeEditor(nav: NavController, account: Account, catalog: CatalogSession, service: CatalogService): (() -> Unit)? {
     val home = remember(nav) { runCatching { nav.getBackStackEntry("home") }.getOrNull() } ?: return null
-    val vm: CatalogHomeViewModel = koinViewModel(viewModelStoreOwner = home, parameters = { parametersOf(account, catalog) })
+    val vm = homeModel(account, catalog, home)
     var editing by rememberSaveable { mutableStateOf(false) }
     if (editing) {
         val state by vm.state.collectAsStateWithLifecycle()

@@ -88,7 +88,7 @@ interface CatalogService {
 
     suspend fun favorite(account: Account, id: String, value: Boolean): ClientResult<ItemUserData>
 
-    /** HOME-31: moves the resume point and nothing else: played, the play count and the dates stay as they are. */
+    /** HOME-32: moves the resume point and nothing else: played, the play count and the dates stay as they are. */
     suspend fun resumePoint(account: Account, id: String, positionTicks: Long): ClientResult<ItemUserData> =
         ClientResult.Failure(ClientError(ErrorKind.SERVER, "The server can't change where you stopped."))
 

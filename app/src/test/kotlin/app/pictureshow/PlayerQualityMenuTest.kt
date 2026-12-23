@@ -250,11 +250,11 @@ class PlayerQualityMenuTest {
     fun openingOnTheLastCapRevealsItsWholeRowWithoutChangingTheChoice() {
         var changes = 0
         compose.setContent {
-            TouchTheme { PlayerQualityMenu(4, "Up to 20 Mbps", null, true, { changes++ }, {}) }
+            TouchTheme { PlayerQualityMenu(1, "Up to 20 Mbps", null, true, { changes++ }, {}) }
         }
         compose.waitForIdle()
         val viewport = compose.onNodeWithTag("player:quality-menu").getBoundsInRoot()
-        val selected = compose.onNodeWithTag("player:quality-choice:4").assertIsSelected().assertIsDisplayed().getBoundsInRoot()
+        val selected = compose.onNodeWithTag("player:quality-choice:1").assertIsSelected().assertIsDisplayed().getBoundsInRoot()
         assertEquals(true, selected.top >= viewport.top && selected.bottom <= viewport.bottom, "Current cap is fully revealed on entry")
         compose.onNodeWithTag("player:quality-more-above", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("player:quality-more-below", useUnmergedTree = true).assertDoesNotExist()

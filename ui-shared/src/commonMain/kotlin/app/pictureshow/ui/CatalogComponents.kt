@@ -3,6 +3,7 @@
  */
 package app.pictureshow.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -163,7 +164,10 @@ fun CatalogArtwork(
         // Outside art never falls back to the server: an empty override means none (a Seerr title without a poster).
         val url = if (artworkUrl != null) artworkUrl.takeIf(String::isNotBlank) else imageUrl(account.server, item, 720, wide = wide)
         var failed by remember(url) { mutableStateOf(false) }
-        if (url != null) {
+        val ready = rememberPictureInMemory(url)
+        if (ready != null) {
+            Image(ready, contentDescription = null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
+        } else if (url != null) {
             AsyncImage(
                 model = url,
                 contentDescription = null,

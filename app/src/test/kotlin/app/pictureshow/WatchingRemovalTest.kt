@@ -30,7 +30,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.Rule
 
-/** HOME-31: what "Remove from Continue watching" does to the viewer's watch state, and that it can be undone. */
+/** HOME-32: what "Remove from Continue watching" does to the viewer's watch state, and that it can be undone. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WatchingRemovalTest {
     @get:Rule

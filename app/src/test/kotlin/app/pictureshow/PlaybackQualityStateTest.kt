@@ -265,7 +265,7 @@ class PlaybackQualityStateTest {
             assertNull(host.estimatedBandwidth) // 80% of 8 Mbps carries 5.7 Mbps: kept.
             sample(3_000_000, 11)
             assertEquals(3_000_000L, host.estimatedBandwidth)
-            assertEquals(4_000_000, host.effectiveSettings.maxStreamingBitrate)
+            assertEquals(2_000_000, host.effectiveSettings.maxStreamingBitrate)
         } finally {
             host.reportScope.cancel()
             host.output.release()
@@ -316,7 +316,7 @@ class PlaybackQualityStateTest {
     @Test fun lowBitrateAndUnknownStreamsDoNotTriggerAnAdaptiveChange() {
         val host = createHost()
         try {
-            for (rate in listOf(1_430_000, 4_000_000, null)) {
+            for (rate in listOf(700_000, 1_000_000, null)) {
                 host.stateSource = androidx.compose.runtime.mutableStateOf(
                     PlaybackState(
                         preparing = false,

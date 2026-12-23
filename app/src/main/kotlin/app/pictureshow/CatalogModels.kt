@@ -301,7 +301,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
 
     private val mutableTakenOut = MutableStateFlow<Map<String, MediaItem>>(emptyMap())
 
-    /** HOME-31: what was taken out of Continue watching since the app started, as it was, so each can be put back. */
+    /** HOME-32: what was taken out of Continue watching since the app started, as it was, so each can be put back. */
     internal val takenOut = mutableTakenOut.asStateFlow()
 
     internal data class WatchingChange(val item: MediaItem, val out: Boolean)
@@ -309,7 +309,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     internal val watchingChanges = mutableWatchingChanges.asSharedFlow()
 
     /**
-     * HOME-31: forgets where the viewer stopped and nothing else: watched, the play count and the favorite stay. An episode's
+     * HOME-32: forgets where the viewer stopped and nothing else: watched, the play count and the favorite stay. An episode's
      * show stays out with it, or its next episode would take the card's place at once. Gives the title as it is now;
      * [watchingChanged] then tells the pages.
      */
@@ -494,13 +494,34 @@ data class CatalogHomeState(
     /** HOME-14: the first rows are on the page while later rows are still being read. */
     val settling: Boolean = false,
     /** Rails can use the configured library list even while the Libraries shelf waits for the rows above it. */
-    val railLibraries: List<MediaItem>? = null
+    val railLibraries: List<MediaItem>? = null,
+    /** HOME-31: the page is the one this viewer saw last, and nothing on it has been read again yet. */
+    val kept: Boolean = false
 )
+
+/** HOME-31: Home as it was kept. The editor still waits for the read ([CatalogHomeState.preferencesReady]). */
+private fun app.pictureshow.core.KeptHome.asState() = CatalogHomeState(
+    rows = rows,
+    loading = false,
+    libraries = libraries,
+    railLibraries = railLibraries,
+    preferences = app.pictureshow.core.HomePreferences(landing = landing),
+    kept = true
+)
+
+/** The same row with more cards after the ones on screen: nothing the viewer sees moves. */
+private fun HomeRow.onlyAddsTo(shown: HomeRow) = items.size > shown.items.size && items.subList(0, shown.items.size) == shown.items
 
 internal fun catalogUnreachable(results: List<ClientResult<*>>): Boolean =
     results.any { it is ClientResult.Failure && it.error.kind == app.pictureshow.core.ErrorKind.NETWORK }
 
-class CatalogHomeViewModel(private val account: Account, private val session: CatalogSession) : ViewModel() {
+class CatalogHomeViewModel internal constructor(
+    private val account: Account,
+    private val session: CatalogSession,
+    private val keep: HomeKeep?
+) : ViewModel() {
+    constructor(account: Account, session: CatalogSession) : this(account, session, null)
+
     private val mutableState = MutableStateFlow(CatalogHomeState())
     val state = mutableState.asStateFlow()
     private var job: Job? = null
@@ -541,7 +562,21 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
     private var visibleRows = emptySet<String>()
     private var heldWatching: Pair<HomeRow, HomeRow?>? = null
 
+    /** HOME-31: opening on the last Home. Every read of the server waits with its answer, never with its request. */
+    private val opened: Job
+
+    private fun open(kept: app.pictureshow.core.KeptHome) {
+        if (state.value.rows.isNotEmpty()) return
+        evidence = kept.evidence
+        // The rail is drawn with the first card, before LiveTv/Info can answer.
+        kept.liveTv?.let { if (LiveTvOfferCache.get(account.key) == null) LiveTvOfferCache.put(account.key, it) }
+        mutableState.value = kept.asState()
+        StartupProbe.mark("home:kept")
+    }
+
     init {
+        keep?.held(account)?.let(::open)
+        opened = viewModelScope.launch { if (state.value.rows.isEmpty()) keep?.read(account)?.let(::open) }
         viewModelScope.launch {
             var revision: Long? = null
             session.changes.collect { changes ->
@@ -666,9 +701,6 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
             mutableState.update {
                 it.copy(loading = it.rows.isEmpty(), error = null, unreachable = false, refreshing = pulled || it.refreshing)
             }
-            // A reload that starts while the first load is still filling the page in (a change arriving during a cold
-            // start) carries on filling it in rather than holding the missing rows for the slowest read.
-            val progressive = state.value.rows.isEmpty() || state.value.settling
             StartupProbe.mark("home:reload")
             coroutineScope {
                 val configuration = async {
@@ -756,6 +788,10 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     return rows to pending
                 }
 
+                opened.join()
+                // A reload that starts while the first load is still filling the page in (a change arriving during a cold
+                // start) carries on filling it in rather than holding the missing rows for the slowest read.
+                val progressive = state.value.rows.isEmpty() || state.value.settling
                 if (progressive) {
                     var out = reads.filterNot { it.isCompleted }
                     while (true) {
@@ -794,7 +830,13 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                 val watching = customized.firstOrNull { row -> row.key == "watching" }
                 val watchingEnabled = preferences.preferences.mergeWatching &&
                     app.pictureshow.core.isHomeRowVisible("watching", preferences.preferences)
-                val held = if (watchingShown && watchingEnabled && displayedWatching != null && watching != displayedWatching) {
+                val held = if (watchingShown &&
+                    watchingEnabled &&
+                    displayedWatching != null &&
+                    watching != displayedWatching &&
+                    // A kept row holds fewer cards than the full one.
+                    watching?.onlyAddsTo(displayedWatching) != true
+                ) {
                     displayedWatching to watching
                 } else {
                     null
@@ -833,11 +875,13 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         preferenceStatus = preferences.status,
                         preferenceRetryable = preferences.retrySave,
                         error = failures.filterIsInstance<ClientResult.Failure>().firstOrNull()?.error?.message,
-                        unreachable = unreachable
+                        unreachable = unreachable,
+                        kept = it.kept && keepRows
                     )
                 }
+                var fullest = customized
                 if (!unreachable) {
-                    // HOME-31: a show watched again is an ordinary show from then on.
+                    // HOME-32: a show watched again is an ordinary show from then on.
                     val back = app.pictureshow.core.showsWatchedAgain(rows, preferences.preferences, dated(evidence))
                     if (back.isNotEmpty()) session.homePreferences.change(account) { it.copy(putAway = it.putAway - back) }
                     val upcoming = rows.firstOrNull { it.key == "nextup" }?.items.orEmpty()
@@ -865,11 +909,27 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                             val names = original.libraryNames.filterKeys { id -> watching.items.any { it.id == id } }
                             val revised = watching.copy(libraryNames = names)
                             currentCoroutineContext().ensureActive()
+                            fullest = customized.map { row -> if (row.key == "watching") revised else row }
                             val displayed = state.value.rows.firstOrNull { it.key == "watching" }
                             if (displayed != null) {
                                 if (watchingShown) heldWatching = displayed to revised else replaceWatching(displayed, revised)
                             }
                         }
+                    }
+                    // A Home that is missing its main reads isn't one to open on.
+                    if (listOf(views, resume.await(), next.await()).none { it is ClientResult.Failure }) {
+                        keep?.keep(
+                            account,
+                            app.pictureshow.core.keptHome(
+                                account,
+                                fullest,
+                                libraries,
+                                customized.firstOrNull { row -> row.library }?.items.orEmpty(),
+                                preferences.preferences.landing,
+                                evidence,
+                                LiveTvOfferCache.get(account.key)
+                            )
+                        )
                     }
                 }
             }

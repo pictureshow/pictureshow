@@ -173,7 +173,7 @@ internal class WatchNextCoordinator(
                             account,
                             (resume as ClientResult.Success).value.items,
                             (next as ClientResult.Success).value.items.takeIf { wanted == LauncherTitles.WatchingAndNext }.orEmpty()
-                                // HOME-31: a show taken out of Continue watching leaves the launcher's row with it.
+                                // HOME-32: a show taken out of Continue watching leaves the launcher's row with it.
                                 .filterNot { it.seriesId in home?.putAway.orEmpty() },
                             System.currentTimeMillis()
                         )

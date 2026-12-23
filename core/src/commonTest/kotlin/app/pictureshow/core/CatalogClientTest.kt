@@ -201,7 +201,7 @@ class CatalogClientTest {
         )
     }
 
-    /** HOME-31: the request names the place and nothing else, so watched, the count and the favorite can't change. */
+    /** HOME-32: the request names the place and nothing else, so watched, the count and the favorite can't change. */
     @Test
     fun resumePointSendsOnlyThePosition() = runTest {
         val seen = mutableListOf<Triple<String, HttpMethod, String>>()

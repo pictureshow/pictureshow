@@ -292,7 +292,7 @@ internal class TitleMenuState(
     }
 }
 
-/** HOME-31: a started title can be taken [out] of Continue watching, and one just taken out can be put back. */
+/** HOME-32: a started title can be taken [out] of Continue watching, and one just taken out can be put back. */
 internal class WatchingChoice(val out: Boolean, val change: suspend () -> ClientResult<Unit>)
 
 /** What a person might want to know about the file, in the order they would ask. */

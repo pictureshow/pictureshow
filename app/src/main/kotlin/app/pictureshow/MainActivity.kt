@@ -448,6 +448,9 @@ internal fun SignInCompletion(
     }
 }
 
+/** A start that hasn't found its first page by then shows whatever there is. */
+private const val START_MARK_HOLD_MS = 5_000L
+
 @Composable
 internal fun Pictureshow(
     session: SessionViewModel = koinViewModel(),
@@ -492,6 +495,18 @@ internal fun Pictureshow(
     // Who an outside entry (Watch Next, a link, Assistant) arrived for, noted before the lock can change who is current.
     val entryHeldFor by rememberSaveable(entrySequence) { mutableStateOf(state.snapshot.currentKey) }
     if (profileLockGate(state.snapshot, accounts, tv = true) { pendingPassword = it }) return
+    // The route leaves the start's page a frame before Home is composed, and Home's first frame is a long one: the mark
+    // stays on the screen until that frame is ready, or an empty page would stand there meanwhile (HOME-31). Before
+    // Android 12 the start's own page is drawn first: with nothing drawn before it, Home's frame took a second longer.
+    val firstRoute = backStackEntry?.destination?.route
+    val markUntil = remember { android.os.SystemClock.uptimeMillis() + START_MARK_HOLD_MS }
+    var markHeld by remember { mutableStateOf(true) }
+    if (markHeld && (splashFades || (firstRoute != null && firstRoute != "waiting"))) HoldSplash(markUntil)
+    LaunchedEffect(firstRoute) {
+        if (firstRoute == null || firstRoute == "waiting") return@LaunchedEffect
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        markHeld = false
+    }
     // Navigation restores its own stack. Save the identity that installed it too: the first
     // composition after recreation is not an account change. Do not put credentials in saved state.
     var landingApplied by rememberSaveable(state.snapshot.currentKey) { mutableStateOf(false) }
@@ -1200,7 +1215,7 @@ internal fun Pictureshow(
             composable(destination) {
                 state.snapshot.currentAccount?.let { account ->
                     val profile: HomeViewModel = koinViewModel(key = account.key, parameters = { parametersOf(account) })
-                    val vm: CatalogHomeViewModel = koinViewModel(parameters = { parametersOf(account, catalog) })
+                    val vm = homeModel(account, catalog)
                     val screen by vm.state.collectAsStateWithLifecycle()
                     val profileState by profile.state.collectAsStateWithLifecycle()
                     val headerRecovery = homeHeaderRecovery(account.server, state.snapshot.serverDisplayName(account.server), tv = true) {
@@ -1213,9 +1228,10 @@ internal fun Pictureshow(
                         profile.verify()
                         vm.reload()
                     }
-                    LaunchedEffect(screen.preferencesReady) {
+                    // The kept Home already knows where to open: a viewer looking at it is never sent off later.
+                    LaunchedEffect(screen.preferencesReady || screen.kept) {
                         val landing = app.pictureshow.core.homeLanding(
-                            screen.preferencesReady,
+                            screen.preferencesReady || screen.kept,
                             landingApplied,
                             screen.preferences.landing,
                             screen.libraries.map { it.id }.toSet()

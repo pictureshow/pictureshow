@@ -70,6 +70,7 @@ import app.pictureshow.core.heroLogo
 import app.pictureshow.core.heroSummary
 import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.resumeProgress
+import app.pictureshow.ui.rememberPictureInMemory
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.asPainter
@@ -502,6 +503,20 @@ private data class BackdropArt(val ref: ImageRef, val blurHash: String?)
 
 @Composable
 private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, placeholder: Boolean, onLoaded: () -> Unit) {
+    val url = heroArtUrl(account, art.ref)
+    val ready = rememberPictureInMemory(url)
+    if (ready != null) {
+        LaunchedEffect(ready) { onLoaded() }
+        Image(
+            ready,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+            alpha = alpha,
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
     val blur = rememberBlurHash(art.blurHash)
     // The picture's own load fade-in: 0 until it arrives, then a 300 ms ramp — except a picture that came straight from
     // the memory cache, which is shown at once (no ramp), so a crossfade isn't two ramps multiplied.
@@ -522,7 +537,7 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, plac
         Image(blur, contentDescription = null, contentScale = ContentScale.Crop, alpha = .7f * alpha, modifier = Modifier.fillMaxSize())
     }
     AsyncImage(
-        model = heroImageRequest(heroArtUrl(account, art.ref)),
+        model = heroImageRequest(url),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         alignment = Alignment.TopCenter,

@@ -65,7 +65,7 @@ data class HomePreferences(
     val optionalRows: Set<String> = emptySet(),
     /** SET-29: which episodes Next up offers. */
     val nextUp: NextUpRule = NextUpRule(),
-    /** HOME-31: shows taken out of Continue watching, by series id, with the date each had last been watched by then. */
+    /** HOME-32: shows taken out of Continue watching, by series id, with the date each had last been watched by then. */
     val putAway: Map<String, String> = emptyMap()
 )
 
@@ -309,7 +309,7 @@ suspend fun readShowsLastWatched(
 }
 
 /**
- * HOME-31: a show taken out of Continue watching stays out, its next episode and its other started episodes included, until
+ * HOME-32: a show taken out of Continue watching stays out, its next episode and its other started episodes included, until
  * something of it is watched after that. Both dates are the server's, so no clock of ours can bring it back or lose it.
  */
 private fun MediaItem.isPutAway(preferences: HomePreferences, evidence: HomeWatchingEvidence): Boolean {
@@ -323,7 +323,7 @@ fun showsWatchedAgain(rows: List<HomeRow>, preferences: HomePreferences, evidenc
     rows.filter { it.key == "resume" || it.key == "nextup" }.flatMap { it.items }
         .filterNot { it.isPutAway(preferences, evidence) }.mapNotNull { it.homeSeriesId() }.filter { it in preferences.putAway }.toSet()
 
-/** What "Remove from Continue watching" writes (HOME-31). Neither part touches played, the play count or the favorite. */
+/** What "Remove from Continue watching" writes (HOME-32). Neither part touches played, the play count or the favorite. */
 @Serializable
 data class WatchingRemoval(
     /** The new resume point, or null when the title hadn't been started (a next episode). */
