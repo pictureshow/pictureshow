@@ -95,6 +95,24 @@ class WatchingRemovalTest {
         assertTrue(session.takenOut.value.isEmpty())
     }
 
+    @Test fun aTitleFinishedOnAnotherDeviceStaysFinished() = runTest(dispatcher) {
+        val finished = listOf(
+            film.userData.copy(playbackPositionTicks = 0, played = true),
+            film.userData.copy(playbackPositionTicks = 0, playCount = 3),
+            film.userData.copy(playbackPositionTicks = 0, lastPlayedDate = "2026-12-05T12:00:00Z")
+        )
+        for (now in finished) {
+            fake.resumePoints.clear()
+            fake.detail = ClientResult.Success(film)
+            val out = assertIs<ClientResult.Success<MediaItem>>(session.takeOutOfWatching(account, film)).value
+            fake.detail = ClientResult.Success(film.copy(userData = now))
+            val back = assertIs<ClientResult.Success<MediaItem>>(session.putBackInWatching(account, out)).value
+            assertEquals(listOf("film" to 0L), fake.resumePoints, "No old place over a finished title: $now")
+            assertEquals(now, back.userData)
+            assertTrue(session.takenOut.value.isEmpty())
+        }
+    }
+
     @Test fun nothingIsPutBackWhileTheServerCannotSayWhereTheTitleStands() = runTest(dispatcher) {
         fake.detail = ClientResult.Success(film)
         val out = assertIs<ClientResult.Success<MediaItem>>(session.takeOutOfWatching(account, film)).value

@@ -351,14 +351,18 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         return ClientResult.Success(item.copy(userData = after))
     }
 
-    /** Restores the place and the show. A title started again since, here or on another device, keeps its newer place. */
+    /**
+     * Restores the place and the show. A title started again or finished since, here or on another device, stays as it is now:
+     * see [app.pictureshow.core.watchedSince].
+     */
     internal suspend fun putBackInWatching(account: Account, item: MediaItem): ClientResult<MediaItem> {
         val before = takenOut.value[account.key to item.id] ?: return ClientResult.Success(item)
         val now = when (val read = call(account) { item(account, item.id) }) {
             is ClientResult.Failure -> return read
             is ClientResult.Success -> read.value.userData
         }
-        val after = before.userData.playbackPositionTicks.takeIf { it > 0 && now.playbackPositionTicks <= 0 }?.let { place ->
+        val untouched = now.playbackPositionTicks <= 0 && !app.pictureshow.core.watchedSince(before.userData, now)
+        val after = before.userData.playbackPositionTicks.takeIf { it > 0 && untouched }?.let { place ->
             when (val answer = call(account) { resumePoint(account, item.id, place) }) {
                 is ClientResult.Failure -> return answer
                 is ClientResult.Success -> answer.value
