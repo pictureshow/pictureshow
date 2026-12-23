@@ -101,6 +101,14 @@ class PictureshowApplication :
                     single {
                         app.pictureshow.core.ProfileLockStore(ProfileLockPersistence(get()), app.pictureshow.core.JvmProfilePinHasher())
                     }
+                    single {
+                        HomeKeep(
+                            java.io.File(noBackupFilesDir, "home"),
+                            get(),
+                            CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                            playing = { withContext(Dispatchers.Main) { PlaybackMediaSession.open || get<MusicHost>().state.value.sounding } }
+                        )
+                    }
                     single { SeerrStore(get()) }
                     single { DeviceIdentityStore(get()) }
                     single { PlaybackPreferencesStore(get()) }
@@ -295,7 +303,7 @@ class PictureshowApplication :
                     }
                     viewModel { AccountsViewModel(get(), get()) }
                     viewModel { (account: Account) -> HomeViewModel(account, get(), get()) }
-                    viewModel { (account: Account, session: CatalogSession) -> CatalogHomeViewModel(account, session) }
+                    viewModel { (account: Account, session: CatalogSession) -> CatalogHomeViewModel(account, session, get()) }
                     viewModel { params ->
                         CatalogGridViewModel(
                             params.values[0] as Account,
@@ -322,6 +330,8 @@ class PictureshowApplication :
         serverHeadersStore = headersStore
         PlaybackMedia.headersLookup = headersStore
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { headersStore.load() } }
+        // Now, so the viewer's last Home is in memory by the time its page is first drawn.
+        koin.get<HomeKeep>().start()
         val lock = koin.get<app.pictureshow.core.ProfileLockStore>()
         followMotionSetting(this)
         if (usesTvInterface(this) && !BuildConfig.FIRE_TV) {

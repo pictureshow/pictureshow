@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,5 +83,18 @@ internal fun ShowWatchingFromStart(state: LazyListState, ids: List<String>) {
         // Asked for unconditionally: this can run before the row's next layout, which would keep the old first card.
         if (place.fromStart) state.requestScrollToItem(0)
         if (!along) seenFirst = first
+    }
+}
+
+/** HOME-31: a row standing at its start shows what comes in there; a keyed lazy row alone leaves it off the left edge. */
+@Composable
+internal fun StaysAtItsStart(state: LazyListState, first: String?) {
+    val seen = remember { arrayOfNulls<String>(1) }
+    SideEffect {
+        val before = seen[0]
+        seen[0] = first
+        if (before != null && before != first && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+            state.requestScrollToItem(0)
+        }
     }
 }

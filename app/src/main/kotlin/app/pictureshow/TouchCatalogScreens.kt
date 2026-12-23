@@ -1234,7 +1234,7 @@ internal fun TouchCatalogShelf(
 ) {
     val shortWindow = isShortTouchWindow()
     val shelf = rememberLazyListState()
-    if (fromStartOnNewFirst) ShowWatchingFromStart(shelf, items.map(MediaItem::id))
+    if (fromStartOnNewFirst) ShowWatchingFromStart(shelf, items.map(MediaItem::id)) else StaysAtItsStart(shelf, items.firstOrNull()?.id)
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
         if (onTitle == null) {
             TouchCatalogHeading(title, Modifier.padding(horizontal = 20.dp), section = true)

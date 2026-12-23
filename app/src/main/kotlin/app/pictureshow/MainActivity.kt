@@ -1165,7 +1165,7 @@ internal fun Pictureshow(
             composable(destination) {
                 state.snapshot.currentAccount?.let { account ->
                     val profile: HomeViewModel = koinViewModel(key = account.key, parameters = { parametersOf(account) })
-                    val vm: CatalogHomeViewModel = koinViewModel(parameters = { parametersOf(account, catalog) })
+                    val vm = homeModel(account, catalog)
                     val screen by vm.state.collectAsStateWithLifecycle()
                     val profileState by profile.state.collectAsStateWithLifecycle()
                     val headerRecovery = homeHeaderRecovery(account.server, state.snapshot.serverDisplayName(account.server), tv = true) {
@@ -1178,9 +1178,10 @@ internal fun Pictureshow(
                         profile.verify()
                         vm.reload()
                     }
-                    LaunchedEffect(screen.preferencesReady) {
+                    // The kept Home already knows where to open: a viewer looking at it is never sent off later.
+                    LaunchedEffect(screen.preferencesReady || screen.kept) {
                         val landing = app.pictureshow.core.homeLanding(
-                            screen.preferencesReady,
+                            screen.preferencesReady || screen.kept,
                             landingApplied,
                             screen.preferences.landing,
                             screen.libraries.map { it.id }.toSet()

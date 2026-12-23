@@ -447,7 +447,13 @@ internal fun CatalogHome(
     }
     // A new try after an error keeps the error's buttons while the remote is on one of them. Taken away under it, the
     // remote fell to the rail's first entry, the account, and Home took that for the viewer's choice (rc71, on a TV).
-    val errorText = if (onWatchDownloads != null && onHeaderSettings == null) OFFLINE_UNREACHABLE_TEXT else state.error
+    val errorText = when {
+        // HOME-09: what the page still shows is from earlier, and it says so.
+        state.unreachable && rows.isNotEmpty() ->
+            app.pictureshow.core.homeNotice(true, state.error, true, onWatchDownloads != null, account.server.name).text
+        onWatchDownloads != null && onHeaderSettings == null -> OFFLINE_UNREACHABLE_TEXT
+        else -> state.error
+    }
     var onErrorAction by remember { mutableStateOf(false) }
     val heldError = remember { HeldHomeError() }
     val askingAgain = errorText == null && onErrorAction && heldError.text != null
@@ -507,6 +513,9 @@ internal fun CatalogHome(
             if (returning && it.isFocused && homeLifecycle == Lifecycle.State.RESUMED) restored = true
         }
     }
+    // The shelf the viewer was last on keeps its number when a fresh Home puts another above it, for the way out of the rail.
+    var placeRow by remember { mutableStateOf<String?>(null) }
+    SideEffect { rows.indexOfFirst { it.key == placeRow }.let { if (it >= 0 && it != selectedRowIndex) selectedRowIndex = it } }
     fun select(rowIndex: Int, itemIndex: Int) {
         val row = rows[rowIndex]
         val item = row.items[itemIndex]
@@ -515,6 +524,7 @@ internal fun CatalogHome(
         selectedItem = item.id
         rowSelections = rowSelections + (row.key to item.id)
         rowPositions = rowPositions + (row.key to itemIndex)
+        placeRow = row.key
         refocusing = false
     }
     // HOME-20: the hero follows the focused card via HomeHeroState so focus moves only recompose the hero, not the shelves.
@@ -570,7 +580,9 @@ internal fun CatalogHome(
     // The header slot above the shelves holds only the loading line and the error (with its Retry); it is empty otherwise.
     var firstCardFocused by remember { mutableStateOf(false) }
     var firstHeaderShown by remember { mutableStateOf<Boolean?>(null) }
-    val headerShown = firstHeaderShown ?: (state.loading || shownError != null || shownWatchDownloads != null)
+    // What the first focus found stays, so nothing late pushes the shelves down; a server out of reach is said all the same.
+    val outOfReach = state.unreachable && shownError != null
+    val headerShown = outOfReach || (firstHeaderShown ?: (state.loading || shownError != null || shownWatchDownloads != null))
     val headerItems = if (headerShown || rows.isEmpty()) 1 else 0
     val libraryRowIndex = rows.indexOfFirst { it.library }
     val railLibraryItems = state.railLibraries ?: rows.getOrNull(libraryRowIndex)?.items.orEmpty()
@@ -666,7 +678,8 @@ internal fun CatalogHome(
 
                 else -> {
                     if (headerShown) list.jumpTo(0)
-                    focusRail(search)
+                    // The message over the shelves has buttons of its own; the rail is one further.
+                    if (!outOfReach || !focusAction("header", 0, retry)) focusRail(search)
                 }
             }
         }
@@ -1003,9 +1016,12 @@ internal fun CatalogHome(
                                                                     }.toSet()
                                                                     currentRowsInView(visible)
                                                                     if (!returning) firstHeaderShown = headerShown
-                                                                    firstRailLibraries = railLibraryItems
-                                                                    firstLiveTv = railLiveTv
-                                                                    firstRequests = railRequests
+                                                                    // A kept Home's rail follows the fresh one.
+                                                                    if (!state.kept) {
+                                                                        firstRailLibraries = railLibraryItems
+                                                                        firstLiveTv = railLiveTv
+                                                                        firstRequests = railRequests
+                                                                    }
                                                                 }
                                                             }
                                                             if (it.isFocused &&
@@ -1202,7 +1218,8 @@ internal fun CatalogHome(
         )
     }
     // The offer comes and goes with each load. Each return puts the remote on it, unless the viewer went to another action.
-    val offered = shownWatchDownloads != null && headerShown
+    // Beside shelves it waits for them to come to it.
+    val offered = shownWatchDownloads != null && headerShown && rows.isEmpty()
     LaunchedEffect(offered) {
         if (offered && homeLifecycle == Lifecycle.State.RESUMED && selectedRow !in listOf("account", "search", "settings", "profile")) {
             focusAction("header", 0, retry)
@@ -1243,9 +1260,31 @@ internal fun CatalogHome(
         }
         if (!alongWatching) seenWatchingFirst = watchingFirst
     }
+    // The message comes in over the first shelf, which would otherwise keep its place and leave it out of sight.
+    LaunchedEffect(outOfReach) {
+        if (outOfReach && selectedRow == rows.firstOrNull()?.key) list.requestScrollToItem(0)
+    }
+    // HOME-31: a shelf standing at its start shows what a fresh Home puts there, unless the remote is on that shelf.
+    val shelfFirsts = remember { mutableMapOf<String, String>() }
+    SideEffect {
+        rows.forEach { row ->
+            val first = row.items.first().id
+            val before = shelfFirsts.put(row.key, first)
+            val shelf = rowStates.getValue(row.key)
+            if (before != null &&
+                before != first &&
+                row.key != selectedRow &&
+                shelf.firstVisibleItemIndex == 0 &&
+                shelf.firstVisibleItemScrollOffset == 0
+            ) {
+                shelf.requestScrollToItem(0)
+            }
+        }
+    }
     // The first stable key owns the request. Slower shelves can append while its layout attaches.
     val firstRow = rows.firstOrNull()
     val firstCard = firstRow?.items?.firstOrNull()
+    var arrivedOn by remember { mutableStateOf<Pair<String, String>?>(null) }
     val firstCardEntry =
         !returning && !initialNavigation && (!restored || askingAgain) && savedRow.isEmpty() && firstCard != null
     LaunchedEffect(homeLifecycle, firstCardEntry, firstRow?.key, firstCard?.id) {
@@ -1261,6 +1300,26 @@ internal fun CatalogHome(
         while (!requester.requestFocus()) withFrameNanos { }
         select(0, 0)
         restored = true
+        arrivedOn = firstRow.key to firstCard.id
+    }
+    // HOME-31: until the viewer presses something, Home's first card is the first card, also when the fresh Home starts
+    // with another shelf or title than the kept one. Continue watching's own first title is HOME-30's, above.
+    LaunchedEffect(homeLifecycle, firstRow?.key, firstCard?.id) {
+        val (row, card) = arrivedOn ?: return@LaunchedEffect
+        if (homeLifecycle != Lifecycle.State.RESUMED || firstRow == null || firstCard == null) return@LaunchedEffect
+        if (initialNavigation || selectedRow != row || (rowPositions[row] ?: 0) > 0) {
+            arrivedOn = null
+            return@LaunchedEffect
+        }
+        if (firstRow.key == row && (firstCard.id == card || firstRow.key == watchingRow?.key)) {
+            arrivedOn = row to firstCard.id
+            return@LaunchedEffect
+        }
+        arrivedOn = firstRow.key to firstCard.id
+        list.requestScrollToItem(0)
+        rowStates.getValue(firstRow.key).requestScrollToItem(0)
+        movement?.cancel()
+        movement = scope.launch { focusRow(0, emptyMap(), emptyMap()) }
     }
     LaunchedEffect(
         homeLifecycle,
