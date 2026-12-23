@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-export const qualityChoices = [null, 120, 80, 40, 20, 10, 4] as const;
+export const qualityChoices = [null, 120, 80, 40, 20, 10, 4, 3, 2, 1] as const;
 export type QualityNetwork = "Home" | "Remote" | "Metered";
 export type QualitySelection = {
     overrideMbps: number | null;
@@ -48,7 +48,7 @@ export function automaticQuality(
 ) {
     const budget = Math.floor(estimate / 5) * 4;
     const rung =
-        qualityChoices.find((n) => n !== null && n * 1_000_000 <= budget) ?? 4;
+        qualityChoices.find((n) => n !== null && n * 1_000_000 <= budget) ?? 1;
     const cap =
         estimate <= 0 || estimate >= ceiling
             ? ceiling

@@ -516,6 +516,80 @@ html[data-input="keyboard"]
     min-height: 0;
     pointer-events: none;
 }
+/* The wait: its ring stands where the round buttons were, and what it says hangs under it, so the ring never moves. */
+.player.player-overlay > .player-wait {
+    --ring: 48px;
+    --ground: 20px;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, calc(-1 * var(--ground) - var(--ring) / 2));
+    z-index: 3;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(420px, calc(100% - 2 * var(--edge)));
+    margin: 0;
+    padding: var(--ground);
+    border-radius: 20px;
+    background: rgb(0 0 0 / 56%);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    text-align: center;
+    text-wrap: balance;
+    pointer-events: none;
+}
+.player.player-overlay > .player-wait[data-shown] {
+    display: flex;
+}
+.player.player-overlay > .player-wait[data-quiet] {
+    gap: 0;
+    border-radius: 50%;
+}
+.player.player-overlay > .player-wait[data-quiet] span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.player-overlay .wait-ring {
+    flex: none;
+    box-sizing: border-box;
+    width: var(--ring);
+    height: var(--ring);
+    border: 4px solid #fff;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: wait-ring 0.9s linear infinite;
+}
+@keyframes wait-ring {
+    to {
+        transform: rotate(360deg);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .player-overlay .wait-ring {
+        animation-duration: 2.7s;
+    }
+}
+/* Play and the skips make room for the ring. They keep their focus, so a key still pauses. */
+.player.player-overlay
+    > .player-wait[data-shown]
+    ~ .player-controls
+    > .transport {
+    opacity: 0;
+}
+.player-overlay
+    .player-wait[data-shown]
+    ~ .player-controls
+    > .transport
+    button {
+    pointer-events: none;
+}
 .player-overlay .player-error {
     display: flex;
     flex-wrap: wrap;
@@ -1269,7 +1343,8 @@ html[data-input="keyboard"]
         --play: 60px;
         --skip: 48px;
     }
-    .player-overlay .transport {
+    .player-overlay .transport,
+    .player.player-overlay > .player-wait {
         top: calc(var(--controls-top, 70%) / 2);
     }
     .player-overlay .player-bar {
@@ -1304,7 +1379,8 @@ html[data-input="keyboard"]
     .player-overlay .next-actions button.primary {
         flex-basis: 100%;
     }
-    .player-overlay:has(.next-episode) .transport {
+    .player-overlay:has(.next-episode) .transport,
+    .player.player-overlay:has(.next-episode) > .player-wait {
         top: 38%;
     }
 }
@@ -1318,7 +1394,8 @@ html[data-input="keyboard"]
     .player-overlay .player-messages:has(.next-episode) {
         width: var(--next-card);
     }
-    .player-overlay:has(.next-episode) .player-controls > .transport {
+    .player-overlay:has(.next-episode) .player-controls > .transport,
+    .player.player-overlay:has(.next-episode) > .player-wait {
         left: calc((100% - var(--next-card) - var(--edge)) / 2);
     }
     .player-overlay:has(.next-episode)
@@ -1443,6 +1520,12 @@ html[data-input="keyboard"]
     }
     .player-overlay .player-timeline .current-position {
         min-width: 72px;
+    }
+    .player.player-overlay > .player-wait {
+        --ring: 80px;
+        font-size: 28px;
+        --ground: 32px;
+        max-width: 760px;
     }
     .player-overlay .playback-feedback {
         padding: 18px 30px;

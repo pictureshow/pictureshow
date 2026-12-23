@@ -624,7 +624,7 @@ export function Settings({
                     value={value.bitrateMbps ?? "auto"}
                     options={[
                         ["auto", "Auto · up to 200 Mbps"],
-                        ...[120, 80, 40, 20, 10, 4].map(
+                        ...[120, 80, 40, 20, 10, 4, 3, 2, 1].map(
                             (v) => [v, v + " Mbps"] as [number, string],
                         ),
                     ]}

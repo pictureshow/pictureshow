@@ -15,7 +15,8 @@ const media = join(tmpdir(), "pictureshow-web-media");
 export async function cutServer(page: Page) {
     const sockets = new Set<Socket>(),
         asked: string[] = [];
-    let state = "up" as "up" | "gone" | "silent";
+    let state = "up" as "up" | "gone" | "silent",
+        slowMs = 0;
     const server = createServer(async (req, res) => {
         const file = new URL(req.url!, "http://x").pathname.split("/").pop()!,
             name = file === "stream" ? "movie.mp4" : file,
@@ -44,6 +45,10 @@ export async function cutServer(page: Page) {
             range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? ""),
             from = range ? +range[1] : 0,
             to = range?.[2] ? Math.min(+range[2], size - 1) : size - 1;
+        // The beginning comes at once; for any other place the server takes its time to answer.
+        if (from > 0 && slowMs)
+            await new Promise((done) => setTimeout(done, slowMs));
+        if (res.destroyed) return;
         res.writeHead(range ? 206 : 200, {
             ...headers,
             "content-length": to - from + 1,
@@ -117,6 +122,10 @@ export async function cutServer(page: Page) {
             state = "up";
             // What hung before is dead; only a new request is answered.
             for (const socket of sockets) socket.destroy();
+        },
+        /** How long a request for any place but the beginning goes without an answer. */
+        slow(ms: number) {
+            slowMs = ms;
         },
         close() {
             for (const socket of sockets) socket.destroy();

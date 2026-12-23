@@ -38,6 +38,18 @@ describe("StartWait", () => {
             last: { end: "slow" },
         });
     });
+    it("gives a file its ten seconds while a later request waits for its answer", () => {
+        const wait = new StartWait();
+        seconds(wait, 6, false);
+        expect(seconds(wait, 20, true)).toMatchObject({
+            converted: 0,
+            last: { notice: SERVER_SILENT },
+        });
+        expect(seconds(wait, 3, false).converted).toBe(0);
+        // Silence is counted in a row, and says that the server had begun.
+        expect(seconds(wait, 44, true).ended).toBe(0);
+        expect(wait.tick(1000, true)).toEqual({ end: "cut" });
+    });
     it("does not call a server silent once it has started sending", () => {
         const wait = new StartWait();
         seconds(wait, 40, true);
