@@ -619,7 +619,7 @@ export function Settings({
                 <h3>Quality</h3>
                 <ChoiceRow
                     label="At home"
-                    help="Max streaming bitrate on the same network as your server."
+                    help="On the same network as your server."
                     focus="setting:bitrate"
                     value={value.bitrateMbps ?? "auto"}
                     options={[
