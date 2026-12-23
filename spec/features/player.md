@@ -185,7 +185,7 @@ returns to the button it was opened from; the controls and the skip offers stand
 offline, episodes can't be chosen, so an episode offers its own chapters there. Down from the seek bar still goes to the
 buttons. A title playing in a playlist or collection gets that list's titles instead, under the list's name, on the one
 playing: that is where Next goes. OK on another, before or after it, plays it and the list goes on from there; a film's
-chapters stay on their own button there. Where the strip holds the chapters, the bar has no chapter button beside it. Which of the three: `player-strip-*` in `detail-family.json`. Every other platform owes it.
+chapters stay on their own button there. Where the strip holds the chapters, the bar has no chapter button beside it. Which of the three: `player-strip-*` in `detail-family.json`. Apple done, with Apple's own player: a tab beside Info and Chapters on Apple TV, a row in Options on touch. Web and desktop owe it.
 
 **PLAY-66 (a lost connection comes back, Android, desktop, web and Apple).** A title that was playing when the server
 stopped answering isn't over. The player says "Lost the connection. Reconnecting…" and asks for the same file, version and
