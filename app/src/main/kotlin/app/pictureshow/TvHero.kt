@@ -64,12 +64,12 @@ import app.pictureshow.core.HeroSwitch
 import app.pictureshow.core.ImageRef
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.blurHashFor
+import app.pictureshow.core.detailPillTimeLeft
 import app.pictureshow.core.heroBackdrop
 import app.pictureshow.core.heroFacts
 import app.pictureshow.core.heroLogo
 import app.pictureshow.core.heroSummary
 import app.pictureshow.core.imageRefUrl
-import app.pictureshow.core.resumeProgress
 import app.pictureshow.ui.rememberPictureInMemory
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -670,7 +670,7 @@ internal fun HeroTitleBlock(
             )
         }
         // A title that was started says what is left of it, not how long it was from the beginning.
-        val line = heroFactsLine(resumeProgress(item)?.remaining?.let { facts.copy(runtime = it) } ?: facts)
+        val line = heroFactsLine(detailPillTimeLeft(item)?.let { facts.copy(runtime = it) } ?: facts)
         if (showFacts && (line.isNotEmpty() || facts.endsAtEpochMillis != null)) {
             Text(
                 listOfNotNull(line.takeIf(String::isNotEmpty), facts.endsAtEpochMillis?.let { endsAtLabel(it) }).joinToString(" · "),
