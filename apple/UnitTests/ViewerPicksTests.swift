@@ -413,7 +413,9 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             play(controller, from: 720)
             await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
             FilmServer.away = true
+            let lost = controller.player.currentItem
             lose(controller)
+            XCTAssertTrue(controller.player.currentItem === lost, "its last picture stays")
             XCTAssertEqual(controller.waitMessage, "Lost the connection. Reconnecting…")
             XCTAssertTrue(controller.isUnpaused && controller.isBuffering)
             XCTAssertEqual(controller.place, 720)
@@ -423,8 +425,8 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             XCTAssertNil(controller.error)
             XCTAssertEqual(FilmServer.bodies("POST /Items/film/PlaybackInfo").count, 1, "a server that isn't there isn't asked for a film")
             FilmServer.away = false
-            await wait { controller.player.currentItem != nil }
-            XCTAssertNotNil(controller.player.currentItem)
+            await wait { controller.player.currentItem !== lost }
+            XCTAssertNotNil(controller.player.currentItem); XCTAssertFalse(controller.player.currentItem === lost)
             let asked = FilmServer.bodies("POST /Items/film/PlaybackInfo")
             XCTAssertEqual((asked.last?["StartTimeTicks"] as? NSNumber)?.int64Value, 15 * Self.minute)
             XCTAssertEqual(asked.last?["EnableDirectPlay"] as? Bool, asked.first?["EnableDirectPlay"] as? Bool, "never a conversion for it")
@@ -477,9 +479,10 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             let controller = await open(try app(), page: 12 * Self.minute)
             play(controller, from: 720)
             for opened in 2...4 {
+                let lost = controller.player.currentItem
                 lose(controller)
                 XCTAssertNil(controller.error)
-                await wait { FilmServer.bodies("POST /Items/film/PlaybackInfo").count == opened && controller.player.currentItem != nil }
+                await wait { FilmServer.bodies("POST /Items/film/PlaybackInfo").count == opened && controller.player.currentItem !== lost }
                 XCTAssertEqual(controller.decision?.method == .transcode, !plain)
             }
             lose(controller)

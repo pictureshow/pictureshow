@@ -891,7 +891,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         reconnectTries += 1
         let paused = reconnectPaused ?? viewerPaused
         log.notice("Reconnecting try=\(self.reconnectTries) waitMs=\(wait)")
-        retireStream()
+        retireStream(keepsPicture: true)
         reconnectPaused = paused
         reconnecting = true
         loweringQuality = false
@@ -934,13 +934,13 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         error = why
     }
 
-    /// Lets go of the open stream and keeps the place.
-    private func retireStream() {
+    /// Lets go of the open stream and keeps the place. Its last picture can stay up until another stream takes over.
+    private func retireStream(keepsPicture: Bool = false) {
         pendingSeek = isLive ? nil : place
         generation += 1
         retireItemObservers()
         player.pause()
-        player.replaceCurrentItem(with: nil)
+        if !keepsPicture { player.replaceCurrentItem(with: nil) }
         countdownTask?.cancel(); nextCountdown = nil
         pictureZoom.release()
     }

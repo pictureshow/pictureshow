@@ -64,12 +64,14 @@ struct PlayerOverlays: View {
             #endif
             if controller.isBuffering, controller.error == nil {
                 VStack(spacing: platformValue(tv: 18, touch: 32)) {
-                    ProgressView().controlSize(.large).tint(.white)
+                    // The system's player on Apple TV has a spinner of its own, in the middle. A message goes under it.
+                    if !isTelevision || controller.waitMessage == nil { ProgressView().controlSize(.large).tint(.white) }
                     if let line = controller.waitMessage {
                         Text(line).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center)
                             .padding(.horizontal, 18).padding(.vertical, 10)
                             .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous)) // on a bright picture
                             .frame(maxWidth: platformValue(tv: 800, touch: 300)) // clear of the notice, sideways
+                            .padding(.top, platformValue(tv: 220, touch: 0))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -485,6 +487,8 @@ struct SystemPlayer: UIViewControllerRepresentable {
     private func update(_ vc: AVPlayerViewController, _ coordinator: Coordinator) {
         coordinator.zoomView.isHidden = zoom.band == nil
         coordinator.zoomView.update(videoSize: controller.videoSize, band: zoom.band, zoomed: zoom.zoomed)
+        // The last picture stays while the player reconnects; there is nothing in it to skip through.
+        if vc.requiresLinearPlayback != controller.reconnecting { vc.requiresLinearPlayback = controller.reconnecting }
         vc.transportBarCustomMenuItems = menus()
         var actions: [UIAction] = []
         if let segment = controller.skippable {
