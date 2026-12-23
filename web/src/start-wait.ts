@@ -11,6 +11,9 @@ export const SERVER_NEVER_SENT =
 export const STOPPED_LOADING =
     "The video stopped loading. Try again, or go back.";
 
+/** PLAY-66, while the server is asked again. */
+export const RECONNECTING = "Lost the connection. Reconnecting…";
+
 const SLOW_MS = 10_000,
     SILENT_MS = 45_000,
     AFTER_SLOW_MS = 35_000;

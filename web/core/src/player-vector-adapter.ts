@@ -114,6 +114,10 @@ export function playerVector(suite: string, operation: string, i: any) {
         case "quality-auto-floor":
             if (operation === "stream-bitrate")
                 return quality.streamBitrate(i.method, i.source, i.url);
+            if (operation === "measured-bitrate")
+                return tuning.measuredBitrate(i.bytes, i.mediaMs);
+            if (operation === "network-keeps-stream")
+                return tuning.keepsStream(i.original, i.streamBitrate, i.cap);
             return quality.automaticQuality(
                 i.estimate,
                 i.streamBitrate,

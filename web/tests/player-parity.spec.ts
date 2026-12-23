@@ -617,7 +617,7 @@ test("unready HLS reaches bounded failure and Back remains usable", async ({
         ).toBeVisible();
         await page.clock.runFor(46000);
         await expect(
-            page.getByRole("button", { name: "Retry playback", exact: true }),
+            page.getByRole("button", { name: "Try again", exact: true }),
         ).toBeVisible();
         await page
             .getByRole("button", { name: "Back to details", exact: true })
@@ -692,7 +692,7 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
                     page.getByText("The server hasn't sent any of this title."),
                 ).toBeVisible();
                 await expect(
-                    page.getByRole("button", { name: "Retry playback" }),
+                    page.getByRole("button", { name: "Try again" }),
                 ).toBeVisible();
             } else {
                 release();
@@ -737,12 +737,10 @@ test("failed completion Stop retries its frozen report then advances once", asyn
     );
     await page.getByRole("button", { name: "Play now", exact: true }).click();
     await expect(
-        page.getByRole("button", { name: "Retry playback", exact: true }),
+        page.getByRole("button", { name: "Try again", exact: true }),
     ).toBeVisible();
     expect(f.completed()).toBe(0);
-    await page
-        .getByRole("button", { name: "Retry playback", exact: true })
-        .click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect.poll(f.completed).toBe(1);
     await expect(
         page.getByRole("heading", { name: /The Next Morning$/ }),
@@ -791,7 +789,7 @@ test("accepted Stop is not resent when only encoding cleanup fails", async ({
     );
     await page.getByRole("button", { name: "Play now", exact: true }).click();
     await expect(
-        page.getByRole("button", { name: "Retry playback", exact: true }),
+        page.getByRole("button", { name: "Try again", exact: true }),
     ).toBeVisible();
     expect(f.completed()).toBe(0);
     expect(
@@ -799,9 +797,7 @@ test("accepted Stop is not resent when only encoding cleanup fails", async ({
             (r) => r.path.endsWith("/Stopped") && r.body.ItemId === "episode",
         ),
     ).toHaveLength(1);
-    await page
-        .getByRole("button", { name: "Retry playback", exact: true })
-        .click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect.poll(f.completed).toBe(1);
     await expect(
         page.getByRole("heading", { name: /The Next Morning$/ }),
@@ -930,7 +926,7 @@ test("a playback failure mid-stream has its own two buttons in the middle, and n
         v.dispatchEvent(new Event("error")),
     );
     await expect(
-        page.getByRole("button", { name: "Retry playback", exact: true }),
+        page.getByRole("button", { name: "Try again", exact: true }),
     ).toBeVisible();
     // The decoder's own pause event after the failure must not bring them back.
     await page.waitForTimeout(1000);
@@ -938,7 +934,7 @@ test("a playback failure mid-stream has its own two buttons in the middle, and n
         name: /^(Play|Pause|Back \d+ seconds|Forward \d+ seconds)$/,
     });
     await expect(round).toHaveCount(0);
-    const retry = page.getByRole("button", { name: "Retry playback" });
+    const retry = page.getByRole("button", { name: "Try again" });
     await expect(retry).toBeFocused();
     await expect(
         page.getByRole("button", { name: "Back to details" }),
@@ -2086,7 +2082,7 @@ test("rc26 delayed optional subtitle HTTP outlives the A/V deadline without bloc
         await page.clock.install();
         await page.clock.runFor(46000);
         await expect(
-            page.getByRole("button", { name: "Retry playback", exact: true }),
+            page.getByRole("button", { name: "Try again", exact: true }),
         ).toBeHidden();
         expect(
             await page
