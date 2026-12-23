@@ -188,6 +188,9 @@ internal interface PlaybackOutput {
 
     /** Bytes of picture or sound that have arrived for this source; null when the output can't tell. */
     fun received(): Long? = null
+
+    /** A request for picture or sound that the server hasn't answered yet: jumping inside a file takes several. */
+    fun unanswered(): Boolean = false
     fun pause()
 
     /** The app stopped it for its own reasons, not the viewer: a failure, or leaving. */
@@ -420,21 +423,33 @@ internal class PlaybackSession(
             val generation = ++bufferingGeneration
             bufferingTimer = owner.launch {
                 // A server whose disks were asleep sends nothing for a while. That says nothing about the file, so the
-                // ten seconds a start gets begin with its first byte, however late it is; only silence ends at the deadline.
-                val silent = { !ready && source?.method != PlayMethod.Transcode && output.received() == 0L }
+                // ten seconds a start gets begin with its first byte, however late it is, and stand still while a later
+                // request waits for its answer; only silence ends at the deadline.
+                val original = source?.method != PlayMethod.Transcode
+                val silent = { !ready && original && output.received() == 0L }
+                val unanswered = { !ready && original && output.unanswered() }
                 var waited = 0L
                 var arriving = 0L
+                var silence = 0L
                 var answered = !silent()
-                while (if (answered) arriving < SLOW_BUFFER_MS else waited < SILENT_SERVER_MS) {
+                while (arriving < SLOW_BUFFER_MS && silence < SILENT_SERVER_MS) {
                     delay(BUFFER_STEP_MS)
                     if (source !== decision || generation != bufferingGeneration || closing) return@launch
                     waited += BUFFER_STEP_MS
-                    if (answered) arriving += BUFFER_STEP_MS else answered = !silent()
-                    if (waited >= SLOW_BUFFER_MS) mutable.value = mutable.value.copy(bufferingSlow = true, serverSilent = silent())
+                    if (answered && !unanswered()) {
+                        arriving += BUFFER_STEP_MS
+                    } else {
+                        silence += BUFFER_STEP_MS
+                        if (!answered) answered = !silent()
+                    }
+                    if (waited >= SLOW_BUFFER_MS) {
+                        mutable.value = mutable.value.copy(bufferingSlow = true, serverSilent = silent() || unanswered())
+                    }
                 }
+                val tried = arriving >= SLOW_BUFFER_MS
                 // A sparse sync-sample index can require decoding from the beginning. Let the
                 // server perform this initial seek once instead of waiting for the terminal timer.
-                if (answered &&
+                if (tried &&
                     !ready &&
                     requested.startPosition.inWholeMilliseconds > 0 &&
                     source?.method != PlayMethod.Transcode &&
@@ -444,20 +459,20 @@ internal class PlaybackSession(
                         if (source === decision && !ready) recoverStart(requireNotNull(source), "initial-seek-timeout")
                     }
                 }
-                if (answered) delay(35_000)
+                if (tried) delay(35_000)
                 if (source !== decision || generation != bufferingGeneration || closing) return@launch
                 capture()
-                val reason = if (answered) "buffering-timeout" else "server-silent"
+                val reason = if (tried) "buffering-timeout" else "server-silent"
                 trace("failure", "reason=$reason positionMs=${lastPosition.milliseconds}")
                 // Detach immediately, even while the command consumer awaits a slow report.
                 mutable.value = mutable.value.copy(
                     preparing = false,
                     bufferingSlow = false,
                     serverSilent = false,
-                    error = if (answered) {
-                        "Playback is taking too long to resume. Try again, or go back."
-                    } else {
-                        "The server hasn't sent any of this title. Try again, or go back."
+                    error = when {
+                        tried -> "Playback is taking too long to resume. Try again, or go back."
+                        answered -> "The server stopped sending this title. Try again, or go back."
+                        else -> "The server hasn't sent any of this title. Try again, or go back."
                     }
                 )
                 output.release()

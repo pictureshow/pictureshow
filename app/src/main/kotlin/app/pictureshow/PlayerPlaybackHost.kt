@@ -243,6 +243,20 @@ internal class PlaybackHostState(
         reducedStreamBitrate ?: app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision)
     )
 
+    /** From the moment automatic quality asks for a smaller stream until it plays: the picture is gone, so the wait says why. */
+    private var loweringQuality by mutableStateOf(false)
+
+    /** What the wait before a picture says. */
+    val preparingMessage: String get() = when {
+        state.reconnecting -> PLAYBACK_RECONNECTING
+        loweringQuality -> "The connection is slow. Lowering the quality…"
+        else -> "Preparing playback…"
+    }
+
+    fun prepared() {
+        loweringQuality = false
+    }
+
     /** PLAY-26: a paused viewer's reads say nothing about the connection; the next sample starts a fresh baseline. */
     fun interruptQualitySamples() {
         qualityGuard.interrupt()
@@ -310,6 +324,7 @@ internal class PlaybackHostState(
         } ?: return
         reducedStreamBitrate = streamBitrate
         estimatedBandwidth = lower
+        loweringQuality = true
         PlaybackDiagnostics.write(
             "quality-adjust cap=${effectiveSettings.maxStreamingBitrate} estimate=$lower stream=$streamBitrate network=${network.name}"
         )
@@ -796,6 +811,9 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
     AndroidFrameRateMatch(host.player, host.localPreferences.tuning.matchFrameRate)
     LaunchedEffect(paused, pauseIntent) {
         if (paused || pauseIntent) host.interruptQualitySamples()
+    }
+    LaunchedEffect(host.state.preparing) {
+        if (!host.state.preparing) host.prepared()
     }
     with(host) {
         DisposableEffect(player) {

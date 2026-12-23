@@ -1031,7 +1031,7 @@ internal fun PlayerItemScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (preparingSpinner) PlayerWaitIndicator()
-                    PlaybackStatus(if (state.reconnecting) PLAYBACK_RECONNECTING else "Preparing playback…")
+                    PlaybackStatus(host.preparingMessage)
                 }
             }
             if (rebufferSpinner && !seekPaused) PlayerWaitIndicator(Modifier.align(Alignment.Center))

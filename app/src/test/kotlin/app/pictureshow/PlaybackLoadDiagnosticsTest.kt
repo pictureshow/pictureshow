@@ -31,6 +31,28 @@ class PlaybackLoadDiagnosticsTest {
     private fun info(id: Long, duration: Long = 0, bytes: Long = 0) = LoadEventInfo.Builder(id, spec, 0)
         .setLoadDurationMs(duration).setBytesLoaded(bytes).build()
 
+    /** PLAY-02: the ten seconds a file gets stand still from a request to its answer. */
+    @Test
+    fun aRequestIsUnansweredUntilItsBodyOpensAndSubtitlesDontCount() {
+        val log = PlaybackLoadDiagnostics { }
+        val source = androidx.media3.datasource.PlaceholderDataSource.INSTANCE
+        val subtitle = DataSpec(Uri.parse("https://private.invalid/Videos/1/Subtitles/3/Stream.srt"))
+        assertEquals(false, log.unanswered)
+        log.onTransferInitializing(source, spec, true)
+        assertEquals(true, log.unanswered)
+        log.onTransferStart(source, subtitle, true)
+        assertEquals(true, log.unanswered)
+        log.onTransferStart(source, spec, true)
+        assertEquals(false, log.unanswered)
+        log.onTransferInitializing(source, subtitle, true)
+        assertEquals(false, log.unanswered)
+        log.onTransferInitializing(source, spec, true) // It fails without an answer; its retry is a new request.
+        log.onTransferInitializing(source, spec, true)
+        assertEquals(true, log.unanswered)
+        log.onTransferStart(source, spec, true)
+        assertEquals(false, log.unanswered)
+    }
+
     @Test
     fun formatPinsErrorsRetriesSlowLoadsCancellationAndPrivateFieldsStayOut() {
         val lines = mutableListOf<String>()

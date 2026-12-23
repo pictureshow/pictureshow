@@ -267,24 +267,28 @@ class SignInFocusTest {
         compose.onNodeWithContentDescription("Username").assertIsFocused()
         key(Key.DirectionDown)
         compose.onNodeWithContentDescription("Password").assertIsFocused()
-        for (label in listOf("Sign in", "Your session ended. Sign in again.", "Use Quick Connect", "Guest one", "Guest two", "Back")) {
+        for (label in listOf("Sign in", "Guest one", "Guest two", "Back")) {
             key(Key.DirectionDown)
-            val node = compose.onNodeWithText(label)
-            if (label == "Your session ended. Sign in again.") node.onParent().assertIsFocused() else node.assertIsFocused()
+            compose.onNodeWithText(label).assertIsFocused()
         }
-        for (label in listOf("Guest two", "Guest one", "Use Quick Connect", "Your session ended. Sign in again.", "Sign in")) {
+        for (label in listOf("Guest two", "Guest one", "Sign in")) {
             key(Key.DirectionUp)
-            val node = compose.onNodeWithText(label)
-            if (label == "Your session ended. Sign in again.") node.onParent().assertIsFocused() else node.assertIsFocused()
+            compose.onNodeWithText(label).assertIsFocused()
         }
         key(Key.DirectionUp)
         compose.onNodeWithContentDescription("Password").assertIsFocused()
         key(Key.DirectionUp)
         compose.onNodeWithContentDescription("Username").assertIsFocused()
+        key(Key.DirectionUp)
+        compose.onNodeWithText("Use Quick Connect").assertIsFocused()
+        key(Key.DirectionUp)
+        compose.onNodeWithText("Your session ended. Sign in again.").onParent().assertIsFocused()
         // A boundary Up must not trap subsequent Down or clear the username.
         key(Key.DirectionUp)
         key(Key.DirectionDown)
-        compose.onNodeWithContentDescription("Password").assertIsFocused()
+        compose.onNodeWithText("Use Quick Connect").assertIsFocused()
+        key(Key.DirectionDown)
+        compose.onNodeWithContentDescription("Username").assertIsFocused()
         assertEquals(null, signedIn)
     }
 
@@ -325,6 +329,10 @@ class SignInFocusTest {
         key(Key.DirectionCenter)
         compose.onNodeWithContentDescription("Server address").performImeAction()
         waitForText("Sign in to Screen room")
+        // A new viewer needn't type a password with a remote.
+        waitForText("Use Quick Connect")
+        compose.onNodeWithText("Use Quick Connect").assertIsFocused()
+        key(Key.DirectionDown)
         compose.onNodeWithContentDescription("Username").assertIsFocused()
     }
 
