@@ -29,6 +29,7 @@ import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.SubtitleBackground
 import app.pictureshow.core.playback.SubtitleSize
+import app.pictureshow.core.playback.mpvSoundFilter
 import app.pictureshow.mpv.MpvEvent
 import app.pictureshow.mpv.MpvNative
 import com.google.common.util.concurrent.Futures
@@ -891,30 +892,4 @@ internal class MpvPlayer(
             Player.COMMAND_SET_VIDEO_SURFACE
         ).build()
     }
-}
-
-internal fun mpvSoundFilter(mode: app.pictureshow.core.playback.DialogueBoostMode, gainDb: Int): String = listOf(
-    mpvDialogueBoostFilter(mode),
-    // SET-33: the gain, then a limiter, so louder never clips.
-    if (gainDb > 0) "lavfi=[volume=${gainDb}dB,alimiter=limit=0.95:level=disabled]" else ""
-).filter(String::isNotEmpty).joinToString(",")
-
-/**
- * PLAY-35 for mpv: the same shaping as the Media3 processor, from the filters this build's libavfilter carries
- * (equalizer, acompressor, alimiter). alimiter limits sample peaks without oversampling, so its limit sits 1 dB lower
- * than the Media3 limiter's true-peak ceiling. Gains and times follow [app.pictureshow.core.playback.DialogueBoostTuning].
- */
-internal fun mpvDialogueBoostFilter(mode: app.pictureshow.core.playback.DialogueBoostMode): String {
-    val tuning = app.pictureshow.core.playback.DialogueBoostTuning.of(mode) ?: return ""
-    val limit = Math.pow(10.0, (app.pictureshow.core.playback.DialogueBoostTuning.CEILING_DBTP - 1.0) / 20.0)
-    fun f(value: Double) = String.format(Locale.ROOT, "%.3f", value)
-    return "lavfi=[" +
-        "equalizer=f=${f(tuning.speechHz)}:t=q:w=${f(tuning.speechQ)}:g=${f(tuning.speechGainDb)}," +
-        "lowshelf=f=120:g=${f(tuning.shelfGainDb)}," +
-        "acompressor=threshold=${f(
-            tuning.thresholdDb
-        )}dB:ratio=${f(tuning.ratio)}:knee=${f(Math.pow(10.0, tuning.kneeDb / 20.0).coerceAtMost(8.0))}" +
-        ":attack=10:release=250:makeup=${f(Math.pow(10.0, tuning.makeupDb / 20.0))}:link=maximum," +
-        "alimiter=limit=${f(limit)}:attack=5:release=80:level=disabled" +
-        "]"
 }

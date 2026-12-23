@@ -32,6 +32,8 @@ interface DesktopPlaybackEngine : AutoCloseable {
     fun attach(window: Window)
     fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int)
     fun snapshot(): EngineSnapshot
+    /** PLAY-66: the open title once more from [position], as [decision] now has it, on the player and the picture there already is. */
+    fun reopen(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, paused: Boolean): Unit = error("This player can't open a title again")
     fun togglePause()
     fun seek(seconds: Double)
     fun volume(value: Int)
@@ -46,6 +48,8 @@ interface DesktopPlaybackEngine : AutoCloseable {
     fun selectSubtitle(index: Int): Boolean = false
     /** Stream A: subtitle look and audio output for the next [open] (SET-02..04, 15, 19). */
     fun preferences(prefs: PlaybackPreferences) {}
+    /** The subtitle look and the sound's shaping, changed while the title plays. */
+    fun restyle(prefs: PlaybackPreferences) = preferences(prefs)
     /** PLAY-25: playback rate. False when the engine can't play at it. */
     fun speed(value: Float): Boolean = false
     /** PLAY-11: positive shows captions later. */
@@ -97,7 +101,13 @@ data class EngineSnapshot(val positionSeconds: Double = 0.0, val durationSeconds
     /** False while the file of the chosen subtitle hasn't arrived. The title plays on without it. */
     val subtitleArrived: Boolean = true,
     /** The player let go of the title without ever opening it. */
-    val gaveUp: Boolean = false) {
+    val gaveUp: Boolean = false,
+    /** PLAY-66: the server's side of the stream broke off, and all that had been loaded has played. */
+    val lost: Boolean = false,
+    /** Playing, but waiting for more of the title to arrive. */
+    val buffering: Boolean = false,
+    /** The newest thing asked of the server for this title failed; what is loaded plays on. */
+    val unreachable: Boolean = false) {
     /** Until a picture shows, and once the player has failed, it counts from zero. That is never where the viewer is. */
     fun place(known: Double): Double = if (ready) positionSeconds else known
 }
@@ -105,13 +115,18 @@ data class EngineSnapshot(val positionSeconds: Double = 0.0, val durationSeconds
 /** Longer than [DesktopStartWait]'s patience, so the wait ends in words and not in a dropped request. */
 private const val SERVER_ANSWER_SECONDS = 60L
 private const val GAVE_UP_AFTER_NANOS = 1_000_000_000L
+/** Once a file has begun to arrive, its disk is awake: a server that takes this long to answer isn't there. */
+private const val AWAKE_ANSWER_SECONDS = 20L
+/** A connection that goes away without a word sends nothing more, and says nothing either. */
+private const val SILENT_BODY_MS = 10_000L
 private const val TICKS_PER_SECOND = 10_000_000
 
 /** A per-viewing loopback capability. Every redirect and HLS reference is checked before credentials leave the process. */
-internal class DesktopMediaProxy(private val account: Account, private val decision: PlayDecision) : AutoCloseable {
+internal class DesktopMediaProxy(private val account: Account, private val decision: PlayDecision, private val silentBodyMs: Long = SILENT_BODY_MS) : AutoCloseable {
     private val requests = ConcurrentHashMap<String, String>()
     private val executor = Executors.newCachedThreadPool { r -> Thread(r, "desktop-media-http").apply { isDaemon = true } }
-    private val client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10)).executor(executor).build()
+    @Volatile private var client = connect()
+    private fun connect() = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10)).executor(executor).build()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val secret = UUID.randomUUID().toString()
     private val bodies = ConcurrentHashMap.newKeySet<java.io.InputStream>()
@@ -122,6 +137,12 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
     @Volatile var cut = false
         private set
     private val turns = java.util.concurrent.atomic.AtomicLong()
+    /** A conversion comes in pieces, and a player that misses one goes on with the next. After a lost piece no other is handed out. */
+    private val inPieces = decision.method == PlayMethod.Transcode && !decision.isLive
+    @Volatile private var pieceLost = false
+    /** The bodies being read right now, since when. */
+    private val reading = ConcurrentHashMap<java.io.InputStream, Long>()
+    private val watch = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "desktop-media-watch").apply { isDaemon = true } }
     init {
         require(PlayDecisions.isSameOrigin(account.server, decision.url))
         server.executor = executor
@@ -131,6 +152,7 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                 val target = requests[id] ?: run { exchange.sendResponseHeaders(404, -1); return@createContext }
                 if (exchange.requestMethod !in listOf("GET", "HEAD")) { exchange.sendResponseHeaders(405, -1); return@createContext }
                 val turn = if (exchange.requestMethod == "GET" && ofTitle(target)) synchronized(turns) { turns.incrementAndGet() } else null
+                if (turn != null && pieceLost) { exchange.sendResponseHeaders(502, -1); return@createContext }
                 val response = fromServer(turn) { fetch(target, exchange.requestMethod, exchange.requestHeaders.getFirst("Range"), 0) }
                 // Asking past the last byte is how a player finds the end.
                 outcome(turn, response.statusCode() !in 200..299 && response.statusCode() != 416)
@@ -154,7 +176,7 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                         exchange.sendResponseHeaders(response.statusCode(), if (length == 0L) 0 else length)
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
-                            val n = fromServer(turn) { body.read(buffer) }
+                            val n = fromServer(turn) { arriving(body, buffer) }
                             if (n < 0) break
                             heard(target)
                             exchange.responseBody.write(buffer, 0, n)
@@ -165,6 +187,19 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
             finally { exchange.close() }
         }
         server.start()
+        watch.scheduleWithFixedDelay(::dropSilent, silentBodyMs / 4, silentBodyMs / 4, TimeUnit.MILLISECONDS)
+    }
+    private fun arriving(body: java.io.InputStream, buffer: ByteArray): Int {
+        reading[body] = System.nanoTime()
+        val n = try { body.read(buffer) } finally { if (reading.remove(body) == null) throw java.io.IOException("Nothing arrived") }
+        return n
+    }
+    /** Lets go of what has sent nothing for too long, and of the connection it came over: the player asks again on a new one. */
+    private fun dropSilent() {
+        val before = System.nanoTime() - silentBodyMs * 1_000_000
+        reading.entries.filter { it.value < before }.forEach { (body, since) ->
+            if (reading.remove(body, since)) { client = connect(); runCatching { body.close() } }
+        }
     }
     fun url(url: String = decision.url): String {
         require(PlayDecisions.isSameOrigin(account.server, url)) { "Media URL left the server origin" }
@@ -178,10 +213,10 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
     /** What fails in here failed on the server's side; a player that hangs up fails in the writing. */
     private inline fun <T> fromServer(turn: Long?, block: () -> T): T = try { block() } catch (e: Exception) { outcome(turn, true); throw e }
     /** What an older request does after a newer one was made (a seek leaves it behind) says nothing about what plays. */
-    private fun outcome(turn: Long?, broke: Boolean) = synchronized(turns) { if (turn == turns.get()) cut = broke }
+    private fun outcome(turn: Long?, broke: Boolean) = synchronized(turns) { if (turn == turns.get()) { cut = broke; if (broke && inPieces) pieceLost = true } }
     private fun fetch(url: String, method: String, range: String?, redirects: Int): HttpResponse<java.io.InputStream> {
         require(redirects <= 8 && PlayDecisions.isSameOrigin(account.server, url)) { "Unsafe media redirect" }
-        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(SERVER_ANSWER_SECONDS)).method(method, HttpRequest.BodyPublishers.noBody())
+        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(if (heard && !inPieces && ofTitle(url)) AWAKE_ANSWER_SECONDS else SERVER_ANSWER_SECONDS)).method(method, HttpRequest.BodyPublishers.noBody())
         decision.headers.forEach { (name, value) -> request.header(name, value) }
         if (range != null) request.header("Range", range)
         val response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream())
@@ -200,7 +235,7 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
             else -> resolve(line.trim())
         }
     }
-    override fun close() { server.stop(0); bodies.forEach { runCatching { it.close() } }; client.shutdownNow(); executor.shutdownNow() }
+    override fun close() { watch.shutdownNow(); server.stop(0); bodies.forEach { runCatching { it.close() } }; client.shutdownNow(); executor.shutdownNow() }
 }
 
 class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine {
@@ -238,6 +273,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     @Volatile private var subtitleArrived = true
     private var idleSince: Long? = null
     private var playedTo = 0.0
+    /** The address just handed to the player; until it has taken it, what it says is about the stream before. */
+    private var handedOver: String? = null
     override fun profile(settings: DesktopSettings): DeviceProfile {
         // decoder-list is a documented read-only native property; query the loaded bytes,
         // with no media, audio or video surface, before advertising a server profile.
@@ -273,6 +310,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         runCatching { player.option("screenshot-sw", "yes") }
         // An option this libmpv doesn't know (an older build) is skipped, not fatal: the defaults still play.
         desktopMpvOptions(playbackPreferences).forEach { (name, value) -> runCatching { player.option(name, value) } }
+        restyled = desktopMpvOptions(playbackPreferences).filter { whilePlaying(it.first) }.toMap()
         val local = decision.localFile()
         // OFF-05: a download is a file on this computer; it needs no proxy, origin check or headers.
         proxy = if (local != null) null else DesktopMediaProxy(account, decision)
@@ -343,32 +381,58 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         }
         viewportReady.set(true)
         applyViewport()
+        load(player, account, decision, position, audio, subtitle)
+    }
+    @Synchronized override fun reopen(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, paused: Boolean) {
+        val player = checkNotNull(mpv)
+        check(!stopped.get())
+        audioSwitch.cancel()
+        val before = proxy
+        proxy = DesktopMediaProxy(account, decision)
+        before?.close()
+        sourceDecision = decision; sourceAccount = account; initialSubtitleIndex = subtitle
+        selectedAudioIndex = audio; selectedSubtitleIndex = subtitle
+        pendingExternalSubtitle = null; subtitleArrived = true; reloadingAt = null; idleSince = null
+        playedTo = position
+        load(player, account, decision, position, audio, subtitle, again = true)
+        player.set("pause", if (paused) "yes" else "no")
+    }
+    private fun load(player: Mpv, account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, again: Boolean = false) {
+        val local = decision.localFile()
         // mpv's stream IDs are per-type ordinals, while Jellyfin's indices span all media types.
         val streams = decision.mediaSource.mediaStreams
         fun ordinal(index: Int, type: MediaStreamType) = streams.filter { it.type == type && !it.isExternal }
             .indexOfFirst { it.index == index }.takeIf { it >= 0 }?.plus(1)
         val localTracks = local?.let { desktopLocalTracks(streams, audio, subtitle) }
-        if (localTracks != null) {
+        offset = if (decision.method == PlayMethod.Transcode) position else 0.0
+        val start = if (decision.method != PlayMethod.Transcode && position > 0) position.toString() else "none"
+        val aid = ordinal(audio, MediaStreamType.Audio)?.toString() ?: "auto"
+        val sid = nativeSubtitleOrdinal(streams, subtitle)?.toString() ?: "no"
+        if (again) {
+            val url = proxy!!.url()
+            handedOver = url
+            // Told as the new stream's own: set on the player they would still switch the tracks of the one before.
+            player.command("loadfile", url, "replace", "-1", "start=$start,aid=$aid,sid=$sid")
+        } else if (localTracks != null) {
             if (localTracks.audioFiles.isNotEmpty()) player.set("audio-files", localTracks.audioFiles.joinToString(File.pathSeparator) { it.absolutePath })
             player.optionIfInitialized("aid", localTracks.aid)
             player.optionIfInitialized("sid", localTracks.sid)
         } else {
-            player.optionIfInitialized("aid", ordinal(audio, MediaStreamType.Audio)?.toString() ?: "auto")
-            player.optionIfInitialized("sid", nativeSubtitleOrdinal(streams, subtitle)?.toString() ?: "no")
+            player.optionIfInitialized("aid", aid)
+            player.optionIfInitialized("sid", sid)
         }
-        offset = if (decision.method == PlayMethod.Transcode) position else 0.0
-        if (decision.method != PlayMethod.Transcode && position > 0) player.set("start", position.toString())
+        if (!again && start != "none") player.set("start", start)
         if (local != null) {
             player.command("loadfile", local.absolutePath)
             pendingExternalSubtitle = localTracks?.subtitleFile?.absolutePath
             return
         }
-        player.command("loadfile", proxy!!.url())
+        if (!again) player.command("loadfile", proxy!!.url())
         // External subtitle responses receive the same origin checks and headers as media.
         streams.firstOrNull { it.type == MediaStreamType.Subtitle && it.index == subtitle && it.requiresExternalSubtitleDelivery() }?.deliveryUrl?.let { delivery ->
-            val url = PlayDecisions.resolve(account.server, delivery)
-            require(PlayDecisions.isSameOrigin(account.server, url))
-            pendingExternalSubtitle = proxy!!.url(url)
+            val file = PlayDecisions.resolve(account.server, delivery)
+            require(PlayDecisions.isSameOrigin(account.server, file))
+            pendingExternalSubtitle = proxy!!.url(file)
         }
     }
     /** mpv is idle for a moment before it takes a title, and for good after one it couldn't open. */
@@ -379,7 +443,9 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     }
     @Synchronized override fun snapshot(): EngineSnapshot {
         val p = mpv ?: return EngineSnapshot(error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true)
-        val position = p.get("time-pos")?.toDoubleOrNull()
+        if (handedOver != null && p.get("path") == handedOver) handedOver = null
+        val before = handedOver != null
+        val position = if (before) null else p.get("time-pos")?.toDoubleOrNull()
         val ready = p.get("vo-configured") == "yes" && position != null
         if (ready) reloadingAt = null
         // PLAY-63: a placement not yet on screen, or one made for another shape, stored size or subtitle state (an
@@ -391,27 +457,32 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             subtitleArrived = runCatching { p.command("sub-add", url, "cached") }.isSuccess
         }
         val duration = (p.get("duration")?.toDoubleOrNull() ?: 0.0) + offset
-        val eof = p.get("eof-reached") == "yes"
+        // Read before the end is: the player pauses itself there.
+        val paused = p.get("pause") == "yes"
+        val eof = !before && p.get("eof-reached") == "yes"
         if (ready && !eof && reloadingAt == null) playedTo = position!! + offset
         val brokeOff = eof && sourceDecision?.isLive != true &&
             PlaybackStops.brokeOff(proxy?.cut == true, (playedTo * TICKS_PER_SECOND).toLong(), (duration * TICKS_PER_SECOND).toLong())
         val snapshot = EngineSnapshot(
             positionSeconds = if (brokeOff) playedTo else (reloadingAt ?: position ?: 0.0) + offset,
             durationSeconds = duration,
-            paused = p.get("pause") == "yes", ready = ready,
-            ended = eof && !brokeOff, error = failure.get() ?: linux?.error() ?: "The video stopped loading. Try again, or go back.".takeIf { brokeOff }, exitRequested = linux?.exitRequested == true,
+            paused = paused, ready = ready,
+            ended = eof && !brokeOff, error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true,
             liveWindow = if (sourceDecision?.isLive == true) desktopLiveWindow(p.get("demuxer-cache-state"), p.get("seekable") == "yes") else null,
             received = if (ready) receivedFormats(p::get, currentHdrOutput()) else DesktopReceivedFormats(),
             heard = proxy?.heard ?: true,
             subtitleArrived = subtitleArrived && pendingExternalSubtitle == null,
-            gaveUp = idleFor(p, ready) >= GAVE_UP_AFTER_NANOS
+            gaveUp = idleFor(p, ready) >= GAVE_UP_AFTER_NANOS,
+            lost = brokeOff,
+            buffering = ready && !eof && p.get("paused-for-cache") == "yes",
+            unreachable = proxy?.cut == true
         )
         if (ready && !stopped.get()) audioSwitch.poll(System.nanoTime(), p::get) { frozen, options ->
             // A seek queues behind a blocked demux read. Replace the input on the
             // same player and proxy so mpv can abandon that read and reopen at this frame.
             val url = requireNotNull(proxy).url()
             selectSubtitle(selectedSubtitleIndex) // requeue external subtitles lost on loadfile
-            p.command("loadfile", url, "replace", "-1", options)
+            p.command("loadfile", url, "replace", "-1", "$options,sid=${p.get("sid") ?: "no"}")
             reloadingAt = frozen
         }
         return snapshot
@@ -465,6 +536,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     }
     @Synchronized override fun seek(seconds: Double) {
         audioSwitch.cancel()
+        // A place that never loads is still the place the viewer went to.
+        if (sourceDecision?.isLive != true) playedTo = seconds
         var target = seconds
         if (sourceDecision?.isLive == true) {
             val w = snapshot().liveWindow ?: return
@@ -476,18 +549,36 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     override fun volume(value: Int) { mpv?.set("volume", value.coerceIn(0, 100).toString()) }
     @Volatile private var playbackPreferences = PlaybackPreferences.decode(passthrough = false)
     override fun preferences(prefs: PlaybackPreferences) { playbackPreferences = prefs }
+    private var restyled = emptyMap<String, String>()
+    private fun whilePlaying(option: String) = option.startsWith("sub-") || option == "af"
+    @Synchronized override fun restyle(prefs: PlaybackPreferences) {
+        playbackPreferences = prefs
+        val player = mpv ?: return
+        if (stopped.get()) return
+        val next = desktopMpvOptions(prefs).filter { whilePlaying(it.first) }.toMap()
+        // What isn't asked for any more goes back to how this player opens.
+        for (name in restyled.keys - next.keys) runCatching {
+            player.set(name, if (name == "sub-pos") "100" else player.get("option-info/$name/default-value").orEmpty())
+        }
+        // Only what changed: setting the sound's chain again would rebuild it in the middle of a sentence.
+        next.forEach { (name, value) -> if (restyled[name] != value) runCatching { player.set(name, value) } }
+        restyled = next
+        if ("sub-pos" !in next) { lifted = 0; subtitleLift(lift) }
+    }
     override fun speed(value: Float): Boolean = !stopped.get() && runCatching { mpv?.set("speed", value.toString()) }.isSuccess && mpv != null
     override fun audioDelay(ms: Int) { if (!stopped.get()) mpv?.set("audio-delay", (ms / 1000.0).toString()) }
     override fun subtitleDelay(ms: Int) { if (!stopped.get()) runCatching { mpv?.set("sub-delay", (ms / 1000.0).toString()) } }
     @Volatile private var lifted = 0
+    @Volatile private var lift = 0.0
     /** mpv counts from the top in percent of the window; black under the picture already keeps captions that far up. */
     override fun subtitleLift(ratio: Double) {
+        lift = ratio
         if (stopped.get() || playbackPreferences.subtitleStyle.normalized().position in setOf("Middle", "Top")) return
         val below = runCatching { mpv?.get("osd-dimensions")?.let { Json.parseToJsonElement(it).jsonObject }?.let { it.getValue("mb").jsonPrimitive.double / it.getValue("h").jsonPrimitive.double } }.getOrNull()?.takeIf { it.isFinite() } ?: 0.0
-        val lift = ((ratio - below).coerceIn(0.0, .5) * 100).toInt()
-        if (lift == lifted) return
-        lifted = lift
-        runCatching { mpv?.set("sub-pos", (100 - lift).toString()) }
+        val percent = ((ratio - below).coerceIn(0.0, .5) * 100).toInt()
+        if (percent == lifted) return
+        lifted = percent
+        runCatching { mpv?.set("sub-pos", (100 - percent).toString()) }
     }
     override fun passthroughActive(): Boolean = runCatching { mpv?.get("audio-out-params/format")?.startsWith("spdif") == true }.getOrDefault(false)
     override fun mute(muted: Boolean) { if (!stopped.get()) mpv?.set("mute", if (muted) "yes" else "no") }

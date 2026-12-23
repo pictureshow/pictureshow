@@ -49,7 +49,7 @@ internal const val SIDEBAR_WIDTH_DP = 216
 internal const val SIDEBAR_NARROW_DP = 72
 /** Under this the side bar keeps only its icons, so the page has the room. */
 internal val SIDEBAR_NARROW_BELOW = 1060.dp
-private val RailColor = Color(0xFF0B0D13)
+private val RailColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = if (LocalDesktopLight.current) Color(0xFFECEAF3) else Color(0xFF0B0D13)
 
 /** What the window keeps for its own buttons at the ends of a page's first line, and the way back from this page. */
 internal data class WindowEdges(val start: Dp = 0.dp, val end: Dp = 0.dp, val back: (() -> Unit)? = null, val fullscreen: Boolean = false)
@@ -75,8 +75,8 @@ internal fun PageHeader(title: String, modifier: Modifier = Modifier, heading: M
 @Composable
 internal fun BackButton(onClick: () -> Unit, overArt: Boolean = false) {
     DesktopTooltip("Back") {
-        IconButton(onClick, Modifier.controlFocus(CircleShape).size(40.dp).then(if (overArt) Modifier.background(Color.Black.copy(alpha = .38f), CircleShape) else Modifier).probe("back")) {
-            Icon(touchActionIcon("back"), "Back", Modifier.size(22.dp), tint = Color.White)
+        IconButton(onClick, Modifier.controlFocus(CircleShape).size(40.dp).then(if (overArt) Modifier.background(LetterShade.copy(alpha = if (LocalDesktopLight.current) .7f else .38f), CircleShape) else Modifier).probe("back")) {
+            Icon(touchActionIcon("back"), "Back", Modifier.size(22.dp), tint = Ink)
         }
     }
 }
@@ -87,9 +87,9 @@ internal fun QuietButton(onClick: () -> Unit, modifier: Modifier = Modifier, ena
     /** Over a picture it brings its own dark ground and a thin edge. */
     overArt: Boolean = false, content: @Composable RowScope.() -> Unit) = Button(
     onClick, modifier, enabled, contentPadding = contentPadding, content = content,
-    border = if (overArt) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .26f)) else null,
-    colors = if (overArt) ButtonDefaults.buttonColors(containerColor = Color(0x8C1D1B22), contentColor = Color.White)
-        else ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = .09f), contentColor = MaterialTheme.colorScheme.onSurface)
+    border = if (overArt) androidx.compose.foundation.BorderStroke(1.dp, veil(.26f)) else null,
+    colors = if (overArt) ButtonDefaults.buttonColors(containerColor = OverArtGround, contentColor = Ink)
+        else ButtonDefaults.buttonColors(containerColor = veil(.09f), contentColor = MaterialTheme.colorScheme.onSurface)
 )
 
 private val LocalNarrowSidebar = staticCompositionLocalOf { false }
@@ -155,7 +155,7 @@ internal fun DesktopSidebar(
                 }
                 if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp)
                     .background(Brush.verticalGradient(listOf(RailColor.copy(alpha = 0f), RailColor))).testTag("sidebar-more-below"))
-                androidx.compose.animation.AnimatedVisibility(moving || held, Modifier.align(Alignment.CenterEnd).fillMaxHeight(), enter = fadeIn(), exit = fadeOut()) {
+                androidx.compose.animation.AnimatedVisibility(moving || held, Modifier.align(Alignment.CenterEnd).fillMaxHeight(), enter = fadeIn(moving(220)), exit = fadeOut(moving(220))) {
                     VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.fillMaxHeight().hoverable(bar).padding(vertical = 2.dp).testTag("sidebar-scrollbar"))
                 }
             }
@@ -169,7 +169,7 @@ internal fun DesktopSidebar(
 }
 
 @Composable
-private fun SidebarGap() = HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = Color.White.copy(alpha = .07f))
+private fun SidebarGap() = HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = veil(.07f))
 
 private val SidebarShape = RoundedCornerShape(12.dp)
 
@@ -188,7 +188,7 @@ internal fun SidebarItem(label: String, selected: Boolean, tag: String, icon: Im
     DesktopTooltip(label, side = TipSide.Beside, delayMillis = 350, enabled = narrow || clipped) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).bringIntoViewRequester(view).onSizeChanged { size = it }.controlFocus(SidebarShape, insetRing = true).probe(tag).clip(SidebarShape)
-                .background(if (selected) Color.White.copy(alpha = .11f) else Color.Transparent)
+                .background(if (selected) veil(.11f) else Color.Transparent)
                 .selectable(selected, role = Role.Tab, onClick = onClick)
                 .semantics(mergeDescendants = true) { if (narrow) contentDescription = label }
                 .padding(horizontal = if (narrow) 0.dp else 12.dp, vertical = 6.dp),
@@ -237,7 +237,7 @@ internal fun DesktopAccountMenu(
             AccountMenuItem("Settings", tvIcon("settings"), "settings") { open = false; onSettings() }
             onFullscreen?.let { AccountMenuItem(if (fullscreen) "Leave full screen" else "Full screen", if (fullscreen) DesktopGlyph.ExitFullscreen else DesktopGlyph.EnterFullscreen, "fullscreen") { open = false; it() } }
             onShortcuts?.let { AccountMenuItem("Keyboard shortcuts", DesktopGlyph.Keyboard, "shortcuts") { open = false; it() } }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = .08f))
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = veil(.08f))
             AccountMenuItem("Sign out", null, "sign-out") { open = false; onSignOut() }
         }
     }

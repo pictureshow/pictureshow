@@ -29,10 +29,22 @@ data class Account(
     override fun toString(): String = "Account(server=$server, user=$user, accessToken=[redacted], expired=$expired, signedOut=$signedOut)"
 }
 
-data class ClientIdentity(val deviceName: String, val deviceId: String, val version: String = "0.1.0") {
+data class ClientIdentity(
+    val deviceName: String,
+    val deviceId: String,
+    val version: String = "0.1.0",
+    /** SET-32, for a client that keeps one identity while it runs: the name the viewer gave this device, asked for with each request. */
+    val rename: (() -> String?)? = null
+) {
+    val name: String get() = rename?.invoke() ?: deviceName
+
     /** Legacy tokens remain bound to the install id; new tokens carry their own id with the account. */
     fun forAccount(account: Account): ClientIdentity = account.deviceId?.takeIf(String::isNotBlank)?.let { copy(deviceId = it) } ?: this
 }
+
+/** SET-32: the name travels in a quoted header value, so quotes and line breaks can't be part of it. */
+fun cleanDeviceName(typed: String?): String? =
+    typed?.filter { it != '"' && it != '\\' && !it.isISOControl() }?.trim()?.take(40)?.takeIf(String::isNotBlank)
 
 enum class ErrorKind {
     INVALID_ADDRESS,

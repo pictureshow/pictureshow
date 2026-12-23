@@ -83,7 +83,7 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
                         Surface(onClick = {
                             if (!wide) returning = group
                             c.selectSettingsGroup(group, !wide)
-                        }, shape = shape, color = if (active) Color.White.copy(alpha = .10f) else Color.Transparent,
+                        }, shape = shape, color = if (active) veil(.10f) else Color.Transparent,
                             modifier = Modifier.fillMaxWidth().focusRequester(targets.getValue(group))
                                 .onPreviewKeyEvent { e ->
                                     if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) false
@@ -134,11 +134,11 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
 
 /** SET-25's line under each group, in the shared words where they are true here: a computer has no mobile data, Wi-Fi rule or casting. */
 internal fun settingsInside(group: SettingsGroup): String = when (group) {
-    SettingsGroup.Appearance -> "Size of text and controls"
-    SettingsGroup.Playback -> "Quality, skipping, what plays next"
-    SettingsGroup.Sound -> "Surround sound, volume"
+    SettingsGroup.Appearance -> "Theme, artwork, motion, size"
+    SettingsGroup.Playback -> "Quality, controls, what plays next"
+    SettingsGroup.Sound -> "Volume, clear dialogue, surround sound"
     SettingsGroup.Downloads -> "How much space they can take"
-    SettingsGroup.Devices -> "Who can control this computer, requests"
+    SettingsGroup.Devices -> "This computer's name, remote control, requests"
     else -> group.inside
 }
 
@@ -164,11 +164,30 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
                     Modifier.controlFocus().probe("separate-next-up").semantics { contentDescription = "Separate Next up row" },
                     enabled = prefs != null && !state.catalog.saving)
             }
+            ChoiceRow("Open libraries on", "The page a library starts with.", DesktopLibraryOpens.entries.map { it to desktopLibraryOpensLabel(it) }, s.libraryOpens, "library-opens") {
+                c.saveSettings(s.copy(libraryOpens = it))
+            }
+            val rule = prefs?.nextUp ?: NextUpRule()
+            ChoiceRow("Drop shows from Next up", "Clears out shows you gave up on. Watch one again and it comes back.",
+                NextUpRule.DAYS.map { it to desktopNextUpDaysLabel(it) }, rule.days, "next-up-days", enabled = prefs != null && !state.catalog.saving) { days ->
+                c.changeHome { it.copy(nextUp = it.nextUp.copy(days = days)) }
+            }
+            SettingSwitch("Next up for shows you watch again", "Offers the next episode of a show you've finished and started over.",
+                rule.rewatches, "rewatches", prefs != null && !state.catalog.saving) { on -> c.changeHome { it.copy(nextUp = it.nextUp.copy(rewatches = on)) } }
             state.catalog.preferenceStatus?.let { Text(it) }
             DesktopPlaybackSections(group, state, c)
         }
-        SettingsGroup.Appearance -> SettingSwitch("Living-room size", "Larger text and controls for watching from a distance.",
-            s.largeInterface, "large-interface") { c.saveSettings(s.copy(largeInterface = it)) }
+        SettingsGroup.Appearance -> {
+            fun look(change: (DesktopLook) -> DesktopLook) = c.saveSettings(s.copy(look = change(s.look)))
+            ChoiceRow("Theme", "Videos always play on black.", DesktopThemeChoice.entries.map { it to desktopThemeLabel(it) }, s.look.theme, "theme") { v -> look { it.copy(theme = v) } }
+            SettingSwitch("Living-room size", "Larger text and controls for watching from a distance.",
+                s.largeInterface, "large-interface") { c.saveSettings(s.copy(largeInterface = it)) }
+            SettingSwitch("Artwork behind titles", "The large picture behind a film or show.", s.look.backdrops, "backdrops") { v -> look { it.copy(backdrops = v) } }
+            SettingSwitch("Title logos", "Shows a title's own lettering when it has any. Off writes the name out.", s.look.logos, "logos") { v -> look { it.copy(logos = v) } }
+            SettingSwitch("Ticks and counts on posters", "Marks what you've watched and how many episodes are left.", s.look.ticks, "ticks") { v -> look { it.copy(ticks = v) } }
+            SettingSwitch("Less motion", "Pages and pictures change at once instead of sliding and fading.", s.look.lessMotion, "less-motion") { v -> look { it.copy(lessMotion = v) } }
+            SettingSwitch("Theme music", "Plays a show's or film's theme quietly on its page, if your server has it.", s.look.themeMusic, "theme-music") { v -> look { it.copy(themeMusic = v) } }
+        }
         SettingsGroup.Playback -> {
             val tuning = s.playback.tuning
             val rungs = PlaybackPreferences.BITRATES.map { it to bitrateLabel(it) }
@@ -185,10 +204,13 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
             SettingRow("Music quality", "Auto and Original keep the file when this computer can play it. A kbps cap makes the server convert larger files.") {
                 Choice("Music quality",DESKTOP_MUSIC_QUALITY_OPTIONS,s.musicQuality,"music-quality",buttonValue = DESKTOP_MUSIC_QUALITY_OPTIONS.firstOrNull { it.first == s.musicQuality }?.second?.substringBefore(" (") ?: "Auto", buttonWidth = 180.dp, trailingIcon = DesktopGlyph.ChevronDown, fixedWidth = true, menuMinWidth = 340.dp) { c.saveSettings(s.copy(musicQuality=it)) }
             }
-            SettingSwitch("Play next episode", "Continue to the next episode when this one ends.", s.autoplayNext, "autoplay") {
-                c.saveSettings(s.copy(autoplayNext = it))
+            DesktopControlsRows(s, c)
+            SettingsSection("What plays next") {
+                SettingSwitch("Play next episode", "Continue to the next episode when this one ends.", s.autoplayNext, "autoplay") {
+                    c.saveSettings(s.copy(autoplayNext = it))
+                }
+                DesktopPlaybackRows(s, c)
             }
-            DesktopPlaybackRows(s, c)
             DesktopPlaybackSections(group, state, c)
         }
         SettingsGroup.Subtitles -> DesktopPlaybackSections(group, state, c)
@@ -215,12 +237,14 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
             QuietButton(onClick = c::downloads, modifier = Modifier.controlFocus().probe("settings:downloads")) { Text("Manage downloads") }
         }
         SettingsGroup.Devices -> {
+            DesktopNameRow(s, c)
             DesktopPlaybackSections(group, state, c)
             SeerrSettingsSection(state, c)
         }
         SettingsGroup.Help -> {
             SettingSwitch("Explain video conversion", "Tell me when this computer needs a different video format.",
                 s.conversionNotice, "conversion") { c.saveSettings(s.copy(conversionNotice = it)) }
+            DesktopTroubleshootingRow(s, c)
             InformationSettingsSection(c)
         }
     }
@@ -270,7 +294,7 @@ internal fun <T> Choice(
     Box {
         Button(
             { expanded = true }, enabled = enabled && items.isNotEmpty(), contentPadding = PaddingValues(start = 16.dp, end = 12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = .09f), contentColor = MaterialTheme.colorScheme.onSurface),
+            colors = ButtonDefaults.buttonColors(containerColor = veil(.09f), contentColor = MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.focusRequester(opener).controlFocus(enabled = !expanded).then(if (fixedWidth) Modifier.width(buttonWidth) else Modifier.widthIn(max = buttonWidth)).heightIn(min = 40.dp).probe(tag)
                 .semantics { contentDescription = "$label: ${current?.second ?: "Default"}" }
         ) {

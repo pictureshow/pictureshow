@@ -149,7 +149,8 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     val viewsRead = async { client.views(a) }
     val resume = async { client.resume(a) }
     val next = async {
-        client.nextUp(a).also { page ->
+        // SET-29: by the rule just read, not the one this computer had.
+        client.nextUpRow(a, prefsRead.await().preferences.nextUp).also { page ->
             val known = start.catalog.watchingEvidence.showWatched
             val undated = (page as? ClientResult.Success)?.value?.items.orEmpty().filterNot { it.id in known }
             val dates = readShowsLastWatched(undated, read = ::answeredItems)

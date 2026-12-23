@@ -116,8 +116,9 @@ internal fun Modifier.controlFocus(shape: Shape = RoundedCornerShape(50), allowI
 internal fun Modifier.menuItemFocus(): Modifier = padding(horizontal = 4.dp)
     .controlFocus(RoundedCornerShape(6.dp), allowInModal = true, insetRing = true)
 
-/** Behind the window's own buttons and Back where a picture reaches the top edge: they are white, and so are some pictures. */
-private val TopShade = Brush.verticalGradient(0f to Color(0x99090A0E), .34f to Color(0x7A090A0E), .7f to Color(0x24090A0E), 1f to Color(0x00090A0E))
+/** Behind the window's own buttons and Back where a picture reaches the top edge: a picture may have their colour. */
+@Composable
+private fun topShade(wash: Color) = remember(wash) { Brush.verticalGradient(0f to wash.copy(alpha = 0x99 / 255f), .34f to wash.copy(alpha = 0x7A / 255f), .7f to wash.copy(alpha = 0x24 / 255f), 1f to wash.copy(alpha = 0f)) }
 
 @Composable
 internal fun ShortcutRow(keys: String, action: String) {
@@ -184,7 +185,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
         if (modal != null) DesktopUiProbe.requestFocus[modal]?.requestFocus()
         else modalReturnFocus?.let { DesktopUiProbe.requestFocus[it]?.requestFocus(); modalReturnFocus = null }
     }
-    DesktopTheme {
+    DesktopTheme(state.settings.look, state.route) {
         val density = LocalDensity.current
         CompositionLocalProvider(
             LocalDensity provides Density(density.density * if (state.settings.largeInterface) 1.25f else 1f, density.fontScale),
@@ -224,8 +225,8 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                     ShellAction.Fullscreen -> onFullscreen()
                     ShellAction.TogglePlay -> controller.playerToggle()
                     ShellAction.ToggleMusic -> if (e.key != Key.MediaPlayPause || !controller.musicPanel.registered) controller.music.toggle()
-                    ShellAction.SeekBack -> controller.seek((state.playback?.positionSeconds ?: 0.0) - 10)
-                    ShellAction.SeekForward -> controller.seek((state.playback?.positionSeconds ?: 0.0) + 10)
+                    ShellAction.SeekBack -> controller.seekBy(-state.settings.playback.tuning.skipBackMs / 1000.0)
+                    ShellAction.SeekForward -> controller.seekBy(state.settings.playback.tuning.skipForwardMs / 1000.0)
                     ShellAction.Help -> { modalReturnFocus = DesktopUiProbe.focus.entries.firstOrNull { it.value }?.key; help = true }
                     ShellAction.Search -> controller.search()
                     ShellAction.Settings -> if (state.route != DesktopRoute.Settings) controller.settings()
@@ -310,7 +311,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                                     }
                                 }
                             }
-                            if (art && !macChrome) Box(Modifier.fillMaxWidth().height(112.dp).background(TopShade))
+                            if (art && !macChrome) Box(Modifier.fillMaxWidth().height(112.dp).background(topShade(Wash)))
                             if (!ownHeader && !player && state.route != DesktopRoute.Photo) Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(start = edges.start + LocalPageInset.current - 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 edges.back?.let { BackButton(it, overArt = art) }
                                 if (art) Box(Modifier.weight(1f)) { chrome { Spacer(Modifier.fillMaxWidth().height(40.dp)) } }

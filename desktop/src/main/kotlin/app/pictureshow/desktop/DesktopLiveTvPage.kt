@@ -240,7 +240,7 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    Surface(modifier = Modifier.hoverable(interaction).onFocusChanged { focused = it.hasFocus }.focusGroup(), shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .05f)) {
+    Surface(modifier = Modifier.hoverable(interaction).onFocusChanged { focused = it.hasFocus }.focusGroup(), shape = RoundedCornerShape(12.dp), color = veil(.05f)) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) { content(hovered || focused) }
     }
 }

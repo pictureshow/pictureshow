@@ -107,7 +107,7 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
         itemsIndexed(keys, key = { _, k -> "row:$k" }) { index, key ->
             val shown = isHomeRowVisible(key, prefs)
             val label = homeEditorLabel(key, state)
-            Row(Modifier.fillMaxWidth().background(Color.White.copy(alpha = .05f), RoundedCornerShape(12.dp)).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth().background(veil(.05f), RoundedCornerShape(12.dp)).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(label, style = MaterialTheme.typography.bodyLarge, color = if (shown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -333,7 +333,7 @@ internal fun LibraryListRow(item: MediaItem, account: Account, c: DesktopControl
         Box(Modifier.width(44.dp).height(66.dp).clip(RoundedCornerShape(5.dp))) { CatalogArtwork(item, account, false, Modifier.fillMaxSize()) }
         Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(item.productionYear?.toString(), item.officialRating, item.communityRating?.takeIf { it > 0 }?.let { "★ ${"%.1f".format(it)}" }, runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
+            Text(listOfNotNull(item.productionYear?.toString(), item.officialRating, item.communityRating?.takeIf { it > 0 }?.let { "★ ${"%.1f".format(it)}" }, resumeProgress(item)?.remaining ?: runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
                 item.childCount?.takeIf { item.isFolder }?.let { titleCountLabel(it) }).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         DesktopWatchedMark(item)
@@ -363,7 +363,7 @@ internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController, page
                         if (local != null) DesktopCard(local, account, true, { c.openTrailer(t) }, tile, announcement = "${t.title}, ${trailerLine(t)}", tag = "trailer:${t.key}", subtitle = trailerLine(t))
                         else DesktopTile({ c.openTrailer(t) }, "${t.title}, ${trailerLine(t)}, opens in your browser", "trailer:${t.key}", RoundedCornerShape(8.dp), 16f / 9f, tile, art = {
                             // The trailer has no picture of its own, so the title's stands in, under a mark that says it plays.
-                            if (heroBackdrop(item) != null) DesktopHomeBackdrop(account, item, Modifier.fillMaxSize()) else CatalogArtwork(item, account, true, Modifier.fillMaxSize())
+                            if (shownBackdrop(item) != null) DesktopHomeBackdrop(account, item, Modifier.fillMaxSize()) else CatalogArtwork(item, account, true, Modifier.fillMaxSize())
                             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .34f)))
                             Icon(app.pictureshow.touchActionIcon("play"), null, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), androidx.compose.foundation.shape.CircleShape).padding(10.dp).size(24.dp), tint = Color.White)
                         }) {
