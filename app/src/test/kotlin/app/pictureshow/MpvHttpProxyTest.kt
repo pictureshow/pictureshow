@@ -7,12 +7,15 @@ import app.pictureshow.core.Server
 import java.net.HttpURLConnection
 import java.net.Socket
 import java.net.URL
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -53,6 +56,63 @@ class MpvHttpProxyTest {
         assertEquals("/Videos/1/stream.mkv?Static=true", recorded.path)
         assertEquals("bytes=10-13", recorded.getHeader("Range"))
         assertEquals("MediaBrowser Token=\"secret\"", recorded.getHeader("Authorization"))
+    }
+
+    /** mpv reads a broken stream as a finished one, so the proxy has to say which it was. */
+    @Test
+    fun remembersThatTheServersSideBrokeOff() {
+        fun read(path: String): Result<ByteArray> = runCatching {
+            val connection = URL(requireNotNull(proxy.local(upstream.url(path).toString()))).openConnection() as HttpURLConnection
+            (if (connection.responseCode < 400) connection.inputStream else connection.errorStream)?.readBytes() ?: ByteArray(0)
+        }
+        fun whole() = MockResponse().setBody("film")
+        val broken = MockResponse().setBody("x".repeat(200_000)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        upstream.enqueue(whole())
+        read("/Videos/1/stream")
+        assertFalse(proxy.cut)
+        upstream.enqueue(broken)
+        read("/Videos/1/stream")
+        assertTrue(proxy.cut)
+        upstream.enqueue(MockResponse())
+        (URL(requireNotNull(proxy.local(upstream.url("/Videos/1/stream").toString()))).openConnection() as HttpURLConnection).run {
+            requestMethod = "HEAD"
+            assertEquals(200, responseCode)
+        }
+        assertTrue(proxy.cut, "Being there is not sending the film")
+        upstream.enqueue(whole())
+        read("/Videos/1/stream")
+        assertFalse(proxy.cut, "The stream came back")
+        upstream.enqueue(MockResponse().setResponseCode(502))
+        read("/Videos/1/stream")
+        assertTrue(proxy.cut, "A server that is restarting")
+        upstream.enqueue(MockResponse().setResponseCode(416))
+        read("/Videos/1/stream")
+        assertFalse(proxy.cut, "Asked past the last byte")
+        upstream.enqueue(MockResponse().setResponseCode(404))
+        read("/Videos/1/Subtitles/2/Stream.srt")
+        assertFalse(proxy.cut, "A subtitle file says nothing about the film")
+        upstream.shutdown()
+        read("/Videos/1/stream")
+        assertTrue(proxy.cut, "Nobody answers")
+    }
+
+    /** A seek leaves the old request behind; it may break off long after the new one brought the rest of the film. */
+    @Test
+    fun aRequestLeftBehindSaysNothingAboutWhatPlays() {
+        val local = URL(requireNotNull(proxy.local(upstream.url("/Videos/1/stream").toString())))
+        upstream.enqueue(
+            MockResponse().setBody("x".repeat(200_000)).throttleBody(25_000, 300, TimeUnit.MILLISECONDS)
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        )
+        var old: Result<ByteArray>? = null
+        val reader = Thread { old = runCatching { local.openStream().readBytes() } }.apply { start() }
+        upstream.takeRequest()
+        upstream.enqueue(MockResponse().setBody("the rest"))
+        assertEquals("the rest", local.openStream().readBytes().decodeToString())
+        reader.join()
+        // Java's client reports a body that broke off as an error or as a short one.
+        assertTrue(requireNotNull(old).getOrDefault(ByteArray(0)).size < 200_000, "The old request broke off")
+        assertFalse(proxy.cut)
     }
 
     @Test
