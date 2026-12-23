@@ -140,15 +140,16 @@ struct LibrariesView: View {
     /// The page is this one genre: it holds through Clear, and isn't counted as a filter the viewer set.
     let fixedGenre: String?
 
-    init(library: MediaItem, genre: String? = nil) {
+    init(library: MediaItem, genre: String? = nil, kind: TitleKind? = nil) {
         fixedGenre = genre
-        key = genre == nil ? library.id : library.id + ":genre"
+        key = kind.map { library.id + ":" + $0.id } ?? (genre == nil ? library.id : library.id + ":genre")
         query = LibraryQuery(parentID: library.id, collectionType: library.collectionType ?? (library.type == "BoxSet" ? "boxsetitems" : nil))
         query.facets.genre = genre
+        query.types = kind?.types
     }
 
     /// Under which the account keeps how this page is sorted, on every device. All genres of a library share one.
-    private let key: String
+    let key: String
     /// The order the account has, once it was read. Nil before.
     private var kept: Order?
     private struct Order: Equatable { let sort: LibraryQuery.Sort, descending: Bool }
@@ -301,6 +302,8 @@ struct LibraryView: View {
     var genre: String?
     /// Apple TV: this library is a place in the side bar, whose button already says its name.
     var atRoot = false
+    /// Set when this page is all of one kind in a collection.
+    var kind: TitleKind?
     @StateObject private var model: LibraryGridModel
 
     @State private var chosen: Catalog.LibraryTab?
@@ -309,18 +312,42 @@ struct LibraryView: View {
     @State private var filtering = false
     @State private var sorting = false
     @State private var viewing = false
-    @AppStorage(LibraryLook.key) private var look = LibraryLook.posters
+    #if os(tvOS)
+    /// The title the remote stands on (BROWSE-07).
+    @FocusState private var standing: String?
+    #endif
+    /// How this device draws posters; whether a library is a list is the account's, on every device.
+    @AppStorage(LibraryLook.key) private var pictures = LibraryLook.posters
+    private var look: LibraryLook {
+        guard let kept = app.homeLayout.libraries[model.key] else { return pictures }
+        return kept.list ? .list : pictures == .list ? .posters : pictures
+    }
+    private var chosenLook: Binding<LibraryLook> {
+        Binding(get: { look }, set: { next in
+            if next != .list { pictures = next }
+            let query = model.query, key = model.key
+            Task {
+                await app.editHomeLayout {
+                    var display = $0.libraries[key] ?? .init()
+                    if $0.libraries[key] == nil { display.sortBy = query.sort.rawValue; display.descending = query.descending }
+                    display.list = next == .list
+                    $0.libraries[key] = display
+                }
+            }
+        })
+    }
     @AppStorage(LookSettings.libraryOpens) private var opens = LookSettings.LibraryOpens.recommended
 
-    init(library: MediaItem, genre: String? = nil, atRoot: Bool = false) {
+    init(library: MediaItem, genre: String? = nil, atRoot: Bool = false, kind: TitleKind? = nil) {
         self.library = library
         self.genre = genre
         self.atRoot = atRoot
-        _model = StateObject(wrappedValue: LibraryGridModel(library: library, genre: genre))
+        self.kind = kind
+        _model = StateObject(wrappedValue: LibraryGridModel(library: library, genre: genre, kind: kind))
     }
 
     private var tabs: [Catalog.LibraryTab] {
-        genre != nil ? [] : Catalog.libraryTabs(collectionType: library.collectionType, collections: collections.count, genres: model.genres.count)
+        genre != nil || kind != nil ? [] : Catalog.libraryTabs(collectionType: library.collectionType, collections: collections.count, genres: model.genres.count)
     }
     private var tab: Catalog.LibraryTab {
         if let chosen, tabs.contains(chosen) { return chosen }
@@ -337,9 +364,9 @@ struct LibraryView: View {
         UserDefaults.standard.set(tab.rawValue, forKey: lastTab)
     }
 
-    private var title: String { genre ?? library.name }
-    private var wide: Bool { look == .wide || (look == .posters && ["homevideos", "musicvideos"].contains(library.collectionType ?? "")) }
-    private var canShuffle: Bool { Catalog.collectionPlayScope(type: library.type, collectionType: library.collectionType) != nil }
+    private var title: String { genre ?? kind?.title ?? library.name }
+    private var wide: Bool { look == .wide || (look == .posters && (["homevideos", "musicvideos"].contains(library.collectionType ?? "") || ["episodes", "videos"].contains(kind?.id ?? ""))) }
+    private var canShuffle: Bool { kind == nil && Catalog.collectionPlayScope(type: library.type, collectionType: library.collectionType) != nil }
     private var railShown: Bool {
         tab == .library && Catalog.letterRailShown(sortBy: model.query.sort.rawValue, available: model.letters, total: model.total)
     }
@@ -404,7 +431,7 @@ struct LibraryView: View {
             }
         }
         .fullScreenCover(isPresented: $viewing) {
-            TVPanel("View") { TVOptionList(selection: $look, options: LibraryLook.allCases.map { ($0, $0.title) }) { viewing = false } }
+            TVPanel("View") { TVOptionList(selection: chosenLook, options: LibraryLook.allCases.map { ($0, $0.title) }) { viewing = false } }
         }
         .fullScreenCover(isPresented: $filtering) {
             TVPanel("Filter") { LibraryFilterRows(model: model, library: library) { filtering = false } }.environmentObject(app)
@@ -420,10 +447,16 @@ struct LibraryView: View {
         }
     }
 
+    /// "12 / 330" while the remote stands on a title: its place in the whole library as sorted and filtered.
+    private var place: String? {
+        guard let standing, let index = model.items.firstIndex(where: { $0.id == standing }) else { return nil }
+        return GridNavigation.positionLabel(focusedIndex: model.offset + index, total: model.total ?? 0)
+    }
+
     private var tabRow: some View { TVTabs(tabs: tabs.map { ($0, $0 == .library ? "All" : $0.rawValue) }, open: tab, choose: choose) }
 
     @ViewBuilder private var controls: some View {
-        if let count { Text(count).font(.caption).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().padding(.trailing, 10) }
+        if let count = place ?? count { Text(count).font(.caption).monospacedDigit().foregroundStyle(Theme.muted).lineLimit(1).fixedSize().padding(.trailing, 10) }
         Button { sorting = true } label: {
             HStack(spacing: 10) {
                 Text(model.query.sort.title)
@@ -504,7 +537,7 @@ struct LibraryView: View {
             .accessibilityLabel("Sort: \(model.query.sort.title)")
             Button { filtering = true } label: { LibraryChip(text: model.filterCount == 0 ? "Filter" : "Filter · \(model.filterCount)", symbol: "line.3.horizontal.decrease", leading: true, on: model.filterCount > 0) }
             Menu {
-                Picker("View", selection: $look) { ForEach(LibraryLook.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) } }
+                Picker("View", selection: chosenLook) { ForEach(LibraryLook.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) } }
             } label: { LibraryChip(text: nil, symbol: look.symbol) }
             .accessibilityLabel("View: \(look.title)")
             if let count { Text(count).font(.footnote).foregroundStyle(Theme.muted).padding(.leading, 6) }
@@ -580,6 +613,9 @@ struct LibraryView: View {
         LazyVGrid(columns: look == .list ? [GridItem(.flexible())] : columns(wide: wide), alignment: .leading, spacing: look == .list ? platformValue(tv: 8, touch: 2) : rowSpacing) {
             ForEach(model.items) { item in
                 Group { if look == .list { listRow(item) } else { gridCard(item, wide: wide) } }
+                    #if os(tvOS)
+                    .focused($standing, equals: item.id)
+                    #endif
                     .onAppear { if item.id == model.items.last?.id { Task { await model.loadMore(app: app) } } }
             }
         }
@@ -1022,9 +1058,8 @@ struct ShuffleButton: View {
             do {
                 let items = try await client.libraryQueue(account: account, library: library, query: query, shuffle: shuffles)
                 guard app.account == account else { return }
-                guard let first = items.first else { error = "Nothing here can be played."; return }
-                if app.syncPlay.participating { app.play(first); return }
-                app.player = PlayerRequest(account: account, item: first, fromStart: false, remainingTitles: Array(items.dropFirst()))
+                guard !items.isEmpty else { error = "Nothing here can be played."; return }
+                app.play(list: items, shuffled: shuffles, name: library.name)
             } catch { self.error = error.localizedDescription }
         }
     }

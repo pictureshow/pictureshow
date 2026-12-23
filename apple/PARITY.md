@@ -6,6 +6,21 @@
 > from "Remote control, Now Playing and AirPlay" on, and "Current state (2026-11-17)" at the end, describe the app as
 > it is now; where they disagree with an older row, they win.
 
+## Lists, seasons, Continue watching and sign-in · 2026-12-23
+
+Where an older row below says otherwise, this table wins.
+
+| ID | Status | What is true now | Not on Apple |
+|---|---|---|---|
+| CAT-06, CAT-06b | Implemented | A season's page is about one episode: Play, Favorite and Mark watched act on it, and More holds the season's own. A season with nothing to play offers none of the three and keeps its tabs. | |
+| BROWSE-06, BROWSE-12 | Implemented | `TitleListPages.swift`, `TitleLists.swift`. A playlist or collection plays in the order shown, Next follows it, and Back lands on the title reached. A show in it plays whole; one that can't be read stops the start and says so. | |
+| BROWSE-07, BROWSE-08 | Implemented | The tabs, and on Apple TV "12 / 330" while a title has the focus. Whether a library is a list is kept with the account. | BROWSE-11's Small, Medium and Large. |
+| HOME-31 | Implemented | `KeptHome.swift`, `KeptHomes.swift`. One file per viewer, without the token, deleted at sign-out (`HomeKeepingTests`). | |
+| HOME-32, HOME-33 | Implemented | `WatchingRemoval.swift`. Undo on touch; Put back in More on both. A title watched since the removal is left as it is. | |
+| CAT-39, CAT-40, CAT-41 | Implemented | `TitleActions.swift`, `Cards.swift`, `LongText.swift`. | Open in another app. |
+| PLAY-67 | Implemented | Apple TV: a tab beside the system player's Info and Chapters (`PlayerStrip.swift`). iPhone and iPad: Episodes or Titles in the player's options. | |
+| AUTH-01, AUTH-04 | Implemented | Apple TV: known servers on the left, the address on the right, then straight to the Quick Connect code, with "Use a password" below it. A code approved by someone else than the saved name signing in again isn't used. | Servers found on the network. |
+
 ## Home and the Apple TV sidebar · 2026-12-07
 
 Home follows the viewer’s saved shelf order. Continue watching combines resume positions and next episodes, including rewatch and cross-library conflicts. Apple TV updates the masthead as focus moves. On touch the masthead includes Play or Resume. Latest headings open their library. Customize Home controls row order, visibility, pins and the opening destination for this viewer. Artwork requests and stored images are scoped to the signed-in viewer. The StoreKit expiry regression uses a signed historical transaction and a controlled entitlement change during a screen refresh.
@@ -458,7 +473,6 @@ Shared vectors now active on Apple: `discovery` (59), the six `catalog.*` discov
 |---|---|---|---|
 | AUTH-10 / AUTH-12 / OFF-09 | Implemented (leg 155) | Sign-out keeps the card behind `SignOutConfirmation` and deletes that viewer's downloads; server expiry keeps them. | Unchanged in this pass. |
 | HOME-12 / HOME-13 | Implemented (leg 155) | Merged Continue watching with "Next · S2 E3" captions (seen on iPad after a still-watching Stop); Settings "Separate Next up row"; library name on duplicates. | — |
-| HOME-31 | Owed | Home opens with its loading state on every launch; only pictures are kept on the device. |  |
 | CAT-06 / CAT-21 | Implemented (leg 155) | Season Play; missing episodes show "Not in your library" without Play/Play from start. | — |
 | CAT-30 | Implemented | `DetailView.reload` → `Discovery.trailerChoices`; `TrailersShelf`. Local trailer plays from the start (OBSERVED: Apple TV session "Sintel Teaser"). Online YouTube trailer: iPhone/iPad hand `https://www.youtube.com/watch?v=…` to the system (OBSERVED: Safari opened at youtube.com on the iPad simulator, which has no YouTube app); Apple TV tries the YouTube app's `youtube://` scheme and otherwise shows the spec's "This trailer is online…" alert (OBSERVED alert; no YouTube app in the simulator). | ASSUMED: the tvOS YouTube app accepts `youtube://watch/<id>`; unproven without a device with YouTube installed. Non-YouTube online trailers have no target on Apple TV (no browser) and show the alert. |
 | CAT-31 | Implemented | `ExtrasShelf` with `Discovery.specialFeatureExtras`; label "Behind the scenes · 43 s" (OBSERVED on both). Episodes read extras too. | Playing an extra uses the normal player (not separately observed). |

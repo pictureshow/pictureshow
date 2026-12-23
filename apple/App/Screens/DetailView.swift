@@ -11,7 +11,7 @@ struct DetailContent {
     /// For a series: the next episode to watch.
     var nextUp: MediaItem?
     var episodes: [MediaItem] = []
-    /// Children of a collection.
+    /// For an episode: its show, then the episodes after it.
     var children: [MediaItem] = []
     var similar: [MediaItem] = []
     /// CAT-30 and CAT-31: trailers (local first, then online) and extras worth watching.
@@ -22,6 +22,14 @@ struct DetailContent {
 }
 
 struct DetailView: View {
+    let seed: MediaItem
+    var body: some View {
+        // A playlist and a collection are lists of titles, not a title.
+        if ["Playlist", "BoxSet"].contains(seed.type) { TitleListPage(item: seed) } else { TitlePage(seed: seed) }
+    }
+}
+
+private struct TitlePage: View {
     @EnvironmentObject private var app: AppModel
     let seed: MediaItem
     @StateObject private var content = Loader<DetailContent>()
@@ -66,7 +74,9 @@ struct DetailView: View {
             case "Season":
                 if let series = item.seriesId { result.seasons = (try? await client.seasons(account: account, seriesID: series)) ?? [item] }
                 else { result.seasons = [item] }
+                async let next = try? client.nextUp(account: account, seriesID: item.seriesId ?? item.id)
                 result.episodes = try await client.episodes(account: account, seriesID: item.seriesId ?? item.id, seasonID: item.id)
+                result.nextUp = await next?.first
             case "Episode":
                 if let series = item.seriesId {
                     let show = (try? await client.item(account: account, id: series)) ??
@@ -78,8 +88,6 @@ struct DetailView: View {
                         result.children += list.dropFirst(index + 1).prefix(20)
                     }
                 }
-            case "BoxSet":
-                result.children = try await client.browsePage(account: account, parentID: item.id, limit: 200, sortBy: "PremiereDate,SortName").items
             default: break
             }
             // CAT-30..32: each row is optional; a failed read leaves its row out rather than failing the page.
@@ -107,7 +115,26 @@ struct DetailPage: View {
     /// PLAY-17: "Finished. You watched {title} to the end." when a viewing that played to its end returned here.
     var finishedLine: String? = nil
     @StateObject private var choice = TitleChoice()
-    private var item: MediaItem { choice.applied(content.item) }
+    @StateObject private var strip = SeasonEpisodes()
+    /// The episode the viewer rested on or marked in a season (CAT-06b).
+    @State private var rested: String?
+    /// What was opened: a film, a show, a season or an episode.
+    private var page: MediaItem { content.item }
+    /// The season whose episodes are on the page.
+    private var seasonShown: MediaItem? {
+        content.seasons.first { $0.id == strip.season } ?? SeasonEpisodes.shown(season, first: firstSeason, of: content.seasons)
+    }
+    /// A season's page is about one of its episodes: the one its Play starts, or the one the viewer rests on.
+    private var about: MediaItem? {
+        guard page.type == "Season" else { return nil }
+        let list = strip.season == nil ? content.episodes : strip.episodes(app)
+        return Catalog.seasonPageEpisode(season: seasonShown ?? page, episodes: list, shownID: rested, nextUp: content.nextUp.map { [$0] } ?? [])
+    }
+    /// What the page names, plays and marks.
+    private var item: MediaItem { choice.applied(subject) }
+    /// A season with nothing to play is still that season, never the one the page was opened on.
+    private var subject: MediaItem { about ?? (isSeason ? seasonShown ?? page : page) }
+    private var isSeason: Bool { page.type == "Season" }
     #if os(tvOS)
     @FocusState private var playFocused: Bool
     #else
@@ -116,6 +143,7 @@ struct DetailPage: View {
     #endif
     @State private var showingMore = false
     @State private var watchingTogether = false
+    @State private var downloadingSeason = false
     /// The season the viewer picked on a show's page.
     @State private var season: String?
     /// True once the header has scrolled under the navigation bar: the bar then gets its material and the title,
@@ -129,25 +157,20 @@ struct DetailPage: View {
             VStack(alignment: .leading, spacing: Theme.shelfSpacing) {
                 header
                 SyncStayBanner(sync: app.syncPlay)
-                if item.type == "Season" || item.type == "Series" {
-                    SeasonBrowser(series: item, seasons: content.seasons, initialSeasonID: firstSeason, selected: $season)
+                if page.type == "Season" || page.type == "Series" {
+                    #if os(tvOS)
+                    SeasonBrowser(page: page, seasons: content.seasons, strip: strip, tabs: page.type == "Series", nextUp: content.nextUp, rested: $rested, selected: chosenSeason)
+                    #else
+                    SeasonBrowser(page: page, seasons: content.seasons, strip: strip, mainPlay: playTarget?.id, nextUp: content.nextUp, rested: $rested, selected: chosenSeason)
+                    #endif
                 }
-                if item.type == "Episode", let show = content.children.first {
+                if page.type == "Episode", let show = content.children.first {
                     Shelf(title: seasonHeading, items: Array(content.children.dropFirst()) + [show], wide: true, compactTitle: true, captions: [show.id: "All episodes"])
-                } else if !content.children.isEmpty {
-                    if item.type == "BoxSet" {
-                        HStack(spacing: 14) {
-                            ShuffleButton(library: item, query: LibraryGridModel.saved(item, in: app.homeLayout), shuffles: false).primaryAction()
-                            ShuffleButton(library: item, query: LibraryGridModel.saved(item, in: app.homeLayout)).secondaryAction()
-                        }
-                        .padding(.horizontal, Theme.gutter)
-                    }
-                    Shelf(title: "In this collection", items: content.children)
                 }
-                if playable && !item.isMissing { ChapterShelf(item: item) }
+                if playable && !item.isMissing && about == nil { ChapterShelf(item: item) }
                 if !content.trailers.isEmpty { TrailersShelf(item: item, trailers: content.trailers) }
                 if !content.extras.isEmpty { ExtrasShelf(extras: content.extras) }
-                if !item.people.isEmpty { CastShelf(people: item.people) }
+                if !page.people.isEmpty { CastShelf(people: page.people) }
                 if !content.similar.isEmpty { Shelf(title: "More like this", items: content.similar) }
             }
             .padding(.bottom, 60)
@@ -158,7 +181,7 @@ struct DetailPage: View {
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 300 } action: { _, past in
             withAnimation(LookSettings.motion(.easeInOut(duration: 0.2))) { pastHeader = past }
         }
-        .navigationTitle(pastHeader ? item.displayEpisodeTitle : "")
+        .navigationTitle(pastHeader ? (about == nil ? item.displayEpisodeTitle : seasonShown?.name ?? page.name) : "")
         .toolbarBackgroundVisibility(pastHeader ? .visible : .hidden, for: .navigationBar)
         #endif
         // PLAY-17: the return lands on Play; a screen reader hears the line (Android marks it a polite live region).
@@ -172,16 +195,36 @@ struct DetailPage: View {
             AccessibilityNotification.Announcement(finishedLine).post()
             #endif
         }
-        .task(id: content.readRevision) { await choice.load(app: app, item: content.item) }
-        // Back from the player, the line has the track picked there at once; the server's answer follows.
-        .onChange(of: app.player == nil) { _, closed in if closed { choice.showSaved() } }
-        .modifier(ThemeMusic(item: item))
+        .task(id: ChoiceKey(item: item.id, revision: content.readRevision)) {
+            // Going along a season's episodes asks only about the one the viewer stops at.
+            if about != nil, rested != nil { try? await Task.sleep(for: .milliseconds(300)) }
+            if !Task.isCancelled { await choice.load(app: app, item: subject) }
+        }
+        .task(id: SeasonKey(season: chosenSeason.wrappedValue ?? firstSeason, revision: app.catalogRevision)) {
+            guard ["Series", "Season"].contains(page.type) else { return }
+            await strip.load(app: app, page: page, season: SeasonEpisodes.shown(season, first: firstSeason, of: content.seasons))
+        }
+        // Back from the player, the line has the track picked there at once; the server's answer follows. A season whose later
+        // episode was reached names that one.
+        .onChange(of: app.player == nil) { _, closed in
+            guard closed else { return }
+            choice.showSaved()
+            if page.type == "Season", let last = app.lastPlayed, strip.read.contains(where: { $0.id == last }) { rested = last }
+        }
+        .modifier(ThemeMusic(item: page))
         #if os(tvOS)
         .fullScreenCover(isPresented: $showingMore) { more }
         #else
         .sheet(isPresented: $showingMore) { more }
         #endif
         .sheet(isPresented: $watchingTogether) { WatchTogetherSheet(sync: app.syncPlay, item: playTarget).environmentObject(app) }
+        #if os(iOS)
+        .sheet(isPresented: $downloadingSeason) {
+            if let account = app.account, let shown = seasonShown {
+                QualitySheet(title: shown.name, account: account) { [app, showID] in try await app.downloads.options(account: account, series: showID, season: shown.id) }.environmentObject(app)
+            }
+        }
+        #endif
         .sheet(isPresented: $findingSubtitles) {
             if let account = app.account, let client = app.client {
                 // SUB-DL-01: from a title page the panel only adds the file; the player picks it up next time.
@@ -194,19 +237,26 @@ struct DetailPage: View {
 
     private var more: some View {
         // The next sheet opens once this one is away; both at once and the system drops the second.
-        TitleMore(item: item, target: playTarget, findSubtitles: { after { findingSubtitles = true } }, watchTogether: { after { watchingTogether = true } })
+        TitleMore(item: item, target: playTarget, season: page.type == "Season" ? seasonShown : nil, playAll: startedShow, downloadSeason: { after { downloadingSeason = true } }, findSubtitles: { after { findingSubtitles = true } }, watchTogether: { after { watchingTogether = true } })
             .environmentObject(app)
     }
     private func after(_ open: @escaping () -> Void) { Task { try? await Task.sleep(for: .milliseconds(450)); open() } }
 
+    private struct ChoiceKey: Equatable { let item: String; let revision: Int }
+    private struct SeasonKey: Equatable { let season: String?; let revision: Int }
+    private var chosenSeason: Binding<String?> { Binding(get: { season }, set: { season = $0; rested = nil }) }
+    /// A show already begun can be started over from its first episode.
+    private var startedShow: Bool { page.type == "Series" && (content.nextUp.map { $0.isResumable || ($0.parentIndexNumber, $0.indexNumber) != (1, 1) } ?? false) }
+
     private var playable: Bool { CatalogPresentation.offersPlayback(item) }
 
     /// Where a show opens: the season a viewer is in.
-    private var firstSeason: String? { item.type == "Season" ? item.id : content.nextUp?.seasonId }
+    private var firstSeason: String? { page.type == "Season" ? page.id : content.nextUp?.seasonId }
 
     /// What the main button plays: the item itself, or for a series the next episode.
     private var playTarget: MediaItem? {
         // LIVE-09: a DVR recording plays itself (the core's rule covers library types only).
+        if isSeason { return about }
         if item.type == "Recording" { return CatalogPresentation.offersPlayback(item) ? item : nil }
         return Catalog.detailPlayItem(item: item, nextUp: content.nextUp.map { [$0] } ?? [], episodes: content.episodes)
     }
@@ -232,7 +282,10 @@ struct DetailPage: View {
                 .ignoresSafeArea(edges: .horizontal) // to both edges beside the camera, too
             }
             VStack(alignment: .leading, spacing: 12) {
-                if let show = content.children.first, item.type == "Episode" {
+                if isSeason {
+                    TitleLogo(item: item, fallback: item.seriesName ?? page.name)
+                    seasonName
+                } else if let show = content.children.first, page.type == "Episode" {
                     NavigationLink(value: show.route) { TitleLogo(item: item, fallback: show.name) }.buttonStyle(.plain)
                         .accessibilityLabel(show.name).accessibilityHint("Opens the show")
                     Text(item.displayEpisodeTitle).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
@@ -245,7 +298,7 @@ struct DetailPage: View {
                 actions
                 finishedText
                 if let tagline = CatalogRules.detailTagline(item.taglines) { Text(tagline).font(.headline) }
-                if let overview = item.overview?.nilIfBlank { Text(overview).font(.body) }
+                if let overview = item.overview?.nilIfBlank { LongText(text: overview, title: item.displayEpisodeTitle, lines: 6) }
                 if let genres { Text(genres).font(.subheadline).foregroundStyle(Theme.muted) }
                 if let credits = CatalogRules.detailCreditsChoices(item.people).first {
                     Text(credits).font(.subheadline).foregroundStyle(Theme.muted)
@@ -255,8 +308,14 @@ struct DetailPage: View {
             .padding(.top, backdrops ? -76 : 12)
         }
         #else
-        televisionHeader
+        if isSeason { televisionSeason } else { televisionHeader }
         #endif
+    }
+
+    /// The season, then the episode the page is about.
+    @ViewBuilder private var seasonName: some View {
+        Text(seasonShown?.name ?? page.name).font(platformValue(tv: Font.title3, touch: Font.title2).weight(.semibold)).accessibilityAddTraits(.isHeader)
+        if about != nil { Text([item.episodeMarker, item.displayEpisodeTitle].compactMap { $0 }.joined(separator: " · ")).font(.headline) }
     }
 
     @ViewBuilder private var mediaFacts: some View {
@@ -270,6 +329,30 @@ struct DetailPage: View {
     }
 
     #if os(tvOS)
+    /// CAT-06b: a season's tabs, the episode it is about, its buttons and the whole strip on the first screen.
+    private var televisionSeason: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Group {
+                if content.seasons.count > 1 { SeasonTabs(seasons: content.seasons, open: chosenSeason.wrappedValue ?? firstSeason ?? "", choose: { chosenSeason.wrappedValue = $0 }) }
+                else { Color.clear.frame(height: 40) }
+            }
+            .padding(.top, 36)
+            Group {
+                TitleLogo(item: item, fallback: item.seriesName ?? page.name, televisionHeight: 104)
+                seasonName
+                metadataLine
+                mediaFacts
+                if let overview = item.overview?.nilIfBlank { LongText(text: overview, title: item.displayEpisodeTitle, lines: 2).frame(maxWidth: 1000, alignment: .leading).focusSection() }
+                if let missing = CatalogPresentation.missingLabel(item) { Text(missing).font(.headline).foregroundStyle(Theme.muted) }
+                finishedText
+                actions.padding(.top, 8)
+            }
+            .padding(.horizontal, Theme.gutter)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .top) { TitleBackdrop(url: backdrop).frame(height: 760) }
+    }
+
     private var televisionHeader: some View {
         ZStack(alignment: .bottomLeading) {
             ArtworkImage(url: backdrops ? backdrop : nil, placeholderSymbol: item.symbol)
@@ -292,11 +375,7 @@ struct DetailPage: View {
                 if choice.line == nil { mediaFacts }
                 if let credits = CatalogRules.detailCreditsChoices(item.people).last { Text(credits).font(.caption) }
                 if let overview = item.overview?.nilIfBlank {
-                    Text(overview)
-                        .font(platformValue(tv: .callout, touch: .subheadline))
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(platformValue(tv: 4, touch: 6))
-                        .frame(maxWidth: platformValue(tv: 1100, touch: 640), alignment: .leading)
+                    LongText(text: overview, title: item.displayEpisodeTitle).frame(maxWidth: 1100, alignment: .leading).focusSection()
                 }
                 if let missing = CatalogPresentation.missingLabel(item) {
                     Text(missing).font(.headline).foregroundStyle(Theme.muted)
@@ -344,7 +423,7 @@ struct DetailPage: View {
                 "Ends at " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .omitted, time: .shortened)
             }
             let parts: [String] = [
-                facts.episodeCode,
+                about == nil ? facts.episodeCode : nil,
                 item.type == "Series" ? item.seriesYears : item.isMissing ? item.airDateLabel : facts.year.map(String.init),
                 item.type == "Series" ? item.seriesNetwork : nil,
                 facts.runtime, facts.officialRating,
@@ -374,7 +453,8 @@ struct DetailPage: View {
                 HStack(alignment: .top, spacing: 20) { iconActions }.padding(.leading, playTarget == nil ? 0 : 12)
             }
             .focusSection()
-            PlayChoiceLine(choice: choice).focusSection()
+            // Its place is kept while a season's episodes go by, so nothing below it moves.
+            PlayChoiceLine(choice: choice).frame(minHeight: about == nil ? nil : 58, alignment: .leading).focusSection()
         }
         #else
         VStack(alignment: .leading, spacing: 6) {
@@ -426,21 +506,20 @@ struct DetailPage: View {
     /// The small icons after Play, in the same order as Android: on touch what a viewer does most, then More.
     @ViewBuilder private var iconActions: some View {
         #if os(tvOS)
-        favoriteButton
+        if hasSubject { favoriteButton }
         if ["Movie", "Series"].contains(item.type), let trailer = content.trailers.first {
             TrailerButton(trailer: trailer).secondaryAction(captioned: true)
         }
-        watchedButton
+        if hasSubject { watchedButton }
         if offersMore {
             Button { showingMore = true } label: { Label("More", systemImage: "ellipsis") }.secondaryAction(captioned: true)
         }
         #else
-        watchedButton
-        favoriteButton
+        if hasSubject { watchedButton; favoriteButton }
         if let target = playTarget { PlayOnButton(remote: app.remote, item: target) }
         if playable { DownloadControl(item: item) }
-        else if ["Series", "Season"].contains(item.type), let shown = SeasonBrowser.shown(season, first: firstSeason, of: content.seasons) {
-            SeasonDownload(season: shown, series: item.type == "Series" ? item.id : (item.seriesId ?? item.id))
+        else if ["Series", "Season"].contains(page.type), let shown = seasonShown {
+            SeasonDownload(season: shown, series: showID)
         }
         if offersMore {
             Button { showingMore = true } label: { Label("More", systemImage: "ellipsis") }.titleIcon()
@@ -448,6 +527,9 @@ struct DetailPage: View {
         #endif
     }
 
+    /// On a season's page these act on its episode, so without one there is nothing to mark.
+    private var hasSubject: Bool { !isSeason || about != nil }
+    private var showID: String { page.type == "Series" ? page.id : (page.seriesId ?? page.id) }
     private var offersMore: Bool { !item.isMissing && ["Movie", "Episode", "Video", "Series"].contains(item.type) }
 
     private var watchedButton: some View {
@@ -480,6 +562,8 @@ struct DetailPage: View {
 
     private func toggleWatched() async {
         guard let account = app.account, let client = app.client else { return }
+        // The one just marked stays on a season's page, so a second press takes it back.
+        if about != nil { rested = item.id }
         _ = try? await client.played(account: account, itemID: item.id, value: !item.isWatched)
         app.viewerChanged(itemID: item.id)
     }
@@ -491,156 +575,192 @@ struct DetailPage: View {
     }
 }
 
-/// Season picker and that season's episodes.
-struct SeasonBrowser: View {
-    @EnvironmentObject private var app: AppModel
-    let series: MediaItem
-    let seasons: [MediaItem]
-    let initialSeasonID: String?
-    @Binding var selected: String?
-    @State private var read: [MediaItem] = []
-    /// The season and catalog revision `read` came from: a stop report that lands after it doesn't apply its answer.
-    @State private var readSeason: String?
-    @State private var readRevision = 0
-    @State private var loading = false
-    @State private var loadError: String?
-
-    var body: some View {
-        if seasons.isEmpty { EmptyView() } else {
-            VStack(alignment: .leading, spacing: 16) {
-                if seasons.count > 1 || series.type == "Series" {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        #if os(tvOS)
-                        // Going past a season doesn't open it (each one is read from the server); OK does.
-                        TVTabs(tabs: seasons.map { ($0.id, $0.name) }, open: current ?? "", menu: { id in
-                            AnyView(Group {
-                                if let season = seasons.first(where: { $0.id == id }) {
-                                    ItemActions(item: season)
-                                    NavigationLink(value: Route.item(season)) { Label("Details", systemImage: "info.circle") }
-                                }
-                            })
-                        }) { selected = $0 }
-                        .padding(.horizontal, Theme.gutter).padding(.vertical, 12)
-                        #else
-                        HStack(spacing: 12) {
-                            ForEach(seasons) { season in
-                                Button { selected = season.id } label: {
-                                    Text(season.name).font(.callout.weight(.semibold))
-                                        .padding(.horizontal, 16).padding(.vertical, 8)
-                                        .background(Capsule().fill(season.id == current ? Theme.accent : Theme.surface))
-                                        .foregroundStyle(season.id == current ? Theme.onAccent : .primary)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(season.id == current ? .isSelected : [])
-                            }
-                        }
-                        .padding(.horizontal, Theme.gutter)
-                        #endif
-                    }
-                    .scrollClipDisabled()
-                    #if os(tvOS)
-                    .focusSection()
-                    #endif
-                } else if let only = seasons.first {
-                    SectionHeader(title: only.name).padding(.horizontal, Theme.gutter)
-                }
-                if let overview = seasons.first(where: { $0.id == current })?.overview?.nilIfBlank,
-                   overview != series.overview {
-                    Text(overview).font(.callout).foregroundStyle(Theme.muted).padding(.horizontal, Theme.gutter)
-                }
-                #if os(iOS)
-                if !loading, loadError == nil, let season = seasons.first(where: { $0.id == current }),
-                   let target = Catalog.detailPlayItem(item: season, nextUp: [], episodes: episodes) {
-                    Button { app.play(target) } label: {
-                        Label(CatalogPresentation.playLabel(container: season, target: target), systemImage: "play.fill")
-                    }
-                    .primaryAction()
-                    .padding(.horizontal, Theme.gutter)
-                }
-                #endif
-                if let loadError {
-                    MessageView(symbol: "exclamationmark.triangle", title: "Couldn't load episodes", message: loadError, actionTitle: "Try again") { Task { await load() } }
-                } else if loading && episodes.isEmpty {
-                    ProgressView().padding(.horizontal, Theme.gutter)
-                } else {
-                    episodeList
-                }
-            }
-            // A return from the player reads the season again; its rows stay on screen until the fresh list replaces them.
-            .task(id: LoadKey(season: current, revision: app.catalogRevision)) { await load() }
-        }
-    }
-
-    private struct LoadKey: Equatable { let season: String?; let revision: Int }
+/// A season's episodes as the page last read them. They stay on screen until another season's have arrived.
+@MainActor final class SeasonEpisodes: ObservableObject {
+    @Published private(set) var read: [MediaItem] = []
+    /// The season `read` came from, and the catalog revision: a stop report that lands after it doesn't apply its answer.
+    @Published private(set) var season: String?
+    @Published private(set) var loading = false
+    @Published private(set) var error: String?
+    private var readRevision = 0
+    private var asked: String?
 
     /// The rows as read, with the stop the player just reported while its report is on its way.
-    private var episodes: [MediaItem] { app.returnStops.shown(read, readRevision: readRevision) }
-
-    private var current: String? { Self.shown(selected, first: initialSeasonID, of: seasons)?.id }
+    func episodes(_ app: AppModel) -> [MediaItem] { app.returnStops.shown(read, readRevision: readRevision) }
 
     static func shown(_ selected: String?, first: String?, of seasons: [MediaItem]) -> MediaItem? {
         seasons.first { $0.id == selected } ?? seasons.first { $0.id == first } ?? seasons.first
     }
 
-    @ViewBuilder private var episodeList: some View {
-        #if os(tvOS)
+    func load(app: AppModel, page: MediaItem, season wanted: MediaItem?) async {
+        guard let wanted, let account = app.account, let client = app.client else { return }
+        let show = page.type == "Series" ? page.id : (page.seriesId ?? page.id), revision = app.catalogRevision
+        asked = wanted.id
+        loading = true; error = nil
+        do {
+            let list = try await client.episodes(account: account, seriesID: show, seasonID: wanted.id)
+            guard !Task.isCancelled, asked == wanted.id else { return }
+            read = list; season = wanted.id; readRevision = revision; loading = false
+        } catch is CancellationError {
+        } catch ClientError.invalidCredentials { app.expire(account) }
+        catch {
+            guard !Task.isCancelled, asked == wanted.id else { return }
+            if season != wanted.id { read = []; season = wanted.id; self.error = error.localizedDescription }
+            loading = false
+        }
+    }
+}
+
+#if os(tvOS)
+/// Going past a season doesn't open it (each one is read from the server); OK does.
+struct SeasonTabs: View {
+    let seasons: [MediaItem]
+    let open: String
+    let choose: (String) -> Void
+    var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: Theme.cardSpacing) {
-                ForEach(episodes) { episode in
-                    VStack(alignment: .leading, spacing: 14) {
-                        Group {
-                            if CatalogPresentation.offersPlayback(episode) {
-                                Button { app.play(episode) } label: { WideArtworkOnly(item: episode, width: Theme.wideWidth) }
-                            } else {
-                                NavigationLink(value: Route.item(episode)) { WideArtworkOnly(item: episode, width: Theme.wideWidth) }
-                            }
-                        }
-                            .buttonStyle(.card)
-                            .contextMenu { ItemActions(item: episode) ; NavigationLink(value: Route.item(episode)) { Label("Details", systemImage: "info.circle") } }
-                        CardCaption(item: episode, wide: true, width: Theme.wideWidth, compactTitle: true)
-                        if let missing = CatalogPresentation.missingLabel(episode) {
-                            Text(missing).font(.caption).foregroundStyle(Theme.muted).frame(width: Theme.wideWidth, alignment: .leading)
-                        }
-                        if let overview = episode.overview?.nilIfBlank {
-                            Text(overview).font(.caption2).foregroundStyle(Theme.muted).lineLimit(3).frame(width: Theme.wideWidth, alignment: .leading)
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, Theme.gutter).padding(.vertical, 24)
+            TVTabs(tabs: seasons.map { ($0.id, $0.name) }, open: open, menu: { id in
+                AnyView(Group { if let season = seasons.first(where: { $0.id == id }) { ItemActions(item: season) } })
+            }, choose: choose)
+            .padding(.horizontal, Theme.gutter).padding(.vertical, 12)
         }
         .scrollClipDisabled()
         .focusSection()
+    }
+}
+#endif
+
+/// A show's seasons and the chosen one's episodes; on a season's page the same strip under the episode it is about.
+struct SeasonBrowser: View {
+    @EnvironmentObject private var app: AppModel
+    let page: MediaItem
+    let seasons: [MediaItem]
+    @ObservedObject var strip: SeasonEpisodes
+    var tabs = true
+    /// What the page's own Play starts, so the same button isn't there twice.
+    var mainPlay: String?
+    /// The show's next episode: where the row opens, as the words above it.
+    var nextUp: MediaItem?
+    @Binding var rested: String?
+    @Binding var selected: String?
+    #if os(tvOS)
+    @FocusState private var focused: String?
+    #endif
+
+    private var current: String? { selected ?? (page.type == "Season" ? page.id : strip.season) ?? seasons.first?.id }
+    private var episodes: [MediaItem] { strip.episodes(app) }
+    private var shownSeason: MediaItem? { seasons.first { $0.id == strip.season } }
+
+    var body: some View {
+        if seasons.isEmpty { EmptyView() } else {
+            VStack(alignment: .leading, spacing: 16) {
+                if tabs, seasons.count > 1 || page.type == "Series" {
+                    #if os(tvOS)
+                    SeasonTabs(seasons: seasons, open: current ?? "") { selected = $0 }
+                    #else
+                    chips
+                    #endif
+                }
+                if page.type == "Series", let overview = shownSeason?.overview?.nilIfBlank, overview != page.overview {
+                    LongText(text: overview, title: shownSeason?.name ?? "", lines: 3, font: .callout, color: Theme.muted).padding(.horizontal, Theme.gutter)
+                }
+                #if os(iOS)
+                if page.type == "Series", let season = shownSeason, let target = Catalog.detailPlayItem(item: season, nextUp: nextUp.map { [$0] } ?? [], episodes: episodes), target.id != mainPlay {
+                    Button { app.play(target) } label: { Label(CatalogPresentation.playLabel(container: season, target: target), systemImage: "play.fill") }
+                        .secondaryAction().padding(.horizontal, Theme.gutter)
+                }
+                #endif
+                if let error = strip.error {
+                    MessageView(symbol: "exclamationmark.triangle", title: "Couldn't load episodes", message: error, actionTitle: "Try again") {
+                        Task { await strip.load(app: app, page: page, season: seasons.first { $0.id == current }) }
+                    }
+                } else if episodes.isEmpty {
+                    if strip.loading || strip.season == nil { ProgressView().padding(.horizontal, Theme.gutter) }
+                    else { Text("No episodes are available.").foregroundStyle(Theme.muted).padding(.horizontal, Theme.gutter) }
+                } else {
+                    // While another season is on its way its rows wait, dimmed, and the page doesn't jump.
+                    episodeList.opacity(strip.loading && strip.season != current ? 0.45 : 1)
+                }
+            }
+        }
+    }
+
+    #if os(iOS)
+    private var chips: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(seasons) { season in
+                        Button { selected = season.id } label: {
+                            Text(season.name).font(.callout.weight(.semibold))
+                                .padding(.horizontal, 16).padding(.vertical, 8)
+                                .background(Capsule().fill(season.id == current ? Theme.accent : Theme.surface))
+                                .foregroundStyle(season.id == current ? Theme.onAccent : .primary)
+                        }
+                        .buttonStyle(.plain).id(season.id)
+                        .contextMenu { ItemActions(item: season) }
+                        .accessibilityAddTraits(season.id == current ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, Theme.gutter)
+            }
+            .scrollClipDisabled()
+            .onChange(of: current, initial: true) { _, id in if let id { proxy.scrollTo(id) } }
+        }
+    }
+    #endif
+
+    @ViewBuilder private var episodeList: some View {
+        #if os(tvOS)
+        let shown = Catalog.seasonPageEpisode(season: page.type == "Season" ? page : shownSeason, episodes: episodes, shownID: rested, nextUp: nextUp.map { [$0] } ?? [])?.id
+        let small = page.type == "Season"
+        let width: CGFloat = small ? 340 : Theme.wideWidth
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: Theme.cardSpacing) {
+                    ForEach(episodes) { episode in
+                        VStack(alignment: .leading, spacing: 14) {
+                            Group {
+                                if CatalogPresentation.offersPlayback(episode) {
+                                    Button { app.play(episode) } label: { WideArtworkOnly(item: episode, width: width) }
+                                } else {
+                                    NavigationLink(value: Route.item(episode)) { WideArtworkOnly(item: episode, width: width) }
+                                }
+                            }
+                            .buttonStyle(.card).focused($focused, equals: episode.id)
+                            .contextMenu { ItemActions(item: episode) }
+                            CardCaption(item: episode, wide: true, width: width, compactTitle: true)
+                            if let missing = CatalogPresentation.missingLabel(episode) {
+                                Text(missing).font(.caption).foregroundStyle(Theme.muted).frame(width: width, alignment: .leading)
+                            }
+                            // A season's page says it above, for the episode under the remote.
+                            if !small, let overview = episode.overview?.nilIfBlank {
+                                Text(overview).font(.caption2).foregroundStyle(Theme.muted).lineLimit(3).frame(width: width, alignment: .leading)
+                            }
+                        }
+                        .id(episode.id)
+                    }
+                }
+                .padding(.vertical, 24)
+            }
+            .contentMargins(.horizontal, Theme.gutter, for: .scrollContent)
+            .scrollClipDisabled()
+            .focusSection()
+            .defaultFocus($focused, shown, priority: .userInitiated)
+            .onChange(of: focused) { _, id in if small, let id { rested = id } }
+            // The strip opens on the episode the page is about.
+            .task(id: strip.season) {
+                // Once the row has its cards laid out; before that there is nowhere to scroll to.
+                try? await Task.sleep(for: .milliseconds(80))
+                if !Task.isCancelled, focused == nil, let shown { proxy.scrollTo(shown, anchor: .leading) }
+            }
+        }
         #else
         LazyVStack(alignment: .leading, spacing: 14) {
-            ForEach(episodes) { episode in EpisodeRow(episode: episode) }
+            ForEach(episodes) { episode in EpisodeRow(episode: episode, shown: page.type == "Season" && episode.id == mainPlay) }
         }
         .padding(.horizontal, Theme.gutter)
         #endif
-    }
-
-    private func load() async {
-        guard let season = current, let account = app.account, let client = app.client else { return }
-        let seriesID = series.type == "Series" ? series.id : (series.seriesId ?? series.id)
-        let revision = app.catalogRevision
-        loading = true
-        loadError = nil
-        if readSeason != season { read = []; readSeason = nil }
-        do {
-            let list = try await client.episodes(account: account, seriesID: seriesID, seasonID: season)
-            guard !Task.isCancelled, current == season else { return }
-            read = list
-            readSeason = season
-            readRevision = revision
-            loading = false
-        } catch is CancellationError {
-        } catch ClientError.invalidCredentials {
-            app.expire(account)
-        } catch {
-            guard !Task.isCancelled, current == season else { return }
-            loadError = error.localizedDescription
-            loading = false
-        }
     }
 }
 
@@ -648,6 +768,8 @@ struct SeasonBrowser: View {
 struct EpisodeRow: View {
     @EnvironmentObject private var app: AppModel
     let episode: MediaItem
+    /// The one the page is about.
+    var shown = false
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Group {
@@ -680,6 +802,7 @@ struct EpisodeRow: View {
             }
             .buttonStyle(.plain)
         }
+        .padding(8).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(shown ? Theme.surface : .clear)).padding(-8)
         .contextMenu { ItemActions(item: episode) }
     }
     private var thumbnail: some View {
@@ -853,7 +976,7 @@ struct PersonView: View {
                             Text(facts).font(.headline).foregroundStyle(Theme.muted)
                         }
                         if let bio = person.overview?.nilIfBlank {
-                            Text(bio).font(.body).fixedSize(horizontal: false, vertical: true)
+                            LongText(text: bio, title: name).frame(maxWidth: platformValue(tv: 1200, touch: 720), alignment: .leading)
                         }
                     }.padding(.horizontal, Theme.gutter)
                 }

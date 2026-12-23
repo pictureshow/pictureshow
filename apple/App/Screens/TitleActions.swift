@@ -63,12 +63,21 @@ struct TitleMore: View {
     let item: MediaItem
     /// What Watch together starts with; nil where there is nothing to play.
     let target: MediaItem?
+    /// CAT-06b: on a season's page, the whole season, as the page's buttons act on one episode.
+    var season: MediaItem?
+    var playAll = false
+    var downloadSeason: () -> Void = {}
     let findSubtitles: () -> Void
     let watchTogether: () -> Void
     @State private var note: String?
     @State private var rating: String?
+    @State private var busy = false
+    /// The server lets this viewer change its collections.
+    @State private var managesCollections = false
+    /// The season's marks as last changed here.
+    @State private var seasonData: ItemUserData?
     #if os(tvOS)
-    private enum Place { case menu, playlists, naming, rating, file }
+    private enum Place { case menu, playlists, naming, collections, namingCollection, rating, file }
     @State private var place = Place.menu
     #endif
 
@@ -81,36 +90,111 @@ struct TitleMore: View {
             case .menu: menu
             case .playlists: PlaylistRows(item: item, added: added) { place = .naming }
             case .naming: NewPlaylistRows(item: item, added: added)
+            case .collections: PlaylistRows(item: item, collections: true, added: added) { place = .namingCollection }
+            case .namingCollection: NewPlaylistRows(item: item, collections: true, added: added)
             case .rating: ratings
             case .file: FileFacts(item: item)
             }
         }
         .id(place)
-        .onExitCommand { if place == .menu { dismiss() } else { place = place == .naming ? .playlists : .menu } }
+        .onExitCommand { if place == .menu { dismiss() } else { place = place == .naming ? .playlists : place == .namingCollection ? .collections : .menu } }
+        .task { await askCollections() }
         #else
         NavigationStack {
-            SettingsPage(title: "More") { SettingsBlock { menu } }
+            SettingsPage(title: season?.name ?? "More") { SettingsBlock { menu } }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+        .task { await askCollections() }
         #endif
+    }
+
+    private func askCollections() async {
+        guard season == nil, ["Movie", "Series", "Video"].contains(item.type), let account = app.account, let client = app.client else { return }
+        managesCollections = await client.managesCollections(account: account)
     }
 
     #if os(tvOS)
     private var title: String {
-        switch place { case .menu: "More"; case .playlists: "Add to playlist"; case .naming: "New playlist"; case .rating: "Rate"; case .file: "File details" }
+        switch place { case .menu: season?.name ?? "More"; case .playlists: "Add to playlist"; case .naming: "New playlist"; case .collections: "Add to collection"; case .namingCollection: "New collection"; case .rating: "Rate"; case .file: "File details" }
     }
     #endif
 
     @ViewBuilder private var menu: some View {
+        if let season { seasonMenu(season) } else { titleMenu }
+    }
+
+    @ViewBuilder private func seasonMenu(_ season: MediaItem) -> some View {
+        let watched = seasonData?.played ?? season.isWatched, favorite = seasonData?.isFavorite ?? season.userData.isFavorite
+        SettingsButton(watched ? "Mark season unwatched" : "Mark season watched") {
+            change(season) { client, account in try await client.played(account: account, itemID: season.id, value: !watched) }
+        }
+        SettingsButton(favorite ? "Remove season from favorites" : "Add season to favorites") {
+            change(season) { client, account in try await client.favorite(account: account, itemID: season.id, value: !favorite) }
+        }
+        #if os(iOS)
+        SettingsButton("Download season") { dismiss(); downloadSeason() }
+        #endif
+        if let note { SettingsNote(note) }
+    }
+
+    private func change(_ season: MediaItem, _ send: @escaping (JellyfinClient, Account) async throws -> ItemUserData) {
+        guard !busy, let account = app.account, let client = app.client else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { seasonData = try await send(client, account); note = nil; app.viewerChanged(itemID: season.id) }
+            catch { note = error.localizedDescription }
+        }
+    }
+
+    private func playFromTheStart() {
+        guard !busy, let account = app.account, let client = app.client else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let episodes = try await client.seriesEpisodes(account: account, seriesID: item.id).filter { !$0.isMissing }
+                guard let first = episodes.first(where: { ($0.parentIndexNumber ?? 0) > 0 }) ?? episodes.first else { note = "There are no episodes to play."; return }
+                dismiss()
+                try? await Task.sleep(for: .milliseconds(450))
+                app.play(first, fromStart: true)
+            } catch { note = error.localizedDescription }
+        }
+    }
+
+    /// Out of Continue watching, and back, in the same row (HOME-32).
+    @ViewBuilder private var watchingRow: some View {
+        let out = app.isTakenOut(item)
+        if out || item.isResumable, ["Movie", "Episode", "Video", "MusicVideo"].contains(item.type) {
+            SettingsButton(out ? "Put back in Continue watching" : "Remove from Continue watching") {
+                guard !busy else { return }
+                busy = true
+                Task {
+                    let done = out ? await app.putBackInWatching(item) : await app.takeOutOfWatching(item)
+                    note = done && out ? nil : app.watchingNote?.text
+                    app.watchingNote = nil
+                    busy = false
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var titleMenu: some View {
+        if playAll { SettingsButton("Play all from episode 1", action: playFromTheStart) }
         #if os(tvOS)
         SettingsButton("Add to playlist", opens: true) { place = .playlists }
+        if managesCollections { SettingsButton("Add to collection", opens: true) { place = .collections } }
         SettingsButton("Rate", value: rating, opens: true) { place = .rating }
         #else
         SettingsLink("Add to playlist") { SettingsPage(title: "Add to playlist") { PlaylistRows(item: item, added: added) }.navigationBarTitleDisplayMode(.inline) }
+        if managesCollections {
+            SettingsLink("Add to collection") { SettingsPage(title: "Add to collection") { PlaylistRows(item: item, collections: true, added: added) }.navigationBarTitleDisplayMode(.inline) }
+        }
         SettingsLink("Rate", value: rating) { SettingsPage(title: "Rate") { ratings }.navigationBarTitleDisplayMode(.inline) }
         #endif
+        watchingRow
         if SubtitleDownloadOffer.offered(item) { SettingsButton("Find subtitles") { dismiss(); findSubtitles() } }
         // SYN-11: live and infinite sources have no shared timeline to watch together.
         if let target, !["TvChannel", "Program"].contains(target.type) { SettingsButton("Watch together") { dismiss(); watchTogether() } }
@@ -166,10 +250,12 @@ struct TitleMore: View {
     #endif
 }
 
+/// The viewer's playlists, or the server's collections.
 private struct PlaylistRows: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     let item: MediaItem
+    var collections = false
     let added: (String) -> Void
     /// Apple TV: opens the naming step in the same panel.
     var name: (() -> Void)?
@@ -179,24 +265,29 @@ private struct PlaylistRows: View {
     var body: some View {
         SettingsBlock {
             #if os(tvOS)
-            SettingsButton("New playlist", opens: true) { name?() }
+            SettingsButton(collections ? "New collection" : "New playlist", opens: true) { name?() }
             #else
-            SettingsLink("New playlist") { SettingsPage(title: "New playlist") { NewPlaylistRows(item: item, added: added) }.navigationBarTitleDisplayMode(.inline) }
+            SettingsLink(collections ? "New collection" : "New playlist") { SettingsPage(title: collections ? "New collection" : "New playlist") { NewPlaylistRows(item: item, collections: collections, added: added) }.navigationBarTitleDisplayMode(.inline) }
             #endif
             ForEach(lists ?? []) { list in SettingsButton(list.name) { add(to: list) } }
             if let note { SettingsNote(note) } else if lists == nil { SettingsNote("Loading…") }
         }
         .task {
             guard lists == nil, let account = app.account, let client = app.client else { return }
-            do { lists = try await client.videoPlaylists(account: account) } catch { lists = []; note = "Couldn't read your playlists. \(error.localizedDescription)" }
+            do { lists = collections ? try await client.collections(account: account) : try await client.videoPlaylists(account: account) }
+            catch { lists = []; note = "Couldn't read \(collections ? "the collections" : "your playlists"). \(error.localizedDescription)" }
         }
     }
 
     private func add(to list: MediaItem) {
         guard let account = app.account, let client = app.client else { return }
         Task {
-            let answer = await client.addToPlaylist(account: account, playlist: list.id, items: [item.id])
-            switch answer.outcome {
+            var outcome = "ok"
+            if collections {
+                do { try await client.addToCollection(account: account, collection: list.id, item: item.id) }
+                catch ClientError.server(403) { outcome = "denied" } catch { outcome = "failed" }
+            } else { outcome = await client.addToPlaylist(account: account, playlist: list.id, items: [item.id]).outcome }
+            switch outcome {
             case "ok": added("Added to \(list.name).")
                 #if os(iOS)
                 dismiss()
@@ -212,6 +303,7 @@ private struct NewPlaylistRows: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     let item: MediaItem
+    var collections = false
     let added: (String) -> Void
     @State private var name = ""
     @State private var note: String?
@@ -225,7 +317,7 @@ private struct NewPlaylistRows: View {
                 .padding(.horizontal, TVRow.inset)
                 #endif
             SettingsButton("Create", action: create).disabled(saving || name.nilIfBlank == nil)
-            SettingsNote(note ?? "Only you can see a new playlist.")
+            SettingsNote(note ?? (collections ? "Everyone who can see this title sees the collection." : "Only you can see a new playlist."))
         }
     }
 
@@ -235,12 +327,13 @@ private struct NewPlaylistRows: View {
         Task {
             defer { saving = false }
             do {
-                try await client.createVideoPlaylist(account: account, name: words, item: item.id)
+                if collections { try await client.createCollection(account: account, name: words, item: item.id) }
+                else { try await client.createVideoPlaylist(account: account, name: words, item: item.id) }
                 added("Added to \(words).")
                 #if os(iOS)
                 dismiss()
                 #endif
-            } catch { note = "Couldn't make the playlist. \(error.localizedDescription)" }
+            } catch { note = "Couldn't make the \(collections ? "collection" : "playlist"). \(error.localizedDescription)" }
         }
     }
 }
