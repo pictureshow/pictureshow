@@ -21,6 +21,7 @@ import app.pictureshow.core.playback.PlaybackEngineContext
 import app.pictureshow.core.playback.PlaybackEngineRule
 import app.pictureshow.core.playback.PlaybackHttpOutcome
 import app.pictureshow.core.playback.PlaybackProgressInfo
+import app.pictureshow.core.playback.PlaybackReconnect
 import app.pictureshow.core.playback.PlaybackReportFailure
 import app.pictureshow.core.playback.PlaybackReports
 import app.pictureshow.core.playback.PlaybackRequest
@@ -205,6 +206,8 @@ internal data class PlaybackState(
     val audioIndex: Int = -1,
     val subtitleIndex: Int = -1,
     val seekTargetMs: Long? = null,
+    /** PLAY-66: it was playing when the server stopped answering, and is being asked for again. */
+    val reconnecting: Boolean = false,
     /** Set while a viewing plays a conversion this app asked for because the original didn't play. */
     val converted: ConvertedAfter? = null
 )
@@ -218,6 +221,12 @@ private const val SILENT_SERVER_MS = 45_000L
 
 /** How far playback moves on before a picked track counts as playing. */
 private const val PICK_PLAYED_MS = 1_000L
+
+/** PLAY-66, while the server is asked again. */
+internal const val PLAYBACK_RECONNECTING = "Lost the connection. Reconnecting…"
+
+/** Not reaching the server is said once, not again for the place that couldn't be saved. */
+internal fun playbackReportError(state: PlaybackState): String? = state.reportError.takeUnless { state.error == PLAYBACK_SERVER_UNREACHED }
 
 /** [PlaybackSession.failed]'s reason when the server's side of the stream broke off partway. */
 internal const val CONNECTION_LOST = "connection-lost"
@@ -301,6 +310,11 @@ internal class PlaybackSession(
     // Retain the viewing even if replacement negotiation fails after retiring its old stream.
     private var reportingDecision: PlayDecision? = null
     private var fallbackUsed = false
+
+    /** PLAY-66: how often this viewing was asked for again since it last played, and how often its stream broke off. */
+    private var reconnectTries = 0
+    private var streamBreaks = 0
+    private var reconnectTimer: Job? = null
     private var audioRecoveryRequest: PlaybackRequest? = null
     private var audioRecoveryStage = 0
     private var audioRecoveryCopiesVideo = false
@@ -369,6 +383,7 @@ internal class PlaybackSession(
         wasReady = true
         mutable.value = mutable.value.copy(
             preparing = false,
+            reconnecting = false,
             reportError = null,
             seekTargetMs = mutable.value.seekTargetMs.takeUnless { it == target && pendingSeek == null }
         )
@@ -386,6 +401,8 @@ internal class PlaybackSession(
     fun moved(source: PlayDecision? = decision) = enqueue {
         if (source == null || source !== decision || mutable.value.error != null) return@enqueue
         moving = source
+        reconnectTries = 0
+        streamBreaks = 0
         if (ready && !started) reportStart()
     }
 
@@ -504,6 +521,14 @@ internal class PlaybackSession(
 
     /** Coalesce held/rapid remote steps before stopping the old encode and negotiating the final target. */
     fun seek(positionMs: Long, source: PlayDecision? = decision): Boolean {
+        if (!closing && decision == null && mutable.value.reconnecting && mutable.value.error == null) {
+            // Nothing plays to seek in: what is asked for again starts there.
+            val target = positionMs.coerceAtLeast(0)
+            requested = requested.copy(startPosition = target.milliseconds)
+            lastPosition = lastPosition.copy(milliseconds = target)
+            mutable.value = mutable.value.copy(seekTargetMs = target)
+            return true
+        }
         if (closing ||
             mutable.value.error != null ||
             source == null ||
@@ -749,6 +774,58 @@ internal class PlaybackSession(
     fun failed(canRetryWithTranscode: Boolean, source: PlayDecision? = decision, reason: String = "player-error") =
         handleFailure(canRetryWithTranscode, source, reason, null)
 
+    /** PLAY-66: [reason] ended the stream, not the viewing. Asks for [request] again after a wait; false when it is over. */
+    private suspend fun reconnect(request: PlaybackRequest, reason: String): Boolean {
+        val source = decision ?: reportingDecision
+        val wait = PlaybackReconnect.waitMs(reconnectTries, started, source?.isLive == true)
+        if (closing || wait == null) return false
+        reconnectTries++
+        trace("reconnect", "reason=$reason try=$reconnectTries waitMs=$wait targetMs=${request.startPosition.inWholeMilliseconds}")
+        mutable.value = mutable.value.copy(preparing = true, reconnecting = true, error = null)
+        if (decision != null) retireStream(releaseOutput = false)
+        requested = request
+        lastPosition = lastPosition.copy(milliseconds = request.startPosition.inWholeMilliseconds)
+        reconnectTimer?.cancel()
+        reconnectTimer = owner.launch {
+            delay(wait)
+            enqueue {
+                if (decision == null && mutable.value.reconnecting && mutable.value.error == null) {
+                    negotiate(requested, lastPosition.paused)
+                }
+            }
+        }
+        return true
+    }
+
+    /** The error's Try again: the same title, version and tracks from the place it stopped, as the original file first. */
+    fun retry() = enqueue {
+        if (mutable.value.error == null || decision != null) return@enqueue
+        trace("retry", "targetMs=${lastPosition.milliseconds}")
+        reconnectTries = 0
+        streamBreaks = 0
+        fallbackUsed = false
+        audioRecoveryRequest = null
+        audioRecoveryStage = 0
+        // The server heard that the last one stopped, so this one starts for it too.
+        started = false
+        opened = null
+        moving = null
+        wasReady = false
+        carryPending = trackCarry != null && requested.audioStreamIndex == null && requested.subtitleStreamIndex == null
+        mutable.value = mutable.value.copy(seekTargetMs = null, converted = null, reconnecting = false)
+        negotiate(
+            requested.copy(
+                startPosition = lastPosition.milliseconds.milliseconds,
+                enableDirectPlay = true,
+                enableDirectStream = true,
+                allowVideoStreamCopy = true,
+                allowAudioStreamCopy = true,
+                requireVideoStreamCopy = false
+            ),
+            false
+        )
+    }
+
     fun audioFailed(source: PlayDecision? = decision, retryLocally: Boolean = false) = handleFailure(
         true,
         source,
@@ -794,6 +871,15 @@ internal class PlaybackSession(
                 }
                 return@enqueue
             }
+            if (reason == CONNECTION_LOST && ++streamBreaks <= PlaybackReconnect.STREAM_BREAKS) {
+                val same = requested.copy(
+                    startPosition = lastPosition.milliseconds.milliseconds,
+                    mediaSourceId = current.mediaSourceId,
+                    audioStreamIndex = mutable.value.audioIndex,
+                    subtitleStreamIndex = mutable.value.subtitleIndex
+                )
+                if (reconnect(same, reason)) return@enqueue
+            }
             val retry = canRetryWithTranscode && current.method != PlayMethod.Transcode && !fallbackUsed
             trace(if (retry) "fallback" else "failure", "reason=$reason targetMs=${lastPosition.milliseconds}")
             if (retry) retireStream(releaseOutput = false) else finishDecision(failed = true)
@@ -815,7 +901,7 @@ internal class PlaybackSession(
             } else {
                 output.pauseForApp()
                 val message = if (reason == CONNECTION_LOST) {
-                    "The video stopped loading. Go back and try again."
+                    "The video stopped loading. Try again, or go back."
                 } else {
                     "Playback failed. The server could not provide a playable stream."
                 }
@@ -915,6 +1001,7 @@ internal class PlaybackSession(
         if (!ending && !endReported) onCompletionPending(finalPosition.milliseconds.takeIf { started }, completing)
         trace("close", "positionMs=${output.position().milliseconds} ending=$ending")
         seekTimer?.cancel()
+        reconnectTimer?.cancel()
         pendingSeek = null
         lastPosition = finalPosition
         output.release()
@@ -975,13 +1062,16 @@ internal class PlaybackSession(
         when (result) {
             is ClientResult.Failure -> {
                 trace("failure", "reason=negotiation-${result.error.kind}")
-                mutable.value = mutable.value.copy(preparing = false, error = playbackStartFailureCopy(result.error))
+                val network = result.error.kind == app.pictureshow.core.ErrorKind.NETWORK
+                if (PlaybackReconnect.unanswered(network, result.error.status) && reconnect(request, "unanswered")) return
+                mutable.value =
+                    mutable.value.copy(preparing = false, reconnecting = false, error = playbackStartFailureCopy(result.error))
                 finishDecision(failed = !closing)
             }
             is ClientResult.Success -> when (val outcome = result.value) {
                 is PlayOutcome.Unplayable -> {
                     trace("failure", "reason=no-playable-source")
-                    mutable.value = mutable.value.copy(preparing = false, error = outcome.message)
+                    mutable.value = mutable.value.copy(preparing = false, reconnecting = false, error = outcome.message)
                     finishDecision(failed = !closing)
                 }
                 is PlayOutcome.Play ->

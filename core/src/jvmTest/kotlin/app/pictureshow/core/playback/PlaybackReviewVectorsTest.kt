@@ -43,6 +43,24 @@ class PlaybackReviewVectorsTest {
                 assertEquals(case.getValue("expected"), actual, case.getValue("id").jsonPrimitive.content)
                 continue
             }
+            if (case["operation"]?.jsonPrimitive?.content == "measured-bitrate") {
+                val measured = PlaybackNetworkPolicy.measuredBitrate(
+                    i.getValue("bytes").jsonPrimitive.long,
+                    i.getValue("mediaMs").jsonPrimitive.long
+                )
+                val actual = measured?.let(::JsonPrimitive) ?: JsonNull
+                assertEquals(case.getValue("expected"), actual, case.getValue("id").jsonPrimitive.content)
+                continue
+            }
+            if (case["operation"]?.jsonPrimitive?.content == "network-keeps-stream") {
+                val kept = PlaybackNetworkPolicy.keepsStream(
+                    i.getValue("original").jsonPrimitive.content == "true",
+                    i.getValue("streamBitrate").jsonPrimitive.intOrNull,
+                    i.getValue("cap").jsonPrimitive.int
+                )
+                assertEquals(case.getValue("expected"), JsonPrimitive(kept), case.getValue("id").jsonPrimitive.content)
+                continue
+            }
             val ceiling = i.getValue("ceiling").jsonPrimitive.int
             val cap = PlaybackTuning.automaticCap(ceiling, i.getValue("estimate").jsonPrimitive.long)
             val stream = i["streamBitrate"]?.jsonPrimitive?.intOrNull

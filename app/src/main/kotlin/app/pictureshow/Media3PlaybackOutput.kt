@@ -117,7 +117,7 @@ internal class Media3PlaybackOutput(
     var onAudioFailure: (PlayDecision, Boolean) -> Unit = { source, _ -> onFailure(false, source) }
 
     /** The server's side of the stream broke off while it played, and the player's own retries are used up. */
-    var onConnectionLost: (PlayDecision) -> Unit = { source -> onFailure(false, source) }
+    var onConnectionLost: (Boolean, PlayDecision) -> Unit = { retryable, source -> onFailure(retryable, source) }
     var onEnded: (PlayDecision) -> Unit = {}
     var onStop: () -> Unit = {}
     var onBandwidthEstimate: (Long, Long) -> Unit = { _, _ -> }
@@ -717,6 +717,8 @@ internal class Media3PlaybackOutput(
                     if (audioError) {
                         PlaybackDiagnostics.write(decision, "audio-recovery", "encoding=${refusal?.encoding ?: -1} rejected=$changed")
                         onAudioFailure(decision, changed)
+                    } else if (!decision.isLive && serverUnanswered(error)) {
+                        onConnectionLost(retryable, decision)
                     } else {
                         onFailure(retryable, decision)
                     }
@@ -911,7 +913,7 @@ internal class Media3PlaybackOutput(
                     "engine=mpv code=${error.errorCode} positionMs=${position().milliseconds}"
                 )
                 if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) {
-                    onConnectionLost(decision)
+                    onConnectionLost(false, decision)
                 } else {
                     onFailure(false, decision)
                 }
@@ -1196,4 +1198,13 @@ internal fun mpvPassthrough(context: Context, disabled: Set<app.pictureshow.core
     )
     return pairs.filter { (encoding, android) -> encoding !in disabled && capabilities.supportsEncoding(android.first) }
         .map { it.second.second }
+}
+
+/** PLAY-66: the read got no answer, which says nothing about the file. */
+internal fun serverUnanswered(error: PlaybackException): Boolean {
+    val refused = generateSequence<Throwable>(error) { it.cause }
+        .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+    val network = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+    return app.pictureshow.core.playback.PlaybackReconnect.unanswered(network, refused?.responseCode)
 }

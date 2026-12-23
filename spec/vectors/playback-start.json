@@ -457,6 +457,104 @@
         "runtimeTicks": 250000000
       },
       "expected": true
+    },
+    {
+      "id": "playback-start.a-lost-server-is-asked-again-soon",
+      "operation": "reconnect-wait",
+      "input": {
+        "tries": 0,
+        "played": true,
+        "live": false
+      },
+      "expected": 1000
+    },
+    {
+      "id": "playback-start.a-lost-server-is-asked-again-every-few-seconds",
+      "operation": "reconnect-wait",
+      "note": "A viewer whose Wi-Fi is back doesn't wait long.",
+      "input": {
+        "tries": 5,
+        "played": true,
+        "live": false
+      },
+      "expected": 5000
+    },
+    {
+      "id": "playback-start.a-restarting-router-is-waited-for",
+      "operation": "reconnect-wait",
+      "input": {
+        "tries": 14,
+        "played": true,
+        "live": false
+      },
+      "expected": 15000
+    },
+    {
+      "id": "playback-start.a-lost-server-is-given-up-after-five-minutes",
+      "operation": "reconnect-wait",
+      "input": {
+        "tries": 30,
+        "played": true,
+        "live": false
+      },
+      "expected": null
+    },
+    {
+      "id": "playback-start.a-title-that-never-played-is-not-asked-again",
+      "operation": "reconnect-wait",
+      "note": "It says so at once, with Try again.",
+      "input": {
+        "tries": 0,
+        "played": false,
+        "live": false
+      },
+      "expected": null
+    },
+    {
+      "id": "playback-start.a-channel-is-not-asked-again",
+      "operation": "reconnect-wait",
+      "input": {
+        "tries": 0,
+        "played": true,
+        "live": true
+      },
+      "expected": null
+    },
+    {
+      "id": "playback-start.no-answer-is-a-lost-server",
+      "operation": "unanswered",
+      "input": {
+        "network": true,
+        "status": null
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.a-proxy-without-its-server-is-a-lost-server",
+      "operation": "unanswered",
+      "input": {
+        "network": false,
+        "status": 502
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.a-refusal-is-an-answer",
+      "operation": "unanswered",
+      "input": {
+        "network": false,
+        "status": 404
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.a-failure-of-another-kind-is-no-lost-server",
+      "operation": "unanswered",
+      "input": {
+        "network": false,
+        "status": null
+      },
+      "expected": false
     }
   ]
 }

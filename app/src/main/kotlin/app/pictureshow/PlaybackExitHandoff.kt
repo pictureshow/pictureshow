@@ -12,7 +12,7 @@ internal class PlaybackExitHandoff(
     private val now: () -> Long = SystemClock::uptimeMillis,
     private val write: (String) -> Unit = PlaybackDiagnostics::write
 ) {
-    private data class Deferred(val keyCode: Int?, val deliver: () -> Unit)
+    private data class Deferred(val keyCode: Int?, val shown: Boolean = false, val deliver: () -> Unit)
 
     private data class Pending(
         val owner: String,
@@ -22,6 +22,8 @@ internal class PlaybackExitHandoff(
         var inputScope: String = "activity",
         val pressed: MutableSet<Int> = mutableSetOf(),
         val deferred: MutableList<Deferred> = mutableListOf(),
+        val pressedWhileShown: MutableSet<Int> = mutableSetOf(),
+        var shown: Boolean = false,
         var live: Boolean = false,
         var queueClosed: Boolean = false
     )
@@ -54,6 +56,14 @@ internal class PlaybackExitHandoff(
             if (now() - it.started >= ApiTimeouts.REQUEST_MILLIS) closeQueue(it, "deadline")
         }
         return expiredOwner == owner
+    }
+
+    /**
+     * The page has drawn its real controls and is about to focus one. An OK pressed from here on answers what the viewer
+     * sees, so [finish] delivers it instead of dropping it.
+     */
+    fun shown(owner: String) {
+        pending?.takeIf { it.owner == owner }?.shown = true
     }
 
     fun live(owner: String, active: Boolean) {
@@ -123,6 +133,7 @@ internal class PlaybackExitHandoff(
         if (down && repeat > 0) return keyCode in current.pressed
         if (down) {
             current.pressed += keyCode
+            if (current.shown) current.pressedWhileShown += keyCode else current.pressedWhileShown -= keyCode
         } else if (!current.pressed.remove(keyCode)) {
             return false
         }
@@ -130,7 +141,8 @@ internal class PlaybackExitHandoff(
             closeQueue(current, "overflow")
             return true
         }
-        current.deferred += Deferred(keyCode, deliver)
+        // A release belongs to its press: one made before the controls showed stays unanswered.
+        current.deferred += Deferred(keyCode, keyCode in current.pressedWhileShown, deliver)
         return true
     }
 
@@ -155,7 +167,7 @@ internal class PlaybackExitHandoff(
             closeQueue(current, "overflow")
             return false
         }
-        current.deferred += Deferred(null, deliver)
+        current.deferred += Deferred(null, deliver = deliver)
         return true
     }
 
@@ -181,8 +193,8 @@ internal class PlaybackExitHandoff(
             var unoffered = 0
             for (deliver in current.deferred) {
                 if (destinationRevision != revision) break
-                if (deliver.keyCode != null && deliver.keyCode !in directionActions) {
-                    // Raw Select/media must first reach an offered pending control in live().
+                if (deliver.keyCode != null && deliver.keyCode !in directionActions && !deliver.shown) {
+                    // Raw Select/media must first reach an offered pending control in live(), or be pressed on shown ones.
                     // A status-only/failed arrival never promised a late ordinary action.
                     unoffered++
                     if (deliver.keyCode in selectActions && deliver.keyCode in current.pressed) {

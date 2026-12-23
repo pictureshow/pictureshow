@@ -1543,6 +1543,7 @@ internal fun Pictureshow(
                                 if (nav.currentBackStackEntry?.id == entry.id) exitHandoff?.prepare(entry.id)
                             },
                             onPendingControlsReady = { exitHandoff?.live(entry.id, it) },
+                            onControlsShown = { exitHandoff?.shown(entry.id) },
                             onPendingQueueExpired = { exitHandoff?.expired(entry.id) == true },
                             onPlayedRequest = vm::playedRequested,
                             origin = item,

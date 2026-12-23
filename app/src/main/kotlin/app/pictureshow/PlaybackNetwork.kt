@@ -13,19 +13,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Wi-Fi does not imply home: a public/reverse-proxy server remains remote on Wi-Fi. */
-internal suspend fun playbackNetwork(context: Context, serverUrl: String): PlaybackNetwork = withContext(Dispatchers.IO) {
+internal suspend fun playbackNetwork(context: Context, serverUrl: String): PlaybackNetwork =
+    reachedNetwork(context, serverUrl) ?: classifyPlaybackNetwork(false, false)
+
+/**
+ * The kind of network the server is reached over, or null when that can't be told: no network just now, or no address for its
+ * name. A title that plays has nothing to change to then; asking for it again would end it (PLAY-66).
+ */
+internal suspend fun reachedNetwork(context: Context, serverUrl: String): PlaybackNetwork? = withContext(Dispatchers.IO) {
     val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    if (connectivity != null && connectivity.activeNetwork == null) return@withContext null
     if (connectivity?.isActiveNetworkMetered == true) return@withContext PlaybackNetwork.Metered
     val addresses = runCatching { InetAddress.getAllByName(URI(serverUrl).host).toList() }.getOrDefault(emptyList())
+    if (addresses.isEmpty()) return@withContext null
     classifyPlaybackNetwork(
         false,
-        addresses.isNotEmpty() &&
-            addresses.all {
-                it.isLoopbackAddress ||
-                    it.isLinkLocalAddress ||
-                    it.isSiteLocalAddress ||
-                    PlaybackNetworkPolicy.isUniqueLocalAddress(it.address)
-            }
+        addresses.all {
+            it.isLoopbackAddress ||
+                it.isLinkLocalAddress ||
+                it.isSiteLocalAddress ||
+                PlaybackNetworkPolicy.isUniqueLocalAddress(it.address)
+        }
     )
 }
 
@@ -112,6 +120,45 @@ internal class BandwidthQualityGuard {
         shortSince = null
         lastChangeMs = nowMs
         return estimatedBitrate
+    }
+}
+
+/** What a converted [stream] weighs, from its pieces as they arrive (PLAY-26). The first piece only sets where counting starts. */
+internal class ConvertedStreamRate {
+    private var stream: Any? = null
+    private var fromMs: Long? = null
+    private var lastMs = 0L
+    private var bytes = 0L
+    private var lastPositionMs = 0L
+    private var lastAtMs = 0L
+
+    fun reset() {
+        fromMs = null
+    }
+
+    fun sample(stream: Any?, bytes: Long, bufferedPositionMs: Long, positionMs: Long, nowMs: Long, speed: Float = 1f): Int? {
+        if (stream !== this.stream || bufferedPositionMs < lastMs || skipped(positionMs, nowMs, speed)) fromMs = null
+        this.stream = stream
+        lastMs = bufferedPositionMs
+        lastPositionMs = positionMs
+        lastAtMs = nowMs
+        val start = fromMs ?: bufferedPositionMs.also {
+            fromMs = it
+            this.bytes = -bytes
+        }
+        this.bytes += bytes
+        return PlaybackNetworkPolicy.measuredBitrate(this.bytes, bufferedPositionMs - start)
+    }
+
+    /** The clock went back, or further than playing takes it: film that was skipped never arrived. */
+    private fun skipped(positionMs: Long, nowMs: Long, speed: Float): Boolean {
+        val moved = positionMs - lastPositionMs
+        return moved < -SKIP_SLACK_MS || moved > (nowMs - lastAtMs) * speed + SKIP_SLACK_MS
+    }
+
+    private companion object {
+        /** The position and the time are read a moment apart. */
+        const val SKIP_SLACK_MS = 2_000L
     }
 }
 

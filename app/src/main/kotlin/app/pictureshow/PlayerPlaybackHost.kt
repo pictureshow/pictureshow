@@ -227,6 +227,7 @@ internal class PlaybackHostState(
         }
     val qualityOverrideMbps get() = qualitySelection.overrideMbps
     private var qualityGuard = BandwidthQualityGuard()
+    private val convertedRate = ConvertedStreamRate()
     private var reducedStreamBitrate by mutableStateOf<Int?>(null)
     val effectiveSettings get() = localPreferences.deviceSettings(network, estimatedBandwidth, qualityOverrideMbps)
     val qualityLabel get() = app.pictureshow.core.playback.PlaybackQualityPresentation.choiceLabel(qualityOverrideMbps)
@@ -243,7 +244,17 @@ internal class PlaybackHostState(
     )
 
     /** PLAY-26: a paused viewer's reads say nothing about the connection; the next sample starts a fresh baseline. */
-    fun interruptQualitySamples() = qualityGuard.interrupt()
+    fun interruptQualitySamples() {
+        qualityGuard.interrupt()
+        convertedRate.reset()
+    }
+
+    /** Asked once [network] is the new one and automatic quality has started over, so the cap is the new network's own. */
+    fun keepsStreamOnNetworkChange(): Boolean = app.pictureshow.core.playback.PlaybackNetworkPolicy.keepsStream(
+        original = state.decision?.method.let { it != null && it != app.pictureshow.core.playback.PlayMethod.Transcode },
+        streamBitrate = app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision),
+        cap = effectiveSettings.maxStreamingBitrate
+    ).also { if (it) PlaybackDiagnostics.write("network-keep network=${network.name} cap=${effectiveSettings.maxStreamingBitrate}") }
 
     fun resetAutomaticQuality() {
         estimatedBandwidth = null
@@ -274,10 +285,11 @@ internal class PlaybackHostState(
     ) {
         if (!localPreferences.tuning.autoAdjustQuality || qualityOverrideMbps != null || atEnd) return
         if (state.preparing) {
-            qualityGuard.interrupt()
+            interruptQualitySamples()
             return
         }
         val streamBitrate = app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision)
+            ?: bufferedPositionMs?.let { convertedRate.sample(state.decision, bytes, it, positionMs, nowMs, speed) }
         val lower = qualityGuard.reduction(
             effectiveSettings.maxStreamingBitrate,
             estimate,
@@ -453,6 +465,13 @@ internal class PlaybackHostState(
     val state get() = stateSource.value
     val player get() = playerSource.value
     val error get() = setupError ?: state.error
+
+    /** The failure's Try again (PLAY-66); a channel is tuned again from the channels. */
+    val retries get() = setupError == null && state.error != null && !isLive && !exitRequested
+
+    fun retry() {
+        if (retries) controller?.retry()
+    }
     val nextEpisode get() = remoteNext ?: (nextLookup?.result as? ClientResult.Success)?.value
     val findingNext get() = ended && (nextLookup == null || nextLookup?.result is ClientResult.Failure)
 
@@ -957,7 +976,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.onBuffering = { waiting, source -> session.buffering(waiting, source) }
                 output.onProgress = { session.progress(it) }
                 output.onFailure = { retry, source -> session.failed(retry, source) }
-                output.onConnectionLost = { source -> session.failed(false, source, CONNECTION_LOST) }
+                output.onConnectionLost = { retry, source -> session.failed(retry, source, CONNECTION_LOST) }
                 output.onEngineStalled = { action ->
                     if (action == app.pictureshow.core.playback.FirstFrameAction.Platform) engineFailed() else controller?.routeChanged()
                 }
@@ -1079,7 +1098,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             var frozenAtEnd = EndStall()
             while (true) {
                 val currentNetwork = if (networkCheck++ % 20 == 0 && controller != null) {
-                    playbackNetwork(context, account.server.url)
+                    reachedNetwork(context, account.server.url)
                 } else {
                     null
                 }
@@ -1089,7 +1108,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     if (currentNetwork != null && network != currentNetwork) {
                         network = currentNetwork
                         resetAutomaticQuality()
-                        controller?.routeChanged()
+                        if (!keepsStreamOnNetworkChange()) controller?.routeChanged()
                     }
                     player?.let {
                         output.observeLiveWindow()
