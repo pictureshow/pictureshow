@@ -7,6 +7,7 @@ import app.pictureshow.core.AccountStore
 import app.pictureshow.core.ApiTimeouts
 import app.pictureshow.core.BrowseQuery
 import app.pictureshow.core.CatalogService
+import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.HomeRow
