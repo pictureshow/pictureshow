@@ -54,7 +54,11 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
     private(set) var player = AVQueuePlayer()
     private var entries: [ObjectIdentifier: String] = [:]
     private var observers: [NSKeyValueObservation] = []
-    private var itemObservers: [ObjectIdentifier: NSKeyValueObservation] = [:]
+    private var itemObservers: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
+    /// The longest each song has said it is, and where the first one was asked to start.
+    private var lengths: [ObjectIdentifier: Double] = [:]
+    private weak var asked: AVPlayerItem?
+    private var askedSeconds = 0.0
     private var notifications: [NSObjectProtocol] = []
     private var lastCurrent: AVPlayerItem?
     /// The item that just played to its end, so the next current item counts as a natural move.
@@ -94,7 +98,12 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
     var playing: String? { player.currentItem.flatMap { entries[ObjectIdentifier($0)] } }
     var isPlaying: Bool { player.timeControlStatus == .playing }
     var buffering: Bool { player.timeControlStatus == .waitingToPlayAtSpecifiedRate && player.reasonForWaitingToPlay != AVPlayer.WaitingReason.noItemToPlay }
-    var seconds: Double { let s = player.currentTime().seconds; return s.isFinite ? max(0, s) : 0 }
+    var seconds: Double {
+        // Until a song is open the player says 0, which would be saved as its place.
+        if let asked, asked === player.currentItem, asked.status == .unknown { return askedSeconds }
+        let s = player.currentTime().seconds
+        return s.isFinite ? max(0, s) : 0
+    }
     var duration: Double? {
         guard let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 else { return nil }
         return d
@@ -107,12 +116,23 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
         playerItem.preferredForwardBufferDuration = 30
         let key = ObjectIdentifier(playerItem)
         entries[key] = item.entry
-        itemObservers[key] = playerItem.observe(\.status, options: [.new]) { [weak self] observed, _ in
-            guard observed.status == .failed else { return }
-            let error = observed.error
-            Task { @MainActor in self?.failed(observed, error) }
-        }
+        itemObservers[key] = [
+            playerItem.observe(\.status, options: [.new]) { [weak self] observed, _ in
+                guard observed.status == .failed else { return }
+                let error = observed.error
+                Task { @MainActor in self?.failed(observed, error) }
+            },
+            playerItem.observe(\.duration, options: [.new]) { [weak self] observed, _ in
+                let seconds = observed.duration.seconds
+                Task { @MainActor in self?.isLong(observed, seconds) }
+            },
+        ]
         return playerItem
+    }
+
+    func isLong(_ item: AVPlayerItem, _ seconds: Double) {
+        guard ours(item), seconds.isFinite else { return }
+        lengths[ObjectIdentifier(item)] = max(lengths[ObjectIdentifier(item)] ?? 0, seconds)
     }
 
     func replace(_ items: [MusicEngineItem], at seconds: Double) {
@@ -122,6 +142,7 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
         player.removeAllItems()
         forgetUnheld()
         for item in items { player.insert(make(item), after: nil) }
+        asked = player.currentItem; askedSeconds = seconds
         if seconds > 0 { player.seek(to: CMTime(seconds: seconds, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) }
         if wantsPlay { player.play() }
         currentChanged()
@@ -157,8 +178,8 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
         player.removeAllItems()
         observers.forEach { $0.invalidate() }
         observers = []
-        itemObservers.values.forEach { $0.invalidate() }
-        itemObservers = [:]
+        itemObservers.values.joined().forEach { $0.invalidate() }
+        itemObservers = [:]; lengths = [:]
         notifications.forEach(NotificationCenter.default.removeObserver)
         notifications = []
         entries = [:]
@@ -177,8 +198,8 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
         let live = Set(player.items().map(ObjectIdentifier.init))
         for key in entries.keys where !live.contains(key) {
             entries[key] = nil
-            itemObservers[key]?.invalidate()
-            itemObservers[key] = nil
+            itemObservers[key]?.forEach { $0.invalidate() }
+            itemObservers[key] = nil; lengths[key] = nil
         }
     }
 
@@ -186,6 +207,8 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
 
     private func playedToEnd(_ item: AVPlayerItem?) {
         guard let item, ours(item) else { return }
+        let at = item.currentTime().seconds
+        if let length = lengths[ObjectIdentifier(item)], at.isFinite, length - at > 10 { return cutShort(item, at: at) }
         if repeatsOne, item === player.currentItem {
             // The output holds just this entry: start it again and count a natural move, as the reducer expects.
             player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -200,6 +223,18 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
                 if self.player.currentItem == nil || self.player.currentItem === item { self.finished = nil; self.events?.engineEnded() }
             }
         }
+    }
+
+    /// Pieces of a converted song that can't be had are left out, and the player calls the last one it got the end. The song
+    /// isn't over: it waits at its place, with the queue behind it, and says the connection was lost.
+    private func cutShort(_ item: AVPlayerItem, at seconds: Double) {
+        let held = ([item] + player.items().filter { $0 !== item }).compactMap { one in
+            entries[ObjectIdentifier(one)].flatMap { entry in (one.asset as? AVURLAsset).map { MusicEngineItem(entry: entry, url: $0.url) } }
+        }
+        wantsPlay = false
+        player.pause()
+        replace(held, at: seconds)
+        events?.engineFailed(entry: held.first?.entry, .network)
     }
 
     private func currentChanged() {

@@ -114,7 +114,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private weak var observedItem: AVPlayerItem?
     /// The next episode's metadata fetch; a dismissal cancels it.
     private var transitionTask: Task<Void, Never>?
-    private var endObserver: NSObjectProtocol?
+    private var endObserver: NSObjectProtocol?, failObserver: NSObjectProtocol?
     private var lastReport = Date.distantPast
     private var started = false
     /// Picture or sound of this viewing moved; until then there is no stop to report or to show on the pages.
@@ -749,16 +749,43 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         case .quiet, .stop: nil
         }
         guard step == .stop else { return }
-        pendingSeek = place
+        if streamPlayed { stoppedLoading() } else { silent("The server hasn't sent any of this title. Try again, or go back.") }
+    }
+
+    /// The connection was lost with the picture under way: the film waits at its place, unfinished, and nothing follows it.
+    private func stoppedLoading() {
+        guard !finished, error == nil else { return }
+        silent("The video stopped loading. Try again, or go back.")
+    }
+
+    private func silent(_ why: String) {
+        pendingSeek = isLive ? nil : place
         generation += 1
         player.pause()
         player.replaceCurrentItem(with: nil)
         retireItemObservers()
+        countdownTask?.cancel(); nextCountdown = nil
+        isBuffering = false
         pictureZoom.release()
         picks.failed()
-        error = "The server hasn't sent any of this title. Try again, or go back."
+        error = why
         reportFailure()
     }
+
+    /// The longest this stream has said it is. When pieces of a converted film can't be had, the player drops them from its
+    /// length and calls the last one it got the end, so a length that shrinks isn't believed.
+    private var streamLength = 0.0
+
+    func streamIs(_ seconds: Double) {
+        guard seconds.isFinite, seconds > 0 else { return }
+        streamLength = max(streamLength, seconds)
+        duration = isLive ? seconds : streamLength
+        viewingChanged()
+    }
+
+    /// An end more than half a minute short is a stream that was cut. The last seconds are let go: a conversion can list one
+    /// piece too many.
+    private var brokeOff: Bool { !isLive && local == nil && streamLength - place > 30 }
 
     private func reportFailure() {
         guard let decision else { return }
@@ -1113,6 +1140,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         observedItem = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = nil
         if let jumpObserver { NotificationCenter.default.removeObserver(jumpObserver) }
         jumpObserver = nil
     }
@@ -1132,18 +1161,30 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             }
         })
         itemObservations.append(playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
-            let status = item.status
-            let message = item.error?.localizedDescription
+            let status = item.status, error = item.error
             Task { @MainActor [weak item] in
                 guard let self, let item, self.observedItem === item else { return }
-                self.itemStatusChanged(status, message: message)
+                self.itemStatusChanged(status, error: error)
             }
         })
         itemObservations.append(playerItem.observe(\.duration, options: [.new]) { [weak self] item, _ in
             let seconds = item.duration.seconds
-            Task { @MainActor in if seconds.isFinite, seconds > 0 { self?.duration = seconds; self?.viewingChanged() } }
+            Task { @MainActor [weak item] in
+                guard let self, let item, self.observedItem === item else { return }
+                self.streamIs(seconds)
+            }
         })
+        streamLength = 0
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: playerItem, queue: .main) { [weak self, weak playerItem] note in
+            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            MainActor.assumeIsolated {
+                guard let self, let playerItem, self.observedItem === playerItem else { return }
+                // The item still says it is ready, and the player only stops.
+                self.streamPlayed ? self.stoppedLoading() : self.itemStatusChanged(.failed, error: error)
+            }
+        }
         let viewing = generation
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: playerItem, queue: .main) { [weak self, weak playerItem] _ in
             // The ended item and viewing are captured: a retired item's late end can't finish a replacement (SYN-09).
@@ -1161,7 +1202,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         })
     }
 
-    private func itemStatusChanged(_ status: AVPlayerItem.Status, message: String?) {
+    private func itemStatusChanged(_ status: AVPlayerItem.Status, error problem: Error?) {
         switch status {
         case .readyToPlay:
             // A track changed while paused opens paused: the player's state doesn't change, so nothing else ends the wait.
@@ -1181,6 +1222,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             syncNotify()
         case .failed:
             log.error("Item failed method=\(self.decision?.method.rawValue ?? "none", privacy: .public)")
+            // A lost connection says nothing about the file, so there is nothing to convert.
+            if streamPlayed, local == nil, (problem as NSError?)?.domain == NSURLErrorDomain { stoppedLoading(); return }
             // A file the server said would play directly can still trip AVPlayer; ask the server to convert it instead.
             if decision?.method != .transcode, !triedTranscodeFallback {
                 triedTranscodeFallback = true
@@ -1192,7 +1235,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 }
             } else {
                 picks.failed()
-                error = message ?? "This video couldn't be played."
+                error = problem?.localizedDescription ?? "This video couldn't be played."
                 reportFailure()
             }
         default: break
@@ -1284,6 +1327,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     func reachedEnd(current: Bool) {
         // A cut-off file is nobody's reason to move on, not this viewer's and not the group's.
         if current, endedEarly(at: askedSeconds) { cutOff(at: askedSeconds); return }
+        if current, brokeOff { stoppedLoading(); return }
         if let box = syncRenderer, grouped {
             // SYN-09: the server owns continuation. The last entry ends the viewing and the device stays in the group;
             // an obsolete decision does nothing. AVPlayer posts played-to-end only for playback that ran into the end.
