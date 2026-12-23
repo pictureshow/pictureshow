@@ -109,9 +109,9 @@ internal fun OfflineLibrary.within(away: Set<String>?): OfflineLibrary = if (awa
     copy(manifest = manifest.copy(entries = manifest.entries.filterNot { it.id in away }))
 }
 
-/** Home offers saved films in place of a bare error only when the server is out of reach and nothing else is on the page. */
+/** Home offers saved films whenever the server is out of reach, beside what the page still shows (HOME-09) or first without it. */
 internal fun offlineHomeOffersDownloads(state: CatalogHomeState, library: OfflineLibrary?): Boolean =
-    state.unreachable && state.rows.none { it.items.isNotEmpty() } && library.hasReadyDownloads()
+    state.unreachable && library.hasReadyDownloads()
 
 internal sealed interface OfflineFirstFocus {
     data object Password : OfflineFirstFocus

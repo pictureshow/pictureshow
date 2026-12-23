@@ -22,6 +22,9 @@ internal object PlaybackMediaSession {
     private var active: Handle? = null
     private val openingMetadata = ThreadLocal<MediaMetadata?>()
 
+    /** A film, or a song on this device, has the player: work that can wait does. Main thread. */
+    val open: Boolean get() = active != null
+
     /** What the viewing does with a Next key (a remote's, a headset's); the player sets it while it shows. */
     internal var onNext: (() -> Unit)? = null
 

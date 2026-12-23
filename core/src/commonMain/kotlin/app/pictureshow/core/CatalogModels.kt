@@ -145,6 +145,7 @@ data class BrowseQuery(
     val fields: String? = null
 )
 
+@Serializable
 data class HomeRow(
     val key: String,
     val title: String,
