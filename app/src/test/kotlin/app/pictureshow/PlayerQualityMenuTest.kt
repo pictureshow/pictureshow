@@ -80,7 +80,7 @@ class PlayerQualityMenuTest {
         }
         compose.runOnIdle { assertEquals(0, selections) }
         compose.onNodeWithTag("player:quality-choice:auto").assertIsSelected()
-        listOf("Auto", "120 Mbps", "80 Mbps", "40 Mbps", "20 Mbps", "10 Mbps", "4 Mbps").forEach {
+        listOf("Auto", "120 Mbps", "80 Mbps", "40 Mbps", "20 Mbps", "10 Mbps", "4 Mbps", "3 Mbps", "2 Mbps", "1 Mbps").forEach {
             compose.onNodeWithText(it).assertExists()
         }
         compose.onNodeWithTag("player:quality-choice:40").performScrollTo().performClick()
@@ -315,7 +315,7 @@ class PlayerQualityMenuTest {
             }
         }
         compose.onNodeWithText("40 Mbps").assertIsFocused().assertIsSelected()
-        listOf("Auto", "120 Mbps", "80 Mbps", "40 Mbps", "20 Mbps", "10 Mbps", "4 Mbps").forEach {
+        listOf("Auto", "120 Mbps", "80 Mbps", "40 Mbps", "20 Mbps", "10 Mbps", "4 Mbps", "3 Mbps", "2 Mbps", "1 Mbps").forEach {
             compose.onNodeWithText(it).assertExists()
         }
         compose.onNodeWithText("Auto").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
