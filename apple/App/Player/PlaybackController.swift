@@ -384,7 +384,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard tuning.autoAdjustQuality, quality.overrideMbps == nil, local == nil, !grouped, !isLive, !heldAtEnd else { return }
         // From the first film on, not from the first picture: AVPlayer doesn't start at all on a line it can't get through on. For
         // a resume it even fetches the film's beginning first.
-        guard isUnpaused, reconnectPaused == nil, error == nil, let playing = player.currentItem, playing.status == .readyToPlay,
+        guard isUnpaused, reconnectPaused == nil, error == nil, let playing = player.currentItem,
               let events = playing.accessLog()?.events else { interruptQualityReadings(); return }
         let now = CMTime(seconds: currentSeconds, preferredTimescale: 600)
         guard let ready = playing.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(now) || abs(($0.end - now).seconds) < 0.5 }) else { return }
