@@ -621,7 +621,7 @@ struct SeasonTabs: View {
         ScrollView(.horizontal, showsIndicators: false) {
             TVTabs(tabs: seasons.map { ($0.id, $0.name) }, open: open, menu: { id in
                 AnyView(Group { if let season = seasons.first(where: { $0.id == id }) { ItemActions(item: season) } })
-            }, choose: choose)
+            }, follows: false, choose: choose)
             .padding(.horizontal, Theme.gutter).padding(.vertical, 12)
         }
         .scrollClipDisabled()
