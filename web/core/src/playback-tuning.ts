@@ -79,6 +79,29 @@ export const shortageStart = (previous: number, ahead: number, now: number) =>
     ahead < 5000 && now >= previous && now - previous <= 5000 ? previous : now;
 export const sustainedShortage = (ms: number) => ms >= 10000;
 
+/** PLAY-26: a file that plays as it is and fits the new network's cap plays on when the kind of network changes. */
+export const keepsStream = (
+    original: boolean,
+    streamBitrate: number | null | undefined,
+    cap: number,
+) =>
+    original &&
+    streamBitrate != null &&
+    streamBitrate > 0 &&
+    streamBitrate <= cap;
+
+/** Less film than this says little about a stream's rate: a quiet scene, one odd piece. */
+const MEASURED_MEDIA_MS = 5000;
+
+/**
+ * PLAY-26: the rate of a stream nobody states, as when the server converts: the bytes that arrived over the film they
+ * added to the buffer. Null until that is five seconds of film.
+ */
+export const measuredBitrate = (bytes: number, mediaMs: number) =>
+    bytes <= 0 || mediaMs < MEASURED_MEDIA_MS
+        ? null
+        : Math.floor((bytes * 8000) / mediaMs);
+
 export type SubtitleBurnIn = "Automatic" | "Always" | "ImageOnly";
 export function subtitlePolicy(mode: SubtitleBurnIn = "Automatic") {
     return {

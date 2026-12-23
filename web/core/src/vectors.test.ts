@@ -2646,6 +2646,19 @@ for (const file of files) {
                                 i.runtimeTicks,
                             );
                             break;
+                        case "reconnect-wait":
+                            actual = playbackStart.reconnectWaitMs(
+                                i.tries,
+                                i.played,
+                                i.live,
+                            );
+                            break;
+                        case "unanswered":
+                            actual = playbackStart.unanswered(
+                                i.network,
+                                i.status,
+                            );
+                            break;
                         default:
                             throw new Error(
                                 "Unknown playback-start operation: " +

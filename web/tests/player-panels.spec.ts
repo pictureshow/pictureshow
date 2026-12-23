@@ -841,9 +841,7 @@ test("after a failed renegotiation Playback info closes and is unavailable, neve
     hold.release();
     // The failure ends the panel (as Android hides it on error) and says what happened.
     await expect(dialog).toBeHidden({ timeout: 30000 });
-    await expect(
-        page.getByRole("button", { name: "Retry playback" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     await expect(page.locator(".playback-feedback")).not.toHaveText("");
     await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(info).toBeDisabled();
@@ -852,7 +850,7 @@ test("after a failed renegotiation Playback info closes and is unavailable, neve
     // Retry negotiates again; Playback info describes the new stream.
     failing = false;
     const before = f.negotiations.length;
-    await page.getByRole("button", { name: "Retry playback" }).click();
+    await page.getByRole("button", { name: "Try again" }).click();
     await expect.poll(() => f.negotiations.length).toBeGreaterThan(before);
     await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(info).toBeEnabled({ timeout: 20000 });

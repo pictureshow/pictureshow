@@ -82,7 +82,7 @@ const unseen: Record<string, (page: Page, f: Fixture) => Promise<void>> = {
         await expect.poll(() => reports(f, "/Sessions/Playing").length).toBe(1);
         await pickSpanish(page);
         await expect(
-            page.getByRole("button", { name: "Retry playback" }),
+            page.getByRole("button", { name: "Try again" }),
         ).toBeVisible();
         // The player's clock runs on for a moment, as it does while someone reads the message.
         await page.waitForTimeout(1500);
@@ -257,7 +257,7 @@ for (const failure of [
             await asked;
             await page.clock.runFor(47000);
         }
-        const retry = page.getByRole("button", { name: "Retry playback" });
+        const retry = page.getByRole("button", { name: "Try again" });
         await expect(retry).toBeVisible();
         if (failure === "the server never sends it")
             await page.clock.runFor(2000);
@@ -309,9 +309,7 @@ test("a file cut off before the viewer's place is tried once more and never coun
     await signIn(page);
     await page.locator('[data-focus="resume:movie"]').click();
     await page.getByRole("button", { name: "Resume from 1:40" }).click();
-    await expect(
-        page.getByRole("button", { name: "Retry playback" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     expect(
         f.negotiations.map((n) => [n.EnableDirectPlay, n.StartTimeTicks]),
     ).toEqual([
@@ -543,7 +541,6 @@ for (const [how, breakOff] of Object.entries(breaks))
     test(`an episode ${how} stops where it played to: not watched, and nothing follows`, async ({
         page,
     }) => {
-        // hls.js asks for a missing piece for half a minute before it gives up.
         test.slow();
         const f = await fixture(page),
             asked: { id: string; ticks: number }[] = [],
@@ -605,18 +602,21 @@ for (const [how, breakOff] of Object.entries(breaks))
             .click();
         await expect(
             page.getByText("The video stopped loading. Try again, or go back."),
-        ).toBeVisible({ timeout: 45000 });
+        ).toBeVisible({ timeout: 90000 });
         await expect(page.locator(".next-episode")).toHaveCount(0);
         // Play has nothing to finish either.
         await page.keyboard.press("k");
         await page.waitForTimeout(500);
         expect(watched).toEqual([]);
-        expect(asked.map((a) => a.id)).toEqual(["episode"]);
-        await page.getByRole("button", { name: "Retry playback" }).click();
-        await expect.poll(() => asked.length).toBe(2);
-        expect(asked[1].id).toBe("episode");
-        expect(asked[1].ticks).toBeGreaterThan(15e7);
-        expect(asked[1].ticks).toBeLessThan(17e7);
+        // Asked for again three times where it stood, in case the connection was at fault.
+        expect(asked).toHaveLength(4);
+        await page.getByRole("button", { name: "Try again" }).click();
+        await expect.poll(() => asked.length).toBeGreaterThan(4);
+        for (const again of asked.slice(1)) {
+            expect(again.id).toBe("episode");
+            expect(again.ticks).toBeGreaterThan(15e7);
+            expect(again.ticks).toBeLessThan(17e7);
+        }
         await page.mouse.move(300, 300);
         await page.mouse.move(320, 320);
         await page.getByRole("button", { name: "Stop and go back" }).click();
