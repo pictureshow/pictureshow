@@ -68,9 +68,18 @@ import {
     brokeOff,
     endedEarly,
     PlayedClock,
+    reconnectWaitMs,
     stopReports,
+    STREAM_BREAKS,
+    unanswered,
 } from "../core/src/playback-start";
 import {
+    BandwidthQualityGuard,
+    ConvertedStreamRate,
+    LineRate,
+} from "./stream-quality";
+import {
+    RECONNECTING,
     SERVER_NEVER_SENT,
     SERVER_SILENT,
     StartWait,
@@ -95,6 +104,7 @@ import type { HlsConfig } from "hls.js";
 import {
     Jellyfin,
     ClientError,
+    errorCopy,
     authenticatedMediaRequest,
     fetchMedia,
     localAddressSpace,
@@ -224,6 +234,16 @@ export type PlayerPreferences = Partial<PlayerChoices & ConversionChoices> & {
     conversionNotice?: boolean;
 };
 const SPEEDS = playbackSpeeds;
+/** How long the picture stands still before the server is asked whether it is there, how long that may take, and when again. */
+const STALL_ASK_MS = 2_000,
+    ANSWER_MS = 5_000,
+    STALL_AGAIN_MS = 10_000,
+    /** A file of which nothing came for this long, from a server that answers, hangs on a dead connection. */
+    SILENT_STREAM_MS = 20_000;
+/** PLAY-66: the request got no answer, or a proxy's word that there was none. */
+const noAnswer = (e: unknown) =>
+    e instanceof ClientError &&
+    unanswered(e.kind === "NETWORK", e.status ?? null);
 const CONTROLS_HIDDEN = "Controls hidden. Press Enter to show them.";
 const SUBTITLES_MISSING =
     "These subtitles didn't arrive from the server. You can choose others.";
@@ -618,6 +638,13 @@ export function Player({
         trackCommands = useRef<Promise<void>>(Promise.resolve()),
         trackReady = useRef(new Set<() => void>()),
         playbackFailed = useRef(false),
+        /** PLAY-66: how often this viewing was asked for again since it last played, and how often its stream broke off. */
+        reconnectTries = useRef(0),
+        streamBreaks = useRef(0),
+        reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+            undefined,
+        ),
+        lostAt = useRef(0),
         pendingPanel = useRef<
             { value: Panel; source: string | null } | undefined
         >(undefined),
@@ -647,6 +674,8 @@ export function Player({
         [error, setError] = useState(""),
         [completionError, setCompletionError] = useState(false),
         [notice, setNotice] = useState("Preparing playback…"),
+        /** PLAY-66: it was playing when the server stopped answering, and is being asked for again. */
+        [reconnecting, setReconnecting] = useState(false),
         [paused, setPaused] = useState(false),
         [buffering, setBuffering] = useState(true),
         [position, setPosition] = useState(initialPosition),
@@ -788,8 +817,10 @@ export function Player({
             preferences,
         ) / 1_000_000;
     const activeCap = useRef(configuredMbps);
+    const qualityGuard = useRef(new BandwidthQualityGuard());
     function requestQuality(mbps: number | null, profile = network) {
         quality.current = chooseQuality(mbps);
+        qualityGuard.current = new BandwidthQualityGuard();
         const ceiling =
             tuning.qualityCap(
                 preferences.bitrateMbps,
@@ -1390,6 +1421,107 @@ export function Player({
         pauseDecoder();
         setRequest({ ...desired.current });
     }
+    /** Whether the server gives any answer at all; what it says doesn't matter. */
+    function serverAnswers(timeoutMs: number) {
+        return client
+            .request(
+                "System/Info/Public",
+                undefined,
+                "GET",
+                false,
+                undefined,
+                timeoutMs,
+            )
+            .then(
+                () => true,
+                (e) => !noAnswer(e),
+            );
+    }
+    /** What the server says when it is asked for this stream: nothing, no, or here it is. */
+    async function streamAnswer(d: Decision) {
+        const asking = new AbortController(),
+            timer = setTimeout(() => asking.abort(), ANSWER_MS);
+        try {
+            await fetchMedia(client.account!, d.url, {
+                signal: asking.signal,
+                headers:
+                    d.method === "DirectPlay" ? { Range: "bytes=0-0" } : {},
+            });
+            return "given";
+        } catch (e) {
+            return noAnswer(e) ? "none" : "refused";
+        } finally {
+            clearTimeout(timer);
+            asking.abort();
+        }
+    }
+    /**
+     * PLAY-66: the stream ended, not the viewing. The same file, version and tracks are asked for again at the place it
+     * stopped, after a wait that the last try's `spentMs` count toward; false when it is over. The last picture stays.
+     */
+    function reconnect(spentMs = 0) {
+        const wait = reconnectWaitMs(
+            reconnectTries.current,
+            viewing.current.started,
+            false,
+        );
+        if (wait === null || leaving.current || completing.current)
+            return false;
+        reconnectTries.current++;
+        sample();
+        const at = pendingSeek.current ?? viewing.current.position;
+        desired.current = {
+            ...desired.current,
+            position: at,
+            sourceId:
+                viewing.current.decision?.source.Id ?? desired.current.sourceId,
+            revision: desired.current.revision + 1,
+        };
+        lostAt.current = at;
+        replacing.current = true;
+        pauseDecoder();
+        setPosition(at);
+        setNotice("");
+        setBuffering(true);
+        setReconnecting(true);
+        clearTimeout(reconnectTimer.current);
+        reconnectTimer.current = setTimeout(
+            () => void askAgain(),
+            Math.max(1000, wait - spentMs),
+        );
+        return true;
+    }
+    async function askAgain() {
+        const asked = performance.now(),
+            answered = await serverAnswers(ANSWER_MS);
+        if (!alive.current || leaving.current || completing.current) return;
+        if (answered) setRequest({ ...desired.current });
+        else if (!reconnect(performance.now() - asked)) {
+            playbackFailed.current = true;
+            replacing.current = false;
+            releaseTrackCommands();
+            pendingPanel.current = undefined;
+            setPanel(undefined);
+            setReconnecting(false);
+            setBuffering(false);
+            setControls(true);
+            setPaused(true);
+            setError(errorCopy.network);
+        }
+    }
+    /** The failure's Try again: the same title and tracks from the place it stopped, as the original file first. */
+    function tryAgain() {
+        reconnectTries.current = streamBreaks.current = retries.current = 0;
+        converted.current = undefined;
+        if (foreground.current && !document.hidden) stopLatched.current = false;
+        pauseIntent.current = stopLatched.current;
+        change(
+            desired.current.audio,
+            desired.current.subtitle,
+            viewing.current.position,
+            false,
+        );
+    }
     /** Why this viewing left the original file, when the browser found that out by trying. */
     const converted = useRef<keyof typeof CONVERTED_AFTER>(undefined);
     const local = useRef(false);
@@ -1654,6 +1786,7 @@ export function Player({
                 finishCompletion(client, item.Id, completionProjection.current);
                 completionProjection.current = undefined;
             }
+            clearTimeout(reconnectTimer.current);
             void stop();
         };
     }, []);
@@ -2277,7 +2410,15 @@ export function Player({
             longest = 0;
         let waitTimer: ReturnType<typeof setInterval> | undefined,
             /** Something of this source's picture or sound has arrived. */
-            received = false;
+            received = false,
+            /** When something of it last did, and when the wait for more began (performance.now()). */
+            receivedAt = 0,
+            waitingAt = 0,
+            /** hls.js asks for a piece and gets no answer. */
+            lineLost = false,
+            loadTimer: ReturnType<typeof setTimeout> | undefined,
+            asking = false,
+            askAt = 0;
         playbackFailed.current = false;
         setError("");
         setNotice("Preparing playback…");
@@ -2345,99 +2486,86 @@ export function Player({
             void physicalEndRef.current();
             return true;
         }
-        let fragmentBitrate: number | undefined;
-        let sampleCount = 0,
-            sampleBytes = 0,
-            shortageSince: number | undefined;
-        let previousSample: number | undefined,
-            previousEnd = 0,
-            previousAhead = 0;
-        const preparedAt = performance.now();
-        function checkConnection() {
-            const now = performance.now();
-            if (
-                !current ||
-                !hls ||
-                !viewing.current.opened ||
-                preferences.autoAdjustQuality === false ||
-                quality.current.overrideMbps !== null ||
-                replacing.current ||
-                pauseIntent.current ||
-                el.seeking ||
-                !el.buffered.length
-            ) {
-                shortageSince = previousSample = undefined;
-                return;
-            }
-            let end = el.currentTime;
+        const rate = new ConvertedStreamRate(),
+            line = new LineRate();
+        qualityGuard.current.interrupt();
+        let bufferedEnd = 0;
+        /** Where the film that is loaded without a gap ends, in seconds. */
+        function loadedTo() {
             for (let n = 0; n < el.buffered.length; n++)
                 if (
                     el.buffered.start(n) <= el.currentTime + 0.05 &&
                     el.buffered.end(n) >= el.currentTime
                 )
-                    end = el.buffered.end(n);
-            const ahead = Math.max(0, end - el.currentTime) * 1000;
+                    return el.buffered.end(n);
+            return el.currentTime;
+        }
+        const ranOut = () => loadedTo() - el.currentTime < 0.5;
+        /** PLAY-26: a piece of `bytes` is in; its bytes came over `ms`. */
+        function pieceArrived(bytes: number, ms: number) {
+            if (!current) return;
+            const now = performance.now(),
+                at = el.currentTime,
+                before = bufferedEnd,
+                estimate = line.sample(bytes, ms);
+            bufferedEnd = loadedTo();
             if (
-                previousSample !== undefined &&
-                tuning.fallingBehind(
-                    ahead,
-                    (end - previousEnd) * 1000,
-                    now - previousSample,
-                    el.playbackRate,
-                )
+                !viewing.current.opened ||
+                replacing.current ||
+                pauseIntent.current ||
+                el.seeking
             ) {
-                shortageSince ??= tuning.shortageStart(
-                    previousSample,
-                    previousAhead,
+                qualityGuard.current.interrupt();
+                rate.reset();
+                return;
+            }
+            const stream =
+                streamBitrate(current.method, current.source, current.url) ??
+                rate.sample(
+                    bytes,
+                    bufferedEnd * 1000,
+                    at * 1000,
                     now,
+                    el.playbackRate,
                 );
-            } else shortageSince = undefined;
-            previousSample = now;
-            previousEnd = end;
-            previousAhead = ahead;
             if (
-                shortageSince === undefined ||
-                !tuning.sustainedShortage(now - shortageSince)
+                preferences.autoAdjustQuality === false ||
+                quality.current.overrideMbps !== null
             )
                 return;
-            const sample = quality.current.estimatedBandwidth;
-            const currentCap = activeCap.current * 1_000_000;
-            const reduction =
-                sample &&
-                automaticQuality(
-                    sample,
-                    fragmentBitrate ??
-                        streamBitrate(
-                            current.method,
-                            current.source,
-                            current.url,
-                        ),
-                    currentCap,
-                );
+            const reduction = automaticQuality(
+                estimate,
+                stream,
+                activeCap.current * 1_000_000,
+            );
             if (
-                reduction &&
-                reduction.reroute &&
-                tuning.canReduceQuality(
-                    currentCap,
-                    reduction.cap,
-                    sampleCount,
-                    sampleBytes,
-                    now - preparedAt,
+                !qualityGuard.current.reduces(
+                    activeCap.current * 1_000_000,
+                    {
+                        estimate,
+                        bytes,
+                        nowMs: now,
+                        bufferedMs: bufferedEnd * 1000,
+                        aheadMs: Math.max(0, before - at) * 1000,
+                        speed: el.playbackRate,
+                    },
+                    () => reduction.reroute,
                 )
-            ) {
-                activeCap.current = reduction.cap / 1_000_000;
-                setQualityMessage(reduction.notice ?? "");
-                change(
-                    desired.current.audio,
-                    desired.current.subtitle,
-                    viewing.current.position,
-                    true,
-                );
-            }
+            )
+                return;
+            activeCap.current = reduction.cap / 1_000_000;
+            setQualityMessage(reduction.notice ?? "");
+            change(
+                desired.current.audio,
+                desired.current.subtitle,
+                viewing.current.position,
+                true,
+            );
         }
         function waiting() {
-            if (disposed || pauseIntent.current || waitTimer) return;
-            if (naturalEnd()) return;
+            if (disposed || pauseIntent.current || ended.current) return;
+            if (lineLost && ranOut()) return fail(undefined, false, true);
+            if (waitTimer || naturalEnd()) return;
             setBuffering(true);
             startWait();
         }
@@ -2452,17 +2580,26 @@ export function Player({
                 current?.method !== "Transcode";
             let last = performance.now(),
                 nothing = silent();
+            waitingAt = last;
             waitTimer = setInterval(() => {
                 if (disposed) return;
+                if (ended.current) {
+                    clearWaiting();
+                    setBuffering(false);
+                    return;
+                }
                 const now = performance.now(),
                     step = wait.tick(now - last, nothing);
                 last = now;
                 nothing = silent();
                 if ("end" in step) return fail(step.end);
+                askServer(now);
                 if (
                     "convert" in step &&
                     current?.method === "DirectPlay" &&
                     replacing.current &&
+                    // A lost connection says nothing about the file.
+                    reconnectTries.current === 0 &&
                     !hasPlayed &&
                     !needsGesture &&
                     !pauseIntent.current &&
@@ -2472,6 +2609,36 @@ export function Player({
                     return fail(undefined, true);
                 if (step.notice) setNotice(step.notice);
             }, 1000);
+        }
+        /**
+         * PLAY-66: a browser can wait long and in silence for a server that is gone, or on a connection that died while
+         * the computer slept. While the picture stands still, the server is asked itself.
+         */
+        function askServer(now: number) {
+            if (
+                asking ||
+                !viewing.current.started ||
+                pauseIntent.current ||
+                ended.current
+            )
+                return;
+            askAt ||= now + STALL_ASK_MS;
+            // What still trickles in comes from a server that is there.
+            if (now < askAt || now - receivedAt < STALL_ASK_MS) return;
+            asking = true;
+            void serverAnswers(ANSWER_MS).then((answered) => {
+                asking = false;
+                askAt = performance.now() + STALL_AGAIN_MS;
+                if (disposed || !waitTimer || pauseIntent.current) return;
+                if (
+                    !answered ||
+                    (current?.method === "DirectPlay" &&
+                        !replacing.current &&
+                        performance.now() - Math.max(receivedAt, waitingAt) >
+                            SILENT_STREAM_MS)
+                )
+                    fail(undefined, false, true);
+            });
         }
         function settleHeldEndpoint() {
             if (
@@ -2514,7 +2681,14 @@ export function Player({
                 // Some engines send stalled without another playing event when
                 // media data catches up. A moving decoder clock proves recovery.
                 clearWaiting();
+                askAt = 0;
                 setBuffering(false);
+                // It plays again: the next loss is a new one.
+                if (
+                    reconnectTries.current &&
+                    Math.abs(el.currentTime - lostAt.current) >= 1
+                )
+                    reconnectTries.current = streamBreaks.current = 0;
                 if (
                     pickedAt.current !== undefined &&
                     Math.abs(el.currentTime - pickedAt.current) >= 1
@@ -2578,7 +2752,7 @@ export function Player({
                 )
             )
                 return false;
-            fail();
+            fail(undefined, false, viewing.current.started);
             return true;
         }
         function settleEndpoint() {
@@ -2614,6 +2788,7 @@ export function Player({
             if (!backgroundPlayAllowed()) pauseIntent.current = true;
             replacing.current = false;
             decoderReady(el);
+            setReconnecting(false);
             if (pendingSeek.current === request.position)
                 pendingSeek.current = undefined;
             pausedAtPhysicalEnd.current = atLogicalEnd();
@@ -2688,6 +2863,8 @@ export function Player({
             const owned = ownPauses.current.get(el) ?? 0;
             if (owned) ownPauses.current.set(el, owned - 1);
             if (disposed || !current) return;
+            qualityGuard.current.interrupt();
+            rate.reset();
             if (!owned && document.hidden && !el.ended && !pauseIntent.current)
                 latchStop("browser-pause");
             if (latchPauseReported.current === el) {
@@ -2713,18 +2890,35 @@ export function Player({
             terminal?: "silent" | "slow" | "lost",
             late = false,
             network = false,
+            /** The server answered, with a no: asking again won't change that. */
+            refused = false,
         ) {
             if (disposed || leaving.current) return;
             if (terminal !== "lost" && naturalEnd()) return;
             // It played, and then nothing more came.
             const stopped =
-                hasPlayed && !replacing.current && (!!terminal || network);
+                viewing.current.started &&
+                !ended.current &&
+                (!!terminal || network);
+            const lost = stopped && !refused;
+            if (
+                lost &&
+                ++streamBreaks.current <= STREAM_BREAKS &&
+                reconnect()
+            ) {
+                // This decoder has had its turn; its last picture stays until the next one is asked for.
+                disposed = true;
+                clearWaiting();
+                clearTimeout(loadTimer);
+                hls?.stopLoad();
+                return;
+            }
             pendingPanel.current = undefined;
             setPanel(undefined);
             sample();
             clearWaiting();
             if (
-                !terminal &&
+                (lost ? streamBreaks.current > STREAM_BREAKS : !terminal) &&
                 current?.method === "DirectPlay" &&
                 !desired.current.hls &&
                 retries.current++ === 0
@@ -2745,6 +2939,7 @@ export function Player({
             pendingPanel.current = undefined;
             setPanel(undefined);
             setBuffering(false);
+            setReconnecting(false);
             replacing.current = false;
             setControls(true);
             // Nothing plays after a failure; never label the button Pause.
@@ -2767,6 +2962,14 @@ export function Player({
                 setRequest({ ...desired.current });
                 return;
             }
+            // Asked for again, and the list still stops at the place the film broke off: there is nothing there to seek to.
+            if (
+                viewing.current.started &&
+                plausibleDuration(el.duration) &&
+                request.position >= el.duration - 0.5 &&
+                brokeOffAt(el.duration)
+            )
+                return fail("lost");
             // Native HLS and direct playback use the same full-media timeline.
             // hls.js also receives this target as startPosition before loading.
             const target = decoderStart();
@@ -2797,15 +3000,26 @@ export function Player({
                     setNotice("Press Play to start playback.");
                 });
         }
-        const onError = () =>
-            fail(
-                undefined,
-                false,
-                el.error?.code === MediaError.MEDIA_ERR_NETWORK,
+        const onError = () => {
+            const network = el.error?.code === MediaError.MEDIA_ERR_NETWORK;
+            if (disposed || naturalEnd()) return;
+            if (!current || !viewing.current.started)
+                return fail(undefined, false, network);
+            // The browser doesn't say whether the server refused or was gone, and can blame the file for either.
+            clearWaiting();
+            void streamAnswer(current).then((answer) =>
+                fail(
+                    undefined,
+                    false,
+                    network || answer === "none",
+                    answer === "refused",
+                ),
             );
+        };
         // Browsers send `progress` only once some of the source has come.
         const arrived = () => {
             received = true;
+            receivedAt = performance.now();
         };
         const onEnd = () => {
             if (!disposed && !cutOff()) void physicalEndRef.current();
@@ -2850,11 +3064,22 @@ export function Player({
         el.addEventListener("error", onError);
         el.addEventListener("waiting", waiting);
         el.addEventListener("stalled", waiting);
+        let stoodAt = Number.NaN;
         const timer = setInterval(() => {
             update();
-            if (!disposed) checkConnection();
+            // Not every browser says that it ran out of film.
+            if (
+                current &&
+                !replacing.current &&
+                !el.paused &&
+                el.currentTime === stoodAt &&
+                ranOut()
+            )
+                waiting();
+            stoodAt = el.currentTime;
         }, 1000);
         waiting();
+        const asked = performance.now();
         void (async () => {
             await cleanup.current;
             const opening = request.revision === 0 && item.Type === "Episode";
@@ -3111,21 +3336,11 @@ export function Player({
                     },
                 });
                 hls.on(Hls.Events.FRAG_BUFFERED, (_event, data) => {
-                    if (
-                        !disposed &&
-                        hls &&
-                        data.frag.stats.loaded > 0 &&
-                        data.frag.duration > 0 &&
-                        quality.current.overrideMbps === null
-                    ) {
-                        sampleCount++;
-                        sampleBytes += data.frag.stats.loaded;
-                        quality.current.estimatedBandwidth =
-                            hls.bandwidthEstimate;
-                        fragmentBitrate = Math.round(
-                            (8 * data.frag.stats.loaded) / data.frag.duration,
-                        );
-                    }
+                    if (disposed) return;
+                    lineLost = false;
+                    const { loaded, loading } = data.frag.stats;
+                    if (data.frag.type === "main" && loaded > 0)
+                        pieceArrived(loaded, loading.end - loading.first);
                     if (data.frag.endList) {
                         finalFragmentBuffered = true;
                         settleEndpoint();
@@ -3153,11 +3368,32 @@ export function Player({
                         });
                 });
                 hls.on(Hls.Events.ERROR, (_event, data) => {
+                    if (disposed) return;
+                    const lost =
+                        /Load(Error|TimeOut)$/.test(data.details) &&
+                        unanswered(true, data.response?.code || null);
+                    if (lost && viewing.current.started) {
+                        lineLost = true;
+                        // What is loaded plays on, and the next piece is asked for meanwhile.
+                        if (!ranOut()) {
+                            if (data.fatal) {
+                                clearTimeout(loadTimer);
+                                loadTimer = setTimeout(
+                                    () => !disposed && hls?.startLoad(),
+                                    STALL_ASK_MS,
+                                );
+                            }
+                            return;
+                        }
+                        if (!pauseIntent.current)
+                            return fail(undefined, false, true);
+                    }
                     if (data.fatal)
                         fail(
                             undefined,
                             false,
                             data.type === Hls.ErrorTypes.NETWORK_ERROR,
+                            !lost,
                         );
                 });
                 hls.loadSource(d.url);
@@ -3165,6 +3401,11 @@ export function Player({
             }
         })().catch((e) => {
             if (!disposed) {
+                if (noAnswer(e) && reconnect(performance.now() - asked)) {
+                    disposed = true;
+                    clearWaiting();
+                    return;
+                }
                 playbackFailed.current = true;
                 releaseTrackCommands();
                 pendingPanel.current = undefined;
@@ -3172,6 +3413,7 @@ export function Player({
                 clearWaiting();
                 replacing.current = false;
                 setBuffering(false);
+                setReconnecting(false);
                 setControls(true);
                 setPaused(true);
                 setError(
@@ -3189,6 +3431,7 @@ export function Player({
             sample();
             disposed = true;
             clearInterval(timer);
+            clearTimeout(loadTimer);
             clearWaiting();
             el.removeEventListener("seeking", seeking);
             el.removeEventListener("seeked", seeked);
@@ -4862,6 +5105,7 @@ export function Player({
                     data-covered={panel ? "" : undefined}
                 >
                     {error ||
+                        (reconnecting && RECONNECTING) ||
                         notice ||
                         (buffering ? "Preparing playback…" : speedNote)}
                 </div>
@@ -4874,16 +5118,10 @@ export function Player({
                                     completing.current = false;
                                     setCompletionError(false);
                                     void complete(completionNext.current, true);
-                                } else
-                                    change(
-                                        desired.current.audio,
-                                        desired.current.subtitle,
-                                        viewing.current.position,
-                                        true,
-                                    );
+                                } else tryAgain();
                             }}
                         >
-                            Retry playback
+                            Try again
                         </button>
                         <button onClick={() => leave(true)}>
                             Back to details

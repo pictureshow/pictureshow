@@ -112,6 +112,8 @@ class OfflineDetailTest {
 
     @Test fun aConnectionThatNeverHappenedIsNotBlamedOnTheServersStream() {
         assertEquals(PLAYBACK_SERVER_UNREACHED, playbackStartFailureCopy(ClientError(ErrorKind.NETWORK, "Could not reach the server.")))
+        // A proxy that says the server behind it gave no answer.
+        assertEquals(PLAYBACK_SERVER_UNREACHED, playbackStartFailureCopy(ClientError(ErrorKind.SERVER, "Refused (502).", 502)))
         assertEquals("Forbidden.", playbackStartFailureCopy(ClientError(ErrorKind.SERVER, "Forbidden.", 403)))
     }
 

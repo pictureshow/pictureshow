@@ -79,7 +79,7 @@ class ViewingSessionHttpTest {
                             sequence++
                             block?.await()
                             if (failPrepare) {
-                                respond("{}", HttpStatusCode.ServiceUnavailable)
+                                respond("{}", HttpStatusCode.InternalServerError)
                             } else {
                                 respond(
                                     """{"PlaySessionId":"encode-$sequence","MediaSources":[{"Id":"source","RunTimeTicks":12000000000,

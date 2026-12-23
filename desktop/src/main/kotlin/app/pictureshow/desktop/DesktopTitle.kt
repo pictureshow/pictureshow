@@ -63,7 +63,7 @@ internal fun MediaItem.source(opens: PlayChoice?) = opens?.let { pick -> mediaSo
 internal fun MediaItem.at(source: MediaSourceInfo?, place: ItemUserData?): MediaItem = if (place == null) this else copy(
     runTimeTicks = source?.runTimeTicks ?: runTimeTicks,
     userData = userData.copy(playbackPositionTicks = PlayChoices.position(userData, place), playedPercentage = null))
-private val OverArt = Shadow(Color.Black.copy(alpha = .6f), androidx.compose.ui.geometry.Offset(0f, 1f), 10f)
+private val OverArt: Shadow @Composable get() = Shadow(LetterShade.copy(alpha = .6f), androidx.compose.ui.geometry.Offset(0f, 1f), 10f)
 
 /**
  * A title's page: its picture across the top of the window, its name in its own letters, one line of facts, what to do,
@@ -73,10 +73,11 @@ private val OverArt = Shadow(Color.Black.copy(alpha = .6f), androidx.compose.ui.
 internal fun DetailPage(state: DesktopState, c: DesktopController) {
     val item = state.detail ?: return
     val account = state.account ?: return
+    DesktopThemeMusic(account, item, c)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val page = maxWidth
         val inset = LocalPageInset.current
-        val pictured = heroBackdrop(item) != null
+        val pictured = shownBackdrop(item) != null
         val tall = minOf(maxHeight * .82f, maxWidth * .6f)
         // The words stand on the picture's foot. A window too short for both starts them under the way back.
         val words = if (pictured) minOf(maxHeight * .68f, maxWidth * .5f) else 0.dp
@@ -132,6 +133,7 @@ internal fun DetailPage(state: DesktopState, c: DesktopController) {
 private fun DetailPicture(account: Account, item: MediaItem, list: LazyListState, modifier: Modifier) {
     val ground = MaterialTheme.colorScheme.background
     val clear = ground.copy(alpha = 0f)
+    val wash = Wash
     Box(modifier.graphicsLayer {
         val gone = list.firstVisibleItemIndex > 0
         translationY = if (gone) 0f else -list.firstVisibleItemScrollOffset.toFloat()
@@ -139,7 +141,7 @@ private fun DetailPicture(account: Account, item: MediaItem, list: LazyListState
     }) {
         key(item.id) { DesktopHomeBackdrop(account, item, Modifier.fillMaxSize(), BiasAlignment(0f, -.6f)) }
         Box(Modifier.fillMaxSize().background(remember(ground) { Brush.horizontalGradient(0f to ground.copy(alpha = .94f), .34f to ground.copy(alpha = .82f), .5f to ground.copy(alpha = .56f), .78f to clear) }))
-        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.verticalGradient(0f to Color(0x59090A0E), .14f to Color.Transparent, .38f to clear, .74f to ground.copy(alpha = .58f), 1f to ground) }))
+        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.verticalGradient(0f to wash.copy(alpha = 0x59 / 255f), .14f to Color.Transparent, .38f to clear, .74f to ground.copy(alpha = .58f), 1f to ground) }))
     }
 }
 
@@ -175,7 +177,7 @@ private fun TitleWords(state: DesktopState, c: DesktopController, item: MediaIte
             detailTagline(item)?.let { Text(it, style = body.copy(fontWeight = FontWeight.Medium)) }
             item.overview?.let { TitleStory(it, item.id) }
             val credits = listOfNotNull(item.genres.joinToString(" · ").takeIf(String::isNotBlank), detailCreditsLine(item.people))
-            if (credits.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { credits.forEach { Text(it, style = MaterialTheme.typography.bodyMedium.copy(shadow = OverArt), color = Color.White.copy(alpha = .78f)) } }
+            if (credits.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { credits.forEach { Text(it, style = MaterialTheme.typography.bodyMedium.copy(shadow = OverArt), color = veil(.78f)) } }
         }
     }
 }
@@ -200,10 +202,11 @@ private fun PlayPill(label: String, left: String?, fraction: Float?, enabled: Bo
 }
 
 /** The marks reach past the dark side of the picture; a soft shade behind them keeps their words readable on a bright one. */
-private fun Modifier.artShade() = drawBehind {
+@Composable
+private fun Modifier.artShade(shade: Color = LetterShade) = drawBehind {
     val radius = size.width / 2 + 56.dp.toPx()
     scale(1f, (size.height / 2 + 40.dp.toPx()) / radius) {
-        drawCircle(Brush.radialGradient(0f to Color.Black.copy(alpha = .56f), .6f to Color.Black.copy(alpha = .4f), 1f to Color.Transparent, center = center, radius = radius), radius)
+        drawCircle(Brush.radialGradient(0f to shade.copy(alpha = .56f), .6f to shade.copy(alpha = .4f), 1f to Color.Transparent, center = center, radius = radius), radius)
     }
 }
 
@@ -218,8 +221,8 @@ internal fun TitleAction(icon: ImageVector, caption: String, tag: String, modifi
             .semantics(mergeDescendants = true) { contentDescription = spoken; state?.let { stateDescription = it } }.padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        val tint = if (on) MaterialTheme.colorScheme.primary else Color.White
-        Box(Modifier.size(40.dp).background(if (hovered) Color(0xB3383641) else Color(0x8C1D1B22), CircleShape).border(1.dp, if (on) MaterialTheme.colorScheme.primary.copy(alpha = .6f) else Color.White.copy(alpha = .22f), CircleShape), contentAlignment = Alignment.Center) {
+        val tint = if (on) MaterialTheme.colorScheme.primary else Ink
+        Box(Modifier.size(40.dp).background(if (hovered) OverArtHovered else OverArtGround, CircleShape).border(1.dp, if (on) MaterialTheme.colorScheme.primary.copy(alpha = .6f) else veil(.22f), CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) tint else tint.copy(alpha = .4f))
         }
         Text(caption, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelSmall.copy(shadow = OverArt), color = tint.copy(alpha = if (enabled) .92f else .4f), textAlign = TextAlign.Center, maxLines = 2)
@@ -253,7 +256,7 @@ internal fun DesktopTitle(item: MediaItem, account: Account, opens: PlayChoice?,
         if (state.finished?.itemId == item.id) 0L else item.userData.playbackPositionTicks / 10000, runtime / 10000) else null
     val line = listOfNotNull(episodeCode(item).takeIf { item.type == "Episode" }, seriesYears(item), item.officialRating, item.communityRating?.takeIf { it.isFinite() && it > 0 }?.let { "★ ${"%.1f".format(it)}" }, runtimeLabel(runtime), finish)
         .filter(String::isNotBlank).joinToString(" · ")
-    if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyLarge.copy(shadow = OverArt), color = Color.White.copy(alpha = .88f))
+    if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyLarge.copy(shadow = OverArt), color = veil(.88f))
 }
 
 /** Four lines, then More: the shelves below stay within reach. A short one has nothing to open. */
@@ -282,7 +285,7 @@ internal fun TitleTracks(item: MediaItem, opens: PlayChoice?, choose: (PlayChoic
     val source = item.source(opens)
     val quiet = MaterialTheme.typography.bodyMedium.copy(shadow = OverArt)
     if (source == null) {
-        titleHdrTag(item)?.let { Text(it, style = quiet, color = Color.White.copy(alpha = .78f)) }
+        titleHdrTag(item)?.let { Text(it, style = quiet, color = veil(.78f)) }
         return
     }
     val language = Locale.getDefault().language
@@ -297,7 +300,7 @@ internal fun TitleTracks(item: MediaItem, opens: PlayChoice?, choose: (PlayChoic
     val facts = detailMediaFacts(source, language).badges
     // PLAY-65: the shared line where there is something to choose; without a choice, what the file is.
     if (!PlayChoices.offered(versions)) {
-        (facts + listOfNotNull(sound)).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = quiet, color = Color.White.copy(alpha = .78f)) }
+        (facts + listOfNotNull(sound)).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = quiet, color = veil(.78f)) }
         return
     }
     val line = PlayChoices.line(current, versions, ::trackLanguage)
@@ -308,8 +311,8 @@ internal fun TitleTracks(item: MediaItem, opens: PlayChoice?, choose: (PlayChoic
     Box {
         Row(Modifier.offset(x = (-10).dp).focusRequester(opener).controlFocus(RoundedCornerShape(10.dp)).probe("title-tracks").clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClickLabel = "Choose version, audio or subtitles") { open = true }.heightIn(min = 36.dp).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(line, Modifier.weight(1f, fill = false), style = quiet, color = Color.White.copy(alpha = .86f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Icon(touchActionIcon("chevron-down"), null, Modifier.padding(start = 4.dp).size(18.dp), tint = Color.White.copy(alpha = .8f))
+            Text(line, Modifier.weight(1f, fill = false), style = quiet, color = veil(.86f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Icon(touchActionIcon("chevron-down"), null, Modifier.padding(start = 4.dp).size(18.dp), tint = veil(.8f))
         }
         val name = if (versions.size > 1) "Version & tracks" else "Audio & subtitles"
         DesktopSheet(open, list ?: name, opener, { open = false; list = null; from = null }, width = 440.dp, tag = "title-tracks-sheet", page = list ?: name, onBack = if (list != null) ({ list = null }) else null) {
@@ -337,9 +340,9 @@ internal fun TitleTracks(item: MediaItem, opens: PlayChoice?, choose: (PlayChoic
 @Composable
 private fun SeasonChip(name: String, selected: Boolean, modifier: Modifier, tag: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
-    Box(modifier.heightIn(min = 42.dp).controlFocus(shape).probe(tag).clip(shape).background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .28f) else Color.White.copy(alpha = .08f))
+    Box(modifier.heightIn(min = 42.dp).controlFocus(shape).probe(tag).clip(shape).background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .28f) else veil(.08f))
         .selectableTab(selected, onClick).padding(horizontal = 18.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
-        Text(name, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface)
+        Text(name, style = MaterialTheme.typography.labelLarge, color = if (selected) Ink else MaterialTheme.colorScheme.onSurface)
     }
 }
 private fun Modifier.selectableTab(selected: Boolean, onClick: () -> Unit) = then(Modifier.clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected })
@@ -403,7 +406,7 @@ internal fun TitleRows(item: MediaItem, account: Account, c: DesktopController, 
 @Composable
 private fun ChapterTime(card: ChapterCard, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
-    Column(modifier.controlFocus(shape).clip(shape).background(Color.White.copy(alpha = .08f)).clickable(role = Role.Button, onClick = onClick).widthIn(min = 104.dp, max = 220.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Column(modifier.controlFocus(shape).clip(shape).background(veil(.08f)).clickable(role = Role.Button, onClick = onClick).widthIn(min = 104.dp, max = 220.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Text(card.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(card.start, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

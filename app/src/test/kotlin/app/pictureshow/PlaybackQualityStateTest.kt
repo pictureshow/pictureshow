@@ -113,8 +113,8 @@ class PlaybackQualityStateTest {
             assertNull(host.estimatedBandwidth)
             assertNull(host.adaptiveQualityNotice)
             host.bandwidthSample(4_000_000, 262_144, 50_000, 53_000, 49_500)
-            assertEquals(4_000_000, host.effectiveSettings.maxStreamingBitrate)
-            assertEquals("Lowered to 4 Mbps because the connection slowed. Choose Quality → Auto to try again.", host.adaptiveQualityNotice)
+            assertEquals(3_000_000, host.effectiveSettings.maxStreamingBitrate)
+            assertEquals("Lowered to 3 Mbps because the connection slowed. Choose Quality → Auto to try again.", host.adaptiveQualityNotice)
         } finally {
             host.reportScope.cancel()
             host.output.release()

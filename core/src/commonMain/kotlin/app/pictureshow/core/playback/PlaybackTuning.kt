@@ -134,7 +134,7 @@ data class PlaybackTuning(
     }
 
     companion object {
-        const val AUTO_FLOOR = 4_000_000
+        const val AUTO_FLOOR = 1_000_000
         const val DEFAULT_SKIP_SECONDS = 10
         val DOWNMIX_BOOSTS = listOf(0, 3, 6, 9)
         val SKIP_SECONDS = listOf(5, 10, 15, 20, 30, 45, 60)

@@ -5,7 +5,7 @@ object AuthorizationHeader {
     fun build(identity: ClientIdentity, token: String? = null): String {
         val values = linkedMapOf(
             "Client" to "Pictureshow",
-            "Device" to identity.deviceName,
+            "Device" to identity.name,
             "DeviceId" to identity.deviceId,
             "Version" to identity.version
         )

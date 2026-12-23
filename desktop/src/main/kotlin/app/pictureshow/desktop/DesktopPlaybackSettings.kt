@@ -145,13 +145,154 @@ internal fun <T> ChoiceRow(title: String, caption: String, items: List<Pair<T, S
     }
 }
 
+internal fun desktopLibraryOpensLabel(value: DesktopLibraryOpens) = when (value) {
+    DesktopLibraryOpens.Recommended -> "Recommended"
+    DesktopLibraryOpens.All -> "All titles"
+    DesktopLibraryOpens.LastUsed -> "Where I left it"
+}
+internal fun desktopNextUpDaysLabel(days: Int?) = when (days) {
+    null -> "Never"
+    30 -> "After a month"
+    365 -> "After a year"
+    else -> "After ${days / 30} months"
+}
+internal fun desktopThemeLabel(value: DesktopThemeChoice) = when (value) {
+    DesktopThemeChoice.Dark -> "Dark"
+    DesktopThemeChoice.Light -> "Light"
+    DesktopThemeChoice.System -> "Same as this computer"
+}
+internal fun desktopBoostLabel(value: DialogueBoostMode) = when (value) {
+    DialogueBoostMode.Off -> "Off"
+    DialogueBoostMode.Dialogue -> "Clear dialogue"
+    DialogueBoostMode.Night -> "Night mode"
+}
+internal fun desktopBoostNote(value: DialogueBoostMode) = when (value) {
+    DialogueBoostMode.Off -> null
+    DialogueBoostMode.Dialogue -> "Lifts voices above music and effects."
+    DialogueBoostMode.Night -> "Evens out loud and quiet parts for late evenings."
+}
+internal fun desktopLoudnessLabel(db: Int) = when (db) { 0 -> "Normal"; 3 -> "Louder"; 6 -> "Much louder"; else -> "Loudest" }
+private fun convertLabel(value: ConvertVideo) = when (value) {
+    ConvertVideo.WhenNeeded -> "Only when needed"
+    ConvertVideo.FourK -> "4K videos"
+    ConvertVideo.Av1 -> "AV1 videos"
+    ConvertVideo.FourKAndAv1 -> "4K and AV1 videos"
+    ConvertVideo.Everything -> "Every video"
+}
+
+/** SET-25..27: the keys and buttons of the player, and the speed it starts at. */
+@Composable
+internal fun DesktopControlsRows(s: DesktopSettings, c: DesktopController) = SettingsSection("Controls") {
+    val tuning = s.playback.tuning
+    fun tune(change: (PlaybackTuning) -> PlaybackTuning) = c.saveSettings(s.copy(playback = s.playback.copy(tuning = change(tuning).normalized())))
+    val steps = PlaybackTuning.SKIP_SECONDS.map { it to "$it seconds" }
+    ChoiceRow("Skip back", "The left arrow and the button in the player.", steps, tuning.skipBackSeconds, "skip-back") { v -> tune { it.copy(skipBackSeconds = v) } }
+    ChoiceRow("Skip forward", "The right arrow and the button in the player.", steps, tuning.skipForwardSeconds, "skip-forward") { v -> tune { it.copy(skipForwardSeconds = v) } }
+    ChoiceRow("Hide controls after", "How long they stay once the pointer rests.",
+        (listOf(null) + PlaybackTuning.CONTROLS_SECONDS).distinct().map { it to if (it == null) "Automatic" else "$it seconds" }, tuning.controlsSeconds, "controls-seconds") { v -> tune { it.copy(controlsSeconds = v) } }
+    ChoiceRow("Usual speed", "Every film and episode starts at this speed.",
+        PlaybackSpeeds.choices.map { it to if (it == 1f) "Normal" else PlaybackSpeeds.label(it) }, tuning.defaultSpeed, "usual-speed") { v -> tune { it.copy(defaultSpeed = v) } }
+    ChoiceRow("Rewind on resume", "Replays a few seconds when you return to a saved position.", listOf(0, 5, 10, 15, 30).map { it to desktopSecondsLabel(it) }, tuning.rewindSeconds, "rewind") { v -> tune { it.copy(rewindSeconds = v) } }
+}
+
+/** SET-32: what other devices and the server call this computer. */
+@Composable
+internal fun DesktopNameRow(s: DesktopSettings, c: DesktopController) {
+    var naming by remember { mutableStateOf(false) }
+    val opener = remember { FocusRequester() }
+    val name = s.deviceName ?: c.computerName
+    SettingRow("Name of this computer", "What other devices and your server see.") {
+        Box {
+            QuietButton({ naming = true }, Modifier.focusRequester(opener).controlFocus().probe("device-name")) { Text(name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+            DesktopSheet(naming, "Name of this computer", opener, { naming = false }, width = 380.dp, tag = "device-name-sheet") {
+                var typed by remember { mutableStateOf(name) }
+                val field = remember { FocusRequester() }
+                LaunchedEffect(Unit) { withFrameNanos { }; withFrameNanos { }; runCatching { field.requestFocus() } }
+                // Emptied, or typed as it was, it goes by the computer's own name again.
+                fun save() { c.saveSettings(s.copy(deviceName = app.pictureshow.core.cleanDeviceName(typed)?.takeIf { it != c.computerName })); naming = false }
+                OutlinedTextField(typed, { typed = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().focusRequester(field).probe("device-name-field"),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() }), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done))
+                SheetNote("Leave it empty to use the computer's own name, ${c.computerName}.")
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(::save, Modifier.controlFocus(allowInModal = true).probe("device-name-save")) { Text("Save") }
+                    TextButton({ naming = false }, Modifier.controlFocus(allowInModal = true).probe("device-name-cancel")) { Text("Cancel") }
+                }
+            }
+        }
+    }
+}
+
+/** SET-34: one page of its own, so nobody comes across it by accident. Everything on it is Automatic until something won't play. */
+@Composable
+internal fun DesktopTroubleshootingRow(s: DesktopSettings, c: DesktopController) {
+    var open by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf<String?>(null) }
+    val opener = remember { FocusRequester() }
+    val tuning = s.playback.tuning
+    fun tune(change: (PlaybackTuning) -> PlaybackTuning) = c.saveSettings(s.copy(playback = s.playback.copy(tuning = change(tuning).normalized())))
+    SettingRow("Playback troubleshooting", "Try these when a video won't play, stutters or has no sound.") {
+        Box {
+            QuietButton({ open = true }, Modifier.focusRequester(opener).controlFocus().probe("troubleshooting")) { Text("Open") }
+            val title = when (page) { "convert" -> "Convert on the server"; "format" -> "Convert to"; "decoder" -> "Picture decoding"; "buffer" -> "Loading ahead"; else -> "Playback troubleshooting" }
+            DesktopSheet(open, title, opener, { open = false; page = null }, width = 460.dp, tag = "troubleshooting-sheet", page = page ?: "all", onBack = if (page != null) ({ page = null }) else null) {
+                @Composable fun <T> choices(items: List<Triple<T, String, String?>>, selected: T, pick: (T) -> Unit) = items.forEachIndexed { i, (value, label, note) ->
+                    SheetChoice(label, value == selected, "trouble:$page:$i", note = note) { pick(value); page = null }
+                }
+                when (page) {
+                    "convert" -> choices(ConvertVideo.entries.map { Triple(it, convertLabel(it), if (it.fourK) "4K plays in Full HD." else null) }, tuning.convert) { v -> tune { it.copy(convert = v) } }
+                    "format" -> choices(listOf(Triple(ConvertedFormat.Automatic, "Automatic", null), Triple(ConvertedFormat.H264, "H.264", "Works almost everywhere."),
+                        Triple(ConvertedFormat.Hevc, "HEVC", "Looks better on a slow connection, if your server can make it.")), tuning.convertedFormat) { v -> tune { it.copy(convertedFormat = v) } }
+                    "decoder" -> choices(listOf(Triple(DecoderChoice.Automatic, "Automatic", null), Triple(DecoderChoice.Software, "Software", "Can fix a green or broken picture. 4K may be too much for it.")), tuning.decoder) { v -> tune { it.copy(decoder = v) } }
+                    "buffer" -> choices(listOf(Triple(BufferChoice.Automatic, "Automatic", null), Triple(BufferChoice.Longer, "Longer", "Waits a few seconds more before playing, then rides out a connection that drops.")), tuning.buffer) { v -> tune { it.copy(buffer = v) } }
+                    else -> {
+                        SheetSwitch("Play files as they are", tuning.playOriginals, "trouble:originals", note = "Off asks your server to repack every video first.", entry = true) { v -> tune { it.copy(playOriginals = v) } }
+                        SheetRow("Convert on the server", convertLabel(tuning.convert), "trouble:convert", note = "For videos that stutter here. It makes your server work harder.") { page = "convert" }
+                        SheetRow("Convert to", when (tuning.convertedFormat) { ConvertedFormat.Automatic -> "Automatic"; ConvertedFormat.H264 -> "H.264"; ConvertedFormat.Hevc -> "HEVC" }, "trouble:format") { page = "format" }
+                        SheetRow("Picture decoding", if (tuning.decoder == DecoderChoice.Software) "Software" else "Automatic", "trouble:decoder") { page = "decoder" }
+                        SheetRow("Loading ahead", if (tuning.buffer == BufferChoice.Longer) "Longer" else "Automatic", "trouble:buffer") { page = "buffer" }
+                        SheetNote("Changes count from the next video you open.")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One choice of the subtitle look, the same in Settings and beside the film (SET-03/04/15). */
+internal class DesktopLookChoice(val title: String, val caption: String, val tag: String, val value: String, val options: List<Pair<String, Boolean>>, val choose: (Int) -> PlaybackPreferences)
+internal class DesktopLookSwitch(val title: String, val caption: String, val tag: String, val on: Boolean, val change: (Boolean) -> PlaybackPreferences)
+
+internal fun desktopSubtitleLook(prefs: PlaybackPreferences): Pair<List<DesktopLookChoice>, List<DesktopLookSwitch>> {
+    val style = prefs.subtitleStyle
+    fun styled(change: (SubtitleStyle) -> SubtitleStyle) = prefs.copy(subtitleStyle = change(style).normalized())
+    fun <T> choice(title: String, caption: String, tag: String, items: List<Pair<T, String>>, selected: T, apply: (T) -> PlaybackPreferences) =
+        DesktopLookChoice(title, caption, tag, items.firstOrNull { it.first == selected }?.second ?: "Default", items.map { it.second to (it.first == selected) }) { apply(items[it].first) }
+    val choices = buildList {
+        add(choice("Size", "Text subtitles only. Image subtitles keep their size.", "subtitle-size", SubtitleSize.entries.map { it to PlaybackSettingsPresentation.subtitleSizeLabel(it) }, prefs.subtitleSize) { prefs.copy(subtitleSize = it) })
+        add(choice("Text color", "Default keeps the file's colors.", "subtitle-color", COLOR_CHOICES, style.foreground) { v -> styled { it.copy(foreground = v) } })
+        add(choice("Text opacity", "How solid the letters are.", "subtitle-text-opacity", OPACITY_CHOICES, style.textOpacity) { v -> styled { it.copy(textOpacity = v) } })
+        add(choice("Edge", "An outline or shadow keeps text readable on bright scenes.", "subtitle-edge", SubtitleStyle.EDGES.map { it to if (it == "System") "Default" else it }, style.edge) { v -> styled { it.copy(edge = v) } })
+        if (style.edge == "Outline" || style.edge == "Shadow") add(choice("Edge color", "The outline or shadow color.", "subtitle-edge-color", COLOR_CHOICES.drop(1), style.edgeColor) { v -> styled { it.copy(edgeColor = v) } })
+        add(choice("Background", "Behind text subtitles.", "subtitle-background", SubtitleBackground.entries.map { it to PlaybackSettingsPresentation.subtitleBackgroundLabel(it) }, prefs.subtitleBackground) { prefs.copy(subtitleBackground = it) })
+        if (prefs.subtitleBackground == SubtitleBackground.Box) {
+            add(choice("Box color", "The box behind the text.", "subtitle-box-color", COLOR_CHOICES.drop(1), style.backgroundColor) { v -> styled { it.copy(backgroundColor = v) } })
+            add(choice("Box opacity", "How solid the box is.", "subtitle-box-opacity", OPACITY_CHOICES, style.backgroundOpacity) { v -> styled { it.copy(backgroundOpacity = v) } })
+        }
+        add(choice("Position", "Where text subtitles sit on the picture.", "subtitle-position", SubtitleStyle.POSITIONS.map { it to if (it == "Authored") "As in the file" else it }, style.position) { v -> styled { it.copy(position = v) } })
+    }
+    return choices to listOf(
+        DesktopLookSwitch("Bold", "Heavier letters.", "subtitle-bold", style.bold) { v -> styled { it.copy(bold = v) } },
+        DesktopLookSwitch("Italic", "Slanted letters.", "subtitle-italic", style.italic) { v -> styled { it.copy(italic = v) } },
+        DesktopLookSwitch("Override styled subtitles", "Use these choices even for subtitles with their own styling (ASS/SSA).", "subtitle-override", style.overrideEmbedded) { v -> styled { it.copy(overrideEmbedded = v) } }
+    )
+}
+
 /** Playback rows added to the existing Playback section (SET-13, SET-17, SET-18, PLAY-30). */
 @Composable
 internal fun DesktopPlaybackRows(s: DesktopSettings, c: DesktopController) {
     val prefs = s.playback
     val tuning = prefs.tuning
     fun tune(change: (PlaybackTuning) -> PlaybackTuning) = c.saveSettings(s.copy(playback = prefs.copy(tuning = change(tuning).normalized())))
-    ChoiceRow("Rewind on resume", "Replays a few seconds when you return to a saved position.", listOf(0, 5, 10, 15, 30).map { it to desktopSecondsLabel(it) }, tuning.rewindSeconds, "rewind") { v -> tune { it.copy(rewindSeconds = v) } }
     ChoiceRow("Next episode countdown",
         if (tuning.nextEpisodeCountdownSeconds == 0) "The next episode waits for you to choose Play next." else "How long the next episode card counts down before it plays.",
         PlaybackTuning.NEXT_EPISODE_COUNTDOWNS.map { it to desktopSecondsLabel(it) }, tuning.nextEpisodeCountdownSeconds, "countdown") { v -> tune { it.copy(nextEpisodeCountdownSeconds = v) } }
@@ -173,25 +314,12 @@ private val OPACITY_CHOICES = listOf(0, 25, 50, 75, 80, 100).map { it to "$it%" 
 internal fun DesktopPlaybackSections(group: SettingsGroup, state: DesktopState, c: DesktopController) {
     val s = state.settings
     val prefs = s.playback
-    val style = prefs.subtitleStyle
     fun save(next: PlaybackPreferences) = c.saveSettings(s.copy(playback = next))
-    fun styled(change: (SubtitleStyle) -> SubtitleStyle) = save(prefs.copy(subtitleStyle = change(style).normalized()))
     if (group == SettingsGroup.Subtitles) SettingsSection("Subtitles") {
-        ChoiceRow("Size", "Text subtitles only. Image subtitles keep their size.", SubtitleSize.entries.map { it to PlaybackSettingsPresentation.subtitleSizeLabel(it) }, prefs.subtitleSize, "subtitle-size") { save(prefs.copy(subtitleSize = it)) }
-        ChoiceRow("Background", "Behind text subtitles.", SubtitleBackground.entries.map { it to PlaybackSettingsPresentation.subtitleBackgroundLabel(it) }, prefs.subtitleBackground, "subtitle-background") { save(prefs.copy(subtitleBackground = it)) }
-        ChoiceRow("Text color", "Default keeps the file's colors.", COLOR_CHOICES, style.foreground, "subtitle-color") { v -> styled { it.copy(foreground = v) } }
-        ChoiceRow("Text opacity", "How solid the letters are.", OPACITY_CHOICES, style.textOpacity, "subtitle-text-opacity") { v -> styled { it.copy(textOpacity = v) } }
-        ChoiceRow("Edge", "An outline or shadow keeps text readable on bright scenes.", SubtitleStyle.EDGES.map { it to if (it == "System") "Default" else it }, style.edge, "subtitle-edge") { v -> styled { it.copy(edge = v) } }
-        if (style.edge == "Outline" || style.edge == "Shadow") ChoiceRow("Edge color", "The outline or shadow color.", COLOR_CHOICES.drop(1), style.edgeColor, "subtitle-edge-color") { v -> styled { it.copy(edgeColor = v) } }
-        if (prefs.subtitleBackground == SubtitleBackground.Box) {
-            ChoiceRow("Box color", "The box behind the text.", COLOR_CHOICES.drop(1), style.backgroundColor, "subtitle-box-color") { v -> styled { it.copy(backgroundColor = v) } }
-            ChoiceRow("Box opacity", "How solid the box is.", OPACITY_CHOICES, style.backgroundOpacity, "subtitle-box-opacity") { v -> styled { it.copy(backgroundOpacity = v) } }
-        }
-        ChoiceRow("Position", "Where text subtitles sit on the picture.", SubtitleStyle.POSITIONS.map { it to if (it == "Authored") "As in the file" else it }, style.position, "subtitle-position") { v -> styled { it.copy(position = v) } }
-        SettingSwitch("Bold", "Heavier letters.", style.bold, "subtitle-bold") { v -> styled { it.copy(bold = v) } }
-        SettingSwitch("Italic", "Slanted letters.", style.italic, "subtitle-italic") { v -> styled { it.copy(italic = v) } }
-        SettingSwitch("Override styled subtitles", "Use these choices even for subtitles with their own styling (ASS/SSA).", style.overrideEmbedded, "subtitle-override") { v -> styled { it.copy(overrideEmbedded = v) } }
-        Text("Changes apply the next time a video opens. Subtitles the server draws into the video can't be restyled.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val (choices, switches) = desktopSubtitleLook(prefs)
+        choices.forEach { look -> ChoiceRow(look.title, look.caption, look.options.mapIndexed { i, option -> i to option.first }, look.options.indexOfFirst { it.second }, look.tag) { save(look.choose(it)) } }
+        switches.forEach { look -> SettingSwitch(look.title, look.caption, look.on, look.tag) { save(look.change(it)) } }
+        Text("Also under Audio & subtitles while a video plays. Subtitles the server draws into the video can't be restyled.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (group == SettingsGroup.Playback) SettingsSection("Skip segments") {
         listOf(SegmentType.Intro to "Intros", SegmentType.Recap to "Recaps", SegmentType.Preview to "Previews", SegmentType.Commercial to "Commercials", SegmentType.Outro to "Credits").forEachIndexed { i, (type, title) ->
@@ -247,6 +375,8 @@ internal fun DesktopPlaybackSections(group: SettingsGroup, state: DesktopState, 
     if (group == SettingsGroup.Sound) SettingsSection("Audio") {
         val tuning = prefs.tuning
         fun tune(change: (PlaybackTuning) -> PlaybackTuning) = save(prefs.copy(tuning = change(tuning).normalized()))
+        ChoiceRow("Dialogue boost", "Clearer speech, and loud and quiet parts closer together. Works when this computer decodes the sound.",
+            DialogueBoostMode.entries.map { it to desktopBoostLabel(it) }, tuning.dialogueBoost, "dialogue-boost") { v -> tune { it.copy(dialogueBoost = v) } }
         SettingSwitch("Audio passthrough",
             "Sends Dolby and DTS audio undecoded to a receiver over HDMI or S/PDIF. Leave it off for speakers and headphones. Speed stays at 1× while it's in use.",
             prefs.passthrough, "passthrough") { save(prefs.copy(passthrough = it)) }
@@ -261,6 +391,8 @@ internal fun DesktopPlaybackSections(group: SettingsGroup, state: DesktopState, 
             }
         }
         SettingSwitch("Downmix to stereo", "Mixes surround sound down to two channels. Turns passthrough off.", tuning.downmix, "downmix") { v -> tune { it.copy(downmix = v) } }
+        if (tuning.downmix) ChoiceRow("Stereo volume", "Films mixed down from many speakers can come out quiet.",
+            PlaybackTuning.DOWNMIX_BOOSTS.map { it to desktopLoudnessLabel(it) }, tuning.downmixBoostDb, "stereo-volume") { v -> tune { it.copy(downmixBoostDb = v) } }
         if (!tuning.downmix) ChoiceRow("Channel limit", "The most channels this computer sends to its speakers.", listOf(null, 2, 6, 8).map { it to PlaybackSettingsPresentation.audioChannelLabel(it) }, tuning.maxAudioChannels, "channels") { v -> tune { it.copy(maxAudioChannels = v) } }
     }
 }

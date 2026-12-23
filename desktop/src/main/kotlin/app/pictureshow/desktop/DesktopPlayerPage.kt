@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -131,7 +132,7 @@ internal val TouchableGlass = Color.Black.copy(alpha = 1f / 255f)
 internal val NoCursor by lazy {
     PointerIcon(java.awt.Toolkit.getDefaultToolkit().createCustomCursor(java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB), java.awt.Point(0, 0), "none"))
 }
-private val OPTION_PAGES = setOf("options", "speed", "quality", "sleep", "chapters", "info")
+private val OPTION_PAGES = setOf("options", "speed", "quality", "sleep", "chapters", "info", "boost", "stereo", "together")
 
 /**
  * The film fills the window and everything else lies over it: Play in the middle, the title and the seek bar at the
@@ -158,7 +159,7 @@ fun PlayerPage(
     val tuning = state.settings.preferences().tuning
     LaunchedEffect(p.decision) { c.videoViewport(0.0, 0.0) }
     // PLAY-63: the picture moves between the whole frame and the band in 450 ms; mpv is told each step.
-    val zoomProgress by animateFloatAsState(if (p.zoom.zoomed) 1f else 0f, tween(PICTURE_ZOOM_MILLIS, easing = FastOutSlowInEasing), label = "picture-zoom")
+    val zoomProgress by animateFloatAsState(if (p.zoom.zoomed) 1f else 0f, if (LocalLessMotion.current) androidx.compose.animation.core.snap() else tween(PICTURE_ZOOM_MILLIS, easing = FastOutSlowInEasing), label = "picture-zoom")
     LaunchedEffect(p.decision, p.ready, p.zoom.band, p.zoom.zoomed, zoomProgress) { if (p.ready) c.pictureZoom(p.zoom.band, zoomProgress, p.zoom.zoomed) }
     val surfaceFocus = remember { FocusRequester() }
     val chrome = remember { PlayerChrome() }
@@ -284,9 +285,15 @@ fun PlayerPage(
                     .pictureClicks(onPress = { runCatching { surfaceFocus.requestFocus() } }, onClick = { if (current.end == null && current.ready) c.playerToggle() }, onDoubleClick = { currentFullscreen() })
                     .semantics { contentDescription = "Video: ${p.item.name}" }
             )
-            if (!p.ready && p.end == null && state.error == null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            // The film stands still because more of it has to come. A moment of that is nothing to speak of.
+            var stalled by remember { mutableStateOf(false) }
+            LaunchedEffect(p.ready && p.buffering && !p.paused) { stalled = false; if (p.ready && p.buffering && !p.paused) { delay(700); stalled = true } }
+            if ((!p.ready || stalled) && p.end == null && state.error == null) Column(
+                // Over a picture that may be as bright as the words, they bring their own dark ground.
+                Modifier.align(Alignment.Center).then(if (p.waiting != null) Modifier.background(Color.Black.copy(alpha = .56f), RoundedCornerShape(20.dp)).padding(horizontal = 28.dp, vertical = 22.dp) else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 CircularProgressIndicator(Modifier.size(56.dp), color = Color.White)
-                Text(p.waiting ?: "Opening video…", Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge)
+                (p.waiting ?: "Opening video…".takeIf { !p.ready })?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 12f))) }
             }
             var barHeight by remember { mutableStateOf(0) }
             LaunchedEffect(p.decision, p.ready, showControls, barHeight, constraints.maxHeight) {
@@ -298,7 +305,7 @@ fun PlayerPage(
             Fade(showControls && opened && !(failed && mini), Modifier.fillMaxSize()) {
                 if (mini) MiniControls(p, c) { onMini?.invoke() } else {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .18f)))
-                    if (p.ready && !failed) Transport(p, c, tuning, Modifier.align(Alignment.Center)) { overControls = it }
+                    if (p.ready && !failed && !stalled) Transport(p, c, tuning, Modifier.align(Alignment.Center)) { overControls = it }
                     PlayerBar(p, state, c, menu, { if (menu == null) clickedOpen = !DesktopInputMode.keyboard; menu = it }, fullscreen, if (full) null else onMini, full, openHelp, wide, edge,
                         Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = it.height }) { overControls = it }
                 }
@@ -340,7 +347,7 @@ private fun volumeWords(c: DesktopController) = if (c.state.value.playback?.mute
 
 @Composable
 private fun Fade(visible: Boolean, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
-    AnimatedVisibility(visible, modifier, enter = fadeIn(tween(140)), exit = fadeOut(tween(260))) { Box(Modifier.fillMaxSize(), content = content) }
+    AnimatedVisibility(visible, modifier, enter = fadeIn(moving(140)), exit = fadeOut(moving(260))) { Box(Modifier.fillMaxSize(), content = content) }
 
 /**
  * A click acts at once and a second one soon after undoes it and fills the screen. Dragging the window by its picture

@@ -134,37 +134,62 @@ internal fun DesktopWatchTogetherPage(c: DesktopController) {
         item {
             Text("People on this server can see your group and members. No public invite link.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val notice = effectiveSyncNotice(state)
-        if (notice != null) item {
-            Card(colors = CardDefaults.cardColors(containerColor = if (notice.tone == SyncNoticeTone.INFO) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.errorContainer)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val text = if (notice.kind == SyncNoticeKind.DEPARTURE) state.departure?.let(::syncDepartureText) ?: syncNoticeText(notice) else syncNoticeText(notice)
-                    Text(text, Modifier.weight(1f).probe("together-notice"))
-                    when (notice.action) {
-                        SyncNoticeAction.REJOIN -> TextButton(onClick = t.sync::rejoinPlayback, modifier = Modifier.controlFocus().probe("together-rejoin")) { Text("Rejoin") }
-                        SyncNoticeAction.LEAVE -> TextButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().probe("together-notice-leave")) { Text("Leave group") }
-                        SyncNoticeAction.REFRESH -> TextButton(onClick = { t.sync.action("refresh", null) }, modifier = Modifier.controlFocus().probe("together-notice-refresh")) { Text("Refresh") }
-                        null -> Unit
-                    }
-                }
-            }
-        }
+        if (effectiveSyncNotice(state) != null) item { DesktopTogetherNotice(t, state) }
         if (state.groupId != null) {
             item { DesktopTogetherGroup(t, state) }
         } else {
             item { DesktopTogetherChooser(t, state) }
-            items(state.groups, key = { it.id }) { group ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(group.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(if (group.members == 1) "1 person" else "${group.members} people", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Button(onClick = { t.sync.action("join", group.id) }, enabled = state.accessAllowed && !state.busy,
-                        modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-join:${group.id}").semantics { contentDescription = "Join ${group.name}" }) { Text("Join") }
-                }
+            items(state.groups, key = { it.id }) { group -> DesktopTogetherJoin(t, state, group) }
+        }
+    }
+    }
+}
+
+@Composable
+private fun DesktopTogetherNotice(t: DesktopTogether, state: SyncPlayPresentation) {
+    val notice = effectiveSyncNotice(state) ?: return
+    Card(colors = CardDefaults.cardColors(containerColor = if (notice.tone == SyncNoticeTone.INFO) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.errorContainer)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val text = if (notice.kind == SyncNoticeKind.DEPARTURE) state.departure?.let(::syncDepartureText) ?: syncNoticeText(notice) else syncNoticeText(notice)
+            Text(text, Modifier.weight(1f).probe("together-notice"))
+            when (notice.action) {
+                SyncNoticeAction.REJOIN -> TextButton(onClick = t.sync::rejoinPlayback, modifier = Modifier.controlFocus().probe("together-rejoin")) { Text("Rejoin") }
+                SyncNoticeAction.LEAVE -> TextButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().probe("together-notice-leave")) { Text("Leave group") }
+                SyncNoticeAction.REFRESH -> TextButton(onClick = { t.sync.action("refresh", null) }, modifier = Modifier.controlFocus().probe("together-notice-refresh")) { Text("Refresh") }
+                null -> Unit
             }
         }
     }
+}
+
+@Composable
+private fun DesktopTogetherJoin(t: DesktopTogether, state: SyncPlayPresentation, group: SyncPlayGroupRow) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(group.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (group.members == 1) "1 person" else "${group.members} people", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        Button(onClick = { t.sync.action("join", group.id) }, enabled = state.accessAllowed && !state.busy,
+            modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-join:${group.id}").semantics { contentDescription = "Join ${group.name}" }) { Text("Join") }
+    }
+}
+
+/** SYN-01..07 beside the film: the same groups and controls, without leaving what plays. */
+@Composable
+internal fun DesktopTogetherInPlayer(c: DesktopController) {
+    val t = c.together ?: return
+    val state by t.sync.state.collectAsState()
+    LaunchedEffect(t) { withContext(t.hostDispatcher) { t.sync.show() } }
+    CompositionLocalProvider(LocalModalOpen provides false) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).probe("together-player"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (state.groupId == null) Text("People on this server can see your group and members. No public invite link.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DesktopTogetherNotice(t, state)
+            if (state.groupId != null) DesktopTogetherGroup(t, state)
+            else {
+                DesktopTogetherChooser(t, state)
+                state.groups.forEach { group -> DesktopTogetherJoin(t, state, group) }
+            }
+        }
     }
 }
 
@@ -377,7 +402,7 @@ internal fun DesktopRemotePage(c: DesktopController) {
             Text(remoteProblem(state?.phase) ?: "Control another device from this computer. Keep the other device signed in and its app open.")
             ui.targets.forEach { candidate ->
                 val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-                Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 60.dp).controlFocus(shape, insetRing = true).probe("remote-choose:${candidate.session}").clip(shape).background(Color.White.copy(alpha = .05f))
+                Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 60.dp).controlFocus(shape, insetRing = true).probe("remote-choose:${candidate.session}").clip(shape).background(veil(.05f))
                     .clickable(role = Role.Button) { t.controller.attach(candidate) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Icon(app.pictureshow.touchActionIcon("cast"), null, Modifier.size(22.dp))
                     Column(Modifier.weight(1f)) {

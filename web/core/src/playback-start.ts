@@ -100,3 +100,30 @@ export const endedEarly = (
     (!runtimeTicks ||
         runtimeTicks <= 0 ||
         requestedTicks < runtimeTicks - END_TICKS);
+
+const QUICK_TRIES = 14,
+    TRIES = 30;
+
+/** PLAY-66: how often in a row a broken stream is asked for again while the server answers; the next break is the file's fault. */
+export const STREAM_BREAKS = 3;
+
+/**
+ * PLAY-66: a title that was playing when the server went quiet isn't over. How long to wait before asking for it again when
+ * `tries` have come to nothing since it last played; null when it is over: at once for a title that hasn't played and for a
+ * live channel, else after about five minutes.
+ */
+export function reconnectWaitMs(
+    tries: number,
+    played: boolean,
+    live: boolean,
+): number | null {
+    if (!played || live || tries >= TRIES) return null;
+    if (tries < 3) return 1_000 * 2 ** tries;
+    return tries < QUICK_TRIES ? 5_000 : 15_000;
+}
+
+/** PLAY-66: no answer at all, or a proxy saying that the server behind it gave none. */
+export const unanswered = (
+    network: boolean,
+    status?: number | null,
+): boolean => (status == null ? network : status >= 502 && status <= 504);

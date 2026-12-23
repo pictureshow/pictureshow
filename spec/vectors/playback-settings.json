@@ -53,9 +53,9 @@
       "input": {
         "homeMbps": 80,
         "network": "Home",
-        "estimatedBandwidth": 2000000
+        "estimatedBandwidth": 500000
       },
-      "expected": 4000000
+      "expected": 1000000
     },
     {
       "id": "playback-settings.quality.negative-bandwidth-ignored",

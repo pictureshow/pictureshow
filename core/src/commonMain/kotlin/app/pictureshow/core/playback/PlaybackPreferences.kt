@@ -63,6 +63,6 @@ data class PlaybackPreferences(
             require(bitrateMbps in BITRATES)
         }
 
-        val BITRATES = listOf(null, 120, 80, 40, 20, 10, 4)
+        val BITRATES = listOf(null, 120, 80, 40, 20, 10, 4, 3, 2, 1)
     }
 }

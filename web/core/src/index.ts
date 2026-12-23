@@ -345,6 +345,8 @@ export async function fetchMedia(
         throw new ClientError(
             r.status === 401 ? "EXPIRED" : "SERVER",
             `Media could not be loaded (${r.status}).`,
+            undefined,
+            r.status,
         );
     return r;
 }
@@ -1166,6 +1168,8 @@ export class Jellyfin {
             "POST",
             keepalive,
             observe,
+            // The next progress says it anew; one that hangs would only hold up the Stop behind it.
+            event === "progress" ? 10_000 : undefined,
         );
     }
     /** Says that a conversion is still wanted, and nothing about the viewer: a viewing that hasn't played reports no progress. */
