@@ -317,7 +317,7 @@ class TouchCatalogScreensTest {
         assertEquals(1, submits)
         compose.onNodeWithText("A query").performScrollTo().performClick()
         assertEquals("A query", recent)
-        compose.onNodeWithText("Clear recent searches").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Clear recent searches").performScrollTo().performClick()
         assertEquals(1, clears)
     }
 

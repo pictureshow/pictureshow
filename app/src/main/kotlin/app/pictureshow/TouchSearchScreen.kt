@@ -6,6 +6,7 @@ package app.pictureshow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,11 +35,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -172,14 +177,26 @@ internal fun TouchSearchScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (state.recent.isNotEmpty()) {
-                            TouchCatalogHeading("Recent searches", section = true)
-                            state.recent.forEach { recent ->
-                                TextButton(onClick = {
-                                    onRecent(recent)
-                                    finishInput()
-                                }, modifier = Modifier.heightIn(min = 48.dp)) { Text(recent) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TouchCatalogHeading("Recent searches", Modifier.weight(1f), section = true)
+                                TextButton(
+                                    onClick = onClear,
+                                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Clear recent searches" }
+                                ) { Text("Clear") }
                             }
-                            TextButton(onClick = onClear, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear recent searches") }
+                            // One row, as on a TV: a list of words pushed the pictures under it off the screen.
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(state.recent, key = { it }) { recent ->
+                                    AssistChip(
+                                        onClick = {
+                                            onRecent(recent)
+                                            finishInput()
+                                        },
+                                        label = { Text(recent) },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
