@@ -275,7 +275,7 @@ struct SeerrPoster: View {
                 guard let url = title?.poster else { image = nil; return }
                 let loaded = await SeerrImages.shared.image(url)
                 guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+                withAnimation(LookSettings.motion(.easeOut(duration: 0.2))) { image = loaded }
             }
     }
 }
@@ -719,7 +719,7 @@ private struct SeerrSeasonRowStyle: ButtonStyle {
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(focused ? Color.white : Color.white.opacity(0.08)))
                 .scaleEffect(configuration.isPressed ? 0.98 : (focused ? 1.03 : 1))
                 .shadow(color: .black.opacity(focused ? 0.4 : 0), radius: 16, y: 8)
-                .animation(.easeOut(duration: 0.15), value: focused)
+                .animation(LookSettings.motion(.easeOut(duration: 0.15)), value: focused)
         }
     }
 }

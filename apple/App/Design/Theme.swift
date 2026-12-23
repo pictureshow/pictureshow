@@ -212,10 +212,7 @@ enum Format {
 
     /// "38m left" for a partly watched item.
     static func remaining(_ item: MediaItem) -> String? {
-        guard let total = item.runTimeTicks, total > 0, item.userData.playbackPositionTicks > 0 else { return nil }
-        let left = max(0, total - item.userData.playbackPositionTicks)
-        let minutes = max(1, Int(left / 600_000_000))
-        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m left" : "\(minutes)m left"
+        CatalogRules.resumeProgress(item)?.remaining
     }
 
     /// "S1 · E3" style label for episodes, localized words left to the system where possible.
@@ -273,7 +270,7 @@ private struct TVCaptionedIconBody: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .animation(.easeOut(duration: 0.15), value: focused)
+        .animation(LookSettings.motion(.easeOut(duration: 0.15)), value: focused)
     }
 }
 
@@ -306,7 +303,7 @@ private struct TVPlayBody: View {
             .clipShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.98 : (focused ? 1.05 : 1))
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 12)
-            .animation(.easeOut(duration: 0.15), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.15)), value: focused)
     }
 }
 
@@ -331,7 +328,7 @@ private struct TVActionBody: View {
             .background(Capsule().fill(focused ? Color.white : (prominent ? Theme.accent : Color.white.opacity(0.16))))
             .scaleEffect(configuration.isPressed ? 0.97 : (focused ? 1.08 : 1))
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 12)
-            .animation(.easeOut(duration: 0.15), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.15)), value: focused)
     }
 }
 #endif

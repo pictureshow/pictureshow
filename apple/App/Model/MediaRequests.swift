@@ -73,25 +73,33 @@ enum MediaRequests {
     }
 
     /// Whether the server is on this network (PLAY-26): every address its name has is a private one, whatever the name.
-    /// A name that doesn't resolve in time counts as away.
-    static func onThisNetwork(_ server: URL) async -> Bool {
-        guard let host = server.host(percentEncoded: false)?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")) else { return false }
+    /// Nil for a name that doesn't resolve in time: that says nothing about the way there.
+    static func onThisNetwork(_ server: URL) async -> Bool? {
+        guard let host = server.host(percentEncoded: false)?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")) else { return nil }
         // The lookup blocks and can't be cancelled, so the first answer counts and a late one is dropped.
         return await withCheckedContinuation { continuation in
             let answered = OSAllocatedUnfairLock(initialState: false)
-            @Sendable func answer(_ home: Bool) {
+            @Sendable func answer(_ home: Bool?) {
                 if answered.withLock({ was in defer { was = true }; return !was }) { continuation.resume(returning: home) }
             }
             DispatchQueue.global(qos: .userInitiated).async { answer(resolvesHere(host)) }
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1) { answer(false) }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1) { answer(nil) }
         }
     }
 
-    private static func resolvesHere(_ host: String) -> Bool {
+    /// The kind of network the server is reached over, or nil when that can't be told: no network just now, or no address for
+    /// its name. A title that plays has nothing to change to then (PLAY-66).
+    static func reachedNetwork(_ server: URL) async -> PlaybackNetwork? {
+        guard MusicNetwork.shared.connected else { return nil }
+        if MusicNetwork.shared.metered { return .metered }
+        return await onThisNetwork(server).map { .classify(metered: false, localEndpoint: $0) }
+    }
+
+    private static func resolvesHere(_ host: String) -> Bool? {
         var hints = addrinfo()
         hints.ai_socktype = SOCK_STREAM
         var list: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else { return false }
+        guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else { return nil }
         defer { freeaddrinfo(first) }
         var found = false, local = true
         for entry in sequence(first: first, next: { $0.pointee.ai_next }) {
@@ -99,7 +107,7 @@ enum MediaRequests {
             found = true
             if !PlaybackNetwork.localAddress(bytes) { local = false }
         }
-        return found && local
+        return found ? local : nil
     }
 
     private static func address(_ info: addrinfo) -> [UInt8]? {

@@ -200,7 +200,7 @@ private struct LiveTVRowBody: View {
             .opacity(enabled ? 1 : 0.5)
             .scaleEffect(configuration.isPressed ? 0.98 : (focused ? 1.03 : 1))
             .shadow(color: .black.opacity(focused ? 0.4 : 0), radius: 14, y: 8)
-            .animation(.easeOut(duration: 0.12), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
     }
 }
 #endif

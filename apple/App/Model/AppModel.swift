@@ -94,6 +94,7 @@ import PictureshowCore
         music.expire = { [unowned self] in self.expire($0) }
         music.client = { [unowned self] in self.client(for: $0) }
         music.metered = { MusicNetwork.shared.metered }
+        _ = MusicNetwork.shared // it takes a moment to know, and the first film asks at once
         // MUS-10: downloaded tracks play from this device, and a download that finishes is used the next time its track starts.
         if Downloads.supported { music.local = DownloadsMusicLocal(downloads: downloads) }
         downloadChanges = downloads.$viewers.receive(on: RunLoop.main).sink { [weak self] _ in self?.music.downloadsChanged() }

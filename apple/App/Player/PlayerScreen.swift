@@ -64,15 +64,19 @@ struct PlayerOverlays: View {
             #endif
             if controller.isBuffering, controller.error == nil {
                 VStack(spacing: platformValue(tv: 18, touch: 32)) {
-                    ProgressView().controlSize(.large).tint(.white)
-                    if let line = controller.waitingLine {
+                    // The system's player on Apple TV has a spinner of its own, in the middle. A message goes under it.
+                    if !isTelevision || controller.waitMessage == nil { ProgressView().controlSize(.large).tint(.white) }
+                    if let line = controller.waitMessage {
                         Text(line).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center)
-                            .frame(maxWidth: platformValue(tv: 760, touch: 270)).shadow(color: .black, radius: 6) // clear of the notice, sideways
+                            .padding(.horizontal, 18).padding(.vertical, 10)
+                            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous)) // on a bright picture
+                            .frame(maxWidth: platformValue(tv: 800, touch: 300)) // clear of the notice, sideways
+                            .padding(.top, platformValue(tv: 220, touch: 0))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
-                .onChange(of: controller.waitingLine) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
+                .onChange(of: controller.waitMessage, initial: true) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
             }
             if let line = controller.subtitleLine, controller.error == nil {
                 Text(line).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white)
@@ -109,7 +113,7 @@ struct PlayerCaptions: View {
 
     var body: some View {
         ZStack {
-            if let cue = controller.cue, controller.error == nil {
+            if let cue = controller.cue, controller.error == nil, !controller.reconnecting {
                 GeometryReader { geometry in
                     let rect = subtitleRect(geometry)
                     let bottom: CGFloat = controlsVisible ? controlsHeight : platformValue(tv: 80, touch: 36)
@@ -128,8 +132,8 @@ struct PlayerCaptions: View {
                     .position(x: rect.midX, y: rect.midY)
                 }
                 .allowsHitTesting(false)
-                .animation(.easeOut(duration: 0.2), value: controlsVisible)
-                .animation(.easeInOut(duration: pictureZoomSeconds), value: zoom.zoomed && zoomShown)
+                .animation(LookSettings.motion(.easeOut(duration: 0.2)), value: controlsVisible)
+                .animation(LookSettings.motion(.easeInOut(duration: pictureZoomSeconds)), value: zoom.zoomed && zoomShown)
             }
         }
     }
@@ -483,6 +487,10 @@ struct SystemPlayer: UIViewControllerRepresentable {
     private func update(_ vc: AVPlayerViewController, _ coordinator: Coordinator) {
         coordinator.zoomView.isHidden = zoom.band == nil
         coordinator.zoomView.update(videoSize: controller.videoSize, band: zoom.band, zoomed: zoom.zoomed)
+        // The last picture stays while the player reconnects; there is nothing in it to skip through.
+        // A channel that can't go back can't be skipped through either (LIVE-05).
+        let linear = controller.isLive ? !controller.live.canTimeShift : controller.reconnecting
+        if vc.requiresLinearPlayback != linear { vc.requiresLinearPlayback = linear }
         vc.transportBarCustomMenuItems = menus()
         var actions: [UIAction] = []
         if let segment = controller.skippable {
@@ -514,8 +522,6 @@ struct SystemPlayer: UIViewControllerRepresentable {
             if controller.live.canGoLive {
                 actions.append(UIAction(title: "Go Live", image: UIImage(systemName: "dot.radiowaves.forward")) { [weak controller] _ in controller?.goLive() })
             }
-            let linear = !controller.live.canTimeShift
-            if vc.requiresLinearPlayback != linear { vc.requiresLinearPlayback = linear }
         }
         vc.contextualActions = actions
     }
@@ -757,7 +763,7 @@ struct PlayerContent: View {
             }
         }
         .background(Color.black)
-        .animation(.easeInOut(duration: 0.2), value: controlsVisible)
+        .animation(LookSettings.motion(.easeInOut(duration: 0.2)), value: controlsVisible)
         // TOUCH-11: Escape on a keyboard and the VoiceOver escape gesture leave the player whether or not the controls
         // show; an open sheet or menu takes Escape first, because it is presented above this view.
         .accessibilityAction(.escape) { controller.close() }

@@ -343,7 +343,7 @@ private struct TVRowBody: View {
             .background(RoundedRectangle(cornerRadius: TVRow.corner, style: .continuous)
                 .fill(focused ? Theme.focused : (selected ? Theme.selected.opacity(0.55) : .clear)))
             .opacity(enabled || !dims ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .animation(.easeOut(duration: 0.12), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
     }
 }
 
@@ -412,7 +412,7 @@ private struct TVSwitch: View {
                 Circle().fill(on ? DesignTokens.switchKnob : (focused ? Theme.onFocused : Theme.muted))
                     .frame(width: on ? 30 : 22, height: on ? 30 : 22).padding(on ? 6 : 10)
             }
-            .animation(.easeOut(duration: 0.15), value: on)
+            .animation(LookSettings.motion(.easeOut(duration: 0.15)), value: on)
             .accessibilityHidden(true)
     }
 }
@@ -450,7 +450,7 @@ struct TVPanel<Content: View>: View {
         }
         .ignoresSafeArea()
         .presentationBackground(.clear)
-        .onAppear { withAnimation(.easeOut(duration: 0.22)) { shown = true } }
+        .onAppear { withAnimation(LookSettings.motion(.easeOut(duration: 0.22))) { shown = true } }
     }
 }
 
@@ -519,7 +519,7 @@ private struct TVChipBody: View {
             .overlay(alignment: .bottom) { if selected, !outlined { Capsule().fill(focused ? Theme.onFocused : Theme.accent).frame(width: 34, height: 5).padding(.bottom, 6) } }
             .overlay { if outlined, !focused, !selected { Capsule().strokeBorder(Theme.outline.opacity(0.7), lineWidth: 2) } }
             .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .animation(.easeOut(duration: 0.12), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
     }
 }
 
@@ -576,7 +576,7 @@ private struct TVQuietBody: View {
             .padding(.horizontal, 22).frame(minHeight: 58)
             .background(RoundedRectangle(cornerRadius: TVRow.corner, style: .continuous).fill(focused ? Theme.focused : .clear))
             .padding(.leading, -22)
-            .animation(.easeOut(duration: 0.12), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
     }
 }
 

@@ -22,6 +22,7 @@ import PictureshowCore
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(ViewerMotion())
                 .environmentObject(app)
                 .environmentObject(supporter)
                 .task {
@@ -103,7 +104,7 @@ struct RootView: View {
         .sheet(isPresented: $app.addingAccount) { accountSignIn }
         #endif
         .fullScreenCover(item: lockedPlayer) { request in
-            PlayerScreen(request: request).environmentObject(app)
+            PlayerScreen(request: request).modifier(ViewerMotion()).environmentObject(app)
         }
     }
 
