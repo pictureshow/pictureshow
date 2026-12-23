@@ -60,6 +60,9 @@ internal fun touchOwnsScreen(route: String?): Boolean = isPlayerRoute(route) || 
 /** The system's splash stays up at most this long on its own account; past it the app draws the mark itself. */
 private const val SPLASH_HOLD_MS = 2_500L
 
+/** From Android 12 the system's splash fades out over the first frame; before, that frame simply replaces it. */
+internal val splashFades = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+
 /**
  * While composed, keeps the window from drawing its first frame, so the system's splash stays until a real page is ready:
  * without it a cold start went splash, blank, "Loading…", blank, Home.

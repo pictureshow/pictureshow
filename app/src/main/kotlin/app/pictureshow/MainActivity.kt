@@ -484,11 +484,12 @@ internal fun Pictureshow(
     val entryHeldFor by rememberSaveable(entrySequence) { mutableStateOf(state.snapshot.currentKey) }
     if (profileLockGate(state.snapshot, accounts, tv = true) { pendingPassword = it }) return
     // The route leaves the start's page a frame before Home is composed, and Home's first frame is a long one: the mark
-    // stays on the screen until that frame is ready, or an empty page would stand there meanwhile (HOME-31).
+    // stays on the screen until that frame is ready, or an empty page would stand there meanwhile (HOME-31). Before
+    // Android 12 the start's own page is drawn first: with nothing drawn before it, Home's frame took a second longer.
     val firstRoute = backStackEntry?.destination?.route
     val markUntil = remember { android.os.SystemClock.uptimeMillis() + START_MARK_HOLD_MS }
     var markHeld by remember { mutableStateOf(true) }
-    if (markHeld) HoldSplash(markUntil)
+    if (markHeld && (splashFades || (firstRoute != null && firstRoute != "waiting"))) HoldSplash(markUntil)
     LaunchedEffect(firstRoute) {
         if (firstRoute == null || firstRoute == "waiting") return@LaunchedEffect
         repeat(2) { androidx.compose.runtime.withFrameNanos { } }

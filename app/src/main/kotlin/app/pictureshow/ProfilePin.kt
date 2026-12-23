@@ -479,7 +479,7 @@ internal fun profileLockGate(
     if (!ready) {
         // Every start passes here, PIN or not: the start's own page, so nothing flashes between the mark and Home. The
         // system's splash stays over it, or its mark would fade out just as this one arrives.
-        HoldSplash(holdUntil)
+        if (!tv || splashFades) HoldSplash(holdUntil)
         StartupMark()
         return true
     }
