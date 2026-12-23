@@ -76,7 +76,8 @@ internal fun DesktopHeroWords(account: Account, item: MediaItem, page: Dp, modif
         if (episode != null) Text(episode, style = MaterialTheme.typography.titleLarge.copy(shadow = shade), maxLines = 1, overflow = TextOverflow.Ellipsis)
         val now = remember(item) { System.currentTimeMillis() }
         val facts = heroFacts(item, now)
-        val line = listOfNotNull(facts.episodeCode, facts.year?.toString(), facts.runtime, facts.officialRating,
+        // A title that was started says what is left of it, not how long it was from the beginning.
+        val line = listOfNotNull(facts.episodeCode, facts.year?.toString(), resumeProgress(item)?.remaining ?: facts.runtime, facts.officialRating,
             facts.communityRating?.let { "★ ${"%.1f".format(it)}" },
             facts.endsAtEpochMillis?.let { "Ends at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}" }).joinToString(" · ")
         if (homeHeroShowsFacts(item, now) && line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodyLarge.copy(shadow = shade, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)

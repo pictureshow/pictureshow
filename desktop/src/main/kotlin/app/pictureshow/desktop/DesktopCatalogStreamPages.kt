@@ -333,7 +333,7 @@ internal fun LibraryListRow(item: MediaItem, account: Account, c: DesktopControl
         Box(Modifier.width(44.dp).height(66.dp).clip(RoundedCornerShape(5.dp))) { CatalogArtwork(item, account, false, Modifier.fillMaxSize()) }
         Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(item.productionYear?.toString(), item.officialRating, item.communityRating?.takeIf { it > 0 }?.let { "★ ${"%.1f".format(it)}" }, runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
+            Text(listOfNotNull(item.productionYear?.toString(), item.officialRating, item.communityRating?.takeIf { it > 0 }?.let { "★ ${"%.1f".format(it)}" }, resumeProgress(item)?.remaining ?: runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
                 item.childCount?.takeIf { item.isFolder }?.let { titleCountLabel(it) }).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         DesktopWatchedMark(item)
