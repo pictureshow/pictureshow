@@ -101,7 +101,9 @@ internal data class MpvSource(
     val longerBuffer: Boolean = false,
     /** SET-25: how far a media controller's skip commands go. */
     val skipBackMs: Long = 10_000L,
-    val skipForwardMs: Long = 10_000L
+    val skipForwardMs: Long = 10_000L,
+    /** The server's side of the stream broke off, which mpv reports as the end of the file. */
+    val cut: () -> Boolean = { false }
 )
 
 /**
@@ -250,6 +252,9 @@ internal class MpvPlayer(
     private var paused = true
     private var playWhenReady = false
     private var positionMs = source.startMs
+
+    /** Where picture and sound last ran. mpv's own position can't be trusted once a broken stream has "ended". */
+    private var playedToMs = source.startMs
     private var durationMs = source.durationMs ?: C.TIME_UNSET
     private var cacheMs = 0L
     private var seekable = true
@@ -380,7 +385,7 @@ internal class MpvPlayer(
             MpvEvent.VIDEO_RECONFIG -> refreshVideo()
             MpvEvent.END_FILE -> when (event.endReason) {
                 MpvEvent.END_ERROR -> fail(event.error)
-                MpvEvent.END_EOF -> ended = true
+                MpvEvent.END_EOF -> reachedEnd()
                 else -> Unit
             }
             MpvEvent.PROPERTY_CHANGE -> property(event)
@@ -392,11 +397,16 @@ internal class MpvPlayer(
     private fun property(event: MpvEvent) {
         val none = event.format == MpvNative.FORMAT_NONE
         when (event.name) {
-            "time-pos" -> if (!none && !event.doubleValue.isNaN()) positionMs = (event.doubleValue * 1000).toLong()
+            "time-pos" -> if (!none && !event.doubleValue.isNaN()) {
+                val next = (event.doubleValue * 1000).toLong()
+                // Playing moves in small steps; a jump is a seek, or a broken stream's "end".
+                if (restarted && !ended && next - positionMs in 0..PLAYED_STEP_MS) playedToMs = next
+                positionMs = next
+            }
             "duration" -> if (!none && !event.doubleValue.isNaN()) durationMs = (event.doubleValue * 1000).toLong()
             "pause" -> paused = event.longValue != 0L
             "paused-for-cache" -> buffering = event.longValue != 0L && !none
-            "eof-reached" -> if (event.longValue != 0L && !none) ended = true
+            "eof-reached" -> if (event.longValue != 0L && !none) reachedEnd()
             "seekable" -> if (!none) seekable = event.longValue != 0L
             "demuxer-cache-duration" -> {
                 cacheMs = if (none || event.doubleValue.isNaN()) 0 else (event.doubleValue * 1000).toLong()
@@ -478,6 +488,20 @@ internal class MpvPlayer(
             firstFrame = true
             firstFramePending = true
         }
+    }
+
+    /** The film is over, unless the server's side broke off before its last seconds: that is a failure at the place it had. */
+    private fun reachedEnd() {
+        if (error != null) return
+        val runtime = durationMs.takeUnless { it == C.TIME_UNSET }?.let { it * TICKS_PER_MS }
+        if (!app.pictureshow.core.playback.PlaybackStops.brokeOff(source.cut(), playedToMs * TICKS_PER_MS, runtime)) {
+            ended = true
+            return
+        }
+        positionMs = playedToMs
+        error = PlaybackException("The stream broke off", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+        pendingSeek?.set(null)
+        pendingSeek = null
     }
 
     private fun fail(code: Int) {
@@ -829,6 +853,8 @@ internal class MpvPlayer(
         private const val TAG = "PictureshowMpv"
         const val DETACH_WAIT_MS = 1_000L
         const val WATCHDOG_TICK_MS = 500L
+        private const val PLAYED_STEP_MS = 2_000L
+        private const val TICKS_PER_MS = 10_000L
         private const val MPV_ERROR_LOADING_FAILED = -13
         private const val MPV_ERROR_UNKNOWN_FORMAT = -17
         private const val PLACEHOLDER_URI = "about:mpv"

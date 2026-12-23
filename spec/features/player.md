@@ -168,8 +168,10 @@ conversion at the same place, then shown as an error, never as watched; in a gro
 moved on. A title has played once its picture or sound has
 really moved, for a stream and a download alike; being ready is not enough, as a title opened paused by a group, or behind
 another app, is ready too. The start report waits for the same moment, so until then nobody else sees it as being watched,
-and a conversion is only kept alive (`Sessions/Playing/Ping`). `stop-report`, `ended-early` and `played` in
-`playback-start.json`. On Cast, a receiver still loading says zero; the last place stands until it plays (CAST-04b).
+and a conversion is only kept alive (`Sessions/Playing/Ping`). A connection lost partway is a failure too, though some
+players report it as the end of the file (mpv does): the viewer reads "The video stopped loading. Go back and try again."
+(or, where there is a button for it, "Try again, or go back."), the place is the last one that really played, and nothing
+is marked watched or follows by itself. `stop-report`, `ended-early`, `broke-off` and `played` in `playback-start.json`. On Cast, a receiver still loading says zero; the last place stands until it plays (CAST-04b).
 
 **PLAY-65 (what Play will open, Android).** A film's, episode's or video's page says in one quiet line under Play what
 will play ("4K · English · Subtitles off"), only when there is more than one version, audio track or any subtitles to

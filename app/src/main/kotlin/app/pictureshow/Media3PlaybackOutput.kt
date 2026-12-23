@@ -115,6 +115,9 @@ internal class Media3PlaybackOutput(
     var onProgress: (PlayDecision) -> Unit = {}
     var onFailure: (Boolean, PlayDecision) -> Unit = { _, _ -> }
     var onAudioFailure: (PlayDecision, Boolean) -> Unit = { source, _ -> onFailure(false, source) }
+
+    /** The server's side of the stream broke off while it played, and the player's own retries are used up. */
+    var onConnectionLost: (PlayDecision) -> Unit = { source -> onFailure(false, source) }
     var onEnded: (PlayDecision) -> Unit = {}
     var onStop: () -> Unit = {}
     var onBandwidthEstimate: (Long, Long) -> Unit = { _, _ -> }
@@ -815,7 +818,9 @@ internal class Media3PlaybackOutput(
             softwareVideo = softwareVideo,
             longerBuffer = longerBuffer,
             skipBackMs = skipBackMs,
-            skipForwardMs = skipForwardMs
+            skipForwardMs = skipForwardMs,
+            // A live channel has its own words for ending.
+            cut = { !decision.isLive && proxy.cut }
         )
         val next = try {
             MpvPlayer(context, source)
@@ -905,7 +910,11 @@ internal class Media3PlaybackOutput(
                     "player-error",
                     "engine=mpv code=${error.errorCode} positionMs=${position().milliseconds}"
                 )
-                onFailure(false, decision)
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) {
+                    onConnectionLost(decision)
+                } else {
+                    onFailure(false, decision)
+                }
             }
         }.also(exposed::addListener)
         mutableFrameSource.value = null

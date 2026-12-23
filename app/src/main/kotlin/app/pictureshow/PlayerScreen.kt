@@ -946,8 +946,11 @@ internal fun PlayerItemScreen(
             // It yields while a top-positioned cue (signs, forced translations) is on screen.
             val groupState = host.sync?.state?.collectAsState()?.value
             val groupChip = groupState != null && (groupState.groupId != null || groupState.phase == "Reconnecting")
-            // Under the logo and clock while the controls are up, and under the group's chip.
-            val topNoticeInset = (if (controlsVisible) TV_PLAYER_TOP_CHROME + 8.dp else 36.dp) + (if (groupChip) 64.dp else 0.dp)
+            // Under the logo and clock while the controls are up, and under the group's chip, however tall its words make it.
+            var chipHeight by remember { mutableIntStateOf(0) }
+            val chipTop = if (controlsVisible) TV_PLAYER_TOP_CHROME else 28.dp
+            val chipSpace = if (groupChip) with(LocalDensity.current) { chipHeight.toDp() } else 0.dp
+            val topNoticeInset = chipTop + 8.dp + chipSpace
             PlayerConversionNotice(
                 state.decision,
                 state.subtitleIndex,
@@ -1056,9 +1059,10 @@ internal fun PlayerItemScreen(
                     .padding(
                         start = TV_PLAYER_SIDE_INSET,
                         end = TV_PLAYER_SIDE_INSET,
-                        top = if (controlsVisible) TV_PLAYER_TOP_CHROME else 28.dp
+                        top = chipTop
                     )
-                    .widthIn(max = 640.dp),
+                    .widthIn(max = 640.dp)
+                    .onSizeChanged { chipHeight = it.height },
                 tv = true
             )
             // Composed with the control column (also under a panel, hidden) so its nodes keep their ids for the reader.

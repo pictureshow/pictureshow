@@ -8,6 +8,12 @@ object PlaybackStops {
     /** A resume that lands this near the end can honestly finish without playing first. */
     private const val END_TICKS = 100_000_000L
 
+    /** A conversion can list one piece more than the server makes, so the last seconds of a title may go missing. */
+    private const val LAST_PIECE_TICKS = 300_000_000L
+
+    /** In a short clip those seconds would be most of it. */
+    private const val LAST_PART = 20
+
     /**
      * Whether a viewing that is over tells the server where it stopped. One that never played has no place to tell: it was
      * asked to start before the saved place (SET-18) or at zero, and a title the server knows no length for counts as
@@ -19,6 +25,13 @@ object PlaybackStops {
     fun endedEarly(played: Boolean, requestedTicks: Long, runtimeTicks: Long?): Boolean = !played &&
         requestedTicks > 0 &&
         (runtimeTicks == null || runtimeTicks <= 0 || requestedTicks < runtimeTicks - END_TICKS)
+
+    /**
+     * The connection was lost ([cut]) and the player, which can't tell, says the title ended: a failure at the place it played
+     * to, never a finished viewing. [cut] is what the server's side of the last request did, not the player hanging up.
+     */
+    fun brokeOff(cut: Boolean, playedToTicks: Long, runtimeTicks: Long?): Boolean = cut &&
+        (runtimeTicks == null || runtimeTicks <= 0 || playedToTicks < runtimeTicks - minOf(LAST_PIECE_TICKS, runtimeTicks / LAST_PART))
 }
 
 /** How often a player's clock is looked at until the viewing counts as played. */

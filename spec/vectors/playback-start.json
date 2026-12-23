@@ -402,6 +402,61 @@
         ]
       },
       "expected": true
+    },
+    {
+      "id": "playback-start.a-lost-connection-is-not-the-end",
+      "operation": "broke-off",
+      "note": "The server went away at 40 minutes and the player said end of file.",
+      "input": {
+        "cut": true,
+        "playedToTicks": 24000000000,
+        "runtimeTicks": 72000000000
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.a-lost-connection-of-unknown-length-is-not-the-end",
+      "operation": "broke-off",
+      "note": "With no length known, the place is still kept.",
+      "input": {
+        "cut": true,
+        "playedToTicks": 24000000000,
+        "runtimeTicks": null
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.an-end-with-the-connection-whole-is-the-end",
+      "operation": "broke-off",
+      "note": "A file shorter than the server says has still ended.",
+      "input": {
+        "cut": false,
+        "playedToTicks": 24000000000,
+        "runtimeTicks": 72000000000
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.a-last-piece-that-never-came-is-the-end",
+      "operation": "broke-off",
+      "note": "A conversion can list one piece more than the server makes.",
+      "input": {
+        "cut": true,
+        "playedToTicks": 71800000000,
+        "runtimeTicks": 72000000000
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.a-lost-connection-in-a-short-clip-is-not-the-end",
+      "operation": "broke-off",
+      "note": "The last seconds let go are at most a twentieth of the title.",
+      "input": {
+        "cut": true,
+        "playedToTicks": 50000000,
+        "runtimeTicks": 250000000
+      },
+      "expected": true
     }
   ]
 }
