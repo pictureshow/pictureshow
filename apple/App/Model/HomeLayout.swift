@@ -94,10 +94,16 @@ extension AppModel {
                 if base.order != desired.order { updated.order = desired.order }
                 if base.hidden != desired.hidden { updated.hidden = desired.hidden }
                 if base.pins != desired.pins { updated.pins = desired.pins }
+                if base.optionalRows != desired.optionalRows { updated.optionalRows = desired.optionalRows }
+                // Show by show: another device may have put a different one away meanwhile.
+                for (show, date) in desired.putAway where base.putAway[show] != date { updated.putAway[show] = date }
+                for show in base.putAway.keys where desired.putAway[show] == nil { updated.putAway[show] = nil }
                 if base.landing != desired.landing { updated.landing = desired.landing }
                 if base.hiddenSeries != desired.hiddenSeries { updated.hiddenSeries = desired.hiddenSeries }
                 if base.nextUp != desired.nextUp { updated.nextUp = desired.nextUp }
                 for (library, display) in desired.libraries where base.libraries[library] != display { updated.libraries[library] = display }
+                // A playlist put back in its own order keeps nothing here.
+                for library in base.libraries.keys where desired.libraries[library] == nil { updated.libraries[library] = nil }
             }
             let document = try Catalog.homePreferencesDocument(before: before, preferences: updated)
             try await client.saveHomePreferencesDocument(account: account, document: document)

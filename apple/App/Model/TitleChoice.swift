@@ -47,6 +47,7 @@ enum PlayChoiceStore {
     /// Nil while there is nothing to choose, or nothing known yet. The usual pick is worked out as the player will: the
     /// file's first version, the server's tracks, then what this viewer last chose for the series.
     func load(app: AppModel, item: MediaItem) async {
+        if item.id != self.item?.id { current = nil; usual = nil; version = nil }
         guard let account = app.account, let client = app.client, ["Movie", "Episode", "Video"].contains(item.type), !item.isMissing,
               app.downloads.local(account, itemID: item.id) == nil else { current = nil; usual = nil; return }
         let listed = PlayChoices.choosable(item.mediaSources)

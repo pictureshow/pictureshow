@@ -88,6 +88,9 @@ struct HomeView: View {
     @State private var focusedShelf: String?
     @State private var firstLoadSettled = false
     @State private var initialFocusSent = false
+    /// HOME-31: the last Home was looked for, and it is what stands here until every read has answered.
+    @State private var keptRead = false
+    @State private var showingKept = false
     var layoutReady: (HomePreferences, [MediaItem]) -> Void = { _, _ in }
     var openLibraries: () -> Void = {}
 
@@ -98,7 +101,9 @@ struct HomeView: View {
                                 reading: home.reading) { Task { await reload(refresh: true, retrying: true) } }
             }
             switch home.phase {
-            case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .loading:
+                // For a moment nothing: the last Home is being read, and a spinner before it would only flash.
+                Group { if keptRead { ProgressView() } else { Color.clear } }.frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed: EmptyView()
             case .loaded(let content):
                 if !content.rows.isEmpty {
@@ -114,7 +119,13 @@ struct HomeView: View {
         .navigationTitle("Home")
         .toolbar { ToolbarItemGroup(placement: .topBarTrailing) { DevicesButton(remote: app.remote, sync: app.syncPlay); AccountMenu() } }
         #endif
-        .task(id: app.catalogRevision) { await reload() }
+        .task(id: app.catalogRevision) { await openKept(); await reload() }
+        // A card taken out leaves at once, also while the viewer is along its row.
+        .onChange(of: app.takenOut) {
+            browsedRow = nil
+            // Nor does it stay at the top, where another row still has the title.
+            if let focusedTitle, app.isTakenOut(focusedTitle) { self.focusedTitle = nil }
+        }
         .onChange(of: focusedShelf) { _, id in
             if let browsedRow, browsedRow.id != id { leaveRow() }
         }
@@ -151,6 +162,21 @@ struct HomeView: View {
         return home.value?.warnings.first
     }
 
+    /// The Home this viewer saw last, on screen while the server is asked as usual.
+    private func openKept() async {
+        guard !keptRead, let account = app.account else { return }
+        if home.value == nil, let kept = await app.readKeptHome(account), app.account == account, home.value == nil {
+            let content = HomeContent(rows: kept.rows, warnings: [], evidence: kept.evidence)
+            if let live = kept.liveTV { app.liveTVOffered = live }
+            showingKept = true
+            home.publish(content)
+            let layout = app.homeLayouts[account.key] ?? .init()
+            if app.homeLayouts[account.key] != nil { layoutReady(layout, kept.rows.first(where: \.library)?.items ?? []) }
+            seenFirst = content.visibleRows(preferences: layout).first { ["watching", "resume"].contains($0.id) }?.items.first?.id
+        }
+        keptRead = true
+    }
+
     private func reload(refresh: Bool = false, retrying: Bool = false) async {
         guard !app.editingHome, !retrying || !home.reading else { return }
         let request = UUID()
@@ -171,7 +197,7 @@ struct HomeView: View {
                     if app.homeLayouts[account.key] != nil, snapshot.confirmedLibraries {
                         layoutReady(layout, snapshot.rows.first(where: { $0.library })?.items ?? [])
                     }
-                    if !firstLoadSettled && problem == nil && !rows.isEmpty {
+                    if !firstLoadSettled && !showingKept && problem == nil && !rows.isEmpty {
                         let old = prior.map { $0.visibleRows(preferences: layout) } ?? []
                         if rows.starts(with: old, by: { $0.id == $1.id }) || snapshot.pending.isEmpty { home.publish(snapshot) }
                     }
@@ -179,7 +205,7 @@ struct HomeView: View {
             } catch ClientError.network {
                 guard generation == request else { throw CancellationError() }
                 unreachable = true
-                guard let prior, firstLoadSettled else { throw ClientError.network }
+                guard let prior, firstLoadSettled || showingKept else { throw ClientError.network }
                 return prior
             } catch {
                 guard generation == request, !Task.isCancelled else { throw CancellationError() }
@@ -195,15 +221,18 @@ struct HomeView: View {
                 if !restored.contains(where: { $0.id == focusedShelf }) { focusedShelf = nil }
                 initialFocusSent = false
             }
-            home.publish(content)
-            firstLoadSettled = true
+            let replacesKept = showingKept
+            if !replacesKept { home.publish(content); firstLoadSettled = true }
             let layout = app.homeLayouts[account.key] ?? .init()
-            if layout.mergeWatching && !layout.hidden.contains("watching") {
+            if (layout.mergeWatching && !layout.hidden.contains("watching")) || !layout.putAway.isEmpty {
                 content.evidence = try await client.watchingEvidence(rows: content.rows, account: account, showWatched: content.evidence.showWatched)
             }
             guard generation == request, app.account == account else { throw CancellationError() }
             home.publish(content)
+            firstLoadSettled = true; showingKept = false
             let watching = content.visibleRows(preferences: layout).first { ["watching", "resume"].contains($0.id) }
+            let again = Catalog.showsWatchedAgain(rows: content.rows, preferences: layout, evidence: content.evidence)
+            if !again.isEmpty { Task { await app.forgetPutAway(again) } }
             #if os(tvOS)
             if app.player == nil { WatchingShelf.publish(watching?.items ?? [], account: account, app: app) }
             #endif
@@ -231,7 +260,9 @@ struct HomeView: View {
                         captions: row.captions, libraryNames: names.filter { id, _ in row.items.contains { $0.id == id } })
             }
             guard generation == request else { throw CancellationError() }
-            return HomeContent(rows: rows + suggestions, warnings: content.warnings, evidence: content.evidence)
+            let whole = HomeContent(rows: rows + suggestions, warnings: content.warnings, evidence: content.evidence)
+            if !unreachable, content.warnings.isEmpty { app.keepHome(whole, layout: layout, for: account) }
+            return whole
         }
     }
 
@@ -262,9 +293,12 @@ struct HomeView: View {
 
     private func rows(_ content: HomeContent) -> some View {
         let named = content.rows.reduce(into: [String: String]()) { $0.merge($1.libraryNames) { first, _ in first } }
-        let rows = content.visibleRows(preferences: app.homeLayout).map { row in
+        let rows = content.visibleRows(preferences: app.homeLayout).compactMap { row -> HomeRow? in
             if let browsedRow, browsedRow.id == row.id { return browsedRow }
-            return HomeRow(id: row.id, title: row.title, items: row.items, library: row.library, wide: row.wide,
+            // A removed card leaves at once, not when Home has been read again.
+            let items = ["watching", "resume"].contains(row.id) ? row.items.filter { !app.isTakenOut($0) } : row.items
+            if items.isEmpty, !row.items.isEmpty { return nil }
+            return HomeRow(id: row.id, title: row.title, items: items, library: row.library, wide: row.wide,
                     captions: row.captions, libraryNames: named)
         }
         let featured = focusedTitle.flatMap { title in rows.lazy.flatMap(\.items).first { $0.id == title.id } }
@@ -314,7 +348,8 @@ struct HomeView: View {
             }
         } else {
             let library = row.id.hasPrefix("latest:") ? content.rows.first(where: { $0.library })?.items.first(where: { "latest:" + $0.id == row.id }) : nil
-            Shelf(title: row.title, items: row.items, wide: row.wide, captions: row.captions, libraryNames: row.libraryNames,
+            let captions = row.items.reduce(into: row.captions) { $0[$1.id] = Catalog.homeCardCaption(row: row.id, item: $1, caption: row.captions[$1.id]) }
+            Shelf(title: row.title, items: row.items, wide: row.wide, captions: captions, libraryNames: row.libraryNames,
                   isHome: true, square: row.id.hasPrefix("music:"), headingRoute: library?.route,
                   initialFocus: (focusedShelf == nil ? first : row.id == focusedShelf) && problem == nil && !initialFocusSent,
                   restoredFocus: focusedShelf == row.id ? focusedTitle?.id : nil,
@@ -329,13 +364,14 @@ struct HomeView: View {
                       if along { browsedRow = row } else { leaveRow() }
                   })
                 .id(["watching", "resume"].contains(row.id) ? row.id + String(watchingReset) : row.id)
+                .environment(\.inContinueWatching, ["watching", "resume", "nextup"].contains(row.id))
         }
     }
 
     private func homeFooter(_ content: HomeContent) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-            NavigationLink("Customize Home") { HomeEditor() }
+            NavigationLink("Edit Home") { HomeEditor() }
             AccountMenu()
             }
         }.padding(.horizontal, Theme.gutter)
@@ -373,7 +409,8 @@ struct HomeHero: View {
                 )
                 #if os(tvOS)
                 .overlay(
-                    LinearGradient(colors: [Theme.background.opacity(0.85), .clear], startPoint: .leading, endPoint: .center)
+                    // The words stand on the left half: there the picture is held back enough for a white one to read over.
+                    LinearGradient(stops: [.init(color: Theme.background.opacity(0.9), location: 0), .init(color: Theme.background.opacity(0.82), location: 0.46), .init(color: .clear, location: 0.78)], startPoint: .leading, endPoint: .trailing)
                 )
                 #endif
                 .accessibilityHidden(true)
@@ -419,7 +456,8 @@ struct HomeHero: View {
             .padding(.top, !backdrops ? 16 : low ? 40 : tall ? 264 : 146)
             #endif
         }
-        .task(id: item.id) {
+        // Read again once it was watched further, marked or taken out.
+        .task(id: "\(item.id) \(item.userData.playbackPositionTicks) \(item.userData.played) \(app.isTakenOut(item))") {
             guard let account = app.account, let client = app.client else { return }
             let detail = try? await client.item(account: account, id: item.id)
             guard !Task.isCancelled, app.account == account else { return }

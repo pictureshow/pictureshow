@@ -89,7 +89,7 @@ struct SearchView: View {
         .task(id: request) { await search(request) }
         .task(id: OffersKey(viewer: app.account?.key, revision: app.catalogRevision)) {
             guard let account = app.account, let client = app.client else { offers = []; return }
-            let found = await client.searchSuggestions(account: account)
+            let found = await client.searchSuggestions(account: account, leavingOut: Set(app.homeLayout.putAway.keys).union(app.homeLayout.hiddenSeries))
             if !Task.isCancelled { offers = found }
         }
     }

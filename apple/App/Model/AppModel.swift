@@ -43,6 +43,13 @@ import PictureshowCore
     @Published var savingLayouts: Set<String> = []
     @Published var layoutErrors: [String: String] = [:]
     @Published var editingHome = false
+    let keptHomes: KeptHomes
+    var keptOwners: Task<Void, Never>?
+    /// The title last on screen in the player, for the page the viewer comes back to.
+    var lastPlayed: String?
+    /// HOME-32: what left Continue watching here and can be put back, and the note that says so.
+    @Published var takenOut = TakenOut()
+    @Published var watchingNote: WatchingNote?
     var homeLayoutSaving: Bool { account.map { savingLayouts.contains($0.key) } ?? false }
     var homeLayoutError: String? { account.flatMap { layoutErrors[$0.key] } }
 
@@ -77,8 +84,9 @@ import PictureshowCore
         Task { @MainActor in socket.stop() }
     }
 
-    init(store: AccountStore = AccountStore(), pinKeychain: KeychainBackend = SystemKeychain()) {
+    init(store: AccountStore = AccountStore(), pinKeychain: KeychainBackend = SystemKeychain(), keptHomes: KeptHomes = .shared) {
         self.store = store
+        self.keptHomes = keptHomes
         snapshot = store.load()
         recentSearches = store.defaults.dictionary(forKey: Self.recentSearchesKey) as? [String: [String]] ?? [:]
         pins = ProfileLockStore(persistence: ProfileLockKeychain(keychain: pinKeychain))
@@ -103,6 +111,7 @@ import PictureshowCore
         seerr.load(keys: snapshot.accounts.filter { !$0.signedOut }.map(\.key))
         seerrChanges = seerr.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         socket.follow(account)
+        followKeptHomes()
         music.bind(account, known: musicOwners)
         Task.detached(priority: .utility) { await AppleHEVCQualification.shared.warmUp() }
     }
@@ -307,6 +316,16 @@ import PictureshowCore
         player = PlayerRequest(account: account, item: item, fromStart: fromStart, startTicks: startTicks)
     }
 
+    /// Plays `titles` in order. The first goes on from where the viewer left it, except in a shuffle. Returns the list, which
+    /// knows the title reached; nil where a group took only the first.
+    @discardableResult func play(list titles: [MediaItem], shuffled: Bool = false, name: String? = nil) -> PlayingList? {
+        guard let account, let first = titles.first else { return nil }
+        if syncPlay.participating { play(first); return nil }
+        let list = PlayingList(titles, name: name)
+        player = PlayerRequest(account: account, item: first, fromStart: shuffled, list: list)
+        return list
+    }
+
     /// Plays a download from this device, whether or not the server is reachable (OFF-04a, OFF-11).
     func playLocal(_ media: LocalMedia, item: MediaItem? = nil, fromStart: Bool = false, startTicks: Int64? = nil) {
         guard let account = accounts.first(where: { $0.key == media.accountKey }) ?? account else { return }
@@ -326,6 +345,7 @@ import PictureshowCore
         #endif
         snapshot = next
         persist()
+        followKeptHomes()
         socket.follow(account)
         remoteTarget.accountChanged()
         remote.accountChanged()
@@ -352,7 +372,8 @@ struct PlayerRequest: Identifiable {
     var startTicks: Int64? = nil
     /// Set when Watch together opened this viewing for the group's current entry.
     var sync: SyncStamp? = nil
-    var remainingTitles: [MediaItem]? = nil
+    /// Set when a playlist, a collection or a shuffle started this: what Next goes to.
+    var list: PlayingList? = nil
 }
 
 enum AppInfo {
