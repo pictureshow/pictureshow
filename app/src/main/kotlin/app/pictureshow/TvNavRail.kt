@@ -122,7 +122,9 @@ internal fun TvNavRail(
      */
     openOnBack: Boolean = false,
     /** The page has nothing to focus yet, so focus lands here by itself: the rail stays closed until a key is pressed in it. */
-    waiting: Boolean = false
+    waiting: Boolean = false,
+    /** A key was pressed in the rail: the viewer is using it. */
+    onUsed: () -> Unit = {}
 ) {
     var focused by remember { mutableStateOf(false) }
     var used by remember { mutableStateOf(false) }
@@ -179,7 +181,10 @@ internal fun TvNavRail(
                             onExit()
                             true
                         } else {
-                            if (it.type == KeyEventType.KeyDown && it.key != Key.Back) used = true
+                            if (it.type == KeyEventType.KeyDown && it.key != Key.Back) {
+                                used = true
+                                onUsed()
+                            }
                             false
                         }
                     }.focusGroup(),

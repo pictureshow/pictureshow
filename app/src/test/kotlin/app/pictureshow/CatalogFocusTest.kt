@@ -543,6 +543,33 @@ class CatalogFocusTest {
         compose.onNodeWithTag("home:watching:film-31").assertExists()
     }
 
+    // HOME-30: the title under the remote leaves Continue watching while Home is in front (finished in another room). The
+    // remote goes to what is first now; the side menu used to open on the account by itself and stay open.
+    @Test
+    fun aCardThatLeavesWhileHomeIsShowingHandsTheRemoteToTheNextOne() {
+        val service = CatalogModelsTest.FakeCatalog().apply {
+            resumeItems = ClientResult.Success(ItemPage(movies.take(9)))
+            nextItems = ClientResult.Success(ItemPage())
+        }
+        val vm = refreshingHome(service, merged = true)
+        compose.onNodeWithTag("home:watching:film-0").assertIsFocused()
+        compose.runOnIdle { service.resumeItems = ClientResult.Success(ItemPage(listOf(movies[30]) + movies.take(9).drop(1))) }
+        compose.runOnIdle { vm.reload() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home:watching:film-0").assertDoesNotExist()
+        compose.onNodeWithTag("home:watching:film-30").assertIsFocused().assertIsDisplayed()
+
+        // The same for a card the viewer walked to.
+        repeat(3) { key(Key.DirectionRight) }
+        compose.onNodeWithTag("home:watching:film-3").assertIsFocused()
+        val left = listOf(movies[30]) + movies.take(9).drop(1).filterNot { it.id == "film-3" }
+        compose.runOnIdle { service.resumeItems = ClientResult.Success(ItemPage(left)) }
+        compose.runOnIdle { vm.reload() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home:watching:film-3").assertDoesNotExist()
+        compose.onNodeWithTag("home:watching:film-4").assertIsFocused().assertIsDisplayed()
+    }
+
     @Test
     fun returningHomeAfterServerRemovesFocusedCardKeepsItsPositionInTheRow() {
         val service = CatalogModelsTest.FakeCatalog().apply {

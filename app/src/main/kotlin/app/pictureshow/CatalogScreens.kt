@@ -395,6 +395,9 @@ internal fun CatalogHome(
         }
     }
     var restored by remember { mutableStateOf(false) }
+    // The remote is on a shelf, rather than in the rail; and a shelf's card is about to get it back (see cardLeft).
+    var onShelves by remember { mutableStateOf(false) }
+    var refocusing by remember { mutableStateOf(false) }
     val search = remember { FocusRequester() }
     var initialNavigation by remember { mutableStateOf(false) }
     val returning = remember {
@@ -485,6 +488,7 @@ internal fun CatalogHome(
         selectedItem = item.id
         rowSelections = rowSelections + (row.key to item.id)
         rowPositions = rowPositions + (row.key to itemIndex)
+        refocusing = false
     }
     // HOME-20: the hero follows the focused card via HomeHeroState so focus moves only recompose the hero, not the shelves.
     val heroState = remember { HomeHeroState() }
@@ -525,6 +529,17 @@ internal fun CatalogHome(
     val savedRow = selectedRow
     val savedItem = if (watchingFromStart && selectedRow == watchingRow.key) watchingIds.first() else selectedItem
     val savedRowIndex = selectedRowIndex
+    // The card under the remote has left its row with Home in front (finished in another room). Its focus falls to the first
+    // thing on the page, the account in the rail: that is not the viewer's choice, and the rail stays closed while the
+    // effects below put the remote on the card that is there now. Noticed here, before the layout that drops the focus.
+    val cardLeft = onShelves &&
+        restored &&
+        homeLifecycle == Lifecycle.State.RESUMED &&
+        rows.isNotEmpty() &&
+        selectedItem.isNotEmpty() &&
+        selectedRow !in HEADER_ROWS &&
+        rows.none { row -> row.key == selectedRow && row.items.any { it.id == selectedItem } }
+    SideEffect { if (cardLeft) refocusing = true }
     // The header slot above the shelves holds only the loading line and the error (with its Retry); it is empty otherwise.
     var firstCardFocused by remember { mutableStateOf(false) }
     var firstHeaderShown by remember { mutableStateOf<Boolean?>(null) }
@@ -668,7 +683,7 @@ internal fun CatalogHome(
                 description = "Account: ${account.user.name}",
                 avatar = account.user.name.trim().take(1).uppercase().ifEmpty { "?" },
                 modifier = target(Modifier, restoreAction == "account").focusRequester(accountFocus)
-                    .onFocusChanged { if (it.isFocused && (restored || initialNavigation)) selectedRow = "account" }
+                    .onFocusChanged { if (it.isFocused && !refocusing && (restored || initialNavigation)) selectedRow = "account" }
             )
         )
         add(
@@ -835,7 +850,7 @@ internal fun CatalogHome(
             HomeHeroBackdropLayer(heroState, rows, heroFallback, account, homeMusic)
             // HOME-28: the time, top right over the hero with a subtle top scrim for contrast over bright art.
             BrowseClockOverlay(scrimOver = false)
-            Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth)) {
+            Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth).onFocusChanged { onShelves = it.hasFocus }) {
                 // HOME-20..22: the focused title's logo or name, facts and summary, above the shelves.
                 HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff, homeMusic)
                 LazyColumn(
@@ -1103,7 +1118,8 @@ internal fun CatalogHome(
                 onExit = ::leaveRail,
                 modifier = Modifier.align(Alignment.CenterStart),
                 openOnBack = !pendingReturn && !belowTop && !alongTop && homeLifecycle == Lifecycle.State.RESUMED,
-                waiting = rows.isEmpty() && state.loading
+                waiting = (rows.isEmpty() && state.loading) || cardLeft || refocusing,
+                onUsed = { refocusing = false }
             )
         }
     }
@@ -1179,7 +1195,8 @@ internal fun CatalogHome(
             rowStates[watchingRow.key]?.requestScrollToItem(0)
             if (selectedRow == watchingRow.key) {
                 selectedItem = watchingFirst
-                if (restored) {
+                // A viewer in the rail stays there; their place in the row is the new first title.
+                if (restored && (onShelves || refocusing)) {
                     movement?.cancel()
                     movement = scope.launch {
                         withFrameNanos { }
@@ -1277,7 +1294,7 @@ internal fun CatalogHome(
                 restored = true
                 focusRail(search)
             }
-        } else if (!state.loading &&
+        } else if ((refocusing || !state.loading && onShelves) &&
             restored &&
             savedRow !in listOf("account", "profile", "search", "settings", "live-tv", "requests", "customize") &&
             savedItem.isNotEmpty() &&
