@@ -1,35 +1,137 @@
-# Android design contract
+# The look
 
-`tokens.json` records the current Android designs, observed 2026-10-31. The reference commits are embedded in the file. `tv` means the Android TV UI on `main`; `touch` means the phone/tablet additions on `phone`. A port selects the appropriate mode for its input surface. The differences between the two are intentional facts of the reference, including their primary colors and body-small letter spacing.
+A dark room, a lit picture, a few amber bulbs. Every platform follows this page; `tokens.json` holds the numbers.
 
-Each entry under `tokens` has a stable dotted name, `type`, `value`, explicit `unit` where needed, and `sources`. A generator can turn `color.app.window` into `--color-app-window` for CSS, `ColorTokens.appWindow` for Swift, or a Kotlin constant. Values are resolved, so no alias evaluator or Android dependency is necessary. Some equal-valued semantic tokens document their related token in `description`; generate their literal values normally.
+**Three rules.** The picture is the page. White means "here" or "go". Amber means "yours": progress, watched, chosen, on.
+Nothing else has colour.
 
-| Kind | Interpretation |
+## Reading `tokens.json`
+
+Every entry has a stable dotted name, a `type`, a `value` and, where it has one, a `unit`. A generator turns
+`color.dark.page` into `--color-dark-page`, `colorDarkPage` or a Kotlin constant. Values are literal; nothing refers to
+another entry.
+
+- `tv`, `touch` and `wide` are the television, the phone and the desktop or browser window. A tablet takes `touch` type and
+  touch targets, and the `wide` title page and text width. A name with none of the three holds everywhere.
+- TV values are in units of a 960 x 540 screen, so they are half of what you measure on a 1920 x 1080 picture. Apple TV
+  doubles them.
+- `color.dark` and `color.light` have the same names. TV is always dark. `color.player` is the same in both.
+- Type follows the viewer's text size, letter spacing is 0, and these are the only sizes. `system` is the platform's own
+  face (Roboto on Android, web, Windows and Linux; SF on Apple).
+- `stops` are `[position, strength]` pairs down the picture. `fit` is a box for a logo: trim the picture's empty edge, scale
+  it to `area`, then hold it inside the maximums and above the minimum height.
+- An entry with `replacedBy` is an old name that shipped code still reads. It has the new value, so regenerating changes the
+  look at once. Move to the new name; the old ones go when nothing reads them.
+
+## The font
+
+`fonts/fraunces.ttf` (63 KB) and `fonts/fraunces.woff2` (28 KB) are one fixed cut of Fraunces: weight 700, soft 100, wonk 0,
+optical size 40, 624 characters (Latin with its accents, Vietnamese). Family `Fraunces`, PostScript name `Fraunces-Bold`. The
+licence is the SIL Open Font License, `fonts/OFL.txt`; ship it with the app's other licences. `fonts/make-fraunces.py` cuts it
+again from the variable font. Fraunces is for page names, the wordmark, and a title that has no logo. Any other script
+falls back to the system face in bold.
+
+## Rules the numbers can't hold
+
+**Buttons.** One main button on a page: white with dark ink (dark with white in the light theme), the full width on a phone.
+Second buttons have the quiet fill and no outline. At most four round buttons with their label under them, the last is More. On TV
+the main button rests in the quiet fill like its neighbours and turns white when focused; a page opens with focus on it.
+
+**Focus on TV.** One thing on screen is filled white or ringed, never two. Cards grow to `focus.tv.cardScale` with a white
+ring standing `focus.tv.ringGap` clear of the picture, and their title goes from `second` to `text`. Buttons, rows, tabs and the menu turn white
+with dark ink and don't grow. What is chosen while focus is elsewhere has an amber icon or the amber bar, never white.
+
+**Focus by keyboard.** A ring, never after a touch or a click.
+
+**Cards.** No box behind any card. Picture, title on one line, second line on one line. An episode's second line starts with
+its number: "S1 E4 · Star Trek". Rows run off the right edge; headings, cards, text and buttons share one left edge.
+
+**Mouse on a card.** The picture darkens; Play is a white circle in its exact centre, More a dark one at the bottom right.
+Both fade in from the second movement of the mouse; the card doesn't grow. No Play on people, genres, libraries or empty
+collections. Right-click and Shift+F10 open More's menu. On touch: hold the card, no buttons.
+
+**Badges.** One per card, top right. Watched is an amber disc with a dark tick and a ring of page colour round it; never the word, and never
+a tick on something unwatched. Progress is amber on white at 25%, over a shade at the foot of the picture.
+
+**Watched button.** Before: an empty ring, "Mark watched". After: the amber disc with the tick, "Watched".
+
+**Switches.** Amber when on. On a white focused row the switch turns dark and its knob amber.
+
+**Sheets.** TV and desktop: from the right, full height, the page behind darkened. Phone: from the bottom, with a grab bar.
+Swipe, a tap outside or Back closes them; there is no Done.
+
+**Seek bar.** Played amber, loaded and rest white, knob white, a gap at each chapter.
+
+**Loading.** Nothing for `loading.delay`, then the page's shapes in the panel colour with a slow sweep, then a fade. A spinner
+only in the player. **Empty**: one icon, one line, one button, in the middle.
+
+**Motion.** A new page fades in and rises. Pictures behind a title crossfade. Less motion is a short fade and nothing else.
+
+**Text over a picture.** Text holds `shade.minimumTextContrast` against the brightest tenth of what is behind it. The left shade is
+`shade.left.edge` at the edge, a strength worked out per picture where the text ends (the least that holds the contrast,
+between the minimum and the maximum), and nothing `shade.left.fade` of the width further on.
+
+## Home
+
+TV, in pixels at 1920 x 1080, everything at x 192:
+
+| Part | y |
 | --- | --- |
-| `color` | sRGB `#RRGGBBAA`, including alpha. Android source literals use `#AARRGGBB`; the JSON has already reordered them. For Swift, divide each byte by 255. For CSS, the JSON string is directly usable. |
-| `dimension` / `dp` | Logical dimensions. Map to CSS px or Apple points at base scale, then apply the platform's responsive layout, safe areas and density conventions. These are not physical pixels. |
-| `typography` / `sp` | Font size, line height and letter spacing at Android font scale 1; font weight is the numeric weight. Use the platform's sans-serif system font and preserve user text scaling. The explicit form-input style inherits its line height and tracking instead of introducing new values; its `"inherited"` properties mean omit those generated properties and let the native text context provide them. |
-| `duration` / `ms` | Milliseconds. `timing.*` entries are visibility/debounce behavior, distinct from motion animation. |
-| `cubicBezier` | `[x1,y1,x2,y2]` control points. |
-| `spring` | Damping ratio and stiffness from the pinned Material3 standard motion scheme. A spring has no constant duration; do not replace it with an invented millisecond token. |
-| `ratio` | Width divided by height. Poster = 2/3; landscape = 16/9. |
-| `percentage` | Radius as percent of the smaller dimension; 50 makes a capsule/circle. |
-| `number` | Unitless scale or multiplier. |
+| Logo, bottom edge (75 units tall at most) | 216 |
+| Film: facts / two lines of overview, 800 wide | 236 / 284 |
+| Episode: its name / facts / one line of overview | 232 / 284 / 328 |
+| First row heading / wide cards / captions | 424 / 492 to 708 / from 728 |
+| Next heading / posters | 844 / 912 |
 
-The file separates semantic roles (`space.*`, `size.*`, `radius.*`, `focus.*`, `motion.*`) from the complete inventory of explicit application dp literals (`dimension.dp*`). The primitive inventory includes every observed noncomment dp literal in the TV app and `Touch*.kt` additions, with each occurrence's source location. It includes component sizes and breakpoints as well as spacing. Use semantic roles for design intent; use the inventory to resolve a component-specific dimension that has no shared role. Unspecified widget geometry continues to come from the pinned native component library, rather than a newly invented global spacing scale.
+Phone, 412 wide: the first Continue watching title fills the top 480 behind the status bar, or the newest film when nothing is in progress. Logo bottom 372, facts 384, white
+Resume 416; the account and cast top right. First heading 496, cards 534. No page heading, no question.
 
-The current TV focus treatment has several distinct forms:
+Laptop, 1440 x 900, everything at x 104: logo bottom 166, facts 178, overview 206, Resume and Details 274, heading 370, cards 408,
+next heading 623, posters 661.
 
-- Catalog cards use an 8dp radius, a 3dp `#9A95A1` focus border, and 1.1 focus scale. A selected season has a 2dp `#B8C4FF` resting border; the focus border replaces it. The card also draws a 3dp background-colored inner keyline to separate artwork from the outline. Draw one focus border at the card's scaled geometry.
-- TV fields use a 3dp accent border when focused and a 1dp resting border. Search keeps the accent border at rest; sign-in fields use the muted resting outline.
-- Long read-only text has a 2dp theme-border focus indicator and 4dp internal padding.
-- TV buttons communicate focus through their filled foreground/background state and 1.1 scale. Player buttons reduce focus scale to 1 while an assistive service reads or operates the screen so their geometry remains inside the native screen-reader outline. There is no universal accent-colored focus ring applied to every control.
-- Touch widgets use their native Material3 interaction treatment and system accessibility focus indication. Keyboard/D-pad ports still need a visible focus indicator; do not infer that touch's native outline is the TV card outline.
+## A film
 
-TV surface animations use the pinned library's 300ms focus, 500ms unfocus, 120ms press and 300ms release tweens, all with cubic-bezier `(0,0,.2,1)`. The application declares no separate page-transition tween. Phone widgets inherit Material3 interaction animations; its standard spring parameters are included without pretending they are fixed-duration transitions. Native system transitions and accessibility reduced-motion preferences remain platform-controlled.
+TV, everything at x 96. The picture fills the screen and stays while the rows scroll over it, darkening to 80%.
 
-Subtitle rendering follows system caption styling when the setting is System. The fixed size alternatives multiply the native subtitle base size by .75, 1, 1.25 or 1.5. The Box background has alpha 204/255 black. System font scale, embedded caption styling and accessibility preferences may change effective appearance; the token file does not claim a single hard-coded subtitle font or size.
+| Part | y |
+| --- | --- |
+| Logo, bottom edge | 460 |
+| One facts line: year, length, rating, stars, 4K, HDR format | 492 |
+| Overview, three lines, 800 wide | 544 |
+| Resume · 1h 53m left, From start, Watched, Favorite, More | 716 |
+| Chosen audio and subtitles, with their codec | 868 |
+| Cast heading / faces | 948 / 1012 |
 
-`tv:` and `touch:` source markers refer to repository-relative paths at the embedded commits. `tvMaterial:` and `material3:` refer to paths or declarations inside the exact Google Maven source artifacts recorded in `sources`, with source-JAR SHA-256 hashes. The Android app overrides only TV `border`; its remaining TV theme colors and typography are the pinned TV Material defaults. The touch app overrides primary, secondary, background, surface and surfaceContainer; the other touch roles and its typography are the pinned Material3 defaults resolved through Compose BOM 2026.09.00. These library sources are primary evidence for inherited defaults; no client implementation code has been copied.
+Tagline, genres, director, "Ends at" and file facts are in an About row at the foot. Resume has no bar inside it: its label
+says what is left.
 
-When the Android theme, dimensions or dependency versions change, update the relevant tokens and source commit together. Compare the effective mode-specific role values and component states during visual parity review. Parsing JSON alone validates its structure, not a rendered port; focus clipping, large text, compact landscape windows, system bars and safe areas still require platform screenshots and input/accessibility checks.
+Phone: picture 340 tall, logo bottom 328, facts 340, white Resume 376, then Watched, Favorite, Download, More at 444, tracks 536,
+overview 572 (four lines), cast 700.
+
+Tablet and laptop: the TV page. Logo bottom 330 on a tablet and 400 on a laptop; from there facts +16, overview +48, buttons +144, tracks +236,
+cast +284. The laptop keeps the side menu on a title page; TV and tablet don't.
+
+## Names that went
+
+Schema 1 listed Material's defaults and every size in the Android code. What replaces them:
+
+| Old | New |
+| --- | --- |
+| `color.tv.*` and `color.touch.*`: background, surface | `color.dark.page` |
+| card, surfaceContainer*, surfaceVariant | `color.dark.panel`, or `color.dark.raised` when pressed |
+| onSurface, onBackground, hero.facts / onSurfaceVariant, hero.summary, rail.content | `color.dark.text` / `color.dark.second` |
+| action.primary, rail.focused / action.secondary, button | `color.dark.focus` / `color.dark.quietButton` |
+| error, errorContainer | `color.dark.error` |
+| tertiary*, *Fixed*, inverse*, surfaceTint, scrim | nothing: the look has no such colour |
+| `color.app.badge`, `catalogProgressTrack`, `timelineTrack` | `color.dark.badge`, `color.dark.track`, `color.player.rest` |
+| `color.app.playerControls`, `playerPanel`, `playerStatus` | `color.player.shade`; a panel is `color.dark.panel` |
+| `focus.tv.cardRing*`, `cardInnerKeyline` | `color.dark.focus`, `focus.tv.ringWidth`, `focus.tv.ringGap` |
+| `focus.tv.field*`, `readableText*`, `selectedSeason*` | a field has a 2 unit `color.dark.focus` edge when focused; what is chosen has `size.*.chosenBar` in amber |
+| `motion.tv.*`, `motion.touch.standard.*` | `focus.tv.cardScale`, `motion.focusIn`, `focusOut`, `press`, `curve`; no springs |
+| `radius.*` small to extraLarge, card, field, button | `radius.*.picture`, `radius.*.panel`, `radius.full` |
+| `size.tv.button*`, `detailHeroHeight`, `home.heroHeight`, `rail.*`, `trickplay*`, `playerPanel*`, `gridCellMinimum`, `nextEpisodeWidth` | `size.tv.buttonHeight`, the tables above, `size.tv.menu*`, `size.tv.seekPreview*`, `size.tv.sheetWidth`, `size.tv.libraryPosterWidth`, `size.tv.wideCardWidth` |
+| `size.touch.short*`, `pageMaximumWidth` | the same card sizes in every window |
+| `space.tv.*`, `space.touch.*` | `space.4` to `space.48`, `layout.*` |
+| `type.*` display*, headline*, title*, body*, label* | title, pageName, rowHeading, body, button, cardTitle, facts, small |
+| `aspect.tv.*`, `aspect.touch.*` | `aspect.wide`, `aspect.poster` |
+| `dimension.dp*` | nothing: an inventory, not a design |
