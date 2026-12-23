@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -185,6 +186,39 @@ class CatalogFocusTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun downFromTheTabsReachesTheTitlesEvenAfterSortHadFocus() {
+        var requests by mutableStateOf(0)
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                androidx.compose.foundation.layout.Column {
+                    Button(onClick = { requests++ }, modifier = androidx.compose.ui.Modifier.testTag("tab")) { Text("All") }
+                    CatalogGrid(
+                        CatalogGridState(account, MediaItem("library", "Cinema"), movies, 90),
+                        {},
+                        {},
+                        { _, _ -> },
+                        {},
+                        cardRequests = requests
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        fun fromTheTab() {
+            compose.onNodeWithTag("tab").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitForIdle()
+        }
+        fromTheTab()
+        compose.onNodeWithTag("grid:${movies.first().id}").assertIsFocused()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithTag("grid:${movies[1].id}").assert(SemanticsMatcher.expectValue(SemanticsProperties.Focused, false))
+        fromTheTab()
+        compose.onNodeWithTag("grid:${movies[1].id}").assertIsFocused()
     }
 
     @Test

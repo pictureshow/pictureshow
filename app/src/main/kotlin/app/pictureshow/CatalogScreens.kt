@@ -2014,7 +2014,11 @@ fun CatalogGrid(
     LaunchedEffect(cardRequests) {
         if (cardRequests == answeredRequest) return@LaunchedEffect
         answeredRequest = cardRequests
-        focusCard(focusedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0)), FocusDirection.Down)
+        val index = focusedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0))
+        focusCard(index, FocusDirection.Down)
+        moving?.join()
+        // The grid's restorer sends whoever comes in from outside to its last stop, which can be Sort. From there it's a plain move.
+        if (!cardFocused) focusCard(index, FocusDirection.Down)
     }
     if (sorting) CatalogSortPicker(state, onSort) { sorting = false }
     // A letter jump has loaded through its title: it takes focus once, wherever the grid was.
