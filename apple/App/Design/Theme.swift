@@ -212,7 +212,7 @@ enum Format {
 
     /// "38m left" for a partly watched item.
     static func remaining(_ item: MediaItem) -> String? {
-        Catalog.resumeProgress(item)?.remaining
+        CatalogRules.resumeProgress(item)?.remaining
     }
 
     /// "S1 · E3" style label for episodes, localized words left to the system where possible.
