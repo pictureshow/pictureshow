@@ -151,3 +151,11 @@ tasks.named<ProcessResources>("jvmTestProcessResources") {
         into("vector-inventory")
     }
 }
+
+// What every platform's translation reader must answer (spec/words/README.md).
+tasks.named<ProcessResources>("jvmTestProcessResources") {
+    from(rootProject.file("spec/words")) {
+        include("cases.json")
+        into("words")
+    }
+}
