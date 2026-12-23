@@ -109,7 +109,8 @@ class PlaybackHttpOutcomeTest {
                 }
             }
             try {
-                val answer = PlaybackClient(http, ClientIdentity("TV", "fixture")).playbackInfo(account, "item", PlaybackInfoRequest(userId = "viewer"))
+                val client = PlaybackClient(http, ClientIdentity("TV", "fixture"))
+                val answer = client.playbackInfo(account, "item", PlaybackInfoRequest(userId = "viewer"))
                 val error = (answer as ClientResult.Failure).error
                 assertEquals(code, error.status)
                 assertEquals(code in 502..504, PlaybackReconnect.unanswered(error.kind == ErrorKind.NETWORK, error.status))
