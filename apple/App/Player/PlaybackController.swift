@@ -1475,15 +1475,15 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             if let overview = live.program?.overview { items.append(entry(.commonIdentifierDescription, overview)) }
             return items
         }
-        var items = [entry(.commonIdentifierTitle, item.type == "Episode" ? (item.seriesName ?? item.name) : item.name)]
-        if item.type == "Episode" { items.append(entry(.iTunesMetadataTrackSubTitle, [Format.episode(item).nilIfBlank, item.name].compactMap { $0 }.joined(separator: " · "))) }
+        var items = [entry(.commonIdentifierTitle, item.type == "Episode" ? (item.seriesName ?? item.displayEpisodeTitle) : item.displayEpisodeTitle)]
+        if item.type == "Episode" { items.append(entry(.iTunesMetadataTrackSubTitle, [Format.episode(item).nilIfBlank, item.displayEpisodeTitle].compactMap { $0 }.joined(separator: " · "))) }
         if let overview = item.overview { items.append(entry(.commonIdentifierDescription, overview)) }
         return items
     }
 
     /// Title line for the player chrome.
-    var title: String { isLive ? (live.program?.name ?? item.name) : item.type == "Episode" ? (item.seriesName ?? item.name) : item.name }
-    var subtitle: String? { isLive ? liveSubtitle : item.type == "Episode" ? [Format.episode(item).nilIfBlank, item.name].compactMap { $0 }.joined(separator: " · ") : nil }
+    var title: String { isLive ? (live.program?.name ?? item.displayEpisodeTitle) : item.type == "Episode" ? (item.seriesName ?? item.displayEpisodeTitle) : item.displayEpisodeTitle }
+    var subtitle: String? { isLive ? liveSubtitle : item.type == "Episode" ? [Format.episode(item).nilIfBlank, item.displayEpisodeTitle].compactMap { $0 }.joined(separator: " · ") : nil }
 
     var methodDescription: String {
         switch decision?.method {

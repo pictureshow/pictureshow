@@ -424,7 +424,7 @@ struct DownloadOptions {
         }
         resources.append(OfflineResource(id: "art", role: .artwork, path: "art.jpg", required: false, mimeType: "image/jpeg"))
         let kind: OfflineMediaKind = item.type == "Episode" ? .episode : .movie
-        let labels = OfflineLabels(title: item.name, seriesName: item.seriesName, seriesId: item.seriesId, seasonId: item.seasonId,
+        let labels = OfflineLabels(title: item.displayEpisodeTitle, seriesName: item.seriesName, seriesId: item.seriesId, seasonId: item.seasonId,
                                    seasonNumber: item.parentIndexNumber, episodeNumber: item.indexNumber, year: item.productionYear, overview: item.overview)
         let entry = OfflineEntry(id: id, itemId: item.id, kind: kind, sourceId: source?.id, sourceETag: source?.eTag, container: source?.container,
                                  preset: preset, runtimeTicks: item.runTimeTicks ?? source?.runTimeTicks, labels: labels, resources: resources, tracks: tracks,

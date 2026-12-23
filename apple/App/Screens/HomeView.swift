@@ -373,9 +373,9 @@ struct HomeHero: View {
                 // On a TV the row's own heading is right below and says it.
                 Text(eyebrow(shown)).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent).tracking(1.2)
                 #endif
-                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.name) : shown.name, televisionHeight: 112)
+                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.displayEpisodeTitle) : shown.displayEpisodeTitle, televisionHeight: 112)
                 if shown.type == "Episode" {
-                    Text([Format.episode(shown).nilIfBlank, shown.name].compactMap { $0 }.joined(separator: " · ")).font(.headline)
+                    Text([Format.episode(shown).nilIfBlank, shown.displayEpisodeTitle].compactMap { $0 }.joined(separator: " · ")).font(.headline)
                 }
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     let facts = shown.heroFacts(nowMillis: Int64(context.date.timeIntervalSince1970 * 1000))

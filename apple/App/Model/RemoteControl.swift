@@ -73,7 +73,7 @@ final class RemoteControl: ObservableObject {
     /// Puts a title behind what a TV is already playing: right after it, or at the end.
     func queue(_ item: MediaItem, on chosen: RemotePlaybackTarget, next: Bool) {
         guard choosing, control(chosen) else { return }
-        send(next ? "play-next" : "add-to-queue", itemID: item.id, sending: next ? "Playing \(item.name) next…" : "Adding \(item.name) to the queue…")
+        send(next ? "play-next" : "add-to-queue", itemID: item.id, sending: next ? "Playing \(item.displayEpisodeTitle) next…" : "Adding \(item.displayEpisodeTitle) to the queue…")
         open()
     }
 
@@ -112,7 +112,7 @@ final class RemoteControl: ObservableObject {
     func play(_ item: MediaItem, ticks: Int64?) {
         let ticks = ticks ?? (item.userData.playbackPositionTicks > 0 ? item.userData.playbackPositionTicks : nil)
         awaiting = (RemoteTarget.compact(item.id), Date())
-        send("play-now", itemID: item.id, ticks: ticks, sending: "Starting \(item.name) on \(targetName)…")
+        send("play-now", itemID: item.id, ticks: ticks, sending: "Starting \(item.displayEpisodeTitle) on \(targetName)…")
     }
 
     func togglePause() { send(paused ? "play" : "pause") }

@@ -66,7 +66,7 @@ final class NowPlayingBridge {
         lastRefresh = Date()
         let item = c.item
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: item.name,
+            MPMediaItemPropertyTitle: item.displayEpisodeTitle,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: c.currentSeconds,
             MPNowPlayingInfoPropertyPlaybackRate: c.isPlaying ? Double(c.player.rate) : 0.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,

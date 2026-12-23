@@ -76,7 +76,7 @@ struct HomeEditor: View {
                     if suggestedSeries.isEmpty && app.homeLayout.hiddenSeries.isEmpty { Text("No series in Next up.") }
                     ForEach(suggestedSeries) { episode in
                         if let id = episode.seriesId {
-                            Toggle(episode.seriesName ?? episode.name, isOn: Binding(get: {
+                            Toggle(episode.seriesName ?? episode.displayEpisodeTitle, isOn: Binding(get: {
                                 !app.homeLayout.hiddenSeries.contains(id)
                             }, set: { show in Task { await app.editHomeLayout { layout in
                                 layout.hiddenSeries.removeAll { $0 == id }

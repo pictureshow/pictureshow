@@ -230,10 +230,10 @@ struct NextEpisodeCard: View {
                 if controller.askingStillWatching {
                     // PLAY-30: nothing plays until the viewer answers.
                     Text("Are you still watching?").font(.headline).foregroundStyle(.white)
-                    Text("Next: \(next.name)").font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
+                    Text("Next: \(next.displayEpisodeTitle)").font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
                 } else {
                     Text(countdownText).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent)
-                    Text(next.name).font(.headline).foregroundStyle(.white).lineLimit(2)
+                    Text(next.displayEpisodeTitle).font(.headline).foregroundStyle(.white).lineLimit(2)
                     Text(Format.episode(next)).font(.caption).foregroundStyle(.white.opacity(0.75))
                     // An importer's id in place of a summary (vid:…, a hash) is left out (core nextCardOverview).
                     if let overview = PlaybackExtras.nextCardOverview(next.overview) {

@@ -34,7 +34,7 @@ struct DetailView: View {
                 // A return from the player shows the stop it just reported until a read after the report replaces it.
                 DetailPage(content: app.returnStops.shown(value), finishedLine: arrival.flatMap { app.finishedViewings.line(detailID: seed.id, arrival: $0) })
             } else if case .failed(let message) = content.phase {
-                MessageView(symbol: "exclamationmark.triangle", title: "Couldn't open \(seed.name)", message: message, actionTitle: "Try again") { Task { await reload() } }
+                MessageView(symbol: "exclamationmark.triangle", title: "Couldn't open \(seed.displayEpisodeTitle)", message: message, actionTitle: "Try again") { Task { await reload() } }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -157,7 +157,7 @@ struct DetailPage: View {
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 300 } action: { _, past in
             withAnimation(.easeInOut(duration: 0.2)) { pastHeader = past }
         }
-        .navigationTitle(pastHeader ? item.name : "")
+        .navigationTitle(pastHeader ? item.displayEpisodeTitle : "")
         .toolbarBackgroundVisibility(pastHeader ? .visible : .hidden, for: .navigationBar)
         #endif
         // PLAY-17: the return lands on Play; a screen reader hears the line (Android marks it a polite live region).
@@ -656,10 +656,10 @@ struct EpisodeRow: View {
             Group {
                 if CatalogPresentation.offersPlayback(episode) {
                     Button { app.play(episode) } label: { thumbnail }
-                        .accessibilityLabel("Play \(Format.episode(episode)) \(episode.name)")
+                        .accessibilityLabel("Play \(Format.episode(episode)) \(episode.displayEpisodeTitle)")
                 } else {
                     NavigationLink(value: Route.item(episode)) { thumbnail }
-                        .accessibilityLabel("Details for \(Format.episode(episode)) \(episode.name)")
+                        .accessibilityLabel("Details for \(Format.episode(episode)) \(episode.displayEpisodeTitle)")
                 }
             }
             .buttonStyle(.plain)
@@ -667,7 +667,7 @@ struct EpisodeRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(episode.indexNumber.map { "\($0). " } ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.muted)
-                        + Text(episode.name).font(.subheadline.weight(.semibold))
+                        + Text(episode.displayEpisodeTitle).font(.subheadline.weight(.semibold))
                         if episode.isWatched { Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(Theme.accent).accessibilityLabel("Watched") }
                     }
                     .lineLimit(2)

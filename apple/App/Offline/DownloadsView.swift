@@ -455,7 +455,7 @@ private struct DownloadControlBody: View {
                 Button { choosing = true } label: { Label("Download", systemImage: "arrow.down.circle") }
                     .titleIcon()
                     .sheet(isPresented: $choosing) {
-                        QualitySheet(title: item.name, account: account) { try await app.downloads.options(account: account, item: item) }.environmentObject(app)
+                        QualitySheet(title: item.displayEpisodeTitle, account: account) { try await app.downloads.options(account: account, item: item) }.environmentObject(app)
                     }
             }
         }
@@ -551,7 +551,7 @@ struct QualitySheet: View {
                 Button { if on { chosen.remove(id) } else { chosen.insert(id) } } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text((title.item.indexNumber.map { "\($0). " } ?? "") + title.item.name).foregroundStyle(title.here ? Theme.muted : Color.primary)
+                            Text((title.item.indexNumber.map { "\($0). " } ?? "") + title.item.displayEpisodeTitle).foregroundStyle(title.here ? Theme.muted : Color.primary)
                             if title.here { Text("Already in Downloads").font(.caption).foregroundStyle(Theme.muted) }
                         }
                         Spacer()

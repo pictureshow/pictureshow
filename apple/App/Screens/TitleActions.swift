@@ -157,7 +157,7 @@ struct TitleMore: View {
     }
 
     #if os(iOS)
-    private var name: String { item.type == "Episode" ? [item.seriesName, item.name].compactMap { $0 }.joined(separator: " · ") : item.name }
+    private var name: String { item.type == "Episode" ? [item.seriesName, item.displayEpisodeTitle].compactMap { $0 }.joined(separator: " · ") : item.displayEpisodeTitle }
     private var link: URL? {
         guard let account = app.account else { return nil }
         let base = account.server.url.absoluteString
