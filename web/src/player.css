@@ -577,18 +577,50 @@ html[data-input="keyboard"]
     }
 }
 /* Play and the skips make room for the ring. They keep their focus, so a key still pauses. */
-.player.player-overlay
-    > .player-wait[data-shown]
-    ~ .player-controls
-    > .transport {
-    opacity: 0;
-}
 .player-overlay
     .player-wait[data-shown]
     ~ .player-controls
     > .transport
-    button {
+    button:not(.next-button) {
+    opacity: 0;
     pointer-events: none;
+}
+/* Next stays: a title that won't open can still be passed over. It stands clear of what the wait says. */
+.player-overlay
+    .player-wait[data-shown]
+    ~ .player-controls
+    > .transport
+    .next-button {
+    position: absolute;
+    top: 50%;
+    left: calc(50% + 250px);
+    transform: translate(-50%, -50%);
+}
+.player-overlay:has(.next-episode)
+    .player-wait[data-shown]
+    ~ .player-controls
+    > .transport
+    .next-button {
+    display: none;
+}
+@media (max-width: 650px) {
+    .player-overlay
+        .player-wait[data-shown]
+        ~ .player-controls
+        > .transport
+        .next-button {
+        top: calc(50% + 140px);
+        left: 50%;
+    }
+}
+@media (min-width: 1800px) {
+    .player-overlay
+        .player-wait[data-shown]
+        ~ .player-controls
+        > .transport
+        .next-button {
+        left: calc(50% + 450px);
+    }
 }
 .player-overlay .player-error {
     display: flex;

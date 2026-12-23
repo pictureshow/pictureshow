@@ -4834,8 +4834,14 @@ export function Player({
     // The film isn't there yet, or stands still because more of it has to come.
     const opening = reconnecting || !playbackReady,
         waiting = !error && (opening || (buffering && !paused)),
+        // A paused viewer needs Play, on a phone there is no other: then the wait is said at the side.
+        aside = opening && paused && !reconnecting,
         ringShown =
-            waiting && !panel && notice !== PRESS_PLAY && (opening || ringDue),
+            waiting &&
+            !aside &&
+            !panel &&
+            notice !== PRESS_PLAY &&
+            (opening || ringDue),
         waitText = reconnecting
             ? RECONNECTING
             : [STILL_WAITING, SERVER_SILENT, COMPATIBLE].includes(notice)
@@ -5164,7 +5170,7 @@ export function Player({
                 >
                     {error ||
                         (WAITS.includes(notice) ? "" : notice) ||
-                        (waiting ? "" : speedNote)}
+                        (aside ? waitText : waiting ? "" : speedNote)}
                 </div>
                 {error && (
                     <div className="player-error">

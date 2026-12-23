@@ -360,6 +360,22 @@ test("Next while an episode is still opening leaves that episode's place alone",
     page.on("request", (r) => {
         if (r.method() !== "GET") writes.push(new URL(r.url()).pathname);
     });
+    // Next stands clear of what the wait says, on a laptop and on a phone.
+    for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.mouse.move(100, 200);
+        await page.mouse.move(120, 220);
+        const [wait, button] = await Promise.all(
+            [".player-wait", ".next-button"].map((what) =>
+                page.locator(what).boundingBox(),
+            ),
+        );
+        expect(
+            button!.x >= wait!.x + wait!.width ||
+                button!.y >= wait!.y + wait!.height,
+        ).toBe(true);
+        expect(button!.x + button!.width).toBeLessThanOrEqual(width);
+    }
     const next = page.waitForRequest((r) => /\/Items\/after/.test(r.url()));
     await page.getByRole("button", { name: /^Next/ }).first().click();
     await next;
