@@ -111,10 +111,10 @@
       "input": {
         "estimate": 100000,
         "streamBitrate": 3000000,
-        "ceiling": 2000000
+        "ceiling": 700000
       },
       "expected": {
-        "cap": 2000000,
+        "cap": 700000,
         "reroute": false,
         "notice": null
       }
