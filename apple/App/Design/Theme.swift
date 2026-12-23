@@ -350,9 +350,7 @@ struct HeroScrim: ViewModifier {
                 Theme.background.opacity(0.9)
             }
             .padding(.top, -fade)
-            #if os(tvOS)
-            .ignoresSafeArea(edges: .horizontal)
-            #endif
+            .ignoresSafeArea(edges: .horizontal) // as wide as the picture behind it
             .accessibilityHidden(true)
         }
     }
