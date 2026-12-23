@@ -182,6 +182,9 @@ data class RecommendedLibraryState(
  * rated. Every shelf loads on its own in parallel and paints top-down as soon as ready, so no slow row blocks the
  * first screen.
  */
+private fun ClientResult<List<HomeRow>>.rowItems(): List<MediaItem> =
+    (this as? ClientResult.Success)?.value.orEmpty().flatMap(HomeRow::items)
+
 class RecommendedLibraryViewModel(val account: Account, private val library: MediaItem, private val session: CatalogSession) :
     ViewModel() {
     private val mutableState = MutableStateFlow(RecommendedLibraryState())
@@ -233,19 +236,18 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                     collectViewerHistoryWithMetadata(account, session, library.id, isTv)
                 }
 
+                val resuming: Deferred<ClientResult<List<HomeRow>>> = async {
+                    when (val r = session.call(account) { libraryResume(account, library.id) }) {
+                        is ClientResult.Failure -> r
+                        is ClientResult.Success -> ClientResult.Success(
+                            r.value.items.takeIf { it.isNotEmpty() }
+                                ?.let { listOf(HomeRow("rec:resume", "Continue watching", it, wide = true)) }
+                                .orEmpty()
+                        )
+                    }
+                }
                 val slots: List<Deferred<ClientResult<List<HomeRow>>>> = buildList {
-                    add(
-                        async {
-                            when (val r = session.call(account) { libraryResume(account, library.id) }) {
-                                is ClientResult.Failure -> r
-                                is ClientResult.Success -> ClientResult.Success(
-                                    r.value.items.takeIf { it.isNotEmpty() }
-                                        ?.let { listOf(HomeRow("rec:resume", "Continue watching", it, wide = true)) }
-                                        .orEmpty()
-                                )
-                            }
-                        }
-                    )
+                    add(resuming)
                     if (isTv) {
                         add(
                             async {
@@ -253,7 +255,9 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                                 when (val r = session.call(account) { nextUpRow(account, rule, library.id) }) {
                                     is ClientResult.Failure -> r
                                     is ClientResult.Success -> ClientResult.Success(
-                                        r.value.items.takeIf { it.isNotEmpty() }
+                                        // Home's rule (HOME-03): a show in Continue watching, right above, isn't offered twice.
+                                        app.pictureshow.core.nextUpBesideResume(resuming.await().rowItems(), r.value.items)
+                                            .takeIf { it.isNotEmpty() }
                                             ?.let { listOf(HomeRow("rec:nextup", "Next up", it, wide = true)) }
                                             .orEmpty()
                                     )
@@ -473,14 +477,24 @@ internal fun TvLibraryPage(
     catalogService: app.pictureshow.core.CatalogService,
     onOpen: (MediaItem, CatalogGridState) -> Unit,
     onOpenGenre: (MediaItem) -> Unit,
-    onShufflePlay: ((MediaItem) -> Unit)? = null
+    onShufflePlay: ((MediaItem) -> Unit)? = null,
+    /** BROWSE-12: only one kind of a collection's titles, by its row's key. */
+    kind: String? = null
 ) {
     val tabbed = genre == null && library.type == "CollectionFolder" && library.collectionType in setOf("movies", "tvshows")
     val titles: CatalogGridViewModel = koinViewModel(
-        key = if (genre != null) "grid:${library.id}:genre:$genre" else null,
+        key = when {
+            genre != null -> "grid:${library.id}:genre:$genre"
+            kind != null -> "grid:${library.id}:kind:$kind"
+            else -> null
+        },
         parameters = {
             if (genre != null) {
                 parametersOf(account, library, catalog, GridScope(preferenceKey = "${library.id}:genre", genre = genre))
+            } else if (kind != null) {
+                val (title, types) = app.pictureshow.core.titleKindTypes(kind) ?: (library.name to emptyList())
+                val row = library.copy(name = "${library.name} · $title")
+                parametersOf(account, row, catalog, GridScope(preferenceKey = "${library.id}:$kind", types = types))
             } else {
                 parametersOf(account, library, catalog)
             }
@@ -489,7 +503,9 @@ internal fun TvLibraryPage(
     val titlesState by titles.state.collectAsStateWithLifecycle()
     if (!tabbed) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { titles.resumed() }
-        LibraryGrid(titles, titlesState, catalogService, onOpen = { onOpen(it, titlesState) }, onShufflePlay = onShufflePlay)
+        // Shuffle on one kind's page would play the whole collection; the collection's own page has that.
+        val shuffle = onShufflePlay.takeIf { kind == null }
+        LibraryGrid(titles, titlesState, catalogService, onOpen = { onOpen(it, titlesState) }, onShufflePlay = shuffle)
         return
     }
     val recommended: RecommendedLibraryViewModel =

@@ -774,6 +774,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
     // Outlives the sheet it is picked in: closing the player right after a choice must not lose it.
     SideEffect { host.keepPreferences = { change -> host.reportScope.launch { preferences.update(change) } } }
     val offline = LocalOfflinePlayback.current
+    val list = LocalPlayingList.current
     val handoff = LocalOfflineHandoff.current?.takeIf { it.itemId == host.item.id }
     val output = host.output
     val foreground by output.foreground.collectAsState()
@@ -1078,6 +1079,11 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
         }
         LaunchedEffect(extras, metadata.id, metadata.type, metadata.seriesId, nextRetry) {
             val client = extras ?: return@LaunchedEffect
+            if (list != null) {
+                // BROWSE-06: in a playlist or collection the next title is the list's, and after its last there is none.
+                nextLookup = EpisodeLookup(nextRetry, ClientResult.Success(list.after(item.id)))
+                return@LaunchedEffect
+            }
             nextLookup = null
             val answer = client.nextEpisode(account, metadata)
             nextAnswer = answer

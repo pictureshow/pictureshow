@@ -244,7 +244,7 @@ class DetailHeaderTest {
             assertEquals(episode.id, playedItem?.id)
             assertTrue(resume)
         }
-        // CAT-06a: Seasons sit right under the actions, then the season's episodes, then Next up.
+        // CAT-06a: Seasons sit right under the actions, then the season's episodes. Play already names the one that is next up.
         key(Key.DirectionDown)
         compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
         key(Key.DirectionUp)
@@ -255,10 +255,7 @@ class DetailHeaderTest {
         key(Key.DirectionUp)
         key(Key.DirectionUp)
         assertHeader(series.name)
-        repeat(3) { key(Key.DirectionDown) }
-        compose.onNodeWithTag("detail:next:next").assertIsFocused()
-        repeat(3) { key(Key.DirectionUp) }
-        assertHeader(series.name)
+        compose.onNodeWithTag("detail:next:next").assertDoesNotExist()
     }
 
     @Test

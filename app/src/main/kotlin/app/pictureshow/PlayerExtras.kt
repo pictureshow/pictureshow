@@ -354,7 +354,8 @@ internal fun NextEpisodeControl(
             val synopsis = app.pictureshow.core.nextCardOverview(next.overview)
             val nextCode = app.pictureshow.core.episodeCode(next)
             val nextTitle = app.pictureshow.core.episodeTitle(next)
-            val episodeHeading = if (next.indexNumber != null && nextCode != null) "$nextCode · $nextTitle" else nextTitle
+            val nextShow = nextShowName(next)
+            val episodeHeading = listOfNotNull(nextShow, nextCode.takeIf { next.indexNumber != null }, nextTitle).joinToString(" · ")
             val cardWidth = if (compact) 520.dp else 568.dp
             val thumbWidth = if (compact) 184.dp else 224.dp
             val thumbHeight = if (compact) 104.dp else 126.dp
@@ -432,14 +433,14 @@ internal fun NextEpisodeControl(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            if (showCountdown && viewerPaused) "Next episode · Paused" else "Next episode",
+                            if (showCountdown && viewerPaused) "${nextTitleWord(next)} · Paused" else nextTitleWord(next),
                             modifier = if (showCountdown) {
                                 Modifier.semantics { heading() }
                             } else {
                                 Modifier.clearAndSetSemantics {
                                     heading()
                                     liveRegion = LiveRegionMode.Polite
-                                    contentDescription = "Next episode, ${catalogAnnouncement(next)}"
+                                    contentDescription = "${nextTitleWord(next)}, ${catalogAnnouncement(next)}"
                                 }
                             },
                             color = if (showCountdown && viewerPaused) Color(0xFFB0B8CC) else Color(0xFFD0D5E2),
@@ -503,7 +504,7 @@ internal fun NextEpisodeControl(
                             }
                         },
                         modifier = Modifier.focusRequester(playNowFocus).testTag("next:play").semantics {
-                            contentDescription = "Play next episode, ${catalogAnnouncement(next)}"
+                            contentDescription = "Play ${nextTitleWord(next).lowercase()}, ${catalogAnnouncement(next)}"
                         }
                     ) { Text("Play now", fontWeight = FontWeight.SemiBold, modifier = Modifier.clearAndSetSemantics {}) }
                     OutlinedButton(

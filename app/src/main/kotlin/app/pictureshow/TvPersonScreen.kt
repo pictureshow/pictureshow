@@ -38,11 +38,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
@@ -85,21 +86,29 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
             }
         }
     }
-    // A card already whole on screen moves nothing, and one that isn't moves just enough, so the head stays above the first
-    // row; tv's default pivot would push the name and facts off the top to put the focused row at a third of the screen.
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeadKeepingSpec()) {
+        PersonList(state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
+    }
+}
+
+/**
+ * A card already whole on screen moves nothing, and one that isn't moves just enough, so the head stays above the first
+ * row, and keeps [below] clear under it; tv's default pivot would push the name and facts off the top to put the focused row at a third of the screen.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun rememberHeadKeepingSpec(below: Dp = 0.dp): BringIntoViewSpec {
+    val room = with(LocalDensity.current) { below.toPx() }
     val platformSpec = LocalBringIntoViewSpec.current
-    val spec = remember(platformSpec) {
+    return remember(platformSpec, room) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
                 size > containerSize -> platformSpec.calculateScrollDistance(offset, size, containerSize)
                 offset < 0f -> offset
-                offset + size > containerSize -> offset + size - containerSize
+                offset + size + room > containerSize -> minOf(offset, offset + size + room - containerSize)
                 else -> 0f
             }
         }
-    }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
-        PersonList(state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
     }
 }
 
@@ -204,13 +213,7 @@ private fun PersonHead(state: PersonState) {
                 )
             }
             person.overview?.let(::summaryWithoutLinks)?.let {
-                Text(
-                    it,
-                    color = CatalogMuted,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("person:bio")
-                )
+                TvLongText(it, person.name, maxLines = 4, color = CatalogMuted, modifier = Modifier.testTag("person:bio"))
             }
         }
     }

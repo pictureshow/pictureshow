@@ -24,7 +24,9 @@ import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.TitleClient
+import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
+import app.pictureshow.core.isWatched
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayMethod
@@ -57,6 +59,9 @@ internal class TitleMenuPage(
     val naming: Pair<String, (String) -> Unit>? = null
 )
 
+/** CAT-06b: what a Season page's More does to the whole season, as its buttons act on one episode. */
+internal class SeasonMenuActions(val onPlayed: () -> Unit, val onFavorite: () -> Unit, val onDownload: ((MediaItem) -> Unit)?)
+
 /** Everything a title offers beyond its buttons, in one order, and only what applies to it. */
 internal class TitleMenuState(
     private val item: MediaItem,
@@ -70,6 +75,8 @@ internal class TitleMenuState(
     private val onPlayAll: ((MediaItem) -> Unit)?,
     private val onOpenWith: (() -> Unit)?,
     private val onWatchTogether: (() -> Unit)?,
+    /** Set on a Season page, whose menu is these three and nothing else. */
+    private val season: SeasonMenuActions? = null,
     private val onShare: () -> Unit
 ) {
     enum class Place { Closed, Menu, Playlists, NewPlaylist, Collections, NewCollection, Rating, File }
@@ -123,7 +130,22 @@ internal class TitleMenuState(
             else -> TitleMenuPage(item.name, menu(), memory.note)
         }
 
-    private fun menu(): List<TitleMenuRow> = buildList {
+    private fun seasonMenu(actions: SeasonMenuActions): List<TitleMenuRow> {
+        fun row(key: String, label: String, run: () -> Unit) = TitleMenuRow(key, label) {
+            close()
+            run()
+        }
+        return listOfNotNull(
+            row("season-played", if (item.isWatched) "Mark season unwatched" else "Mark season watched", actions.onPlayed)
+                .takeUnless { item.isEmptyContainer },
+            row("season-favorite", if (item.userData.isFavorite) "Unfavorite season" else "Favorite season", actions.onFavorite),
+            actions.onDownload?.let { download -> row("season-download", "Download season") { download(item) } }
+        )
+    }
+
+    private fun menu(): List<TitleMenuRow> = season?.let(::seasonMenu) ?: titleMenu()
+
+    private fun titleMenu(): List<TitleMenuRow> = buildList {
         val playable = item.type in PLAY_CHOICE_TYPES
         onPlayAll?.let { play ->
             add(
@@ -291,7 +313,8 @@ internal fun rememberTitleMenu(
     onPlay: (MediaItem, Boolean) -> Unit,
     onChanged: () -> Unit,
     /** Null where watching together has a home of its own: the phone's device list. */
-    onWatchTogether: (() -> Unit)? = null
+    onWatchTogether: (() -> Unit)? = null,
+    season: SeasonMenuActions? = null
 ): TitleMenuState? {
     val http: HttpClient = koinInject()
     val identities: DeviceIdentityStore = koinInject()
@@ -318,7 +341,17 @@ internal fun rememberTitleMenu(
     val openable = remember { ExternalPlayer.available(context) }
     if (item == null || item.isMissing || item.type !in setOf("Movie", "Episode", "Video", "Series", "Season")) return null
     val source = item.mediaSources.firstOrNull { it.id == choice?.current?.sourceId } ?: item.mediaSources.firstOrNull()
-    val shown = item.takeUnless { it.type == "Season" } ?: return null
+    // A Season page showing a sibling from its tabs offers that one, as its own episodes and Play do.
+    val shown = if (item.type != "Season") {
+        item
+    } else {
+        if (season == null) return null
+        app.pictureshow.core.detailSeasonShownWatched(
+            screen.seasons.firstOrNull { it.id == screen.selectedSeasonId && it.id != item.id } ?: item,
+            screen.episodes,
+            screen.playbackPending
+        )
+    }
     // Episode one from the start is already what Play does on a show nobody has begun.
     val begun = app.pictureshow.core.detailPlayItem(item, screen.nextUp, screen.episodes)
         ?.let { it.parentIndexNumber != 1 || it.indexNumber != 1 || it.userData.playbackPositionTicks > 0 } == true
@@ -357,7 +390,8 @@ internal fun rememberTitleMenu(
         } else {
             null
         },
-        onWatchTogether
+        onWatchTogether,
+        season?.takeIf { shown.type == "Season" }
     ) { share(context, account, shown) }
 }
 

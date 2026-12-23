@@ -892,7 +892,13 @@ internal val CatalogGridState.railLetters: List<String>
  * BROWSE-08: what a library page's grid lists beyond its parent. A tab or a genre page keeps its own saved sort under
  * [preferenceKey]; [genre] narrows the titles without becoming a filter the viewer has to clear.
  */
-data class GridScope(val preferenceKey: String? = null, val genre: String? = null, val boxSets: Boolean = false)
+data class GridScope(
+    val preferenceKey: String? = null,
+    val genre: String? = null,
+    val boxSets: Boolean = false,
+    /** BROWSE-12: one row of a collection's page as a page of its own; only these types. */
+    val types: List<String> = emptyList()
+)
 
 class CatalogGridViewModel(
     val account: Account,
@@ -1062,7 +1068,9 @@ class CatalogGridViewModel(
 
     private fun query(from: CatalogGridState, startIndex: Int, limit: Int) = BrowseQuery(
         parentId = from.parent.id,
-        includeItemTypes = if (scope.boxSets) {
+        includeItemTypes = if (scope.types.isNotEmpty()) {
+            scope.types.joinToString(",")
+        } else if (scope.boxSets) {
             "BoxSet"
         } else {
             when (from.parent.collectionType) {
@@ -1597,6 +1605,37 @@ class CatalogDetailViewModel(
     fun playedRequested() = session.playedChoice(original.id)
     fun played() = mutate(true)
     fun favorite() = mutate(false)
+
+    /**
+     * CAT-06b: a Season page's buttons change the [episode] the page names; the season itself is marked from its More menu
+     * ([played], [favorite]). The list's own copy says what the change starts from, so a second press undoes the first.
+     */
+    fun episode(episode: MediaItem, watched: Boolean) {
+        if (action?.isActive == true || state.value.loading || state.value.playbackPending) return
+        val old = state.value.episodes.firstOrNull { it.id == episode.id }?.userData ?: return
+        // The viewer's own mark outlasts a viewing of this episode that is still being reported.
+        if (watched) session.playedChoice(episode.id)
+        val optimistic = if (watched) old.copy(played = !old.played) else old.copy(isFavorite = !old.isFavorite)
+        fun withEpisode(episodes: List<MediaItem>, data: ItemUserData) =
+            episodes.map { if (it.id == episode.id) it.copy(userData = data) else it }
+        mutableState.update {
+            it.copy(episodes = withEpisode(it.episodes, optimistic), busy = true, error = null, writeAttempt = it.writeAttempt + 1)
+        }
+        action = viewModelScope.launch {
+            val result = session.call(account) {
+                if (watched) played(account, episode.id, !old.played) else favorite(account, episode.id, !old.isFavorite)
+            }
+            when (result) {
+                is ClientResult.Failure -> mutableState.update {
+                    it.copy(episodes = withEpisode(it.episodes, old), busy = false, error = result.error.message)
+                }
+                is ClientResult.Success -> {
+                    mutableState.update { it.copy(episodes = withEpisode(it.episodes, result.value), busy = false) }
+                    session.changed(episode.copy(userData = result.value))
+                }
+            }
+        }
+    }
 
     private fun mutate(watched: Boolean) {
         if (action?.isActive == true || state.value.loading || state.value.playbackPending) return

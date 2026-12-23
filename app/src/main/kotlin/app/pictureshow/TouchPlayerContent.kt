@@ -827,7 +827,9 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 host.player?.videoSize ?: androidx.media3.common.VideoSize.UNKNOWN
             )
             // As on TV: an episode with one after it has Next, except in a group, whose host moves it on.
-            val next = host.nextEpisode.takeUnless { host.isLive || host.item.type != "Episode" || host.sync?.participating == true }
+            // A playlist's or collection's next title counts too, whatever this one is (BROWSE-06).
+            val follows = host.item.type == "Episode" || LocalPlayingList.current != null
+            val next = host.nextEpisode.takeUnless { host.isLive || !follows || host.sync?.participating == true }
             val transportGap = if (next != null && maxWidth < TOUCH_PLAYER_TIGHT) 12.dp else sizes.gap
             val transportSides = if (next == null) 2 else 4
             val transportWidth = sizes.play + (sizes.skip + transportGap) * transportSides
@@ -901,7 +903,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 if (next != null) {
                     PlayerIconButton(
                         "next",
-                        "Next episode",
+                        nextTitleWord(next),
                         Modifier.testTag("touch:next"),
                         enabled = !host.exitRequested,
                         videoSeekBacking = true,
@@ -1170,7 +1172,11 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     suspended
                                 )
                                 TouchNextEpisodeCard(
-                                    listOfNotNull(app.pictureshow.core.episodeCode(next), app.pictureshow.core.episodeTitle(next))
+                                    listOfNotNull(
+                                        nextShowName(next),
+                                        app.pictureshow.core.episodeCode(next),
+                                        app.pictureshow.core.episodeTitle(next)
+                                    )
                                         .joinToString(" · "),
                                     shown ?: 0,
                                     shown != null,
@@ -1179,7 +1185,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     announcement = catalogAnnouncement(next),
                                     skipLabel = skip?.let { "Skip ${segmentLabel(it.type)}" },
                                     onSkip = { skip?.let { host.seekTo(it.endMs) } },
-                                    picture = app.pictureshow.core.imageUrl(account.server, next, 480, wide = true)
+                                    picture = app.pictureshow.core.imageUrl(account.server, next, 480, wide = true),
+                                    heading = nextTitleWord(next)
                                 )
                             }
                         )
@@ -1188,7 +1195,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             }
         }
         val message = when {
-            host.switching -> "Starting next episode…"
+            host.switching -> "Starting ${nextTitleWord(host.nextEpisode).lowercase()}…"
             host.findingNext && !host.exitRequested -> "Finding next episode…"
             host.error != null -> host.error
             host.state.bufferingSlow -> slowPlaybackMessage(host.state)
@@ -1461,21 +1468,22 @@ internal fun TouchNextEpisodeCard(
     announcement: String = name,
     skipLabel: String? = null,
     onSkip: () -> Unit = {},
-    picture: String? = null
+    picture: String? = null,
+    heading: String = "Next episode"
 ) {
     Surface(Modifier.fillMaxWidth().testTag("next:card"), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (counting) {
-                Text("Next episode · $seconds s left", style = MaterialTheme.typography.labelLarge)
+                Text("$heading · $seconds s left", style = MaterialTheme.typography.labelLarge)
             } else {
                 // Nothing is counting; with a reader nothing advances by itself, so the card announces that it arrived.
                 Text(
-                    "Next episode",
+                    heading,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.clearAndSetSemantics {
                         heading()
                         liveRegion = LiveRegionMode.Polite
-                        contentDescription = "Next episode, $announcement"
+                        contentDescription = "$heading, $announcement"
                     }
                 )
             }
@@ -1501,11 +1509,11 @@ internal fun TouchNextEpisodeCard(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onPlay,
-                    Modifier.testTag("next:play").semantics { contentDescription = "Play now, next episode, $announcement" }
+                    Modifier.testTag("next:play").semantics { contentDescription = "Play now, ${heading.lowercase()}, $announcement" }
                 ) { Text("Play now") }
                 TextButton(
                     onClick = onCancel,
-                    Modifier.testTag("next:cancel").semantics { contentDescription = "Cancel next episode" }
+                    Modifier.testTag("next:cancel").semantics { contentDescription = "Cancel ${heading.lowercase()}" }
                 ) { Text("Cancel") }
                 if (skipLabel != null) {
                     // At the card's end, so its inner margin is the same both sides; Cancel stays where it was.

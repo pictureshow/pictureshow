@@ -63,14 +63,24 @@ internal fun TouchLibraryPage(
     onOpen: (MediaItem, CatalogGridState) -> Unit,
     onOpenGenre: (MediaItem) -> Unit,
     onShufflePlay: (MediaItem) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** BROWSE-12: only one kind of a collection's titles, by its row's key. */
+    kind: String? = null
 ) {
     val tabbed = genre == null && library.type == "CollectionFolder" && library.collectionType in setOf("movies", "tvshows")
     val titles: CatalogGridViewModel = koinViewModel(
-        key = if (genre != null) "grid:${library.id}:genre:$genre" else null,
+        key = when {
+            genre != null -> "grid:${library.id}:genre:$genre"
+            kind != null -> "grid:${library.id}:kind:$kind"
+            else -> null
+        },
         parameters = {
             if (genre != null) {
                 parametersOf(account, library, catalog, GridScope(preferenceKey = "${library.id}:genre", genre = genre))
+            } else if (kind != null) {
+                val (title, types) = app.pictureshow.core.titleKindTypes(kind) ?: (library.name to emptyList())
+                val row = library.copy(name = "${library.name} · $title")
+                parametersOf(account, row, catalog, GridScope(preferenceKey = "${library.id}:$kind", types = types))
             } else {
                 parametersOf(account, library, catalog)
             }
@@ -79,7 +89,9 @@ internal fun TouchLibraryPage(
     val titlesState by titles.state.collectAsStateWithLifecycle()
     if (!tabbed) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { titles.resumed() }
-        TouchLibraryGrid(titles, titlesState, service, onOpen, onShufflePlay, onBack = onBack)
+        // Shuffle on one kind's page would play the whole collection; the collection's own page has that.
+        val shuffle = onShufflePlay.takeIf { kind == null }
+        TouchLibraryGrid(titles, titlesState, service, onOpen, shuffle, onBack = onBack)
         return
     }
     val recommended: RecommendedLibraryViewModel =

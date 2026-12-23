@@ -82,10 +82,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -1375,7 +1377,7 @@ internal fun Pictureshow(
             }
         }
         composable(
-            "player?item={item}&start={start}&savedResume={savedResume}",
+            "player?item={item}&start={start}&savedResume={savedResume}&list={list}",
             arguments = listOf(
                 navArgument("item") { type = NavType.StringType },
                 navArgument("start") {
@@ -1385,6 +1387,11 @@ internal fun Pictureshow(
                 navArgument("savedResume") {
                     type = NavType.BoolType
                     defaultValue = false
+                },
+                // BROWSE-06: the playlist or collection this title was started from, if any.
+                navArgument("list") {
+                    type = NavType.IntType
+                    defaultValue = 0
                 }
             )
         ) { entry ->
@@ -1398,6 +1405,7 @@ internal fun Pictureshow(
                 }) { onCurrentItem ->
                     var playing by remember(entry) { mutableStateOf(item) }
                     CompositionLocalProvider(
+                        LocalPlayingList provides remember(entry) { PlayingLists.find(entry.arguments?.getInt("list") ?: 0) },
                         LocalSyncOpen provides entry.savedStateHandle.syncOpen(),
                         LocalPlaybackStartOrigin provides playbackStartOrigin(entry.arguments?.getBoolean("savedResume") == true)
                     ) {
@@ -1473,7 +1481,7 @@ internal fun Pictureshow(
             }
         }
         composable(
-            "item?item={item}&liveRecording={liveRecording}&genre={genre}",
+            "item?item={item}&liveRecording={liveRecording}&genre={genre}&kind={kind}",
             arguments = listOf(
                 navArgument("item") { type = NavType.StringType },
                 navArgument("liveRecording") {
@@ -1482,6 +1490,12 @@ internal fun Pictureshow(
                 },
                 // BROWSE-08: a genre card's page, the library narrowed to that genre.
                 navArgument("genre") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                // BROWSE-12: one row of a collection's page, opened whole.
+                navArgument("kind") {
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
@@ -1494,6 +1508,21 @@ internal fun Pictureshow(
                     val vm: PersonViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })
                     val screen by vm.state.collectAsStateWithLifecycle()
                     PersonScreen(screen, { nav.navigate(itemRoute(it)) }, vm::nearEnd, vm::retry)
+                } else if (isTitleList(item) && entry.arguments?.getString("kind") == null) {
+                    val vm: TitleListViewModel =
+                        viewModel(key = "titles:${account.key}:${item.id}") { TitleListViewModel(account, item, catalog) }
+                    val screen by vm.state.collectAsStateWithLifecycle()
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
+                    val nothing = rememberNothingToPlay()
+                    val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles)) }
+                    val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true)) }, nothing) }
+                    val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
+                    val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
+                    if (item.type == "Playlist") {
+                        TvPlaylistPage(screen, { vm.play(it, play, nothing) }, shuffle, vm::sort, vm::favorite, open, vm::retry)
+                    } else {
+                        TvCollectionPage(screen, { vm.play(0, play, nothing) }, shuffle, vm::favorite, open, openKind, vm::retry)
+                    }
                 } else if ((
                         item.isFolder &&
                             item.type !in listOf("Series", "Season")
@@ -1512,7 +1541,8 @@ internal fun Pictureshow(
                                 nav.navigate(if (photo) photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
                             },
                             onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) },
-                            onShufflePlay = { playable -> nav.navigate(playerRoute(playable, false)) }
+                            onShufflePlay = { playable -> nav.navigate(playerRoute(playable, false)) },
+                            kind = entry.arguments?.getString("kind")
                         )
                     }
                 } else {
@@ -1553,7 +1583,10 @@ internal fun Pictureshow(
                             onFindSubtitles = { subtitleTarget = it },
                             onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
                             onChanged = vm::reload,
-                            onWatchTogether = sync::show
+                            onWatchTogether = sync::show,
+                            season = SeasonMenuActions(vm::played, vm::favorite) { season ->
+                                offlineDownloadRoute(season, season.id, season.name)?.let { nav.navigate(it) }
+                            }
                         )
                         ThemeMusic(account, screen.item ?: item, catalog)
                         CatalogDetail(
@@ -1594,7 +1627,8 @@ internal fun Pictureshow(
                             },
                             chapterFrame = chapterFrames::frame,
                             choice = choice,
-                            menu = menu
+                            menu = menu,
+                            onEpisodeMark = vm::episode
                         )
                     }
                     subtitleTarget?.let { target ->

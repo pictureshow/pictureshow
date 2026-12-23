@@ -512,13 +512,23 @@ private fun <T> CatalogChoicePicker(
 }
 
 @Composable
-internal fun CatalogSortPicker(state: CatalogGridState, sort: (String, Boolean) -> Unit, close: () -> Unit) {
-    var descending by remember(state.descending) { mutableStateOf(state.descending) }
+internal fun CatalogSortPicker(state: CatalogGridState, sort: (String, Boolean) -> Unit, close: () -> Unit) =
+    CatalogSortPicker(state.sortBy, state.descending, GridSorts, sort, close)
+
+@Composable
+internal fun CatalogSortPicker(
+    sortBy: String,
+    initiallyDescending: Boolean,
+    sorts: List<Pair<String, String>>,
+    sort: (String, Boolean) -> Unit,
+    close: () -> Unit
+) {
+    var descending by remember(initiallyDescending) { mutableStateOf(initiallyDescending) }
     var orderTouched by remember { mutableStateOf(false) }
-    val selectedIndex = GridSorts.indexOfFirst { it.first == state.sortBy }.coerceAtLeast(0)
+    val selectedIndex = sorts.indexOfFirst { it.first == sortBy }.coerceAtLeast(0)
     val first = remember { FocusRequester() }
     TvSettingsPanel("Sort", close, first) {
-        if (app.pictureshow.core.sortHasDirection(state.sortBy)) {
+        if (app.pictureshow.core.sortHasDirection(sortBy)) {
             val orderLabel = if (descending) "Descending" else "Ascending"
             TvSettingsRow(
                 title = "Order",
@@ -528,7 +538,7 @@ internal fun CatalogSortPicker(state: CatalogGridState, sort: (String, Boolean) 
                 onClick = {
                     descending = !descending
                     orderTouched = true
-                    sort(state.sortBy, descending)
+                    sort(sortBy, descending)
                 },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -545,8 +555,8 @@ internal fun CatalogSortPicker(state: CatalogGridState, sort: (String, Boolean) 
                 }
             )
         }
-        GridSorts.forEachIndexed { index, (key, label) ->
-            val selected = key == state.sortBy
+        sorts.forEachIndexed { index, (key, label) ->
+            val selected = key == sortBy
             TvSettingsRow(
                 title = label,
                 supportingText = null,

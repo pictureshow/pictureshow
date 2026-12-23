@@ -20,9 +20,10 @@ import androidx.compose.ui.unit.dp
 fun tvIcon(kind: String): ImageVector {
     when (kind) {
         "home", "search", "libraries" -> return touchNavIcon(kind)
-        "play", "heart", "heart-outline", "check", "eye", "eye-off", "more" -> return touchActionIcon(kind)
+        "play", "heart", "heart-outline", "check", "eye", "eye-off", "more", "sort" -> return touchActionIcon(kind)
         "live-tv" -> return app.pictureshow.ui.CatalogGlyphs.LiveTv
         "captions" -> return playerActionIcon("cc")
+        "info" -> return playerActionIcon("info")
     }
     return ImageVector.Builder(kind, 24.dp, 24.dp, 24f, 24f).apply {
         path(

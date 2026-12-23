@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -50,6 +51,7 @@ import app.pictureshow.core.offline.offlineDetailPlaySource
 import app.pictureshow.core.presentDetailFailure
 import app.pictureshow.core.resumeLabel
 import app.pictureshow.core.runtimeLabel
+import app.pictureshow.core.seasonPageEpisode
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -106,7 +108,9 @@ internal data class TouchDetailPresentation(
     val localPlay: Boolean = false,
     /** Stream from server instead: deliberate, and it explains itself when it can't work. Null without a ready download. */
     val streamInstead: (() -> Unit)? = null,
-    val abandon: () -> Unit
+    val abandon: () -> Unit,
+    /** The episode a Season page's Favorite, Download and Mark watched act on; null on every other page. */
+    val marked: MediaItem? = null
 )
 
 private data class TouchDetailCommand(val generation: Int, val mutation: Boolean, val action: () -> Unit)
@@ -127,7 +131,9 @@ internal fun rememberTouchDetailPresentation(
     onPlayOnTv: (MediaItem) -> Unit,
     onPlayedRequest: () -> Unit,
     local: TouchDetailLocal? = null,
-    server: OfflineServerReach = OfflineServerReach.unknown
+    server: OfflineServerReach = OfflineServerReach.unknown,
+    /** CAT-06b: marks the episode a Season page's Play names; null marks the season. */
+    onEpisodeMark: ((MediaItem, Boolean) -> Unit)? = null
 ): TouchDetailPresentation {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val resumed = lifecycle == Lifecycle.State.RESUMED
@@ -173,7 +179,12 @@ internal fun rememberTouchDetailPresentation(
     SideEffect { if (returning && waiting && frozenHeader == null) frozenHeader = state.item ?: origin }
     val header = frozenHeader ?: item
     val fresh = !waiting && !recoveryActive
-    val playItem = touchDetailPlayItem(state).takeIf { fresh }
+    // CAT-06b: marking the episode a Season page's Play names keeps the page on it, so the same button takes the mark back;
+    // coming back from the player moves on to the next one.
+    var heldEpisode by rememberSaveable(state.selectedSeasonId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.playbackPending) { if (state.playbackPending) heldEpisode = null }
+    val playItem = touchDetailPlayItem(state, heldEpisode).takeIf { fresh }
+    val marked = if (onEpisodeMark == null) null else seasonPageEpisode(state.item, state.episodes, heldEpisode)
     // A new returning model deliberately clears stale data; the route still names what this page can do.
     val pendingItem = state.item ?: origin
     val pendingCanPlay = when (pendingItem?.type) {
@@ -192,12 +203,24 @@ internal fun rememberTouchDetailPresentation(
     val latestError by rememberUpdatedState(state.error)
     val latestBusy by rememberUpdatedState(state.busy)
     val latestItem by rememberUpdatedState(state.item)
+    val latestEpisodes by rememberUpdatedState(state.episodes)
+
+    /** [episode] is the one Play named when the button was pressed, which a tap that waits its turn keeps. */
+    fun mark(episode: MediaItem?, watched: Boolean) {
+        if (episode != null) {
+            if (watched) heldEpisode = episode.id
+            onEpisodeMark?.invoke(episode, watched)
+        } else if (watched) {
+            onPlayed()
+        } else {
+            onFavorite()
+        }
+    }
     val latestResumed by rememberUpdatedState(resumed)
     val latestPlayItem by rememberUpdatedState(playItem)
     val latestPlaybackReady by rememberUpdatedState(fresh && !state.loading && state.error == null)
     val latestMutationReady by rememberUpdatedState(fresh && !state.readFailed && mutationDataReady && !state.loading && state.item != null)
-    val latestOnPlayed by rememberUpdatedState(onPlayed)
-    val latestOnFavorite by rememberUpdatedState(onFavorite)
+    val latestMark by rememberUpdatedState(::mark)
     val latestOnPlay by rememberUpdatedState(onPlay)
     // PLAY-17: back from this title's natural end, Play reads "Play again", starts at the beginning, and From start goes.
     val playsAgain = pendingItem?.let { detailPlaysAgain(it, state.finishedLine != null) } == true
@@ -296,20 +319,21 @@ internal fun rememberTouchDetailPresentation(
             commandNotice = if (state.error != null) RELOAD_FIRST else CHANGES_LATER
             return
         }
-        val offered = state.item ?: return
+        val episode = marked
+        val offered = episode ?: state.item ?: return
         val target = if (watched) "played" else "favorite"
         if (target in readyQueued) return
         val desired = if (watched) !offered.isWatched else !offered.userData.isFavorite
         val queued = commands.trySend(
             TouchDetailCommand(commandGeneration, true) {
                 readyQueued = readyQueued - target
-                val current = latestItem
+                val current = if (episode != null) latestEpisodes.firstOrNull { it.id == episode.id } else latestItem
                 if (current != null) {
                     if (watched && !current.isEmptyContainer) {
                         val notice = detailPlayedRequestNotice(desired, current.isWatched)
-                        if (notice == null) latestOnPlayed() else commandNotice = notice
+                        if (notice == null) latestMark(episode, true) else commandNotice = notice
                     }
-                    if (!watched && current.userData.isFavorite != desired) latestOnFavorite()
+                    if (!watched && current.userData.isFavorite != desired) latestMark(episode, false)
                 }
             }
         )
@@ -336,15 +360,17 @@ internal fun rememberTouchDetailPresentation(
     fun captureMutation(watched: Boolean) {
         val target = if (watched) "played" else "favorite"
         if (target in pendingQueued) return
-        val wanted = if (watched) pendingItem?.isWatched != true else pendingItem?.userData?.isFavorite != true
+        val episode = marked
+        val offered = episode ?: pendingItem
+        val wanted = if (watched) offered?.isWatched != true else offered?.userData?.isFavorite != true
         val accepted = capture(detailRequestedActionLabel(target, true)) {
-            val current = latestItem
+            val current = if (episode != null) latestEpisodes.firstOrNull { it.id == episode.id } else latestItem
             if (latestPlaybackReady && !latestBusy && current != null) {
                 if (watched && !current.isEmptyContainer) {
                     val notice = detailPlayedRequestNotice(wanted, current.isWatched)
-                    if (notice == null) latestOnPlayed() else commandNotice = notice
+                    if (notice == null) latestMark(episode, true) else commandNotice = notice
                 }
-                if (!watched && current.userData.isFavorite != wanted) latestOnFavorite()
+                if (!watched && current.userData.isFavorite != wanted) latestMark(episode, false)
             }
         }
         if (accepted) {
@@ -366,8 +392,8 @@ internal fun rememberTouchDetailPresentation(
     val pendingEnabled = !recoveryActive && waiting && state.error == null && pendingCanPlay
     val captureOpen = pendingEnabled && !pendingExpired && !expiryReported
     val known = state.item != null
-    val watchedNow = pendingItem?.isWatched == true
-    val favoriteNow = pendingItem?.userData?.isFavorite == true
+    val watchedNow = (marked ?: pendingItem)?.isWatched == true
+    val favoriteNow = (marked ?: pendingItem)?.userData?.isFavorite == true
 
     fun plain(target: String) = detailPendingPlainLabel(target, known, watchedNow, favoriteNow)
 
@@ -391,7 +417,7 @@ internal fun rememberTouchDetailPresentation(
     }
 
     fun played(): String {
-        val wording = if (state.item?.isWatched == true) "Mark unwatched" else "Mark watched"
+        val wording = if ((marked ?: state.item)?.isWatched == true) "Mark unwatched" else "Mark watched"
         return when {
             recoveryActive -> detailUnavailableActionLabel("played")
             !pendingEnabled && waiting -> if (heldLabels) detailUnavailableActionLabel("played") else plain("played")
@@ -410,7 +436,7 @@ internal fun rememberTouchDetailPresentation(
     }
 
     fun favorite(): String {
-        val wording = if (state.item?.userData?.isFavorite == true) "Unfavorite" else "Favorite"
+        val wording = if ((marked ?: state.item)?.userData?.isFavorite == true) "Unfavorite" else "Favorite"
         return when {
             recoveryActive -> detailUnavailableActionLabel("favorite")
             !pendingEnabled && waiting -> if (heldLabels) detailUnavailableActionLabel("favorite") else plain("favorite")
@@ -469,7 +495,7 @@ internal fun rememberTouchDetailPresentation(
     // One rule for the play slot: once a Play is accepted, every other Play is disabled under its plain name.
     fun playOpen(target: String) = captureOpen && (playQueued == null || playQueued == target)
     val pendingPosition = pendingItem?.userData?.playbackPositionTicks ?: 0L
-    val currentItem = state.item
+    val currentItem = marked ?: state.item
     val playedEnabled = when {
         pendingEnabled -> captureOpen
         else -> fresh && currentItem != null && !currentItem.isEmptyContainer
@@ -735,6 +761,7 @@ internal fun rememberTouchDetailPresentation(
         statusPassive = commandNotice == null && header != null,
         cue = cue,
         additions = additions,
+        marked = marked,
         // CAT-21: an episode the library doesn't have says so where Play would be, and offers no play, TV or queue action.
         actions = header?.let { missingItemLabel(it, localToday()) }?.let { missing ->
             actions.map { action ->

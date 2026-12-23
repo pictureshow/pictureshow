@@ -658,8 +658,9 @@ internal fun touchSeasonPlay(state: CatalogDetailState): Pair<MediaItem, MediaIt
     return season to episode
 }
 
-internal fun touchDetailPlayItem(state: CatalogDetailState): MediaItem? {
+internal fun touchDetailPlayItem(state: CatalogDetailState, heldEpisode: String? = null): MediaItem? {
     if (state.playbackPending || state.loading || state.error != null && state.item == null) return null
+    app.pictureshow.core.seasonPageEpisode(state.item, state.episodes, heldEpisode)?.let { return it }
     return app.pictureshow.core.detailPlayItem(state.item, state.nextUp, state.episodes)
 }
 
@@ -688,7 +689,9 @@ internal fun TouchCatalogDetail(
     menu: TitleMenuState? = null,
     /** CAT-33: play from a chapter's start; null shows no chapters. */
     onPlayAt: ((MediaItem, Long) -> Unit)? = null,
-    chapterFrame: (suspend (MediaItem, Long) -> androidx.compose.ui.graphics.ImageBitmap?)? = null
+    chapterFrame: (suspend (MediaItem, Long) -> androidx.compose.ui.graphics.ImageBitmap?)? = null,
+    /** CAT-06b: marks the episode a Season page's Play names; null marks the season. */
+    onEpisodeMark: ((MediaItem, Boolean) -> Unit)? = null
 ) {
     val page = rememberTouchDetailPresentation(
         state,
@@ -700,7 +703,8 @@ internal fun TouchCatalogDetail(
         onPlayOnTv,
         onPlayedRequest,
         download?.local,
-        download?.server ?: app.pictureshow.core.offline.OfflineServerReach.unknown
+        download?.server ?: app.pictureshow.core.offline.OfflineServerReach.unknown,
+        onEpisodeMark
     )
     // Back abandons at once, before the navigation transition has released this composition.
     val leave = {
@@ -719,12 +723,12 @@ internal fun TouchCatalogDetail(
         val pageHeight = maxHeight
         val list = rememberLazyListState()
         val startDownload: () -> Unit = {
-            item?.let {
+            page.marked?.let { episode -> onDownload?.invoke(episode, state.selectedSeasonId, null) } ?: item?.let {
                 val season = if (it.type == "Season") it else state.seasons.firstOrNull { season -> season.id == state.selectedSeasonId }
                 onDownload?.invoke(it, season?.id, season?.name)
             }
         }
-        val downloadOffered = item != null && download?.offline == null && onDownload != null && offlineOffersDownload(item)
+        val downloadOffered = item != null && download?.offline == null && onDownload != null && offlineOffersDownload(page.marked ?: item)
         val findSubtitles: (() -> Unit)? = onSubtitleDownload
             ?.takeIf { item != null && subtitleDownloadOffered(item.type) && !item.isMissing }
             ?.let { find -> { item?.let(find) } }
@@ -841,7 +845,9 @@ internal fun TouchCatalogDetail(
                                         }
                                     }
                                     // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
-                                    app.pictureshow.core.nextCardOverview(item.overview)?.let { Text(it, Modifier.widthIn(max = 640.dp)) }
+                                    app.pictureshow.core.nextCardOverview(item.overview)?.let { summary ->
+                                        Box(Modifier.widthIn(max = 640.dp)) { TouchDetailSummary(summary) }
+                                    }
                                     TouchDetailGenresAndAdditions(item, page.additions)
                                 }
                             }
@@ -875,7 +881,7 @@ internal fun TouchCatalogDetail(
             }
             // Play already names the episode to watch next, so Next up shows only what Play doesn't.
             val playing = touchDetailPlayItem(state)
-            val nextUp = state.nextUp.filter { playing == null || it.id != playing.id }
+            val nextUp = app.pictureshow.core.seriesNextUp(state.nextUp, playing)
             if (item?.type == "Series" && nextUp.isNotEmpty() && playing != null) {
                 item(key = "next") { TouchCatalogShelf("Next up", nextUp, state.account, true, onOpen = onOpen) }
             }

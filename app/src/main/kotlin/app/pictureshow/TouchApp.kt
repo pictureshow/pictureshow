@@ -24,9 +24,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -626,7 +628,7 @@ internal fun TouchPictureshow(
                 }
             }
             composable(
-                "player?item={item}&start={start}&savedResume={savedResume}",
+                "player?item={item}&start={start}&savedResume={savedResume}&list={list}",
                 arguments = listOf(
                     navArgument("item") { type = NavType.StringType },
                     navArgument("start") {
@@ -636,6 +638,11 @@ internal fun TouchPictureshow(
                     navArgument("savedResume") {
                         type = NavType.BoolType
                         defaultValue = false
+                    },
+                    // BROWSE-06: the playlist or collection this title was started from, if any.
+                    navArgument("list") {
+                        type = NavType.IntType
+                        defaultValue = 0
                     }
                 )
             ) { entry ->
@@ -649,6 +656,7 @@ internal fun TouchPictureshow(
                         var playing by remember(entry) { mutableStateOf(item) }
                         CompositionLocalProvider(
                             LocalTouchPlayerCast provides TouchPlayerCast(cast, remote),
+                            LocalPlayingList provides remember(entry) { PlayingLists.find(entry.arguments?.getInt("list") ?: 0) },
                             LocalSyncOpen provides entry.savedStateHandle.syncOpen(),
                             LocalPlaybackStartOrigin provides playbackStartOrigin(entry.arguments?.getBoolean("savedResume") == true)
                         ) {
@@ -728,11 +736,17 @@ internal fun TouchPictureshow(
                 }
             }
             composable(
-                "item?item={item}&genre={genre}",
+                "item?item={item}&genre={genre}&kind={kind}",
                 arguments = listOf(
                     navArgument("item") { type = NavType.StringType },
                     // BROWSE-08: a genre card's page, the library narrowed to that genre.
                     navArgument("genre") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    // BROWSE-12: one row of a collection's page, opened whole.
+                    navArgument("kind") {
                         type = NavType.StringType
                         nullable = true
                         defaultValue = null
@@ -745,6 +759,37 @@ internal fun TouchPictureshow(
                         val vm: PersonViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })
                         val screen by vm.state.collectAsStateWithLifecycle()
                         TouchPersonScreen(screen, { nav.navigate(itemRoute(it)) }, vm::nearEnd, vm::retry) { nav.popBackStack() }
+                    } else if (isTitleList(item) && entry.arguments?.getString("kind") == null) {
+                        val vm: TitleListViewModel =
+                            viewModel(key = "titles:${account.key}:${item.id}") { TitleListViewModel(account, item, catalog) }
+                        val screen by vm.state.collectAsStateWithLifecycle()
+                        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
+                        val nothing = rememberNothingToPlay()
+                        val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles)) }
+                        val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true)) }, nothing) }
+                        val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
+                        val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
+                        if (item.type == "Playlist") {
+                            TouchPlaylistPage(
+                                screen,
+                                { vm.play(it, play, nothing) },
+                                shuffle,
+                                vm::sort,
+                                vm::favorite,
+                                open,
+                                vm::retry
+                            ) { nav.popBackStack() }
+                        } else {
+                            TouchCollectionPage(
+                                screen,
+                                { vm.play(0, play, nothing) },
+                                shuffle,
+                                vm::favorite,
+                                open,
+                                openKind,
+                                vm::retry
+                            ) { nav.popBackStack() }
+                        }
                     } else if ((
                             item.isFolder &&
                                 item.type !in listOf("Series", "Season")
@@ -763,6 +808,7 @@ internal fun TouchPictureshow(
                             },
                             onOpenGenre = { nav.navigate(genreRoute(item, it)) },
                             onShufflePlay = { nav.navigate(playerRoute(it, false)) },
+                            kind = entry.arguments?.getString("kind"),
                             onBack = { nav.popBackStack() }
                         )
                     } else {
@@ -811,7 +857,10 @@ internal fun TouchPictureshow(
                             touch = true,
                             onFindSubtitles = { subtitleTarget = it },
                             onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
-                            onChanged = vm::reload
+                            onChanged = vm::reload,
+                            season = SeasonMenuActions(vm::played, vm::favorite) { season ->
+                                offlineDownloadRoute(season, season.id, season.name)?.let { nav.navigate(it) }
+                            }
                         )
                         ThemeMusic(account, screen.item ?: item, catalog)
                         TouchCatalogDetail(
@@ -864,7 +913,8 @@ internal fun TouchPictureshow(
                             choice = choice,
                             menu = menu,
                             onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
-                            chapterFrame = chapterFrames::frame
+                            chapterFrame = chapterFrames::frame,
+                            onEpisodeMark = vm::episode
                         )
                         subtitleTarget?.let { target ->
                             TouchSubtitleDownloadDialog(account, target) { subtitleTarget = null }

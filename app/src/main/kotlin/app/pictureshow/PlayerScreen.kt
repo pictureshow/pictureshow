@@ -1005,7 +1005,7 @@ internal fun PlayerItemScreen(
                     durationMs = 8_000
                 )
             }
-            if (switching) PlaybackStatus("Starting next episode…", Modifier.align(Alignment.Center))
+            if (switching) PlaybackStatus("Starting ${nextTitleWord(nextEpisode).lowercase()}…", Modifier.align(Alignment.Center))
             if (ended && (nextLookup == null || nextLookup?.result is ClientResult.Failure) && !exitRequested && !switching) {
                 PlaybackStatus("Finding next episode…", Modifier.align(Alignment.Center))
             }
@@ -1469,7 +1469,7 @@ internal fun PlayerItemScreen(
                                     if (next != null && host.sync?.participating != true) {
                                         TvChromeButton(
                                             touchActionIcon("next"),
-                                            "Next episode",
+                                            nextTitleWord(next),
                                             onClick = { finish(next) },
                                             modifier = remembersAction(nextFocus)
                                                 .testTag("player:next")
