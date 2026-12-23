@@ -529,6 +529,24 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         }
     }
 
+    /// PLAY-26: nine short seconds, a skip and nine more aren't a connection that is too slow; ten without a break are.
+    func testASkipStartsTheMeasuringOver() async throws {
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app())
+        defer { controller.close() }
+        play(controller)
+        func look(_ second: Int) {
+            let film = second * 900
+            controller.arrived(bytes: 200_000 + film * 1_800, estimate: 5_000_000, bufferedMs: 3_000 + film, positionMs: second * 1_000, nowMs: second * 1_000)
+        }
+        for second in 0...9 { look(second) }
+        controller.seek(to: 300)
+        for second in 10...18 { look(second) }
+        XCTAssertFalse(controller.loweringQuality)
+        for second in 19...30 where !controller.loweringQuality { look(second) }
+        XCTAssertTrue(controller.loweringQuality)
+    }
+
     /// PLAY-26: on the way out of the house a film that plays as it is and fits the new limit goes on without a word; one that
     /// is too heavy, and any conversion, is asked for again under it.
     func testAnotherNetworkLeavesAFilmThatFitsAlone() async throws {
