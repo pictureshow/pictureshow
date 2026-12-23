@@ -49,6 +49,12 @@ export function collectionRows<T extends FamilyItem>(items: T[]) {
     ].filter((r) => r.items.length);
 }
 
+/** A kind's own page: its name and the types it asks the server for. */
+export function kindTypes(kind: string) {
+    const own = KINDS.find(([key]) => key === kind);
+    return own && { title: own[1], types: own[2] };
+}
+
 type Listed = FamilyItem & { IsFolder?: boolean };
 /** Whether a list can start this title in the video player. */
 export const playsInList = (i: Listed) =>

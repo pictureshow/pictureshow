@@ -37,6 +37,51 @@ type Props = {
     onError: (e: unknown) => void;
     ready: boolean;
 };
+/** A chapter's still, else the preview picture at its time, else the title's own picture. */
+export function ChapterArt({
+    client,
+    item,
+    index,
+}: {
+    client: Jellyfin;
+    item: CatalogItem;
+    index: number;
+}) {
+    const tile = chapterTile(item, index),
+        back = chapterBackdrop(item);
+    let path: string | undefined;
+    let style: React.CSSProperties | undefined;
+    if (!artworkWithheld(item) && !chapterTimesOnly(item)) {
+        if (chapterArt(item, index) === "ChapterImage")
+            path = `Items/${encode(item.Id)}/Images/Chapter/${index}?tag=${encode(item.Chapters![index].ImageTag!)}&maxWidth=320`;
+        else if (tile) {
+            path = `Videos/${encode(item.Id)}/Trickplay/${tile.size}/${tile.page}.jpg?mediaSourceId=${encode(tile.id)}`;
+            // The frame keeps its own shape and fills the tile from its middle, so a
+            // 4:3 picture never shows a slice of the frame below it.
+            const set = Object.values(item.Trickplay?.[tile.id] ?? {}).find(
+                    (t) => t.Width === tile.size,
+                ),
+                tall = set ? (set.Height / set.Width) * (16 / 9) : 1,
+                wide = Math.max(1, 1 / tall),
+                high = Math.max(1, tall);
+            style = {
+                width: tile.cols * wide * 100 + "%",
+                height: tile.rows * high * 100 + "%",
+                left: (0.5 - (tile.col + 0.5) * wide) * 100 + "%",
+                top: (0.5 - (tile.row + 0.5) * high) * 100 + "%",
+                clipPath: `inset(${(100 * tile.row) / tile.rows}% ${100 - (100 * (tile.col + 1)) / tile.cols}% ${100 - (100 * (tile.row + 1)) / tile.rows}% ${(100 * tile.col) / tile.cols}%)`,
+            };
+        } else if (back)
+            path = `Items/${encode(back.itemId)}/Images/Backdrop?tag=${encode(back.tag)}&maxWidth=320`;
+    }
+    return path ? (
+        <span className="chapter-art">
+            <span style={style}>
+                <PrivateImage client={client} path={path} />
+            </span>
+        </span>
+    ) : null;
+}
 export function Chapters({ client, item, navigate, ready }: Props) {
     const cards = chapterCards(item.Chapters ?? []);
     if (!cards.length || missing(item)) return null;
@@ -44,67 +89,28 @@ export function Chapters({ client, item, navigate, ready }: Props) {
         <section aria-label="Chapters">
             <h2>Chapters</h2>
             <div className="chapter-strip">
-                {cards.map((c) => {
-                    const source = chapterArt(item, c.index),
-                        tile = chapterTile(item, c.index),
-                        back = chapterBackdrop(item);
-                    let path: string | undefined;
-                    let style: React.CSSProperties | undefined;
-                    if (!artworkWithheld(item) && !chapterTimesOnly(item)) {
-                        if (source === "ChapterImage")
-                            path = `Items/${encode(item.Id)}/Images/Chapter/${c.index}?tag=${encode(item.Chapters![c.index].ImageTag!)}&maxWidth=320`;
-                        else if (tile) {
-                            path = `Videos/${encode(item.Id)}/Trickplay/${tile.size}/${tile.page}.jpg?mediaSourceId=${encode(tile.id)}`;
-                            // The frame keeps its own shape and fills the tile from its middle, so a
-                            // 4:3 picture never shows a slice of the frame below it.
-                            const set = Object.values(
-                                    item.Trickplay?.[tile.id] ?? {},
-                                ).find((t) => t.Width === tile.size),
-                                tall = set
-                                    ? (set.Height / set.Width) * (16 / 9)
-                                    : 1,
-                                wide = Math.max(1, 1 / tall),
-                                high = Math.max(1, tall);
-                            style = {
-                                width: tile.cols * wide * 100 + "%",
-                                height: tile.rows * high * 100 + "%",
-                                left:
-                                    (0.5 - (tile.col + 0.5) * wide) * 100 + "%",
-                                top:
-                                    (0.5 - (tile.row + 0.5) * high) * 100 + "%",
-                                clipPath: `inset(${(100 * tile.row) / tile.rows}% ${100 - (100 * (tile.col + 1)) / tile.cols}% ${100 - (100 * (tile.row + 1)) / tile.rows}% ${(100 * tile.col) / tile.cols}%)`,
-                            };
-                        } else if (back)
-                            path = `Items/${encode(back.itemId)}/Images/Backdrop?tag=${encode(back.tag)}&maxWidth=320`;
-                    }
-                    return (
-                        <button
-                            key={c.index}
-                            data-focus={"chapter:" + c.index}
-                            disabled={!ready}
-                            onClick={() =>
-                                navigate({
-                                    kind: "player",
-                                    item,
-                                    start: c.startTicks / 1e7,
-                                })
-                            }
-                        >
-                            {path && (
-                                <span className="chapter-art">
-                                    <span style={style}>
-                                        <PrivateImage
-                                            client={client}
-                                            path={path}
-                                        />
-                                    </span>
-                                </span>
-                            )}
-                            {c.name}
-                            <small>{c.start}</small>
-                        </button>
-                    );
-                })}
+                {cards.map((c) => (
+                    <button
+                        key={c.index}
+                        data-focus={"chapter:" + c.index}
+                        disabled={!ready}
+                        onClick={() =>
+                            navigate({
+                                kind: "player",
+                                item,
+                                start: c.startTicks / 1e7,
+                            })
+                        }
+                    >
+                        <ChapterArt
+                            client={client}
+                            item={item}
+                            index={c.index}
+                        />
+                        {c.name}
+                        <small>{c.start}</small>
+                    </button>
+                ))}
             </div>
         </section>
     );

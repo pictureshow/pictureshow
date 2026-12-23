@@ -104,8 +104,21 @@ import {
     emptyContainer,
 } from "../core/src/catalog-presentation";
 import { homeCardCaption, homeSubtitle } from "../core/src/home";
-import { seasonPageEpisode, seriesNextUp } from "../core/src/title-lists";
-import { hasCardMenu, openCardMenu } from "./card-menu";
+import {
+    collectionRows,
+    kindTypes,
+    listCountLabel,
+    listLengthLabel,
+    seasonPageEpisode,
+    seriesNextUp,
+} from "../core/src/title-lists";
+import { hasCardMenu, openCardMenu, useCardHold } from "./card-menu";
+import {
+    ListButtons,
+    ListOrder,
+    ListRows,
+    useTitleList,
+} from "./title-list";
 import { ResumeFrame } from "./home-art";
 import {
     projectCompletion,
@@ -163,7 +176,13 @@ import type { LibraryDisplay } from "../core/src/home-editor";
 export type CatalogRoute =
     | { kind: "home" }
     | { kind: "libraries" }
-    | { kind: "detail"; id: string; replaceSeason?: boolean }
+    | {
+          kind: "detail";
+          id: string;
+          replaceSeason?: boolean;
+          /** One kind of a collection's titles, as a grid (BROWSE-12). */
+          only?: string;
+      }
     | { kind: "search" };
 export type CatalogDestination =
     | CatalogRoute
@@ -171,8 +190,17 @@ export type CatalogDestination =
           kind: "player";
           item: Item;
           start: number;
-          queue?: { ids: string[]; index: number };
+          queue?: PlayQueue;
       };
+/** What a Play or Shuffle goes on to (BROWSE-06). */
+export type PlayQueue = {
+    ids: string[];
+    index: number;
+    titles: Item[];
+    name: string;
+    /** The page's row of each title, when a row started it: Back stands on the one reached. */
+    keys?: string[];
+};
 export type CatalogItem = FamilyItem & {
     /** Set by Search only when another result would show the same card (CAT-14a). */
     LibraryName?: string;
@@ -308,7 +336,7 @@ function itemState(item: CatalogItem) {
         parts.push(`${unplayed} unplayed`);
     return parts;
 }
-function imagePath(item: CatalogItem, width: number, wide = false) {
+export function imagePath(item: CatalogItem, width: number, wide = false) {
     if (artworkWithheld(item)) return undefined;
     const tags = item.ImageTags ?? {};
     if ((wide || item.Type === "Episode") && tags.Thumb)
@@ -471,6 +499,7 @@ export function Cards({
     captions,
     standsOn,
     onChanged,
+    all,
 }: Props & {
     row: Row;
     grid?: boolean;
@@ -494,6 +523,8 @@ export function Cards({
     standsOn?: string;
     /** A card's menu changed its title. */
     onChanged?: (i: CatalogItem) => void;
+    /** After the last card: the way to the rest. */
+    all?: { label: string; open: () => void };
 }) {
     const [photo, setPhoto] = useState<CatalogItem>();
     const [lastFocus, setLastFocus] = useState<string>();
@@ -517,15 +548,8 @@ export function Cards({
             shelf.scrollLeft +=
                 place.left + place.width / 2 - room.left - room.width / 2;
     }, [standsOn, row.items]);
-    const press = useRef<{ x: number; y: number; timer: number }>(undefined),
-        swallow = useRef(0);
-    const lift = () => {
-        clearTimeout(press.current?.timer);
-        press.current = undefined;
-    };
-    useEffect(() => lift, []);
+    const holding = useCardHold();
     function openMenu(raw: Item, item: CatalogItem, card: HTMLElement) {
-        lift();
         openCardMenu({
             item,
             card,
@@ -715,64 +739,13 @@ export function Cards({
                                     setLastFocus(item.Id);
                                     onCardFocus?.(item);
                                 }}
-                                onContextMenu={
-                                    menu
-                                        ? (e) => {
-                                              e.preventDefault();
-                                              openMenu(
-                                                  raw,
-                                                  item,
-                                                  e.currentTarget,
-                                              );
-                                          }
-                                        : undefined
-                                }
-                                // Safari on a phone has no long press of its own.
-                                onPointerDown={
-                                    menu
-                                        ? (e) => {
-                                              lift();
-                                              if (e.pointerType !== "touch")
-                                                  return;
-                                              const card = e.currentTarget;
-                                              press.current = {
-                                                  x: e.clientX,
-                                                  y: e.clientY,
-                                                  timer: window.setTimeout(
-                                                      () => {
-                                                          swallow.current =
-                                                              Date.now();
-                                                          openMenu(
-                                                              raw,
-                                                              item,
-                                                              card,
-                                                          );
-                                                      },
-                                                      500,
-                                                  ),
-                                              };
-                                          }
-                                        : undefined
-                                }
-                                onPointerMove={(e) => {
-                                    const at = press.current;
-                                    if (
-                                        at &&
-                                        Math.hypot(
-                                            e.clientX - at.x,
-                                            e.clientY - at.y,
-                                        ) > 10
-                                    )
-                                        lift();
-                                }}
-                                onPointerUp={lift}
-                                onPointerCancel={lift}
+                                {...(menu
+                                    ? holding.hold((card) =>
+                                          openMenu(raw, item, card),
+                                      )
+                                    : {})}
                                 onClick={(e) => {
-                                    // The finger that held the card lifts: that isn't a press.
-                                    if (Date.now() - swallow.current < 1500) {
-                                        swallow.current = 0;
-                                        return;
-                                    }
+                                    if (holding.held()) return;
                                     onOpen?.();
                                     if (item.Type === "Photo") {
                                         opener.current = e.currentTarget;
@@ -864,7 +837,11 @@ export function Cards({
                                         {subtitle}
                                     </span>
                                 )}
-                                {state.length > 0 && (
+                                {/* What is left of it already says it is started. */}
+                                {state.some(
+                                    (s) =>
+                                        !caption || !s.startsWith("Resume"),
+                                ) && (
                                     <span
                                         className="catalog-card-state"
                                         data-resume-only={
@@ -877,7 +854,13 @@ export function Cards({
                                         }
                                         aria-hidden="true"
                                     >
-                                        {state.join(" · ")}
+                                        {state
+                                            .filter(
+                                                (s) =>
+                                                    !caption ||
+                                                    !s.startsWith("Resume"),
+                                            )
+                                            .join(" · ")}
                                     </span>
                                 )}
                             </button>
@@ -917,6 +900,17 @@ export function Cards({
                         ? [card, home.afterFirst]
                         : card;
                 })}
+                {all && (
+                    <li>
+                        <button
+                            className="catalog-card catalog-all"
+                            data-focus={`all:${row.key}`}
+                            onClick={all.open}
+                        >
+                            <span className="catalog-art">{all.label}</span>
+                        </button>
+                    </li>
+                )}
             </ul>
             {photo && (
                 <PhotoViewer
@@ -1196,8 +1190,10 @@ export function Detail({
     retryReport,
     onBack,
     finished,
+    only,
 }: Props & {
     id: string;
+    only?: string;
     reportBarrier?: Promise<void>;
     /** Where the player that returned here stopped; shown until its report and a read after it are in. */
     returnStop?: ReturnStop;
@@ -2031,8 +2027,19 @@ export function Detail({
             event.stopPropagation();
         }
     }
-    const root = useScrollMemory(`detail:${cacheKey}`, !!data),
-        shown = header ?? data?.item,
+    const shown = header ?? data?.item,
+        listType =
+            shown?.Type === "BoxSet"
+                ? ("BoxSet" as const)
+                : shown?.Type === "Playlist" &&
+                    (shown as { MediaType?: string }).MediaType !== "Audio"
+                  ? ("Playlist" as const)
+                  : undefined,
+        titleList = useTitleList(client, id, only ? undefined : listType, notify),
+        root = useScrollMemory(
+            `detail:${cacheKey}${only ? ":" + only : ""}`,
+            !!data && (!listType || !!only || titleList.titles.length > 0),
+        ),
         // What the page shows: on a return from the player, the stop it just
         // reported stands over the data until the server's answer is in.
         view = useMemo(() => data && presentReturn(data, hint), [data, hint]),
@@ -2163,6 +2170,28 @@ export function Detail({
                 }
             />
         );
+    const kind = only ? kindTypes(only) : undefined;
+    if (kind)
+        return (
+            <div
+                className="catalog-page catalog-detail-page catalog-library-page"
+                ref={root}
+            >
+                <section className="catalog-detail-hero">
+                    <div className="catalog-detail-copy">
+                        <p className="title-series">{shown.Name}</p>
+                        <h1>{kind.title}</h1>
+                    </div>
+                </section>
+                <BrowseGrid
+                    client={client}
+                    parent={shown}
+                    kind={{ key: only!, types: kind.types.join(",") }}
+                    navigate={navigate}
+                    onError={onError}
+                />
+            </div>
+        );
     const current = projectCompletion(client, view?.item ?? shown),
         shownEpisode =
             view && shown.Type === "Season"
@@ -2207,11 +2236,21 @@ export function Detail({
             shown.Type,
         ),
         empty =
-            isEmptyContainer(current) ||
+            (listType
+                ? titleList.done &&
+                  !titleList.error &&
+                  !titleList.titles.length
+                : isEmptyContainer(current)) ||
             (isContainer && view && !view.episodes.length),
         canMark = shown.Type !== "Person" && !empty,
         look = readPreferences(),
-        picture = titleArt(shown),
+        ownPicture = titleArt(shown),
+        // A collection without a picture of its own has its first title's.
+        lent =
+            listType === "BoxSet" && !ownPicture.backdrop
+                ? titleList.titles.find((t) => titleArt(t).backdrop)
+                : undefined,
+        picture = lent ? titleArt(lent) : ownPicture,
         plain = isLibrary || ["Person", "Playlist"].includes(shown.Type),
         backdrop = plain || !look.showArtwork ? null : picture.backdrop,
         logo =
@@ -2300,7 +2339,7 @@ export function Detail({
         );
     return (
         <div
-            className={`catalog-page catalog-detail-page${isLibrary ? " catalog-library-page" : " title-page"}${backdrop ? " title-pictured" : ""}${shown.Type === "Person" ? " catalog-person-page" : ""}${shown.Type === "Episode" ? " catalog-episode-page" : ""}`}
+            className={`catalog-page catalog-detail-page${isLibrary ? " catalog-library-page" : " title-page"}${backdrop ? " title-pictured" : ""}${shown.Type === "Person" ? " catalog-person-page" : ""}${shown.Type === "Episode" ? " catalog-episode-page" : ""}${listType === "Playlist" ? " list-page" : ""}`}
             ref={root}
             onKeyDown={detailInput}
             onFocusCapture={detailFocus}
@@ -2340,6 +2379,11 @@ export function Detail({
                         ))}
                     </nav>
                 )}
+                        {listType === "Playlist" && (
+                            <span className="list-art">
+                                <PlaylistArt client={client} id={id} />
+                            </span>
+                        )}
                         {logo && (
                             <TitleLogo
                                 client={client}
@@ -2362,7 +2406,11 @@ export function Detail({
                         <h1
                             className={
                                 [
-                                    logoNames && "sr-only",
+                                    // The seasons' own row says which one this is.
+                                    (logoNames ||
+                                        (shown.Type === "Season" &&
+                                            (view?.seasons.length ?? 0) > 1)) &&
+                                        "sr-only",
                                     ["Episode", "Season"].includes(
                                         shown.Type,
                                     ) && "title-part",
@@ -2388,7 +2436,22 @@ export function Detail({
                                         : undefined,
                                     shown.Type === "Person"
                                         ? personFacts(shown)
-                                        : seriesYears(headerItem),
+                                        : listType
+                                          ? titleList.titles.length > 0 &&
+                                            listCountLabel(
+                                                titleList.titles,
+                                                titleList.total,
+                                            )
+                                          : seriesYears(headerItem),
+                                    listType === "Playlist" &&
+                                        titleList.done &&
+                                        listLengthLabel(
+                                            titleList.titles.reduce(
+                                                (n, t) =>
+                                                    n + (t.RunTimeTicks ?? 0),
+                                                0,
+                                            ),
+                                        ),
                                     shown.Type === "Series"
                                         ? seriesNetwork(shown)
                                         : undefined,
@@ -2398,8 +2461,9 @@ export function Detail({
                                     "number"
                                         ? `★ ${headerItem.CommunityRating.toFixed(1)}`
                                         : undefined,
-                                    runtimeLabel(headerItem.RunTimeTicks),
-                                    endsAt && endsAtLabel(endsAt),
+                                    !listType &&
+                                        runtimeLabel(headerItem.RunTimeTicks),
+                                    !listType && endsAt && endsAtLabel(endsAt),
                                 ]
                                     .filter(Boolean)
                                     .join(" · ")}
@@ -2418,12 +2482,27 @@ export function Detail({
                                 className="catalog-detail-actions"
                                 onKeyDown={actionKey}
                             >
-                                {shown.Type === "BoxSet" && !empty && (
-                                    <CollectionQueueButtons
+                                {listType && !empty && (
+                                    <ListButtons
                                         client={client}
                                         parent={current}
+                                        list={titleList}
                                         navigate={navigate}
-                                        onError={onError}
+                                        onError={notify}
+                                        shuffle={
+                                            listType === "BoxSet"
+                                                ? () =>
+                                                      startQueue(
+                                                          client,
+                                                          current,
+                                                          navigate,
+                                                          true,
+                                                          "",
+                                                          false,
+                                                          {},
+                                                      )
+                                                : undefined
+                                        }
                                     />
                                 )}
                                 {(playable(shown) || isContainer) && (
@@ -2664,7 +2743,7 @@ export function Detail({
                                             </ActionFace>
                                         </button>
                                     )}
-                                <button
+                                {!listType && <button
                                     className="action-tile watched-tile"
                                     data-focus="watched"
                                     aria-label={
@@ -2726,7 +2805,7 @@ export function Detail({
                                             "Mark watched"
                                         )}
                                     </ActionFace>
-                                </button>
+                                </button>}
                                 {target && (
                                     <Devices
                                         id={target.Id}
@@ -2813,6 +2892,9 @@ export function Detail({
                                             }
                                         />
                                     )}
+                                {listType === "Playlist" && !empty && (
+                                    <ListOrder list={titleList} />
+                                )}
                                 {choice && (
                                     <div className="play-choice-row">
                                         <PlayChoiceLine choice={choice} />
@@ -2824,7 +2906,9 @@ export function Detail({
                             <p className="catalog-empty">
                                 {isContainer
                                     ? "No episodes are available."
-                                    : "This collection is empty."}
+                                    : listType === "Playlist"
+                                      ? "This playlist is empty."
+                                      : "This collection is empty."}
                             </p>
                         )}
                         <div className="title-story" hidden={isLibrary}>
@@ -2944,7 +3028,8 @@ export function Detail({
                                 const chosen = view.seasons.find(
                                     (s) => s.Id === season,
                                 )?.Name;
-                                return chosen
+                                // On a season's own page its tabs say which.
+                                return chosen && shown.Type !== "Season"
                                     ? `${chosen} episodes`
                                     : "Episodes";
                             })(),
@@ -3034,7 +3119,54 @@ export function Detail({
                         ready={ready}
                     />
                 )}
-                {containers.has(shown.Type) && (
+                {listType === "Playlist" && !empty && (
+                    <ListRows
+                        client={client}
+                        parent={current}
+                        list={titleList}
+                        navigate={navigate}
+                        onError={notify}
+                    />
+                )}
+                {listType === "BoxSet" && titleList.error && (
+                    <RetryNotice
+                        error={titleList.error}
+                        retry={titleList.retry}
+                    />
+                )}
+                {listType === "BoxSet" &&
+                    collectionRows(titleList.titles).map((row) => {
+                        const long = row.items.length > 20 && row.key !== "more";
+                        return (
+                            <Cards
+                                key={row.key}
+                                row={{
+                                    key: `collection:${id}:${row.key}`,
+                                    title: row.title,
+                                    items: long
+                                        ? row.items.slice(0, 20)
+                                        : row.items,
+                                }}
+                                all={
+                                    long
+                                        ? {
+                                              label: `All ${row.items.length}`,
+                                              open: () =>
+                                                  navigate({
+                                                      kind: "detail",
+                                                      id,
+                                                      only: row.key,
+                                                  }),
+                                          }
+                                        : undefined
+                                }
+                                client={client}
+                                navigate={navigate}
+                                onError={onError}
+                            />
+                        );
+                    })}
+                {containers.has(shown.Type) && !listType && (
                     <LibrarySections
                         client={client}
                         parent={current}
@@ -3197,7 +3329,12 @@ async function startQueue(
         kind: "player",
         item: items[0],
         start: 0,
-        queue: { ids: items.map((i) => i.Id), index: 0 },
+        queue: {
+            ids: items.map((i) => i.Id),
+            titles: items,
+            index: 0,
+            name: parent.Name,
+        },
     });
     return true;
 }
@@ -3272,27 +3409,6 @@ function QueueButtons({
         </div>
     );
 }
-/** A box set's own Play and Shuffle, in the order its grid shows. */
-function CollectionQueueButtons({
-    client,
-    parent,
-    navigate,
-    onError,
-}: Props & { parent: CatalogItem }) {
-    const remembered = rememberedBrowse(`${accountKey(client)}:${parent.Id}`);
-    return (
-        <QueueButtons
-            client={client}
-            parent={parent}
-            navigate={navigate}
-            onError={onError}
-            sort={remembered?.sort ?? "SortName"}
-            descending={remembered?.descending ?? false}
-            filters={{}}
-            autofocus
-        />
-    );
-}
 function BrowseGrid({
     client,
     parent,
@@ -3300,7 +3416,14 @@ function BrowseGrid({
     onError,
     person = false,
     initialGenre,
-}: Props & { parent: CatalogItem; person?: boolean; initialGenre?: string }) {
+    kind,
+}: Props & {
+    parent: CatalogItem;
+    person?: boolean;
+    initialGenre?: string;
+    /** Only a collection's titles of these types. */
+    kind?: { key: string; types: string };
+}) {
     const { prefs, change } = useHomePreferences(client, onError),
         input = useLastInput();
     const saved = prefs.libraries[parent.Id];
@@ -3314,13 +3437,14 @@ function BrowseGrid({
         }));
     const key =
             `${accountKey(client)}:${parent.Id}` +
-            (initialGenre ? ":" + initialGenre : ""),
+            (initialGenre ? ":" + initialGenre : "") +
+            (kind ? ":" + kind.key : ""),
         [focusedIndex, setFocusedIndex] = useState(-1),
         moveVersion = useRef(0),
         container = useRef<HTMLElement>(null),
         remembered = rememberedBrowse(key),
         library = !person && isLibraryView(parent),
-        look = library ? libraryLook(saved) : undefined,
+        look = library || kind ? libraryLook(saved) : undefined,
         [sort, setSort] = useState(
             remembered?.sort ?? saved?.sortBy ?? "SortName",
         ),
@@ -3389,7 +3513,10 @@ function BrowseGrid({
                 setError("");
                 const browse = person
                     ? null
-                    : browseQuery(parent, sort, descending, filters);
+                    : {
+                          ...browseQuery(parent, sort, descending, filters),
+                          ...(kind ? { includeItemTypes: kind.types } : {}),
+                      };
                 const path =
                     "Items?" +
                     query(
@@ -3515,7 +3642,7 @@ function BrowseGrid({
                         library
                             ? libraryBrowseScope(parent.CollectionType)
                                   .includeItemTypes
-                            : undefined,
+                            : kind?.types,
                         library &&
                             libraryBrowseScope(parent.CollectionType).recursive,
                         sort,
@@ -3738,7 +3865,7 @@ function BrowseGrid({
         >
             {!person && (
                 <div className="catalog-browse-heading">
-                    {library && (
+                    {(library || kind) && (
                         <p className="catalog-count">
                             {focusedIndex >= 0 && input === "keyboard" ? (
                                 <span
@@ -3816,7 +3943,7 @@ function BrowseGrid({
                                 {filtered && <span>{keys.length}</span>}
                             </button>
                         )}
-                        {library && (
+                        {(library || kind) && (
                             <LibraryViewButton
                                 view={saved}
                                 change={(next) =>

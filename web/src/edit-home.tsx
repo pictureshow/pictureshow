@@ -341,7 +341,7 @@ export function EditHome({
                         ))}
                     </div>
                     <label className="ps-line">
-                        Start on
+                        Open the app on
                         <select
                             value={p.landing}
                             onChange={(e) => {

@@ -76,7 +76,9 @@ export function validateHistory(value: unknown): SafeEntry[] | undefined {
         if (e.route.kind === "detail") {
             if (
                 typeof e.route.id !== "string" ||
-                !/^[-a-zA-Z0-9_]{1,128}$/.test(e.route.id)
+                !/^[-a-zA-Z0-9_]{1,128}$/.test(e.route.id) ||
+                (e.route.only !== undefined &&
+                    !/^[a-z]{1,20}$/.test(e.route.only))
             )
                 return;
         } else if (e.route.kind === "license") {
@@ -97,7 +99,11 @@ export function validateHistory(value: unknown): SafeEntry[] | undefined {
     return value.map((e) => ({
         route:
             e.route.kind === "detail"
-                ? { kind: "detail", id: e.route.id }
+                ? {
+                      kind: "detail",
+                      id: e.route.id,
+                      ...(e.route.only ? { only: e.route.only } : {}),
+                  }
                 : e.route.kind === "license"
                   ? { kind: "license", index: e.route.index }
                   : e.route.kind === "settings" &&
@@ -217,5 +223,11 @@ export function useAppHistory<T extends SafeEntry>(
             fallback();
         }
     }
-    return { publish, back };
+    /** The page under the one showing is to be found differently on the way back. */
+    function reviseParent(entries: T[]) {
+        const parent = map.current.get(current.current ?? "")?.parent,
+            entry = map.current.get(parent ?? "");
+        if (entry) entry.entries = historyEntries(entries);
+    }
+    return { publish, back, reviseParent };
 }

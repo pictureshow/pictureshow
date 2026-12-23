@@ -45,6 +45,7 @@ import {
     forgetSeasonPlace,
     reachedInSeason,
     type CatalogRoute,
+    type PlayQueue,
 } from "./catalog";
 import {
     AccountChooser,
@@ -77,6 +78,7 @@ import {
     type RootKind,
 } from "./history";
 import { restorePageFocus } from "./page-focus";
+import { listPlace } from "../core/src/title-lists";
 type Route =
     | CatalogRoute
     | InformationRoute
@@ -86,8 +88,7 @@ type Route =
           kind: "player";
           item: Item;
           start: number;
-          // A Play or Shuffle queue (BROWSE-06): its IDs and this item's place.
-          queue?: { ids: string[]; index: number };
+          queue?: PlayQueue;
       };
 type Entry = { route: Route; focus?: string; scroll?: number; root?: RootKind };
 function boot() {
@@ -473,6 +474,51 @@ function App() {
         appHistory.publish(nextStack, false, nextStack.slice(0, -1));
         setStack(nextStack);
         setError("");
+    }
+    /** The player goes on to another title: the next one, or one picked from what it plays from. */
+    function goOn(
+        from: Extract<Route, { kind: "player" }>,
+        item: Item,
+        pick?: { start: number; index?: number },
+    ) {
+        const under = stack.at(-2),
+            page = under?.route,
+            own = page?.kind === "detail" && page.id === from.item.Id,
+            queue = from.queue && {
+                ...from.queue,
+                index:
+                    pick?.index ??
+                    listPlace(from.queue.ids, from.queue.index + 1, item.Id),
+            };
+        let below = stack.slice(0, -1);
+        // The finished title's own page gives way to the next one's. Any other page it was
+        // started from (Home, a season, a list) stays, and stands on the title reached.
+        if (own && !queue)
+            below = [
+                ...stack.slice(0, -2),
+                { route: { kind: "detail", id: item.Id }, root: under!.root },
+            ];
+        else if (page?.kind === "detail" && !queue)
+            reachedInSeason(client, page.id, item);
+        const reached = queue?.keys?.[queue.index];
+        if (under && reached)
+            below = [...below.slice(0, -1), { ...under, focus: reached }];
+        const replaces = own && !queue;
+        if (replaces) appHistory.publish(below, true);
+        else appHistory.reviseParent(below);
+        const next: Entry[] = [
+            ...below,
+            {
+                route: {
+                    kind: "player",
+                    item,
+                    start: pick?.start ?? 0,
+                    queue,
+                },
+            },
+        ];
+        appHistory.publish(next, !replaces);
+        setStack(next);
     }
     function rawBack() {
         if (confirmation) {
@@ -1138,9 +1184,15 @@ function App() {
                         />
                     ) : route.kind === "detail" ? (
                         <Detail
-                            key={accountKey(account) + ":" + route.id}
+                            key={
+                                accountKey(account) +
+                                ":" +
+                                route.id +
+                                (route.only ?? "")
+                            }
                             client={client}
                             id={route.id}
+                            only={route.only}
                             reportBarrier={returnBarrier}
                             returnStop={returnStopHint}
                             retryReport={returnReportRetry}
@@ -1159,12 +1211,7 @@ function App() {
                             client={client}
                             item={route.item}
                             start={route.start}
-                            queueNext={
-                                route.queue
-                                    ? (route.queue.ids[route.queue.index + 1] ??
-                                      null)
-                                    : undefined
-                            }
+                            queue={route.queue}
                             preferences={preferences}
                             onCaptions={(v) => {
                                 const next = { ...preferences, ...v };
@@ -1215,62 +1262,9 @@ function App() {
                                 if (message) setError(message);
                             }}
                             onExpired={fail}
-                            onNext={(item) => {
-                                if (route.queue) {
-                                    // A queue keeps its collection or library page
-                                    // under the player; only the player moves on.
-                                    const next: Entry[] = [
-                                        ...stack.slice(0, -1),
-                                        {
-                                            route: {
-                                                kind: "player",
-                                                item,
-                                                start: 0,
-                                                queue: {
-                                                    ids: route.queue.ids,
-                                                    index:
-                                                        route.queue.index + 1,
-                                                },
-                                            },
-                                        },
-                                    ];
-                                    appHistory.publish(next, true);
-                                    setStack(next);
-                                    return;
-                                }
-                                // The finished title's own page gives way to the next one's. Any
-                                // other page it was started from (Home, a season, a list) stays.
-                                const under = stack.at(-2)?.route,
-                                    own =
-                                        under?.kind === "detail" &&
-                                        under.id === route.item.Id;
-                                if (!own && under?.kind === "detail")
-                                    reachedInSeason(client, under.id, item);
-                                const detail: Entry[] = own
-                                    ? [
-                                          ...stack.slice(0, -2),
-                                          {
-                                              route: {
-                                                  kind: "detail",
-                                                  id: item.Id,
-                                              },
-                                          },
-                                      ]
-                                    : stack.slice(0, -1);
-                                appHistory.publish(detail, true);
-                                const next: Entry[] = [
-                                    ...detail,
-                                    {
-                                        route: {
-                                            kind: "player",
-                                            item,
-                                            start: 0,
-                                        },
-                                    },
-                                ];
-                                appHistory.publish(next);
-                                setStack(next);
-                            }}
+                            onNext={(item, pick) =>
+                                goOn(route, item, pick)
+                            }
                         />
                     ) : route.kind === "settings" ? (
                         <Settings

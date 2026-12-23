@@ -319,7 +319,7 @@ export function ServerForm({
                 />
                 {missing && (
                     <p id="server-missing" className="field-error" role="alert">
-                        Enter your server's address.
+                        Type your server's address, like jellyfin.example.com.
                     </p>
                 )}
                 <p id="server-help" className="muted">

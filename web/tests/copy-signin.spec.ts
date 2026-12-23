@@ -22,14 +22,14 @@ test("an empty address gets the app's own inline error, not the browser bubble",
     await page.goto("/");
     await page.getByRole("button", { name: "Connect to server →" }).click();
     const field = page.getByLabel("Server address");
-    await expect(page.getByText("Enter your server's address.")).toBeVisible();
+    await expect(page.getByText("Type your server's address, like jellyfin.example.com.")).toBeVisible();
     await expect(field).toBeFocused();
     await expect(field).toHaveAttribute("aria-invalid", "true");
     expect(
         await field.evaluate((e) => (e as HTMLInputElement).validationMessage),
     ).toBe("");
     await field.fill("https://jellyfin.example");
-    await expect(page.getByText("Enter your server's address.")).toHaveCount(0);
+    await expect(page.getByText("Type your server's address, like jellyfin.example.com.")).toHaveCount(0);
 });
 
 test("an address nobody answers says what to check, with technical causes under More details", async ({

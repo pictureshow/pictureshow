@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 // CAT-40: the short menu of a title's card. One for the whole app, beside the pages: what it
 // changes may take its own card, or the whole row, off the page behind it.
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
     ClientError,
@@ -37,6 +37,53 @@ let show: ((request: Request) => void) | undefined;
 export const openCardMenu = (request: Request) => show?.(request);
 export const hasCardMenu = (item: CatalogItem) =>
     ["Movie", "Episode", "Video", "Series", "Season"].includes(item.Type);
+
+/** A right click, the menu key and a held finger all ask for a card's menu. */
+export function useCardHold() {
+    const press = useRef<{ x: number; y: number; timer: number }>(undefined),
+        opened = useRef(0);
+    const lift = () => {
+        clearTimeout(press.current?.timer);
+        press.current = undefined;
+    };
+    useEffect(() => lift, []);
+    return {
+        hold: (open: (card: HTMLElement) => void) => ({
+            onContextMenu(e: React.MouseEvent<HTMLElement>) {
+                e.preventDefault();
+                lift();
+                open(e.currentTarget);
+            },
+            // Safari on a phone tells a page nothing of a long press.
+            onPointerDown(e: React.PointerEvent<HTMLElement>) {
+                lift();
+                if (e.pointerType !== "touch") return;
+                const card = e.currentTarget;
+                press.current = {
+                    x: e.clientX,
+                    y: e.clientY,
+                    timer: window.setTimeout(() => {
+                        opened.current = Date.now();
+                        open(card);
+                    }, 500),
+                };
+            },
+            onPointerMove(e: React.PointerEvent<HTMLElement>) {
+                const at = press.current;
+                if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 10)
+                    lift();
+            },
+            onPointerUp: lift,
+            onPointerCancel: lift,
+        }),
+        /** The finger that held the card lifts: that click isn't a press of its own. */
+        held() {
+            const own = Date.now() - opened.current < 1500;
+            opened.current = 0;
+            return own;
+        },
+    };
+}
 
 export function CardMenuHost({
     client,
@@ -105,7 +152,7 @@ function CardMenu({
             const left = cards();
             (left[Math.min(at, left.length - 1)] ??
                 document.querySelector<HTMLElement>(
-                    "#main .catalog-card",
+                    "#main :is(.catalog-card, .title-row)",
                 ))?.focus({ preventScroll: true });
         });
     }

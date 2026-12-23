@@ -1436,7 +1436,7 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     expect(queue.get("recursive")).toBe("true");
 });
 
-test("BROWSE-06: a box set lands on Play, Shuffle asks for random order, and nothing playable says so", async ({
+test("BROWSE-06: a box set lands on Play and plays in its page's order, Shuffle asks for random order, and nothing playable says so", async ({
     page,
 }) => {
     const set = {
@@ -1448,7 +1448,6 @@ test("BROWSE-06: a box set lands on Play, Shuffle asks for random order, and not
             ProductionYear: 2006,
         },
         queues: URLSearchParams[] = [];
-    let playable = false;
     await start(page, (url) => {
         if (isHomeLatest(url)) return { body: { Items: [set] } };
         if (url.pathname === "/Items/boxset") return { body: set };
@@ -1463,11 +1462,7 @@ test("BROWSE-06: a box set lands on Play, Shuffle asks for random order, and not
         ) {
             if (url.searchParams.get("limit") === "300") {
                 queues.push(url.searchParams);
-                return {
-                    body: {
-                        Items: playable ? [movie("m1", "First short")] : [],
-                    },
-                };
+                return { body: { Items: [] } };
             }
             return {
                 body: {
@@ -1496,11 +1491,12 @@ test("BROWSE-06: a box set lands on Play, Shuffle asks for random order, and not
     expect(shuffle.get("includeItemTypes")).toBe("Movie,Episode,Video");
     // The page did not move to the player.
     await expect(page.locator('[data-focus="queue-play"]')).toBeVisible();
-    playable = true;
     await page.locator('[data-focus="queue-play"]').click();
-    await expect.poll(() => queues.length).toBe(2);
-    expect(queues[1].get("sortBy")).toBe("SortName");
-    await expect(page.locator('[data-focus="queue-play"]')).toHaveCount(0);
+    // Play goes through the titles as the page shows them.
+    await expect(
+        page.getByRole("region", { name: "Playing First short" }),
+    ).toBeVisible();
+    expect(queues).toHaveLength(1);
 });
 
 test("a dated virtual episode keeps its facts and watched action without opening a player", async ({

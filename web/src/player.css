@@ -1810,3 +1810,150 @@ html[data-input="keyboard"]
         display: none;
     }
 }
+
+/* PLAY-67: the season, the list or the chapters, over the foot of the picture. */
+.player-overlay .player-strip {
+    position: absolute;
+    z-index: 4;
+    inset: auto 0 0;
+    padding: 56px 0 max(20px, env(safe-area-inset-bottom));
+    background: linear-gradient(
+        transparent,
+        rgb(9 10 14 / 82%) 60px,
+        rgb(9 10 14 / 97%)
+    );
+}
+.player-strip .strip-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 var(--edge);
+}
+.player-strip h2 {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+.player-strip > p {
+    margin: 0;
+    padding: 0 var(--edge);
+    color: var(--quiet);
+}
+.player-strip ul {
+    display: flex;
+    gap: 16px;
+    margin: 0;
+    padding: 8px var(--edge) 12px;
+    list-style: none;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 30%) transparent;
+}
+.player-strip li {
+    flex: 0 0 clamp(168px, 17vw, 260px);
+    min-width: 0;
+}
+.player-overlay .strip-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 0;
+    border-radius: 8px;
+    text-align: start;
+    font-weight: 500;
+}
+html .player-overlay .player-strip .strip-card.strip-card:is(:hover, :focus-visible) {
+    background: transparent;
+    color: #fff;
+    outline: none;
+    box-shadow: none;
+}
+.strip-art {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 16/9;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #2b2930;
+}
+.strip-art > :is(img, .catalog-placeholder, .chapter-art) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 0;
+}
+.strip-art .home-frame:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.strip-art > progress {
+    position: absolute;
+    inset: auto 0 0;
+    width: 100%;
+    height: 5px;
+    accent-color: var(--color-tv-primary);
+}
+.strip-watched {
+    position: absolute;
+    top: 6px;
+    inset-inline-end: 6px;
+    padding: 1px 7px;
+    border-radius: 50px;
+    background: rgb(9 10 14 / 82%);
+    font-size: 0.875rem;
+}
+.strip-card[aria-current] .strip-art {
+    box-shadow: 0 0 0 2px var(--color-tv-primary);
+}
+html:not([data-input="keyboard"]) .strip-card:hover .strip-art {
+    box-shadow: 0 0 0 2px rgb(255 255 255 / 70%);
+}
+html[data-input="keyboard"] .strip-card:focus .strip-art {
+    box-shadow:
+        0 0 0 3px #fff,
+        0 0 0 7px rgb(9 10 14 / 60%);
+}
+.strip-name {
+    margin-top: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.9375rem;
+}
+.strip-card small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--quiet);
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+.strip-card[aria-current] small {
+    color: var(--color-tv-primary);
+}
+.player-overlay .strip-button span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 14rem;
+}
+@media (min-width: 1800px) {
+    .player-strip li {
+        flex-basis: 392px;
+    }
+    .player-strip h2 {
+        font-size: 32px;
+    }
+    .strip-name {
+        font-size: 28px;
+    }
+    .strip-card small {
+        font-size: 24px;
+    }
+}

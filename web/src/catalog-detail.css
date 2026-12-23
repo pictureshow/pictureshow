@@ -1400,3 +1400,223 @@ html:not([data-input="keyboard"]) .play-choice:hover {
         height: 28px;
     }
 }
+
+/* One name per thing: the page's heading is the list's. */
+.libraries-title ~ .catalog-shelf h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.title-page .season-tabs {
+    margin: 0 calc(-1 * var(--page-inset)) 1rem;
+    text-shadow: none;
+}
+.catalog-overview[data-clamped]:has(+ .text-button) {
+    cursor: pointer;
+}
+
+/* The way to all of a long row, in the place of one more card. */
+.catalog-all .catalog-art {
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: rgb(var(--ink) / 8%);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+/* BROWSE-12: a playlist. Beside each other on a computer, one under the other on a phone. */
+.list-art .playlist-collage {
+    width: min(20rem, 62vw);
+    border-radius: 10px;
+    overflow: hidden;
+}
+.list-page .list-art {
+    margin-bottom: 1.2rem;
+}
+.list-page .catalog-detail-hero {
+    display: block;
+    padding-top: 4.5rem;
+}
+.list-page h1 {
+    font-size: clamp(1.6rem, 2.3vw, 2.25rem);
+}
+.list-order {
+    display: flex;
+    gap: 6px;
+    order: 3;
+}
+.list-order .sort-field select {
+    width: auto;
+    min-height: 44px;
+    padding: 0 1rem 0 2.6rem;
+    border: 0;
+    border-radius: 99px;
+    background: rgb(var(--ink) / 8%);
+    font-size: 0.9375rem;
+    font-weight: 500;
+}
+[dir="rtl"] .list-order .sort-field select {
+    padding: 0 2.6rem 0 1rem;
+}
+.title-list ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.title-list li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    /* A long list costs nothing until it is scrolled to. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 82px;
+}
+.title-list .title-row {
+    display: grid;
+    grid-template-columns: 1.75rem 112px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 16px;
+    width: 100%;
+    min-height: 0;
+    padding: 8px 60px 8px 8px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    text-align: start;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+[dir="rtl"] .title-list .title-row {
+    padding: 8px 8px 8px 60px;
+}
+.title-row-number {
+    color: var(--color-app-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+.title-row-art {
+    position: relative;
+    aspect-ratio: 16/9;
+    border-radius: 6px;
+    overflow: hidden;
+    background: rgb(var(--ink) / 8%);
+}
+.title-row-art :is(img, .catalog-placeholder) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.title-row-art progress {
+    position: absolute;
+    inset: auto 0 0;
+    width: 100%;
+    height: 4px;
+}
+.title-row-words {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+.title-row-words > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.title-row-name {
+    font-weight: 500;
+}
+.title-row :is(small, .title-row-length) {
+    color: var(--color-app-muted);
+    font-size: 0.9375rem;
+    font-weight: 400;
+}
+.title-row-length {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.title-list li > .card-more {
+    position: absolute;
+    inset-inline-end: 12px;
+}
+@media (hover: hover) {
+    html:not([data-input="keyboard"]) .title-list li:hover {
+        border-radius: 10px;
+        background: rgb(var(--ink) / 6%);
+    }
+    html:not([data-input="keyboard"]) .title-list li:hover > .card-more {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+html[data-input="keyboard"] .title-list li:focus-within > .card-more {
+    opacity: 1;
+    pointer-events: auto;
+}
+@media (min-width: 1000px) {
+    .list-page article {
+        display: grid;
+        grid-template-columns: 20rem minmax(0, 1fr);
+        align-items: start;
+        column-gap: 3.5rem;
+    }
+    .list-page article > :not(.catalog-detail-hero, .title-list) {
+        grid-column: 1 / -1;
+    }
+    .list-page .catalog-detail-hero {
+        position: sticky;
+        top: 0;
+        max-height: 100vh;
+        overflow-y: auto;
+        scrollbar-width: none;
+    }
+    .list-page .title-list {
+        margin-top: 0;
+        padding-top: 4.25rem;
+    }
+    .list-page .catalog-detail-actions {
+        width: auto;
+    }
+    .list-page .catalog-detail-actions .primary {
+        flex: 1 1 100%;
+    }
+}
+@media (max-width: 999px) {
+    .title-list .title-row {
+        grid-template-columns: 1.5rem 96px minmax(0, 1fr);
+        gap: 0 12px;
+        padding-inline: 0 48px;
+    }
+    /* Its length goes under its name. */
+    .title-row-length {
+        grid-column: 3;
+        margin-top: 2px;
+    }
+    .title-row :is(.title-row-number, .title-row-art) {
+        grid-row: 1 / span 2;
+    }
+    .title-row-words {
+        align-self: end;
+    }
+    .title-row-length {
+        align-self: start;
+    }
+    .list-page .catalog-detail-hero {
+        padding-top: 4rem;
+    }
+}
+@media (hover: none) {
+    /* A finger has no hover to find it by. */
+    .title-list li > .card-more {
+        inset-inline-end: 0;
+        width: 44px;
+        height: 44px;
+        background: none;
+        opacity: 0.8;
+        pointer-events: auto;
+    }
+}

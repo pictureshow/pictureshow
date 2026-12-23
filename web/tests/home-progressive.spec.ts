@@ -316,9 +316,6 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
                 '[data-shelf="watching"] > li .catalog-art',
             ),
         ].map((node) => node.getBoundingClientRect());
-        const state = document.querySelector(
-            ".home-page .catalog-resume-shelf .catalog-card-state",
-        )!;
         const progressNode = document.querySelector(
             ".home-page .catalog-resume-shelf progress",
         )!;
@@ -338,7 +335,6 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
             peeks: cards.some(
                 (card) => card.left < list.right && card.right > list.right + 1,
             ),
-            stateDisplay: getComputedStyle(state).display,
             progressHeight: progress.height,
             progressTrack: getComputedStyle(progressNode).backgroundColor,
         };
@@ -352,12 +348,11 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
     expect(geometry.aspect).toBeCloseTo(16 / 9, 1);
     expect(geometry.fullCards).toBeGreaterThanOrEqual(4);
     expect(geometry.peeks).toBe(true);
-    expect(geometry.stateDisplay).toBe("none");
     expect(geometry.progressHeight).toBeGreaterThanOrEqual(3);
     expect(geometry.progressTrack).toBe("rgba(0, 0, 0, 0.6)");
     await expect(
         page.locator(".home-page .catalog-resume-shelf .catalog-muted").first(),
-    ).toHaveText("2026");
+    ).toHaveText("1m left · Movies");
 
     const rail = page.locator(".root-navigation");
     await rail.locator('[data-root="search"]').focus();

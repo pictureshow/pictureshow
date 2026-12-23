@@ -145,6 +145,11 @@ export function Overview({ text }: { text?: string | null }) {
                 ref={words}
                 className="catalog-overview"
                 data-clamped={open ? undefined : ""}
+                // The cut words open where they are clicked; the keys have More. Selecting text isn't a click.
+                onClick={() => {
+                    if (long && !open && getSelection()?.isCollapsed !== false)
+                        setOpen(true);
+                }}
             >
                 {text}
             </p>

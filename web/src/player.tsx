@@ -56,7 +56,13 @@ import {
     nextCardOverview,
     nextTrigger,
 } from "../core/src/parity";
-import { episodeMarker, episodeTitle } from "../core/src/detail-family";
+import {
+    episodeMarker,
+    episodeTitle,
+    playerStrip,
+} from "../core/src/detail-family";
+import type { PlayQueue } from "./catalog";
+import { PlayerStrip } from "./player-strip";
 import { Icon } from "./icons";
 import { Lengths, clockTime, endsAtLabel } from "./title-parts";
 import { runtimeLabel } from "../core/src/catalog-presentation";
@@ -111,6 +117,7 @@ import {
     fetchMedia,
     localAddressSpace,
     encode,
+    resumeStartMs,
     clockLabel,
     ticks,
     type Item,
@@ -467,7 +474,7 @@ export function Player({
     onExpired,
     onNext,
     onLeaving,
-    queueNext,
+    queue,
     preferences = {},
     onCaptions,
 }: {
@@ -476,11 +483,11 @@ export function Player({
     start: number;
     onBack: (reportError?: string) => void;
     onExpired: (e: unknown) => void;
-    onNext?: (next: Item) => void;
-    /** The next title's ID when this item plays from a Play or Shuffle queue
-     * (BROWSE-06); it replaces the episode lookup. `null` is a queue's last
-     * title: the queue ends there, even on an episode with a next one. */
-    queueNext?: string | null;
+    /** `pick` is where a title chosen in the strip starts, and its place in the list. */
+    onNext?: (next: Item, pick?: { start: number; index?: number }) => void;
+    /** What this title plays from (BROWSE-06); it replaces the episode lookup,
+     * and ends with its last title, even on an episode with a next one. */
+    queue?: PlayQueue;
     /** `outcome` is "finished" when the viewing ended at the end of the media
      * (no next episode): the returning detail page focuses its primary action
      * and announces "Finished". */
@@ -518,6 +525,8 @@ export function Player({
     // decides manual continuation; the player has no control of its own for it.
     const countdownSeconds = preferences.countdownSeconds ?? 10;
     const conversions = conversionChoices(preferences);
+    const [stripOpen, setStripOpen] = useState(false),
+        stripOpener = useRef<HTMLElement | null>(null);
     const [chain] = useState<Continuation>(() => {
         const prior = handoffs.get(client);
         return prior?.id === item.Id
@@ -569,12 +578,17 @@ export function Player({
     }, [chain, item.Id]);
     // A Play or Shuffle queue continues with its next title; an episode with
     // the series' following episode.
+    const queueNext = queue && (queue.ids[queue.index + 1] ?? null);
     const hasNext =
             queueNext !== undefined
                 ? !!queueNext
                 : item.Type === "Episode" && !!item.SeriesId,
-        nextNoun = queueNext ? "title" : "episode",
-        nextHeading = queueNext ? "Next title" : "Next episode",
+        // What comes next in a list can be anything; only an episode is called one.
+        nextNoun =
+            queue && queue.titles[queue.index + 1]?.Type !== "Episode"
+                ? "title"
+                : "episode",
+        nextHeading = `Next ${nextNoun}`,
         earlyNext = preferences.postCredits === "NextEpisode";
     async function findNext(): Promise<Item | null> {
         if (queueNext) {
@@ -737,6 +751,9 @@ export function Player({
         stopStages = useRef({ reported: false, encodingStopped: false }),
         safeCaptionLine = useRef<number | null>(null),
         completionNext = useRef<Item | null | undefined>(undefined),
+        completionPick = useRef<{ start: number; index?: number } | undefined>(
+            undefined,
+        ),
         orientationLock = useRef(
             new PlayerOrientationLock(
                 () =>
@@ -1316,6 +1333,10 @@ export function Player({
             void leave();
             return;
         }
+        if (stripOpen) {
+            closeStrip();
+            return;
+        }
         if (panel) {
             // A menu on a computer closes; a sheet goes up one level, as its arrow does.
             if (panelParent && !panelAnchor) backToOptions();
@@ -1328,6 +1349,33 @@ export function Player({
             return;
         }
         void leave(!!error);
+    }
+    /** PLAY-67. Up, Back or a press on the picture closes it, on the button it was opened from. */
+    function openStrip(opener?: HTMLElement) {
+        stripOpener.current =
+            opener?.closest(".track-controls") ? opener : video.current;
+        setPanel(undefined);
+        setStripOpen(true);
+        setControls(true);
+    }
+    function closeStrip() {
+        const key =
+            stripOpener.current && stripOpener.current !== video.current
+                ? focusKey(stripOpener.current)
+                : undefined;
+        setStripOpen(false);
+        lastActivity.current = Date.now();
+        // The bar was away while the strip was open, so its button is a new one.
+        requestAnimationFrame(() => {
+            const button =
+                key &&
+                [
+                    ...(root.current?.querySelectorAll<HTMLElement>(
+                        ".track-controls button",
+                    ) ?? []),
+                ].find((b) => focusKey(b) === key);
+            (button || video.current)?.focus();
+        });
     }
     function openPanel(value: Panel, opener?: HTMLElement) {
         setPanelParent(panel === "More" && OPTIONS_PAGES.has(value));
@@ -1810,6 +1858,7 @@ export function Player({
                 controls &&
                 !pauseIntent.current &&
                 !panel &&
+                !stripOpen &&
                 !preferences.keepControls &&
                 !watchingPrompt &&
                 !buffering &&
@@ -1841,7 +1890,7 @@ export function Player({
             }
         }, 500);
         return () => clearInterval(t);
-    }, [controls, panel, watchingPrompt, buffering, error]);
+    }, [controls, panel, stripOpen, watchingPrompt, buffering, error]);
     const [fullscreen, setFullscreen] = useState(
         () => !!document.fullscreenElement,
     );
@@ -2293,28 +2342,36 @@ export function Player({
             if (automatic) chain.episodes++;
             else userInput();
             handoffs.set(client, { id: nextItem.Id, chain });
-            onNext(nextItem);
+            onNext(nextItem, completionPick.current);
         } else onBack(stopError.current || undefined);
     }
     /**
      * PLAY-18: Next. Past the card's trigger it completes this title; before it, it is an ordinary
      * stop at the real position and the server's own rules decide what that means.
      */
-    async function skipToNext() {
-        if (!next || !onNext || completing.current || leaving.current) return;
+    async function goTo(
+        to: Item | null | undefined,
+        pick?: { start: number; index?: number },
+    ) {
+        if (!to || !onNext || completing.current || leaving.current) return;
+        completionPick.current = pick;
         const trigger =
             duration > 0
                 ? nextTrigger(Math.round(duration * 1000), segments, earlyNext)
                 : null;
         if (nextAdvanceCompletes(position * 1000, trigger, ended.current)) {
-            await complete(next);
+            await complete(to);
             return;
         }
         completing.current = true;
         pauseIntent.current = true;
         sample();
         pauseDecoder();
-        setNotice(`Opening next ${nextNoun}…`);
+        setNotice(
+            pick
+                ? `Opening ${episodeTitle(to)}…`
+                : `Opening next ${nextNoun}…`,
+        );
         await stop();
         if (!alive.current || leaving.current) return;
         if (stopError.current) {
@@ -2322,8 +2379,8 @@ export function Player({
             return;
         }
         userInput();
-        handoffs.set(client, { id: next.Id, chain });
-        onNext(next);
+        handoffs.set(client, { id: to.Id, chain });
+        onNext(to, pick);
     }
     async function physicalEnd() {
         const nativeEnded = video.current?.ended ?? false;
@@ -2390,6 +2447,7 @@ export function Player({
             );
             return;
         }
+        completionPick.current = undefined;
         await complete(found, false, true);
     }
     /** Whether what the player calls the end is a stream that broke off; the viewing has then failed where it stands. */
@@ -3999,6 +4057,10 @@ export function Player({
             e.preventDefault();
             e.stopPropagation();
             if (e.repeat) return;
+            if (e.key === "ArrowDown" && strip && !error && !stripOpen) {
+                openStrip();
+                return;
+            }
             if (
                 e.key === "Enter" &&
                 segment &&
@@ -4137,6 +4199,19 @@ export function Player({
         setNotice("");
     }, [decision, menus, sourceSignature]);
     const chapters = extras.Chapters ?? [];
+    const strip = onNext
+            ? playerStrip(
+                  item,
+                  chapters.length,
+                  !together.host.participating,
+                  !!queue && queue.titles.length > 1,
+              )
+            : null,
+        stripName =
+            strip === "Titles" ? queue!.name.trim() || "In this list" : strip;
+    useEffect(() => {
+        if (!strip || error) setStripOpen(false);
+    }, [strip, error]);
     const currentChapter = chapters.reduce(
         (n, c, i) => ((c.StartPositionTicks ?? 0) / 1e7 <= position ? i : n),
         0,
@@ -4887,6 +4962,7 @@ export function Player({
             )}
             {row("Dialogue boost", dialogue.label)}
             {!!chapters.length &&
+                strip !== "Chapters" &&
                 row("Chapters", chapters[currentChapter]?.Name || undefined)}
             {pictureZoom.offered && (
                 <button
@@ -5095,7 +5171,8 @@ export function Player({
                 // A mouse plays and pauses the picture and a double click fills the screen, as
                 // on any video site; a finger shows and hides the controls.
                 onClick={(e) => {
-                    if (
+                    if (stripOpen) closeStrip();
+                    else if (
                         (e.nativeEvent as PointerEvent).pointerType ===
                             "mouse" &&
                         !error &&
@@ -5205,7 +5282,7 @@ export function Player({
                 <div className="sr-only" aria-live="polite" aria-atomic="true">
                     {announcement}
                 </div>
-                {nextEligible && !panel && !error && (
+                {nextEligible && !panel && !stripOpen && !error && (
                     <aside className="next-episode" aria-label={nextHeading}>
                         <h2>
                             {watchingPrompt
@@ -5251,7 +5328,10 @@ export function Player({
                         <div className="next-actions action-row">
                             <button
                                 className="primary"
-                                onClick={() => complete(next)}
+                                onClick={() => {
+                                    completionPick.current = undefined;
+                                    void complete(next);
+                                }}
                             >
                                 Play now
                             </button>
@@ -5286,6 +5366,7 @@ export function Player({
                 {segment &&
                     !(nextEligible && segment.Type === "Outro") &&
                     !panel &&
+                    !stripOpen &&
                     (preferences.segments?.[segment.Type as SegmentType] ??
                         "Ask") === "Ask" &&
                     !skipUsed.current.has(segmentKey) && (
@@ -5301,7 +5382,28 @@ export function Player({
                         </button>
                     )}
             </div>
-            {controls && (
+            {stripOpen && strip && (
+                <PlayerStrip
+                    client={client}
+                    kind={strip}
+                    playing={{ ...item, ...extras } as Item}
+                    position={position}
+                    list={queue}
+                    choose={(to, index) => {
+                        setStripOpen(false);
+                        void goTo(to, {
+                            start:
+                                resumeStartMs(
+                                    to.UserData?.PlaybackPositionTicks ?? 0,
+                                ) / 1000,
+                            index,
+                        });
+                    }}
+                    seek={seek}
+                    close={closeStrip}
+                />
+            )}
+            {controls && !stripOpen && (
                 <div
                     className="player-controls"
                     onFocusCapture={(e) => {
@@ -5367,7 +5469,7 @@ export function Player({
                                             ? `${nextHeading}: ${next.Name}`
                                             : nextHeading
                                     }
-                                    onClick={() => void skipToNext()}
+                                    onClick={() => void goTo(next)}
                                 >
                                     <Icon name="next" />
                                 </button>
@@ -5488,7 +5590,23 @@ export function Player({
                                 {duration ? clockLabel(duration) : ""}
                             </span>
                         </div>
-                        <div className="track-controls">
+                        <div
+                            className="track-controls"
+                            onKeyDown={(e) => {
+                                // One more Down from the lowest row.
+                                if (
+                                    e.key !== "ArrowDown" ||
+                                    !strip ||
+                                    error ||
+                                    e.target instanceof HTMLInputElement
+                                )
+                                    return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (!e.repeat)
+                                    openStrip(e.target as HTMLElement);
+                            }}
+                        >
                             <button
                                 className="bar-button"
                                 aria-label="Audio & subtitles"
@@ -5513,6 +5631,25 @@ export function Player({
                                 <Icon name="quality" />
                                 <span>Options</span>
                             </button>
+                            {strip && (
+                                <button
+                                    className="bar-button strip-button"
+                                    aria-label={stripName!}
+                                    aria-expanded={false}
+                                    title={stripName!}
+                                    disabled={!!error}
+                                    onClick={(e) => openStrip(e.currentTarget)}
+                                >
+                                    <Icon
+                                        name={
+                                            strip === "Chapters"
+                                                ? "chapters"
+                                                : "list"
+                                        }
+                                    />
+                                    <span>{stripName}</span>
+                                </button>
+                            )}
                             <span className="bar-space" />
                             {volumeControl}
                             {orientationLockable && (
@@ -6146,6 +6283,7 @@ export function Player({
                                         {clockLabel(
                                             (c.StartPositionTicks ?? 0) / 1e7,
                                         )}
+                                        {i === currentChapter && " · Now"}
                                     </span>
                                 </button>
                             ))}
