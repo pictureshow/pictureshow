@@ -543,6 +543,8 @@ for (const [how, breakOff] of Object.entries(breaks))
     test(`an episode ${how} stops where it played to: not watched, and nothing follows`, async ({
         page,
     }) => {
+        // hls.js asks for a missing piece for half a minute before it gives up.
+        test.slow();
         const f = await fixture(page),
             asked: { id: string; ticks: number }[] = [],
             watched: string[] = [],

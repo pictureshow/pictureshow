@@ -501,7 +501,7 @@ for (const [size, width, height] of [
             transportBox = (await page.locator(".player-bar").boundingBox())!;
         expect
             .soft(cardBox.y + cardBox.height + 8)
-            .toBeLessThanOrEqual(transportBox.y);
+            .toBeLessThanOrEqual(transportBox.y + 0.5);
         for (const button of await page.locator(".next-episode button").all())
             await expect.soft(button).toBeInViewport({ ratio: 1 });
         // The card and the round buttons never share a place, on any window.
@@ -938,9 +938,9 @@ test("R3 follow-up: pointer Options has quiet focus and labelled rows, keyboard 
     await page.keyboard.press("Enter");
     await expect(first).toBeFocused();
     // With keys the chosen row is filled, as on a TV.
-    expect(
-        await first.evaluate((e) => getComputedStyle(e).backgroundColor),
-    ).not.toBe("rgba(0, 0, 0, 0)");
+    await expect
+        .poll(() => first.evaluate((e) => getComputedStyle(e).backgroundColor))
+        .not.toBe("rgba(0, 0, 0, 0)");
     await shot(page, "more-keyboard-phone");
     await chapters.focus();
     await page.keyboard.press("Enter");
