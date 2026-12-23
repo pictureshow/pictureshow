@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -86,35 +88,60 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
             }
         }
     }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeadKeepingSpec()) {
-        PersonList(state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
+    val list = rememberLazyListState()
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeadKeepingSpec(list)) {
+        PersonList(list, state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
     }
 }
 
 /**
  * A card already whole on screen moves nothing, and one that isn't moves just enough, so the head stays above the first
  * row, and keeps [below] clear under it; tv's default pivot would push the name and facts off the top to put the focused row at a third of the screen.
+ * A scroll never leaves a row's heading cut by the top edge ([wholeHeadings]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun rememberHeadKeepingSpec(below: Dp = 0.dp): BringIntoViewSpec {
+internal fun rememberHeadKeepingSpec(list: LazyListState, below: Dp = 0.dp): BringIntoViewSpec {
     val room = with(LocalDensity.current) { below.toPx() }
+    val heading = with(LocalDensity.current) { MaterialTheme.typography.headlineSmall.lineHeight.toPx() }
     val platformSpec = LocalBringIntoViewSpec.current
-    return remember(platformSpec, room) {
+    return remember(platformSpec, room, heading, list) {
         object : BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
-                size > containerSize -> platformSpec.calculateScrollDistance(offset, size, containerSize)
-                offset < 0f -> offset
-                offset + size + room > containerSize -> minOf(offset, offset + size + room - containerSize)
-                else -> 0f
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                if (size > containerSize) return platformSpec.calculateScrollDistance(offset, size, containerSize)
+                val distance = when {
+                    offset < 0f -> offset
+                    offset + size + room > containerSize -> minOf(offset, offset + size + room - containerSize)
+                    else -> 0f
+                }
+                val info = list.layoutInfo
+                val rows = info.visibleItemsInfo.filter { (it.key as? String)?.startsWith("row:") == true }
+                    .map { (it.offset - info.viewportStartOffset).toFloat() }
+                return wholeHeadings(distance, offset, rows, heading)
             }
         }
     }
 }
 
+/**
+ * [distance], changed so that no row's heading ([heading] tall, at each of [rows]' tops) is left half under the top edge: the
+ * focused row (the last one above [offset]) keeps its own heading, and the heading of a row above goes wholly out. It is asked
+ * again in every frame of a scroll, so it answers from where things stand, also once the card itself is already in view.
+ */
+internal fun wholeHeadings(distance: Float, offset: Float, rows: List<Float>, heading: Float): Float {
+    val own = rows.filter { it <= offset }.maxOrNull()
+    if (own != null && own < distance) return own
+    val cut = rows.firstOrNull { it - distance < 0f && it + heading - distance > 0f } ?: return distance
+    return cut + heading
+}
+
+/** Room a list of rows keeps past its end, so the last scroll can still take the heading above wholly out. */
+internal val RowHeadingRoom = 32.dp
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun PersonList(
+    list: LazyListState,
     state: PersonState,
     rows: List<FilmographyRow>,
     failure: String?,
@@ -125,8 +152,9 @@ private fun PersonList(
     onFocused: (String) -> Unit
 ) {
     LazyColumn(
+        state = list,
         modifier = Modifier.fillMaxSize().background(CatalogBackground).testTag("person"),
-        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 24.dp),
+        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 24.dp + RowHeadingRoom),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(key = "head") { PersonHead(state) }

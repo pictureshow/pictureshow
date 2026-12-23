@@ -418,11 +418,11 @@ internal fun TvCollectionPage(
                 drawRect(CatalogBackground, alpha = detailBackdropShade(list, size.height))
             }
         )
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeadKeepingSpec(28.dp)) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeadKeepingSpec(list, 28.dp)) {
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 40.dp),
+                contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 40.dp + RowHeadingRoom),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 item(key = "head") {

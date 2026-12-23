@@ -99,6 +99,13 @@ data class SubtitleAppearance(
         return ResolvedSubtitleAppearance(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale, style)
     }
 
+    /** The height of two lines on a picture [videoHeight] tall, the most a caption usually has. */
+    internal fun twoLines(context: Context, videoHeight: Int): Int {
+        val manager = context.getSystemService(Context.CAPTIONING_SERVICE) as? CaptioningManager
+        val systemScale = if (manager?.isEnabled == true) manager.fontScale else 1f
+        return (resolve(systemScale, CaptionStyleCompat.DEFAULT).textFraction * videoHeight * 2 * CAPTION_LINE).toInt()
+    }
+
     /** Called once per cue group/style, before safe-frame layout; image alpha never fades text. */
     internal fun cues(cues: List<Cue>): List<Cue> {
         val style = styling.normalized()
@@ -173,6 +180,9 @@ data class SubtitleAppearance(
         base.typeface
     )
 }
+
+/** A line of text with its own leading, against its size. */
+private const val CAPTION_LINE = 1.2f
 
 internal data class ResolvedSubtitleAppearance(val textFraction: Float, val style: CaptionStyleCompat)
 
