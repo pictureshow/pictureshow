@@ -65,14 +65,14 @@ struct PlayerOverlays: View {
             if controller.isBuffering, controller.error == nil {
                 VStack(spacing: platformValue(tv: 18, touch: 32)) {
                     ProgressView().controlSize(.large).tint(.white)
-                    if let line = controller.waitingLine {
+                    if let line = controller.waitMessage {
                         Text(line).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center)
                             .frame(maxWidth: platformValue(tv: 760, touch: 270)).shadow(color: .black, radius: 6) // clear of the notice, sideways
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
-                .onChange(of: controller.waitingLine) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
+                .onChange(of: controller.waitMessage, initial: true) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
             }
             if let line = controller.subtitleLine, controller.error == nil {
                 Text(line).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white)

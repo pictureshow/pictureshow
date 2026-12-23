@@ -6,7 +6,9 @@
 struct StallWatch {
     static let speaks = 10, stops = 45
     enum Step: Equatable { case quiet, still, silent, stop }
-    private var waited = 0, silence = 0
+    private var waited = 0
+    /// Seconds in a row in which nothing came.
+    private(set) var silence = 0
     private var before = 0.0, began = 0.0
 
     /// Once a second. `arrived` is anything that grows as the server sends.

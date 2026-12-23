@@ -162,8 +162,8 @@ final class MediaHeaderTests: XCTestCase {
         XCTAssertFalse(PlaybackNetwork.localAddress([0x20, 0x01, 0x0d, 0xb8] + Array(repeating: 0, count: 12)))
         XCTAssertTrue(PlaybackNetwork.localAddress(Array(repeating: 0, count: 10) + [255, 255, 10, 0, 0, 2]))
         let home = await MediaRequests.onThisNetwork(URL(string: "http://localhost:8096")!)
-        XCTAssertTrue(home)
+        XCTAssertEqual(home, true)
         let nowhere = await MediaRequests.onThisNetwork(URL(string: "https://no-such-name.invalid")!)
-        XCTAssertFalse(nowhere)
+        XCTAssertNil(nowhere, "a name that leads nowhere says nothing about the way there")
     }
 }

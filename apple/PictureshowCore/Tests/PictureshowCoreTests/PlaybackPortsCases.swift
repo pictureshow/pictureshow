@@ -243,6 +243,16 @@ extension SharedPorts {
         playback-start.rewatch-of-watched-item-starts-at-zero|playback-start/press-resumes
         playback-start.saved|playback-start/start-position
         playback-start.syncplay-server-position|playback-start/start-position
+        playback-start.a-lost-server-is-asked-again-soon|playback-start/reconnect-wait
+        playback-start.a-lost-server-is-asked-again-every-few-seconds|playback-start/reconnect-wait
+        playback-start.a-restarting-router-is-waited-for|playback-start/reconnect-wait
+        playback-start.a-lost-server-is-given-up-after-five-minutes|playback-start/reconnect-wait
+        playback-start.a-title-that-never-played-is-not-asked-again|playback-start/reconnect-wait
+        playback-start.a-channel-is-not-asked-again|playback-start/reconnect-wait
+        playback-start.no-answer-is-a-lost-server|playback-start/unanswered
+        playback-start.a-proxy-without-its-server-is-a-lost-server|playback-start/unanswered
+        playback-start.a-refusal-is-an-answer|playback-start/unanswered
+        playback-start.a-failure-of-another-kind-is-no-lost-server|playback-start/unanswered
         player-finish.boost-availability|player-finish/dialogue-boost-availability
         player-finish.boost-compressor-curve|player-finish/dialogue-boost-compressor
         player-finish.sleep-30-counts-across-autoplayed-episodes|player-finish/sleep-timer
@@ -286,6 +296,16 @@ extension SharedPorts {
         quality-auto-floor.unknown-source-not-a-measured-rate|quality-auto-floor/stream-bitrate
         quality-auto-floor.unknown-stream|quality-auto-floor/case
         quality-auto-floor.url-ceiling-cannot-inflate-clock|quality-auto-floor/stream-bitrate
+        quality-auto-floor.measured-conversion|quality-auto-floor/measured-bitrate
+        quality-auto-floor.measured-one-piece|quality-auto-floor/measured-bitrate
+        quality-auto-floor.measured-too-little-film|quality-auto-floor/measured-bitrate
+        quality-auto-floor.measured-nothing-arrived|quality-auto-floor/measured-bitrate
+        quality-auto-floor.measured-stalled-buffer|quality-auto-floor/measured-bitrate
+        quality-auto-floor.network-original-fits|quality-auto-floor/network-keeps-stream
+        quality-auto-floor.network-original-at-the-limit|quality-auto-floor/network-keeps-stream
+        quality-auto-floor.network-original-too-heavy|quality-auto-floor/network-keeps-stream
+        quality-auto-floor.network-rate-not-known|quality-auto-floor/network-keeps-stream
+        quality-auto-floor.network-conversion-asks-again|quality-auto-floor/network-keeps-stream
         range-DOVIInvalid|playback-formats/range
         range-DOVIWithHDR10Plus|playback-formats/range
         range-DOVIWithHDR10|playback-formats/range

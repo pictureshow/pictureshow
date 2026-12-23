@@ -863,12 +863,14 @@ final class MusicNetwork: @unchecked Sendable {
     static let shared = MusicNetwork()
     private let monitor = NWPathMonitor()
     private let lock = NSLock()
-    private var expensive = false
+    private var expensive = false, there = false
     var metered: Bool { lock.lock(); defer { lock.unlock() }; return expensive }
+    /// Whether there is a network at all just now.
+    var connected: Bool { lock.lock(); defer { lock.unlock() }; return there }
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
-            self.lock.lock(); self.expensive = path.isExpensive || path.isConstrained; self.lock.unlock()
+            self.lock.lock(); self.expensive = path.isExpensive || path.isConstrained; self.there = path.status == .satisfied; self.lock.unlock()
         }
         monitor.start(queue: DispatchQueue(label: "app.pictureshow.music.network"))
     }

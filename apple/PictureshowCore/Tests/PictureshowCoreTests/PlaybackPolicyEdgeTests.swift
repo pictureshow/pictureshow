@@ -38,6 +38,50 @@ final class PlaybackPolicyEdgeTests: XCTestCase {
                        "Quality is capped at 80 Mbps in Settings. The server lowers the bitrate.")
     }
 
+    /// PLAY-26: the limit for mobile data is only lowered while the player is really short of film, for ten seconds on end.
+    func testAutomaticQualityNeedsALastingShortage() {
+        func run(_ guarded: inout BandwidthGuard, _ seconds: ClosedRange<Int>, ahead: Int = 4_000, gain: Int = 900) -> [Int] {
+            seconds.filter { guarded.reduction(cap: 20_000_000, estimate: 4_000_000, bytes: 262_144, nowMs: $0 * 1_000, bufferedMs: 10_000 + ahead + $0 * gain, positionMs: 10_000 + $0 * 1_000) != nil }
+        }
+        var falling = BandwidthGuard(), healthy = BandwidthGuard(), paused = BandwidthGuard(), kept = BandwidthGuard()
+        XCTAssertEqual(run(&falling, 0...30), [10], "once, and not again within thirty seconds")
+        XCTAssertEqual(run(&healthy, 0...30, ahead: 20_000, gain: 700), [])
+        XCTAssertEqual(run(&paused, 0...9), [])
+        paused.interrupt()
+        XCTAssertEqual(run(&paused, 10...19), [], "a pause starts it over")
+        XCTAssertEqual(run(&kept, 0...9), [])
+        XCTAssertNil(kept.reduction(cap: 20_000_000, estimate: 4_000_000, bytes: 262_144, nowMs: 10_000, bufferedMs: 23_000, positionMs: 20_000) { _ in false })
+        XCTAssertNil(kept.reduction(cap: 20_000_000, estimate: 4_000_000, bytes: 2_048, nowMs: 10_500, bufferedMs: 23_400, positionMs: 20_500), "a playlist says nothing")
+        XCTAssertEqual(run(&kept, 11...11), [11], "one the stream didn't need starts no wait")
+    }
+
+    /// PLAY-26: a conversion's rate is what arrived over the film it brought. Film that was skipped never arrived.
+    func testAConversionsRateStartsOverAfterASkip() {
+        var rate = ConvertedStreamRate()
+        func piece(_ second: Int, at position: Int, end: Int, stream: Int = 1) -> Int? {
+            rate.sample(stream: stream, bytes: 10_800_000, bufferedMs: end * 1_000, positionMs: position * 1_000, nowMs: second * 1_000)
+        }
+        XCTAssertNil(piece(0, at: 0, end: 6), "the first only sets the start")
+        XCTAssertEqual(piece(6, at: 6, end: 12), 14_400_000)
+        XCTAssertEqual(piece(12, at: 12, end: 18), 14_400_000)
+        XCTAssertNil(piece(14, at: 600, end: 606), "forward")
+        XCTAssertEqual(piece(20, at: 606, end: 612), 14_400_000)
+        XCTAssertNil(piece(21, at: 100, end: 106), "back")
+        XCTAssertNil(piece(27, at: 106, end: 112, stream: 2), "another stream")
+        XCTAssertEqual(piece(33, at: 112, end: 118, stream: 2), 14_400_000)
+        rate.reset()
+        XCTAssertNil(piece(39, at: 118, end: 124, stream: 2), "a pause")
+    }
+
+    func testOnlySilenceIsALostServer() {
+        XCTAssertTrue(PlaybackReconnect.unansweredStream(NSError(domain: "AVFoundationErrorDomain", code: -11_800, userInfo: [NSUnderlyingErrorKey: URLError(.cannotConnectToHost) as NSError])))
+        XCTAssertFalse(PlaybackReconnect.unansweredStream(URLError(.resourceUnavailable)))
+        XCTAssertFalse(PlaybackReconnect.unansweredStream(NSError(domain: "AVFoundationErrorDomain", code: -11_828)))
+        XCTAssertFalse(PlaybackReconnect.unansweredStream(nil))
+        XCTAssertTrue(PlaybackReconnect.unanswered(ClientError.server(503)))
+        XCTAssertFalse(PlaybackReconnect.unanswered(ClientError.server(500)))
+    }
+
     func testDuplicateVideoCodecCannotEstablishAMeasuredRate() throws {
         let data = Data(#"{"Bitrate":500000,"MediaStreams":[{"Type":"Video","BitRate":200000}]}"#.utf8)
         let source = try JSONDecoder().decode(MediaSource.self, from: data)
