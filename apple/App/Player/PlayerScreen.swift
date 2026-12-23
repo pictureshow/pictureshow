@@ -88,6 +88,11 @@ struct PlayerOverlays: View {
             }
             if let error = controller.error {
                 PlayerError(title: controller.viewingBegan ? nil : "This video didn't play", message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    #if os(tvOS)
+                    // The system's controls stay up under it, and hiding them takes the remote from these buttons.
+                    .background(.black)
+                    #endif
             }
         }
     }
@@ -205,7 +210,13 @@ struct PlayerError: View {
         }
         #if os(tvOS)
         .focusSection()
-        .task { ready = true }
+        .defaultFocus($ready, true)
+        .task {
+            ready = true
+            // The player gives the remote up a moment after the message appears.
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { ready = true }
+        }
         #endif
         .padding(40)
         .background(RoundedRectangle(cornerRadius: 24).fill(.black.opacity(0.75)))
@@ -472,9 +483,6 @@ struct SystemPlayer: UIViewControllerRepresentable {
     private func update(_ vc: AVPlayerViewController, _ coordinator: Coordinator) {
         coordinator.zoomView.isHidden = zoom.band == nil
         coordinator.zoomView.update(videoSize: controller.videoSize, band: zoom.band, zoomed: zoom.zoomed)
-        // A message with its buttons stands alone; the controls come back with the film.
-        let controls = controller.error == nil
-        if vc.showsPlaybackControls != controls { vc.showsPlaybackControls = controls }
         vc.transportBarCustomMenuItems = menus()
         var actions: [UIAction] = []
         if let segment = controller.skippable {
