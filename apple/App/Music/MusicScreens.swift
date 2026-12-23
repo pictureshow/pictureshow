@@ -142,6 +142,8 @@ struct MusicLibraryView: View {
                             Text(route.name).font(.title3.weight(.bold)).lineLimit(1).padding(.trailing, 18).accessibilityAddTraits(.isHeader)
                             TVTabs(tabs: MusicSection.allCases.map { ($0, $0.title) }, open: section, page: top) { sectionName = $0.rawValue }
                         }
+                        // The full width, so Up from the first button below finds the tabs beside the title.
+                        .frame(maxWidth: .infinity, alignment: .leading).focusSection()
                         HStack(spacing: 10) {
                             if section.sorts.count > 1 { Button { sorting = true } label: { Text(sort.label) }.accessibilityLabel("Sort: \(sort.label)") }
                             Button { filtering = true } label: { Label(filter.count == 0 ? "Filter" : "Filter · \(filter.count)", systemImage: "line.3.horizontal.decrease") }
