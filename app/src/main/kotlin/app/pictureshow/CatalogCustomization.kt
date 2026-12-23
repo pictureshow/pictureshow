@@ -634,7 +634,7 @@ internal fun HomeCustomization(
         draftOrder = null
     }
     CatalogEditor(
-        "Customize home",
+        "Edit Home",
         {
             if (moving != null) {
                 moving = null
@@ -719,7 +719,7 @@ internal fun HomeCustomization(
         item("landing") {
             val values = listOf("home" to "Home", "libraries" to "Libraries") + state.libraries.map { "library:${it.id}" to it.name }
             CatalogChoiceRow(
-                "Landing view",
+                "Open the app on",
                 preferences.landing,
                 values.map { it.first },
                 { key ->
@@ -829,7 +829,7 @@ internal fun HomeCustomization(
 
 @Composable
 internal fun HomeLayoutResetConfirmation(confirm: () -> Unit, close: () -> Unit) {
-    val body = "Restore your home rows and landing view. Library display choices stay as they are."
+    val body = "Restore your Home rows and the page the app opens on. Library display choices stay as they are."
     if (!usesTvInterface(LocalContext.current)) {
         AlertDialog(
             onDismissRequest = close,

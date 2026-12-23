@@ -29,7 +29,7 @@ internal const val HOME_ROW_PEOPLE = "personal:people"
 /**
  * HOME-15: optional personalized Home rows plugged into HOME-14's per-row loader. Each source returns immediately
  * with zero network calls while off (the default), and loads on its own coroutine without holding back top rows when
- * enabled in Customize home.
+ * enabled in Edit Home.
  */
 internal fun personalHomeRowSources(): List<HomeRowSource> = listOf(
     HomeRowSource(HOME_ROW_BECAUSE_YOU_WATCHED) {

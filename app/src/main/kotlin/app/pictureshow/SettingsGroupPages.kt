@@ -508,7 +508,7 @@ private fun SubtitleSettings(env: SettingsEnv, touch: Boolean) {
     val inner = LocalSettingsInnerPage.current
     var look by rememberSaveable { mutableStateOf(false) }
     SettingsNav(
-        "Subtitle size and look",
+        SUBTITLE_APPEARANCE,
         touch,
         "settings:subtitle-look",
         value = "${subtitleSizeLabel(local.subtitleSize)} size, " +

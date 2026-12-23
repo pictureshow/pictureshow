@@ -925,7 +925,9 @@ class CatalogGridViewModel(
     private val scope: GridScope = GridScope()
 ) : ViewModel() {
     private val preferenceKey = scope.preferenceKey ?: parent.id
-    private val mutableState = MutableStateFlow(CatalogGridState(account, parent))
+
+    // Loading from the start: a grid still reading its saved sort isn't an empty one, whose focus goes to Sort.
+    private val mutableState = MutableStateFlow(CatalogGridState(account, parent, loading = true))
     val state = mutableState.asStateFlow()
     private var job: Job? = null
     private var offset = 0

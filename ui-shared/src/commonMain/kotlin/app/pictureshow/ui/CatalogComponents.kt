@@ -75,7 +75,7 @@ fun CatalogCard(
     /** Art from outside the server (a Seerr title's TMDB poster), loaded without any server credentials. */
     artworkUrl: String? = null,
     artwork: (@Composable (Modifier) -> Unit)? = null,
-    /** CAT-37: a long press opens the title's menu. */
+    /** CAT-40: a long press opens the title's menu. */
     onHold: (() -> Unit)? = null
 ) {
     val body: @Composable ColumnScope.() -> Unit = {

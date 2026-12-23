@@ -58,7 +58,7 @@ class LiveMainIntegrationTest {
             assertEquals(1, live)
             assertEquals(0, custom)
         }
-        // HOME-24: the rail lists Customize home below Live TV.
+        // HOME-24: the rail lists Edit Home below Live TV.
         compose.onNodeWithTag("home:live-tv").performKeyInput { pressKey(Key.DirectionDown) }
         compose.onNodeWithTag("home:customize").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.runOnIdle {

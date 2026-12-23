@@ -150,18 +150,15 @@ class HomeSettingsAndBackTest {
     @Test
     fun signOutSitsApartFromSettings() {
         compose.setContent { Harness() }
-        // Settings is in the rail, on screen where home opens; the account buttons are below every shelf.
+        // Settings is in the rail, on screen where home opens; Sign out is in the account's menu there, below no shelf.
         compose.onNodeWithTag("home:settings").assertIsDisplayed()
         val search = compose.onNodeWithTag("home:search").getUnclippedBoundsInRoot()
         val settings = compose.onNodeWithTag("home:settings").getUnclippedBoundsInRoot()
         assertEquals(search.left, settings.left)
-        // From Switch user, Right reaches Sign out and nothing lies beyond it.
-        repeat(4) { key(Key.DirectionDown) }
-        compose.onNodeWithTag("home:switch-user").assertIsFocused()
-        key(Key.DirectionRight)
-        compose.onNodeWithTag("home:sign-out").assertIsFocused()
-        key(Key.DirectionRight)
-        compose.onNodeWithTag("home:sign-out").assertIsFocused()
+        repeat(5) { key(Key.DirectionDown) }
+        compose.onNodeWithTag("home:latest:library:film-0").assertIsFocused()
+        compose.onNodeWithTag("home:switch-user").assertDoesNotExist()
+        compose.onNodeWithTag("home:sign-out").assertDoesNotExist()
         assertEquals(0, signOuts)
     }
 
@@ -212,10 +209,10 @@ class HomeSettingsAndBackTest {
     }
 
     @Test
-    fun backFromTheAccountButtonsAlsoReturnsToTheTop() {
+    fun backFromTheLastShelfAlsoReturnsToTheTop() {
         compose.setContent { Harness() }
         repeat(4) { key(Key.DirectionDown) }
-        compose.onNodeWithTag("home:switch-user").assertIsFocused()
+        compose.onNodeWithTag("home:latest:library:film-0").assertIsFocused()
         key(Key.Back)
         assertFalse(compose.activity.isFinishing)
         compose.onNodeWithTag("home:resume:film-0").assertIsFocused().assertIsDisplayed()
@@ -269,13 +266,7 @@ class HomeSettingsAndBackTest {
         compose.onNodeWithTag("home:latest:library:film-1").assertIsFocused()
         assertEquals(0, signOuts)
         key(Key.DirectionDown)
-        compose.onNodeWithTag("home:switch-user").assertIsFocused()
-        key(Key.DirectionLeft)
-        compose.onNodeWithTag("home:switch-user").assertIsFocused()
-        key(Key.DirectionRight)
-        compose.onNodeWithTag("home:sign-out").assertIsFocused()
-        key(Key.DirectionRight)
-        compose.onNodeWithTag("home:sign-out").assertIsFocused()
+        compose.onNodeWithTag("home:latest:library:film-1").assertIsFocused()
     }
 
     /** The account chip opens its own window, so keys go to the topmost root. */

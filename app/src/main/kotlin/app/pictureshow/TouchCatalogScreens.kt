@@ -228,7 +228,7 @@ internal fun TouchCatalogHome(
                                 DropdownMenu(homeMenu, { homeMenu = false }) {
                                     DropdownMenuItem(
                                         enabled = app.pictureshow.core.canOpenHomeEditor(state.preferencesReady),
-                                        text = { Text("Customize home") },
+                                        text = { Text("Edit Home") },
                                         onClick = {
                                             homeMenu = false
                                             if (app.pictureshow.core.canOpenHomeEditor(state.preferencesReady)) onCustomize()
@@ -578,9 +578,10 @@ internal fun touchGridCellMinimum(windowWidth: Dp, wide: Boolean): Dp = when {
 private fun TouchCount(state: CatalogGridState, modifier: Modifier = Modifier, noun: String? = null) {
     if (state.total <= 0) return
     val count = java.text.NumberFormat.getIntegerInstance().format(state.total)
-    val spoken = itemCountLabel(state.total, state.parent, count)
+    val named = noun?.let { "$count ${if (state.total == 1) it.removeSuffix("s") else it}" }
+    val spoken = named ?: itemCountLabel(state.total, state.parent, count)
     Text(
-        if (noun == null) count else "$count ${if (state.total == 1) noun.removeSuffix("s") else noun}",
+        named ?: count,
         modifier.testTag("touch:count").semantics { contentDescription = spoken },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1231,7 +1232,7 @@ internal fun TouchCatalogShelf(
     artworkUrl: (MediaItem) -> String? = { null },
     /** HOME-30: Continue watching shows from its start when what it shows first changes. */
     fromStartOnNewFirst: Boolean = false,
-    /** The row is Continue watching, so its cards can be taken out of it (CAT-37). */
+    /** The row is Continue watching, so its cards can be taken out of it (CAT-40). */
     watching: Boolean = false,
     onOpen: (MediaItem) -> Unit
 ) {
@@ -1359,7 +1360,7 @@ internal fun TouchCatalogCard(
     subtitle: String? = null,
     announceSubtitle: Boolean = false,
     artworkUrl: String? = null,
-    /** The card stands in Continue watching (CAT-37). */
+    /** The card stands in Continue watching (CAT-40). */
     watching: Boolean = false
 ) = app.pictureshow.ui.CatalogCard(
     item,
