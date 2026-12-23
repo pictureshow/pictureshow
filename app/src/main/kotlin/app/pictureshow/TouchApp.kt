@@ -65,7 +65,7 @@ private const val SPLASH_HOLD_MS = 2_500L
  * without it a cold start went splash, blank, "Loading…", blank, Home.
  */
 @Composable
-private fun HoldSplash(untilUptimeMs: Long) {
+internal fun HoldSplash(untilUptimeMs: Long) {
     val view = LocalView.current
     DisposableEffect(view) {
         val hold = ViewTreeObserver.OnPreDrawListener { SystemClock.uptimeMillis() >= untilUptimeMs }

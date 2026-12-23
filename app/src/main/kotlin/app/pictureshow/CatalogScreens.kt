@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -5491,7 +5492,9 @@ internal fun CatalogArtwork(
         val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
         // Outside art never falls back to the server: an empty override means none (a Seerr title without a poster).
         val url = if (artworkUrl != null) artworkUrl.takeIf(String::isNotBlank) else imageUrl(account.server, item, pixels, wide = wide)
-        var loaded by remember(url) { mutableStateOf(false) }
+        // A picture this device has at hand is there in the card's first frame, with no placeholder and no fade.
+        val ready = rememberPictureInMemory(url)
+        var loaded by remember(url) { mutableStateOf(ready != null) }
         // HOME-23: the tile's own BlurHash (or a tint) while the art loads, never flat grey.
         val ref = if (artworkUrl == null && url != null) cardImage(item, wide) else null
         val blurred = ref != null && blurHashFor(item, ref) != null
@@ -5523,7 +5526,15 @@ internal fun CatalogArtwork(
                 modifier = Modifier.size(iconSize).testTag("card:placeholder-icon")
             )
         }
-        if (url != null) {
+        if (ready != null) {
+            Image(
+                ready,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = alignment,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (url != null) {
             AsyncImage(
                 model = url,
                 contentDescription = null,

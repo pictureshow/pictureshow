@@ -436,6 +436,9 @@ internal fun SignInCompletion(
     }
 }
 
+/** A start that hasn't found its first page by then shows whatever there is. */
+private const val START_MARK_HOLD_MS = 5_000L
+
 @Composable
 internal fun Pictureshow(
     session: SessionViewModel = koinViewModel(),
@@ -480,6 +483,17 @@ internal fun Pictureshow(
     // Who an outside entry (Watch Next, a link, Assistant) arrived for, noted before the lock can change who is current.
     val entryHeldFor by rememberSaveable(entrySequence) { mutableStateOf(state.snapshot.currentKey) }
     if (profileLockGate(state.snapshot, accounts, tv = true) { pendingPassword = it }) return
+    // The route leaves the start's page a frame before Home is composed, and Home's first frame is a long one: the mark
+    // stays on the screen until that frame is ready, or an empty page would stand there meanwhile (HOME-31).
+    val firstRoute = backStackEntry?.destination?.route
+    val markUntil = remember { android.os.SystemClock.uptimeMillis() + START_MARK_HOLD_MS }
+    var markHeld by remember { mutableStateOf(true) }
+    if (markHeld) HoldSplash(markUntil)
+    LaunchedEffect(firstRoute) {
+        if (firstRoute == null || firstRoute == "waiting") return@LaunchedEffect
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        markHeld = false
+    }
     // Navigation restores its own stack. Save the identity that installed it too: the first
     // composition after recreation is not an account change. Do not put credentials in saved state.
     var landingApplied by rememberSaveable(state.snapshot.currentKey) { mutableStateOf(false) }

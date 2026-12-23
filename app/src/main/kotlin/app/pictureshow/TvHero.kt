@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +74,7 @@ import app.pictureshow.core.resumeProgress
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.asPainter
+import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -502,6 +504,20 @@ private data class BackdropArt(val ref: ImageRef, val blurHash: String?)
 
 @Composable
 private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, placeholder: Boolean, onLoaded: () -> Unit) {
+    val url = heroArtUrl(account, art.ref)
+    val ready = rememberPictureInMemory(url)
+    if (ready != null) {
+        LaunchedEffect(ready) { onLoaded() }
+        Image(
+            ready,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+            alpha = alpha,
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
     val blur = rememberBlurHash(art.blurHash)
     // The picture's own load fade-in: 0 until it arrives, then a 300 ms ramp — except a picture that came straight from
     // the memory cache, which is shown at once (no ramp), so a crossfade isn't two ramps multiplied.
@@ -522,7 +538,7 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, plac
         Image(blur, contentDescription = null, contentScale = ContentScale.Crop, alpha = .7f * alpha, modifier = Modifier.fillMaxSize())
     }
     AsyncImage(
-        model = heroImageRequest(heroArtUrl(account, art.ref)),
+        model = heroImageRequest(url),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         alignment = Alignment.TopCenter,
@@ -568,6 +584,15 @@ private class HeroScrimBrush(private val background: Color) : ShaderBrush() {
     override fun equals(other: Any?) = other is HeroScrimBrush && other.background == background
 
     override fun hashCode() = background.hashCode()
+}
+
+/** The picture at [url] if it is already decoded, so it can be drawn in the very first frame; AsyncImage needs a few. */
+@Composable
+internal fun rememberPictureInMemory(url: String?): Painter? {
+    val context = LocalContext.current
+    return remember(url) {
+        url?.let { SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(it))?.image?.asPainter(context) }
+    }
 }
 
 /**
