@@ -4,10 +4,12 @@
 package app.pictureshow
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -46,6 +48,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.AccountSnapshot
 import app.pictureshow.core.Server
 import app.pictureshow.core.discoveredServerLabel
+import app.pictureshow.core.serverDisplayName
 import app.pictureshow.core.serverLabel
 
 @Composable
@@ -292,10 +295,13 @@ internal fun TouchAccounts(
     }
     val justSignedOut = rememberSaveable { mutableStateOf(SignOutFocus.take()) }.value
     val primary = justSignedOut?.takeIf { key -> snapshot.accounts.any { it.key == key } } ?: touchAccountsPrimary(snapshot)
+    val severalServers = snapshot.rememberedServers.distinctBy { it.id }.size > 1
     TouchPage("Accounts", onBack) {
         if (snapshot.accounts.isEmpty()) Text("No remembered accounts. Sign in to start watching.")
         snapshot.accounts.forEach { remembered ->
-            Text("${remembered.user.name} · ${snapshot.serverLabel(remembered.server)}", style = MaterialTheme.typography.titleMedium)
+            // SHELL-01: a server by its name; its address is said once, under the server itself.
+            val where = snapshot.serverDisplayName(remembered.server)?.takeIf { severalServers }
+            Text(listOfNotNull(remembered.user.name, where).joinToString(" · "), style = MaterialTheme.typography.titleMedium)
             accountCardStatus(remembered)?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             val label = when {
                 remembered.expired -> "Sign in again as ${remembered.user.name}"
@@ -307,16 +313,25 @@ internal fun TouchAccounts(
             } else {
                 TouchSecondaryAction(label, !state.busy) { onSelect(remembered) }
             }
-            TouchRemoveAction("Remove ${remembered.user.name} on ${snapshot.serverLabel(remembered.server)}", !state.busy) {
+            TouchRemoveAction("Remove ${remembered.user.name}${onServer(snapshot, remembered.server)}", !state.busy) {
                 removeKey = remembered.key
             }
         }
         TouchMessage(state.error)
         snapshot.rememberedServers.forEach { remembered ->
-            Text(snapshot.serverLabel(remembered), style = MaterialTheme.typography.titleLarge)
-            TouchSecondaryAction("Sign in another user on ${snapshot.serverLabel(remembered)}", !state.busy) { onSignIn(remembered) }
+            val name = snapshot.serverDisplayName(remembered)
+            Column(Modifier.padding(top = 12.dp)) {
+                Text(name ?: "Your server", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    remembered.url,
+                    Modifier.testTag("touch:accounts:address"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            TouchSecondaryAction("Sign in another user${onServer(snapshot, remembered)}", !state.busy) { onSignIn(remembered) }
             if (onHeaders != null) TouchSecondaryAction(headersLabel(remembered), !state.busy) { onHeaders(remembered) }
-            TouchRemoveAction("Remove server ${snapshot.serverLabel(remembered)}", !state.busy) {
+            TouchRemoveAction(if (name == null) "Remove this server" else "Remove server $name", !state.busy) {
                 removeServerId = remembered.id
                 removeServerUrl = remembered.url
             }
@@ -333,13 +348,13 @@ internal fun TouchAccounts(
             properties = DialogProperties(dismissOnBackPress = !state.busy, dismissOnClickOutside = !state.busy),
             title = { Text(if (account != null) "Remove remembered account?" else "Remove server?") },
             text = {
-                androidx.compose.foundation.layout.Column {
+                Column {
                     Text(
                         if (account != null) {
-                            "Remove ${account.user.name} on ${snapshot.serverLabel(account.server)} from this device? " +
+                            "Remove ${account.user.name}${onServer(snapshot, account.server)} from this device? " +
                                 "You can sign in again later."
                         } else {
-                            "Remove ${snapshot.serverLabel(server!!)} and its remembered accounts from this device? " +
+                            "Remove ${serverPhrase(snapshot, server!!)} and its remembered accounts from this device? " +
                                 "You can add it again later."
                         }
                     )

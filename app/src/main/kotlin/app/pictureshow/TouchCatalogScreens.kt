@@ -146,7 +146,7 @@ internal fun TouchCatalogHome(
     onWatchDownloads: (() -> Unit)? = null,
     onRefresh: () -> Unit = onRetry,
     onLibraries: (() -> Unit)? = null,
-    serverLabel: String = account.server.name,
+    serverLabel: String? = account.server.name,
     onSwitchUser: (() -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onHeaderSettings: (() -> Unit)? = null,
@@ -1500,7 +1500,7 @@ internal fun TouchCatalogError(message: String?, onRetry: () -> Unit) {
 
 /** AUTH-10 on phones: who is signed in, Switch user, and Sign out after a question that starts on Cancel. */
 @Composable
-private fun TouchAccountMenu(user: String, server: String, busy: Boolean, onSwitchUser: () -> Unit, onSignOut: () -> Unit) {
+private fun TouchAccountMenu(user: String, server: String?, busy: Boolean, onSwitchUser: () -> Unit, onSignOut: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var confirm by rememberSaveable { mutableStateOf(false) }
     Box {
@@ -1526,7 +1526,7 @@ private fun TouchAccountMenu(user: String, server: String, busy: Boolean, onSwit
         DropdownMenu(open, { open = false }) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(user, style = MaterialTheme.typography.titleMedium)
-                Text("Signed in on $server", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (server != null) Text("Signed in on $server", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             DropdownMenuItem(
                 text = { Text("Switch user") },

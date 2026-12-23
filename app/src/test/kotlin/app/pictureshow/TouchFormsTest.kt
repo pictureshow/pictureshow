@@ -199,8 +199,18 @@ class TouchFormsTest {
         compose.setContent {
             MaterialTheme { TouchAccounts(AccountsState(), current, {}, {}, {}, {}, {}) }
         }
-        compose.onNodeWithText("Remove server Fixture server · http://other.example:8096").assertExists()
-        compose.onNodeWithText("Remove server Fixture server · ${server.url}").assertExists()
+        compose.onNodeWithText("http://other.example:8096").assertExists()
+        compose.onNodeWithText(server.url).assertExists()
+    }
+
+    // It stood there five times, for a server nobody had named (SHELL-01).
+    @Test fun anUnnamedServersAddressIsSaidOnce() {
+        val nameless = server.copy(name = "3f9a1c0be472")
+        val current = AccountSnapshot(listOf(account.copy(server = nameless)), null, lastServer = nameless)
+        compose.setContent { MaterialTheme { TouchAccounts(AccountsState(), current, {}, {}, {}, {}, {}) } }
+        compose.onAllNodesWithText(server.url, substring = true).assertCountEquals(1)
+        compose.onNodeWithText("Your server").assertExists()
+        compose.onNodeWithText("Remove Viewer").assertExists()
     }
 
     @Test fun signInSaysWhichOfTwoSameNamedServersItIsFor() {
