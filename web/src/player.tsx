@@ -5562,7 +5562,7 @@ export function Player({
                     Sleep timer ended · Wake screen
                 </button>
             )}
-            {controls && qualityMessage && !panel && !lowering && (
+            {controls && qualityMessage && !panel && !ringShown && (
                 <p className="quality-reduction" role="status">
                     {qualityMessage}
                 </p>

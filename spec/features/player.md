@@ -176,7 +176,7 @@ and a conversion is only kept alive (`Sessions/Playing/Ping`). A connection lost
 players report it as the end of the file (mpv does): the viewer reads "The video stopped loading. Try again, or go back.", the place is the last one that really played, and nothing
 is marked watched or follows by itself. `stop-report`, `ended-early`, `broke-off` and `played` in `playback-start.json`. On Cast, a receiver still loading says zero; the last place stands until it plays (CAST-04b).
 
-**PLAY-66 (a lost connection comes back, Android and desktop; owed on the other platforms).** A title that was playing when the server
+**PLAY-66 (a lost connection comes back, Android, desktop and web; owed on the other platforms).** A title that was playing when the server
 stopped answering isn't over. The player says "Lost the connection. Reconnecting…" and asks for the same file, version and
 tracks again at the place it stopped: after 1, 2 and 4 seconds, then every 5, after a minute every 15, for about five
 minutes. A proxy's 502, 503 or 504 counts as no answer. A seek meanwhile moves the place it will start at; Back leaves as

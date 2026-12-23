@@ -874,8 +874,12 @@ button.library-filter-row > span {
 .catalog-search .recent-heading {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+    gap: 12px;
+}
+@media (max-width: 599px) {
+    .catalog-search .recent-heading {
+        justify-content: space-between;
+    }
 }
 .search-types button,
 .catalog-search .catalog-season-chips button {

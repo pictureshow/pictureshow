@@ -135,7 +135,7 @@ export function readPreferences(): Preferences {
             : "Off",
         showClock: v.showClock !== false,
         showLogo: v.showLogo !== false,
-        bitrateMbps: [4, 10, 20, 40, 80, 120].includes(v.bitrateMbps)
+        bitrateMbps: qualityChoices.includes(v.bitrateMbps)
             ? v.bitrateMbps
             : null,
         passthrough: typeof v.passthrough === "boolean" ? v.passthrough : true,
@@ -624,9 +624,9 @@ export function Settings({
                     value={value.bitrateMbps ?? "auto"}
                     options={[
                         ["auto", "Auto · up to 200 Mbps"],
-                        ...[120, 80, 40, 20, 10, 4, 3, 2, 1].map(
-                            (v) => [v, v + " Mbps"] as [number, string],
-                        ),
+                        ...qualityChoices
+                            .filter((v) => v !== null)
+                            .map((v) => [v, v + " Mbps"] as [number, string]),
                     ]}
                     onChange={(v) =>
                         patch("bitrateMbps", v === "auto" ? null : Number(v))
