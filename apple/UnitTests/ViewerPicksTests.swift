@@ -22,9 +22,11 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var lost = 0
     nonisolated(unsafe) private(set) static var answered: [String] = []
     nonisolated(unsafe) private static var seen: [Request] = []
+    /// Which test is asking. A player that is closed as its test ends still sends its last word, into the next one.
+    nonisolated(unsafe) private(set) static var run = 0
     private static let lock = NSLock()
 
-    static func reset(item: String, version: String?) { lock.lock(); self.item = item; self.version = version; refusals = 0; startDelay = 0; lost = 0; answered = []; seen = []; lock.unlock() }
+    static func reset(item: String, version: String?) { lock.lock(); run += 1; self.item = item; self.version = version; refusals = 0; startDelay = 0; lost = 0; answered = []; seen = []; lock.unlock() }
     static func bodies(_ line: String) -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return seen.filter { $0.line == line }.map(\.body) }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -40,6 +42,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             stream.close()
         }
         Self.lock.lock()
+        if let run = request.value(forHTTPHeaderField: "X-Run"), run != String(Self.run) { Self.lock.unlock(); return answer(204, "") }
         Self.seen.append(Request(line: line, body: (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]))
         let film = Self.item, version = Self.version
         let refused = line == "POST /Items/film/PlaybackInfo" && Self.refusals > 0
@@ -109,6 +112,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         app.socket.stop()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FilmServer.self]
+        configuration.httpAdditionalHeaders = ["X-Run": String(FilmServer.run)]
         app.useClient(JellyfinClient(deviceID: "dev-picks", session: URLSession(configuration: configuration)), for: account)
         return app
     }
@@ -125,8 +129,9 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     }
     private func wait(_ ready: () -> Bool) async { for _ in 0..<300 where !ready() { try? await Task.sleep(for: .milliseconds(10)) } }
 
-    override func setUp() async throws { PlayChoiceStore.save(account, "film", nil) }
-    override func tearDown() async throws { PlayChoiceStore.save(account, "film", nil) }
+    /// Subtitle files are asked for outside the app's own client; the fake server has none.
+    override func setUp() async throws { PlayChoiceStore.save(account, "film", nil); URLProtocol.registerClass(FilmServer.self) }
+    override func tearDown() async throws { PlayChoiceStore.save(account, "film", nil); URLProtocol.unregisterClass(FilmServer.self) }
 
     /// PLAY-20: a track that came from a default is played, never reported as picked. Picking that same track is a choice.
     func testTheServerHearsOnlyOfTracksTheViewerChose() async throws {
