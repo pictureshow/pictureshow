@@ -529,6 +529,33 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         }
     }
 
+    /// A step under 4 Mbps is asked for as it is: picked in the player, set for mobile data, or lowered to by itself.
+    func testStepsUnderFourAreAskedForAsTheyAre() async throws {
+        UserDefaults.standard.set(2, forKey: "meteredBitrateMbps")
+        defer { UserDefaults.standard.removeObject(forKey: "meteredBitrateMbps") }
+        func asked() -> [Int] { FilmServer.bodies("POST /Items/film/PlaybackInfo").compactMap { ($0["MaxStreamingBitrate"] as? NSNumber)?.intValue } }
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app())
+        defer { controller.close() }
+        play(controller)
+        controller.networkIs(.metered)
+        await wait { asked().count == 2 }
+        controller.setQuality(1)
+        await wait { asked().count == 3 }
+        XCTAssertEqual(asked(), [20_000_000, 2_000_000, 1_000_000])
+
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let slow = await open(try app())
+        defer { slow.close() }
+        play(slow)
+        for second in 0...30 where !slow.loweringQuality {
+            let film = second * 900
+            slow.arrived(bytes: 200_000 + film * 1_800, estimate: 2_600_000, bufferedMs: 3_000 + film, positionMs: second * 1_000, nowMs: second * 1_000)
+        }
+        await wait { asked().count == 2 }
+        XCTAssertEqual(asked(), [20_000_000, 2_000_000])
+    }
+
     /// PLAY-26: nine short seconds, a skip and nine more aren't a connection that is too slow; ten without a break are.
     func testASkipStartsTheMeasuringOver() async throws {
         FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)

@@ -52,7 +52,7 @@ public enum SubtitleBackground: String, Codable, CaseIterable, Sendable { case s
 public enum SegmentType: String, Codable, CaseIterable, Sendable { case unknown = "Unknown", intro = "Intro", outro = "Outro", recap = "Recap", preview = "Preview", commercial = "Commercial" }
 public enum SegmentMode: String, Codable, CaseIterable, Sendable { case ask = "Ask", automatic = "Automatic", off = "Off" }
 public struct PlaybackPreferences: Codable, Equatable, Sendable {
-    public static let bitrates: [Int?] = [nil, 120, 80, 40, 20, 10, 4]
+    public static let bitrates: [Int?] = [nil, 120, 80, 40, 20, 10, 4, 3, 2, 1]
     public var bitrateMbps: Int?
     public var passthrough: Bool
     public var showConversionNotice: Bool

@@ -126,7 +126,7 @@ Reference: [feature acceptance](../spec/features/settings.md).
 
 | ID | Status | Production path and verification source | Remaining acceptance limits |
 |---|---|---|---|
-| SET-01 | Implemented | [Settings] persists Auto/120/80/40/20/10/4 Mbps through validated PlaybackPreferences; Auto is 200,000,000 bit/s. [Core client tests] bitrate negotiation; [SV] application settings. | Actual selected cap on the next viewing and storage failure UI pending runtime. |
+| SET-01 | Implemented | [Settings] persists Auto/120/80/40/20/10/4/3/2/1 Mbps through validated PlaybackPreferences; Auto is 200,000,000 bit/s. [Core client tests] bitrate negotiation; [SV] application settings. | Actual selected cap on the next viewing and storage failure UI pending runtime. |
 | SET-02 | Platform-dependent | [Settings] shows read-only Audio output: managed by AVKit and explains that encoded formats are unreported. | No app passthrough toggle claims an effect that Apple public APIs cannot provide. Actual route/encoded output must be measured on hardware; this is a native capability boundary. |
 | SET-03 | Platform-dependent | [Settings] exposes System/Small/Normal/Large/ExtraLarge; core validates defaults/scales and [Player] maps supported WebVTT text styling. [SV] settings. | Native renderer/system preferences determine effective support; bitmap/burned-in captions retain authored size. Visual effect on real native captions pending. |
 | SET-04 | Platform-dependent | [Settings] exposes System/None/Shadow/Box; [Player] creates supported AVTextStyleRule background/edge attributes. [SV] settings. | WebVTT/native renderer support is conditional; authored bitmap and burned-in captions cannot be overridden. Appearance preservation and alpha require visual verification. |

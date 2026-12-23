@@ -86,7 +86,7 @@ public struct PlaybackQuality: Sendable {
     public static func cap(ceiling: Int, estimate: Int) -> Int {
         guard estimate > 0 && estimate < ceiling else { return ceiling }
         let budget = estimate / 5 * 4
-        let rung = rates.first { $0 * 1_000_000 <= budget } ?? 4
+        let rung = rates.first { $0 * 1_000_000 <= budget } ?? rates.min() ?? 1
         return min(ceiling, rung * 1_000_000)
     }
     public func notice(active: Int, configured: Int, stream: Int?) -> String? {
