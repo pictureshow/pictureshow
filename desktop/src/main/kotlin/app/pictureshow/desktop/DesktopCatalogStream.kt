@@ -325,7 +325,8 @@ fun DesktopController.changeHome(transform: (HomePreferences) -> HomePreferences
     val a = mutable.value.account ?: return
     if (mutable.value.catalog.preferences == null) return
     updateState { it.copy(catalog = it.catalog.copy(saving = true)) }
-    catalogSession.saveJob = scope.launch {
+    // Started in place, so that changes queue in the order they were made: on two threads the older one could be saved last.
+    catalogSession.saveJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
         val read = try { catalogSession.preferences.change(a, transform) } catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
         updateState { s ->
