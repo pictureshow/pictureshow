@@ -106,7 +106,8 @@ class TvNavRailTest {
 
     /** rc74: after the first sign-in Home had nothing to focus yet, and the rail stood open over an empty page. */
     @OptIn(ExperimentalTestApi::class)
-    @Test fun aRailThatOnlyHoldsFocusWhileHomeLoadsStaysClosedUntilItIsUsed() {
+    @Test
+    fun aRailThatOnlyHoldsFocusWhileHomeLoadsStaysClosedUntilItIsUsed() {
         var waiting by mutableStateOf(true)
         compose.setContent { PictureshowTheme { TvNavRail(railEntries(libraries = 2, live = false), onExit = {}, waiting = waiting) } }
         compose.onNodeWithTag("rail:search").performSemanticsAction(SemanticsActions.RequestFocus)
