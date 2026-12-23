@@ -93,8 +93,8 @@ internal fun DesktopTooltip(label: String, above: Boolean = false, side: TipSide
         delay(delayMillis)
         try {
             hovers.shown[key] = DesktopHover({ window, own -> hovers.root?.let { place[0]?.inside(it) }?.let { tipPosition(side, it, window, own, gap) } ?: IntOffset.Zero }) {
-                Text(label, Modifier.clearAndSetSemantics {}.background(SheetColor, RoundedCornerShape(8.dp)).border(1.dp, veil(.1f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp), color = Ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text(label, Modifier.widthIn(max = 360.dp).clearAndSetSemantics {}.background(SheetColor, RoundedCornerShape(8.dp)).border(1.dp, veil(.1f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp), color = Ink, style = MaterialTheme.typography.labelMedium, maxLines = 4)
             }
             kotlinx.coroutines.awaitCancellation()
         } finally { hovers.shown.remove(key) }

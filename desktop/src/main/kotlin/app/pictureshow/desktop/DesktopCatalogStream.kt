@@ -26,6 +26,8 @@ data class DesktopCatalogState(
     val showDatesRevision: Long = 0,
     val pendingWatching: DesktopWatchingChange? = null,
     val homeSettling: Boolean = false,
+    /** Home was asked for while it was already on screen: it goes back to its top. */
+    val homeTop: Int = 0,
     /** The viewer's libraries in server order, independent of the customizable Libraries row (HOME-08). */
     val libraries: List<MediaItem> = emptyList(),
     /** HOME-09: the line above Home when the server is out of reach and the page keeps what it showed. */
@@ -40,6 +42,8 @@ data class DesktopCatalogState(
     val filters: LibraryFilters = LibraryFilters(),
     /** HOME-06: list rows instead of the poster grid. */
     val listView: Boolean = false,
+    /** The place in a playlist a viewing was started from, and after it the place it had got to. */
+    val listAt: Int? = null,
     /** BROWSE-11: wide pictures instead of posters, and how large. */
     val wideView: Boolean = false,
     val posterSize: PosterSize = PosterSize.Medium,
@@ -66,6 +70,10 @@ internal class DesktopCatalogSession(val preferences: HomePreferencesStore) {
     val showDatesRevision = AtomicLong()
     /** BROWSE-06: the titles a Play or Shuffle queued; empty for an ordinary viewing. */
     @Volatile var queue: List<MediaItem> = emptyList()
+    /** Where the queue stands: a title listed twice is found from here on. */
+    @Volatile var queueAt = 0
+    /** The playlist or collection it came from; null for a queue that is a show's own episodes. */
+    @Volatile var queueName: String? = null
     /** Stop returns to the page that started the viewing (queues, trailers, extras). */
     @Volatile var returnToOpener = false
     /** HOME-05: the account whose landing view this app session already applied. */
@@ -73,6 +81,8 @@ internal class DesktopCatalogSession(val preferences: HomePreferencesStore) {
     /** BROWSE-01: filters remembered per viewer and library for this app session. */
     val filters = ConcurrentHashMap<String, LibraryFilters>()
     @Volatile var homeVisible: Pair<String, Set<String>>? = null
+    /** The viewer changed Continue watching themselves, so the next read may move it even while it is on screen (HOME-32). */
+    @Volatile var settleWatching = false
     @Volatile var sideJob: Job? = null
     @Volatile var railJob: Job? = null
     @Volatile var pickerJob: Job? = null
@@ -84,9 +94,9 @@ internal fun DesktopState.sidebarLibraries(): List<MediaItem> =
     catalog.libraries.ifEmpty { homeRows.filter { it.library }.flatMap { it.items } }
 
 /** BROWSE-06: the title after [current] in the queue, or null at its end (a queue's last title ends it). */
-internal fun desktopQueueNext(queue: List<MediaItem>, current: MediaItem): MediaItem? {
-    val index = queue.indexOfFirst { it.id == current.id }
-    return if (index < 0) null else queue.getOrNull(index + 1)
+internal fun desktopQueueNext(queue: List<MediaItem>, current: MediaItem, from: Int = 0): MediaItem? {
+    val index = listPlace(queue.map(MediaItem::id), from, current.id)
+    return if (queue.getOrNull(index)?.id != current.id) null else queue.getOrNull(index + 1)
 }
 
 internal val DESKTOP_SORTS = GridSorts
@@ -94,6 +104,7 @@ private val QUEUE_PLAYABLE = setOf("Movie", "Episode", "Video")
 
 /** BROWSE-04 scope plus sort, filters and paging: the one query every library page, refresh and jump uses. */
 internal fun libraryQuery(library: MediaItem, sortBy: String, descending: Boolean, filters: LibraryFilters, startIndex: Int = 0, limit: Int = 60): BrowseQuery {
+    library.kindTypes?.let { return BrowseQuery(library.id, includeItemTypes = it.joinToString(","), sortBy = sortBy, descending = descending, startIndex = startIndex, limit = limit, filters = filters) }
     val scope = if (library.type in setOf("CollectionFolder", "UserView")) libraryBrowseScope(library.collectionType) else LibraryBrowseScope(false)
     return BrowseQuery(library.id, includeItemTypes = scope.includeItemTypes, recursive = scope.recursive, sortBy = sortBy,
         descending = descending, startIndex = startIndex, limit = limit, filters = filters)
@@ -135,6 +146,7 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
         }
         s.copy(route = DesktopRoute.Home, root = DESKTOP_ROOT_HOME, homeRows = if (sameOwner) s.homeRows else emptyList(), catalog = catalog)
     }
+    if (mutable.value.homeRows.isEmpty()) openKeptHome(g, a, kept.read(a))
     val start = mutable.value
     val progressive = start.homeRows.isEmpty() || start.catalog.homeSettling
     /** Null when the read failed, which says nothing about the show's date. */
@@ -226,7 +238,8 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     val notice = homeNotice(unreachable, failures.firstOrNull { it.error.kind == ErrorKind.NETWORK }?.error?.message,
         keep || complete.isNotEmpty(), offline.state.value.hasReady, a.server.name)
     publish(g) { s ->
-        val visible = catalogSession.homeVisible?.takeIf { it.first == a.key }?.second.orEmpty()
+        val visible = catalogSession.homeVisible?.takeIf { it.first == a.key }?.second.orEmpty().let { if (catalogSession.settleWatching) it - WATCHING_ROWS else it }
+        catalogSession.settleWatching = false
         val settled = if (keep) s else s.settleDesktopHome(complete, visible, progressive, prefs)
         settled.copy(busy = false, catalog = settled.catalog.copy(homeSettling = false, preferences = prefs,
             preferenceStatus = read.status, retrySave = read.retrySave, availableRows = if (keep) s.catalog.availableRows else raw,
@@ -243,6 +256,10 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
         }
     }
     if (!unreachable && generation.get() == g) {
+        keepHome(a, prefs.landing)
+        // HOME-32: a show watched again is an ordinary show from then on.
+        val back = showsWatchedAgain(raw, prefs, evidence)
+        if (back.isNotEmpty()) catalogSession.preferences.change(a) { it.copy(putAway = it.putAway - back) }
         val fresh = readHomeWatchingEvidence(raw, prefs, read = ::watchingItems).copy(showWatched = evidence.showWatched)
         if (fresh.series.isNotEmpty() || fresh.history.isNotEmpty()) publish(g) { s ->
             if (s.account?.key != a.key || s.catalog.preferences != prefs || s.catalog.availableRows != raw) return@publish s
@@ -255,6 +272,7 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
             cached.copy(homeRows = if (held) cached.homeRows else cached.homeRows.map { if (it == shown) revised else it },
                 catalog = cached.catalog.copy(pendingWatching = if (held && shown != revised) DesktopWatchingChange(shown, revised) else null))
         }
+        keepHome(a, prefs.landing)
     }
 }
 
@@ -390,31 +408,32 @@ fun DesktopController.removePin(pin: HomePin) = changeHome { p ->
 
 internal fun DesktopController.browseLibrary(item: MediaItem, sortBy: String?, descending: Boolean?) {
     if (isLiveTvView(item)) { openLiveTv(item); return }
+    if (isTitleList(item)) { openTitleList(item); return }
     val before = mutable.value
-    val display = before.catalog.preferences?.libraries?.get(item.id) ?: LibraryDisplay()
+    val display = before.catalog.preferences?.libraries?.get(item.libraryKey) ?: LibraryDisplay()
     val sort = (sortBy ?: display.sortBy).takeIf { s -> DESKTOP_SORTS.any { it.first == s } } ?: "SortName"
     val direction = descending ?: display.descending
     val account = before.account
-    val sameLibrary = before.route == DesktopRoute.Library && before.library?.id == item.id
+    val sameLibrary = before.route == DesktopRoute.Library && before.library?.libraryKey == item.libraryKey
     val filters = when {
         sameLibrary -> before.catalog.filters
-        account != null -> catalogSession.filters[filterKey(account, item.id)] ?: LibraryFilters()
+        account != null -> catalogSession.filters[filterKey(account, item.libraryKey)] ?: LibraryFilters()
         else -> LibraryFilters()
     }
     // HOME-06: an explicit sort change is remembered for this viewer and library. What was saved can be behind what is shown:
     // someone who changes the order straight back does it before the first save has returned.
     val changed = sort != display.sortBy || direction != display.descending || (sameLibrary && (sort != before.sortBy || direction != before.descending))
     if ((sortBy != null || descending != null) && changed) {
-        changeHome { p -> p.copy(libraries = p.libraries + (item.id to (p.libraries[item.id] ?: LibraryDisplay()).copy(sortBy = sort, descending = direction))) }
+        changeHome { p -> p.copy(libraries = p.libraries + (item.libraryKey to (p.libraries[item.libraryKey] ?: LibraryDisplay()).copy(sortBy = sort, descending = direction))) }
     }
-    loadLibrary(item, sort, direction, filters, if (sameLibrary) before.catalog.look else display, remember = before.library?.id != item.id || before.route != DesktopRoute.Library)
+    loadLibrary(item, sort, direction, filters, if (sameLibrary) before.catalog.look else display, remember = before.library?.libraryKey != item.libraryKey || before.route != DesktopRoute.Library)
 }
 
 /** BROWSE-03: a sort or filter change starts a new result generation (page() cancels the old reads). */
 private fun DesktopController.loadLibrary(item: MediaItem, sort: String, descending: Boolean, filters: LibraryFilters, look: LibraryDisplay, remember: Boolean) {
     page(DesktopRoute.Library, remember = remember) { g ->
         val a = mutable.value.account ?: return@page
-        catalogSession.filters[filterKey(a, item.id)] = filters
+        catalogSession.filters[filterKey(a, item.libraryKey)] = filters
         publish(g) { it.copy(library = item, sortBy = sort, descending = descending, items = emptyList(), total = 0,
             catalog = it.catalog.copy(filters = filters, listView = look.list, wideView = look.wide, posterSize = look.size, railIds = null, railNames = emptyList(), jumpTarget = null,
                 queueMessage = null, facets = if (it.library?.id == item.id) it.catalog.facets else null, facetsError = null)) }
@@ -450,7 +469,7 @@ internal val DesktopCatalogState.look get() = LibraryDisplay(list = listView, wi
 internal fun DesktopController.setLibraryLook(look: LibraryDisplay) {
     val library = mutable.value.library ?: return
     updateState { it.copy(catalog = it.catalog.copy(listView = look.list, wideView = look.wide, posterSize = look.size)) }
-    changeHome { p -> p.copy(libraries = p.libraries + (library.id to (p.libraries[library.id] ?: LibraryDisplay()).copy(list = look.list, wide = look.wide, size = look.size))) }
+    changeHome { p -> p.copy(libraries = p.libraries + (library.libraryKey to (p.libraries[library.libraryKey] ?: LibraryDisplay()).copy(list = look.list, wide = look.wide, size = look.size))) }
 }
 
 /** BROWSE-01 choices: user/library-scoped facets, authorized through the library item first (core). */
@@ -492,6 +511,7 @@ fun DesktopController.jumpDone() { updateState { it.copy(catalog = it.catalog.co
 fun DesktopController.playCollection(shuffle: Boolean) {
     val s = mutable.value
     val parent = s.library ?: return; val a = s.account ?: return
+    if (isTitleList(parent)) { playTitleList(shuffle = shuffle); return }
     val scope = collectionPlayScope(parent.type, parent.collectionType) ?: return
     if (s.catalog.queueBusy || s.busy) return
     updateState { it.copy(catalog = it.catalog.copy(queueBusy = true, queueMessage = null)) }
@@ -587,6 +607,7 @@ internal fun DesktopController.returnToOpener(): Boolean {
     if (!catalogSession.returnToOpener) return false
     catalogSession.returnToOpener = false
     catalogSession.queue = emptyList()
+    val played = mutable.value.playback?.item?.id
     val previous = synchronized(history) { if (history.isEmpty()) null else history.removeAt(history.lastIndex) } ?: return false
     page(previous.route) { g ->
         publish(g) { previous.copy(busy = true, playback = null, settings = it.settings, error = null, errorKind = null,
@@ -595,6 +616,11 @@ internal fun DesktopController.returnToOpener(): Boolean {
         when (previous.route) {
             DesktopRoute.Detail -> previous.detail?.let { loadDetail(g, it, previous.selectedSeason) }
             DesktopRoute.Library -> previous.library?.let { library ->
+                if (isTitleList(library)) {
+                    publish(g) { it.copy(catalog = it.catalog.copy(listAt = listReturn(it.items, previous.catalog.listAt, played))) }
+                    loadTitleList(g, a, library, previous.sortBy, previous.descending)
+                    return@let
+                }
                 val r = attempt(g, a) { client.items(a, libraryQuery(library, previous.sortBy, previous.descending, previous.catalog.filters, limit = maxOf(60, previous.items.size).coerceAtMost(200))) }
                 if (r != null) { setNextPage(r.startIndex + r.items.size); publish(g) { it.copy(items = r.items.distinctBy(MediaItem::id), total = r.totalRecordCount) } }
             }

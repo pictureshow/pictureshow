@@ -139,8 +139,8 @@ internal fun desktopStillWatchingCaption(value: StillWatching): String {
 internal fun bitrateLabel(mbps: Int?) = if (mbps == null) "Original" else "$mbps Mbps"
 
 @Composable
-internal fun <T> ChoiceRow(title: String, caption: String, items: List<Pair<T, String>>, selected: T, tag: String, enabled: Boolean = true, onChoose: (T) -> Unit) {
-    SettingRow(title, caption) {
+internal fun <T> ChoiceRow(title: String, caption: String, items: List<Pair<T, String>>, selected: T, tag: String, enabled: Boolean = true, fact: Boolean = false, onChoose: (T) -> Unit) {
+    SettingRow(title, caption, fact) {
         Choice(title, items, selected, tag, buttonValue = items.firstOrNull { it.first == selected }?.second ?: "Default", buttonWidth = 230.dp, fixedWidth = true, menuMinWidth = 240.dp, enabled = enabled, onChoose = onChoose)
     }
 }
@@ -331,7 +331,6 @@ internal fun DesktopPlaybackSections(group: SettingsGroup, state: DesktopState, 
     if (group == SettingsGroup.Subtitles || group == SettingsGroup.Home) SettingsSection(if (group == SettingsGroup.Home) "On your server" else "Languages") {
         val server by c.serverPreferences.state.collectAsState()
         LaunchedEffect(state.account?.key) { c.serverPreferences.load() }
-        if (group == SettingsGroup.Subtitles) Text("Saved to your account on the server, so every app you sign in to uses them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val config = server.configuration
         when {
             config != null -> {

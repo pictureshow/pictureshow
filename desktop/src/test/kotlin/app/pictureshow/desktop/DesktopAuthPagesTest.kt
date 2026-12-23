@@ -156,7 +156,7 @@ class DesktopAuthPagesTest {
         onNodeWithTag("server-address").performClick()
         pressReturn("server-address")
         assertEquals(emptyList(), r.actions())
-        onNodeWithText("Enter your server's address.").assertExists()
+        onNodeWithText(ADDRESS_HELP).assertExists()
         typeInto("server-address", "jf.invalid:8096")
         pressReturn("server-address")
         assertEquals(listOf("connect:jf.invalid:8096"), r.actions())
@@ -242,7 +242,7 @@ class DesktopAuthPagesTest {
     }
 
     @Test fun qualityCopyAndCaptionsWrap() = runComposeUiTest {
-        setContent { PictureshowTheme { Box(Modifier.width(360.dp)) { SettingRow("Video quality", VIDEO_QUALITY_CAPTION) {} } } }
+        setContent { PictureshowTheme { Box(Modifier.width(360.dp)) { SettingRow("Video quality", VIDEO_QUALITY_CAPTION, fact = true) {} } } }
         val one = onNodeWithTag("caption:Video quality", useUnmergedTree = true).fetchSemanticsNode()
         val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         one.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!.invoke(layout)

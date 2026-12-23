@@ -94,13 +94,10 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
                                         true
                                     }
                                 }.controlFocus(shape).probe("jump:${group.name}").semantics { this.selected = active }) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 Icon(settingsIcon(group), null, Modifier.size(22.dp), tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Column(Modifier.weight(1f)) {
-                                    Text(group.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
-                                    Text(settingsInside(group), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                                Text(group.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
                                 if (!wide) Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -132,22 +129,12 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
     }
 }
 
-/** SET-25's line under each group, in the shared words where they are true here: a computer has no mobile data, Wi-Fi rule or casting. */
-internal fun settingsInside(group: SettingsGroup): String = when (group) {
-    SettingsGroup.Appearance -> "Theme, artwork, motion, size"
-    SettingsGroup.Playback -> "Quality, controls, what plays next"
-    SettingsGroup.Sound -> "Volume, clear dialogue, surround sound"
-    SettingsGroup.Downloads -> "How much space they can take"
-    SettingsGroup.Devices -> "This computer's name, remote control, requests"
-    else -> group.inside
-}
-
 @Composable
 private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopController, onSignOut: () -> Unit) {
     val s = state.settings
     when (group) {
         SettingsGroup.Account -> {
-            SettingRow(state.account?.user?.name ?: "Signed out", state.account?.server?.let { serverDisplayName(it, state.rememberedServers + it) }.orEmpty()) {
+            SettingRow(state.account?.user?.name ?: "Signed out", state.account?.server?.let { serverDisplayName(it, state.rememberedServers + it) }.orEmpty(), fact = true) {
                 QuietButton(onClick = c::accounts, modifier = Modifier.controlFocus().probe("settings:switch")) { Text("Switch user") }
             }
             ProfilePinSettingsSection(state, c)
@@ -183,7 +170,7 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
             SettingSwitch("Living-room size", "Larger text and controls for watching from a distance.",
                 s.largeInterface, "large-interface") { c.saveSettings(s.copy(largeInterface = it)) }
             SettingSwitch("Artwork behind titles", "The large picture behind a film or show.", s.look.backdrops, "backdrops") { v -> look { it.copy(backdrops = v) } }
-            SettingSwitch("Title logos", "Shows a title's own lettering when it has any. Off writes the name out.", s.look.logos, "logos") { v -> look { it.copy(logos = v) } }
+            SettingSwitch("Show title logos", "Shows a title's own lettering when it has any. Off writes the name out.", s.look.logos, "logos") { v -> look { it.copy(logos = v) } }
             SettingSwitch("Ticks and counts on posters", "Marks what you've watched and how many episodes are left.", s.look.ticks, "ticks") { v -> look { it.copy(ticks = v) } }
             SettingSwitch("Less motion", "Pages and pictures change at once instead of sliding and fading.", s.look.lessMotion, "less-motion") { v -> look { it.copy(lessMotion = v) } }
             SettingSwitch("Theme music", "Plays a show's or film's theme quietly on its page, if your server has it.", s.look.themeMusic, "theme-music") { v -> look { it.copy(themeMusic = v) } }
@@ -200,6 +187,7 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
                 }
                 ChoiceRow("Away from home", "When connecting to your server over the internet.", rungs, tuning.remoteBitrateMbps,
                     "remote-quality") { rate -> c.saveSettings(s.copy(playback = s.playback.copy(tuning = tuning.copy(remoteBitrateMbps = rate)))) }
+                SettingSwitch("Lower quality when it's slow", "Keeps playing instead of stopping to load.", tuning.autoAdjustQuality, "auto-quality") { on -> c.saveSettings(s.copy(playback = s.playback.copy(tuning = tuning.copy(autoAdjustQuality = on)))) }
             }
             SettingRow("Music quality", "Auto and Original keep the file when this computer can play it. A kbps cap makes the server convert larger files.") {
                 Choice("Music quality",DESKTOP_MUSIC_QUALITY_OPTIONS,s.musicQuality,"music-quality",buttonValue = DESKTOP_MUSIC_QUALITY_OPTIONS.firstOrNull { it.first == s.musicQuality }?.second?.substringBefore(" (") ?: "Auto", buttonWidth = 180.dp, trailingIcon = DesktopGlyph.ChevronDown, fixedWidth = true, menuMinWidth = 340.dp) { c.saveSettings(s.copy(musicQuality=it)) }
@@ -231,7 +219,7 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
                 val used = offline.sections
                 val choices = remember(used.capBytes) { c.offline.capChoices() }
                 ChoiceRow("Storage limit", "${offlineBytes(used.usedBytes)} used on this computer.",
-                    choices.map { it to offlineBytes(it) }, used.capBytes ?: choices.lastOrNull() ?: 0L, "settings:cap", onChoose = c.offline::setCap)
+                    choices.map { it to offlineBytes(it) }, used.capBytes ?: choices.lastOrNull() ?: 0L, "settings:cap", fact = true, onChoose = c.offline::setCap)
             }
             MacStoreStorage.packaged?.let { StoreDownloadFolderRow(it) }
             QuietButton(onClick = c::downloads, modifier = Modifier.controlFocus().probe("settings:downloads")) { Text("Manage downloads") }
@@ -259,12 +247,14 @@ internal fun SettingsSection(title: String, content: @Composable ColumnScope.() 
     }
 }
 
+/** A setting and its control. What it does stands in its name; [caption] is for a mouse resting there, unless it is a [fact] of its own. */
 @Composable
-internal fun SettingRow(title: String, caption: String, trailing: @Composable () -> Unit) {
+internal fun SettingRow(title: String, caption: String, fact: Boolean = false, trailing: @Composable () -> Unit) {
     val description: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
-            if (caption.isNotBlank()) Text(caption, style = MaterialTheme.typography.bodySmall,
+            val name: @Composable () -> Unit = { Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)) }
+            if (fact || caption.isBlank()) name() else DesktopTooltip(caption, above = true, content = name)
+            if (fact && caption.isNotBlank()) Text(caption, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("caption:$title"))
         }
     }

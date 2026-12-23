@@ -44,7 +44,7 @@ internal fun SeerrSettingsSection(state: DesktopState, c: DesktopController) {
     val seerr by c.seerr.state.collectAsState()
     SettingsSection("Requests") {
         val config = seerr.config
-        SettingRow("Requests (Seerr)", config?.let { "Connected as ${it.user.name}" } ?: "Ask for movies and shows your library doesn't have yet") {
+        SettingRow("Requests (Seerr)", config?.let { "Connected as ${it.user.name}" } ?: "Ask for movies and shows your library doesn't have yet", fact = config != null) {
             if (config == null) QuietButton(onClick = c.seerr::openConnect, modifier = Modifier.controlFocus().probe("settings:seerr-connect")) { Text("Connect") }
             else QuietButton(onClick = c.seerr::disconnect, modifier = Modifier.controlFocus().probe("settings:seerr-disconnect")) { Text("Disconnect") }
         }

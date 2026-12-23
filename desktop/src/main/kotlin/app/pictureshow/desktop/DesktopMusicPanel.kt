@@ -62,8 +62,28 @@ internal fun DesktopMusicUi.panelInfo(art: String): MusicPanelInfo? {
         row.entry, volume)
 }
 
+/** What the system's media panel shows and steers for now: a film while one plays, music otherwise. */
+internal interface PanelSource {
+    val key: String
+    val account: Account
+    val artUrl: String?
+    /** Null once this is over. */
+    fun info(art: String): MusicPanelInfo?
+    fun act(event: MusicPanelEvent)
+}
+
+private class MusicPanelSource(private val music: DesktopMusic, override val account: Account, private val row: DesktopMusicRow) : PanelSource {
+    private var serial = 0L
+    override val key = "music:${account.key}:${row.entry}"
+    override val artUrl get() = row.track.artUrl
+    private val now get() = music.state.value.takeIf { it.account == account && it.current == row }
+    override fun info(art: String) = now?.panelInfo(art)
+    override fun act(event: MusicPanelEvent) { now?.let { ui -> if (music.acceptKey("panel-${serial++}")) music.dispatchPanelEvent(event, ui) } }
+}
+
 /** Single thread for native registration, updates and teardown. Network reads never block key delivery. */
-internal class DesktopMusicPanel(private val music: DesktopMusic, private val directory: File) {
+internal class DesktopMusicPanel(private val music: DesktopMusic, private val directory: File, private val film: () -> Flow<PanelSource?> = { flowOf(null) }) {
+    /** The panel has the keyboard's media keys; the window then leaves them alone. */
     @Volatile var registered = false
         private set
     private var job: Job? = null
@@ -75,40 +95,37 @@ internal class DesktopMusicPanel(private val music: DesktopMusic, private val di
         job = scope.launch(worker) {
             try {
                 var panel: MusicPanel? = null
-                var serial = 0L
-                music.state.map { ui ->
-                    ui.current?.takeIf { ui.outputActive }?.let { ui.account?.let { a -> a to it } }
-                }.distinctUntilChanged().collectLatest { selection ->
-                        val (owner, row) = selection ?: return@collectLatest
-                        val api = panel ?: (if (Platform.isLinux()) LinuxMpris() else NativeMusicPanel(window)).also { panel = it }
-                        val file = File(directory, "cover-${java.util.UUID.randomUUID()}.jpg")
-                        try {
-                            coroutineScope {
-                                var art = ""
-                                launch(Dispatchers.IO) {
-                                    if (copyCover(owner, row.track.artUrl, file)) withContext(worker) { art = file.absolutePath }
-                                }
-                                var last: MusicPanelInfo? = null
-                                while (isActive) {
-                                    val ui = music.state.value
-                                    if (ui.account != owner || ui.current != row) break
-                                    val info = ui.panelInfo(art) ?: break
-                                    if (last == null || info.copy(position = last.position) != last ||
-                                        kotlin.math.abs(last.position - info.position) >= 0.9) {
-                                        registered = api.publish(info)
-                                        if (!registered) break
-                                        last = info
-                                    }
-                                    val event = api.poll()
-                                    if (event != null && music.acceptKey("panel-${serial++}")) music.dispatchPanelEvent(event, ui)
-                                    delay(100)
-                                }
+                val songs = music.state.map { ui -> ui.current?.takeIf { ui.outputActive }?.let { row -> ui.account?.let { a -> a to row } } }
+                    .distinctUntilChanged().map { it?.let { (a, row) -> MusicPanelSource(music, a, row) } }
+                combine(film(), songs) { playing, song -> playing ?: song }.distinctUntilChanged { a, b -> a?.key == b?.key }.collectLatest { source ->
+                    if (source == null) return@collectLatest
+                    val api = panel ?: (if (Platform.isLinux()) LinuxMpris() else NativeMusicPanel(window)).also { panel = it }
+                    val file = File(directory, "cover-${java.util.UUID.randomUUID()}.jpg")
+                    try {
+                        coroutineScope {
+                            var art = ""
+                            val cover = launch(Dispatchers.IO) {
+                                if (copyCover(source.account, source.artUrl, file)) withContext(worker) { art = file.absolutePath }
                             }
-                        } finally {
-                            registered = false
-                            file.delete()
-                            api.clear()
+                            var last: MusicPanelInfo? = null
+                            while (isActive) {
+                                val info = source.info(art) ?: break
+                                if (last == null || info.copy(position = last.position) != last ||
+                                    kotlin.math.abs(last.position - info.position) >= 0.9) {
+                                    registered = api.publish(info)
+                                    if (!registered) break
+                                    last = info
+                                }
+                                api.poll()?.let(source::act)
+                                delay(100)
+                            }
+                            cover.cancel()
                         }
+                    } finally {
+                        registered = false
+                        file.delete()
+                        api.clear()
+                    }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: LinkageError) { /* Development builds may lack the platform bridge. */ }

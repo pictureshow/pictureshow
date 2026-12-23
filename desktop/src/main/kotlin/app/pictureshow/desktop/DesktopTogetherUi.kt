@@ -127,18 +127,16 @@ private fun Modifier.onEnter(action: () -> Unit): Modifier = onPreviewKeyEvent {
 internal fun DesktopWatchTogetherPage(c: DesktopController) {
     val t = c.together ?: return
     val state by t.sync.state.collectAsState()
+    val viewer = c.state.collectAsState().value.account?.user?.name.orEmpty()
     val inset = LocalPageInset.current
     Column(Modifier.fillMaxSize()) {
     PageHeader("Watch together")
     LazyColumn(Modifier.weight(1f).widthIn(max = 860.dp).fillMaxWidth().probe("together-page"), contentPadding = PaddingValues(start = inset, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Text("People on this server can see your group and members. No public invite link.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         if (effectiveSyncNotice(state) != null) item { DesktopTogetherNotice(t, state) }
         if (state.groupId != null) {
             item { DesktopTogetherGroup(t, state) }
         } else {
-            item { DesktopTogetherChooser(t, state) }
+            item { DesktopTogetherChooser(t, state, viewer) }
             items(state.groups, key = { it.id }) { group -> DesktopTogetherJoin(t, state, group) }
         }
     }
@@ -182,35 +180,34 @@ internal fun DesktopTogetherInPlayer(c: DesktopController) {
     LaunchedEffect(t) { withContext(t.hostDispatcher) { t.sync.show() } }
     CompositionLocalProvider(LocalModalOpen provides false) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).probe("together-player"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (state.groupId == null) Text("People on this server can see your group and members. No public invite link.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DesktopTogetherNotice(t, state)
             if (state.groupId != null) DesktopTogetherGroup(t, state)
             else {
-                DesktopTogetherChooser(t, state)
+                DesktopTogetherChooser(t, state, c.state.value.account?.user?.name.orEmpty())
                 state.groups.forEach { group -> DesktopTogetherJoin(t, state, group) }
             }
         }
     }
 }
 
+/** A group needs no name from the viewer: it has one to start with, and one press makes it. */
 @Composable
-private fun DesktopTogetherChooser(t: DesktopTogether, state: SyncPlayPresentation) {
-    var name by remember { mutableStateOf("") }
+private fun DesktopTogetherChooser(t: DesktopTogether, state: SyncPlayPresentation, viewer: String) {
+    var name by remember(viewer) { mutableStateOf(if (viewer.isBlank()) "" else "$viewer’s group".take(64)) }
     val canCreate = name.isNotBlank() && !state.busy
     fun create() {
         if (!canCreate) return
         t.sync.action("create", name.trim())
-        name = ""
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         state.accessNotice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-access")) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Groups on this server", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
-            QuietButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-refresh")) { Text("Refresh groups") }
+            Text("Groups", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
+            QuietButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-refresh")) { Text("Refresh") }
         }
         when {
             state.groupsFailed -> Text("Couldn't reach the server, so groups can't be shown. Refresh to try again.", modifier = Modifier.probe("together-groups-failed"))
-            state.groups.isEmpty() && state.accessAllowed && !state.busy -> Text("No groups are available on this server.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-empty"))
+            state.groups.isEmpty() && state.accessAllowed && !state.busy -> Text("No groups yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-empty"))
         }
         if (state.accessAllowed) {
             if (state.policy == "CreateAndJoinGroups") {
@@ -218,7 +215,7 @@ private fun DesktopTogetherChooser(t: DesktopTogether, state: SyncPlayPresentati
                     OutlinedTextField(name, { name = it.take(64) }, label = { Text("Group name") }, singleLine = true,
                         modifier = Modifier.widthIn(max = 360.dp).weight(1f, fill = false).onEnter(::create).probe("together-name"))
                     Button(onClick = ::create, enabled = canCreate,
-                        modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-create")) { Text("Create and join") }
+                        modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-create")) { Text("Start a group") }
                 }
             } else {
                 Text("Your account can join existing groups. Ask your server admin about creating a group.", color = MaterialTheme.colorScheme.onSurfaceVariant)

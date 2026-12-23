@@ -174,30 +174,3 @@ private fun searchCardLine(item: MediaItem, library: String?): String = listOfNo
 }
 
 /** Person results open their credit list; ordinary titles keep the existing detail route. */
-@Composable internal fun SearchPersonPage(state: DesktopState, c: DesktopController) {
-    val account = state.account ?: return
-    val grid = rememberLazyGridState()
-    val inset = LocalPageInset.current
-    val (episodes, titles) = remember(state.items) { state.items.partition { it.type == "Episode" } }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val poster = posterWidth(maxWidth)
-        Column(Modifier.fillMaxSize()) {
-            PageHeader(state.person?.name.orEmpty())
-            LazyVerticalGrid(columns = GridCells.Adaptive(poster), state = grid, modifier = Modifier.weight(1f).catalogPage(), contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp, bottom = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                if (!state.busy && state.items.isEmpty() && state.error == null) item(span = { GridItemSpan(maxLineSpan) }) { SearchMessage("No titles to show", "This person has no movies or shows in your libraries.") }
-                val card: @Composable (app.pictureshow.core.MediaItem) -> Unit = { item ->
-                    DesktopCard(item, account, false, { c.open(item) }, Modifier.fillMaxWidth().probe("person:${item.id}"), announcement = catalogAnnouncement(item), tag = "person:${item.id}")
-                }
-                items(titles, key = { it.id }) { card(it) }
-                // Stills are wide and posters tall: each kind gets rows of its own, stills two columns each.
-                if (titles.isNotEmpty() && episodes.isNotEmpty()) item(key = "episodes", span = { GridItemSpan(maxLineSpan) }) {
-                    Text("Episodes", Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp))
-                }
-                items(episodes, key = { it.id }, span = { GridItemSpan(minOf(2, maxLineSpan)) }) { card(it) }
-                if (state.items.size < state.total) item(span = { GridItemSpan(maxLineSpan) }) { InlineTextAction("Load more", "person-more", c::morePerson, enabled = !state.busy) }
-            }
-        }
-        VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = HEADER_HEIGHT))
-    }
-}

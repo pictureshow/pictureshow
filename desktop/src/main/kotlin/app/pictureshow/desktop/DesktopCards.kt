@@ -27,6 +27,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -75,11 +76,14 @@ internal fun DesktopCard(
     /** Art from outside the server (a requested title's poster), loaded without any server credentials. */
     artworkUrl: String? = null,
     showState: Boolean = true,
+    /** The card stands in Continue watching, the one place it can be taken out of (HOME-32). */
+    inWatching: Boolean = false,
     artwork: (@Composable (Modifier) -> Unit)? = null
 ) {
     val poster = catalogCardIsPoster(item, wide)
+    val opener = remember { FocusRequester() }
     val shape: Shape = if (round) CircleShape else ArtShape
-    DesktopTile(onClick, announcement, tag, shape, if (round || item.type == "MusicAlbum" || item.type == "Audio") 1f else if (poster) 2f / 3f else 16f / 9f, modifier, art = {
+    DesktopTile(onClick, announcement, tag, shape, if (round || item.type == "MusicAlbum" || item.type == "Audio") 1f else if (poster) 2f / 3f else 16f / 9f, modifier.cardMenu(item, inWatching, opener), over = { CardHoverActions(item, inWatching, opener) }, art = {
         if (artwork == null) CatalogArtwork(item, account, wide, Modifier.fillMaxSize(), artworkUrl = artworkUrl) else artwork(Modifier.fillMaxSize())
         if (showState) {
             DesktopWatchedMark(item, Modifier.align(Alignment.TopEnd).padding(6.dp))
@@ -88,7 +92,7 @@ internal fun DesktopCard(
     }) {
         val align = if (round) TextAlign.Center else TextAlign.Start
         Text(title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
-        val line = subtitle ?: if (item.type == "Episode") cardCaption(item).orEmpty() else item.productionYear?.toString().orEmpty()
+        val line = subtitle ?: when (item.type) { "Episode" -> cardCaption(item).orEmpty(); "BoxSet", "Playlist" -> ""; else -> item.productionYear?.toString().orEmpty() }
         Text(line, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
     }
 }
@@ -97,6 +101,8 @@ internal fun DesktopCard(
 @Composable
 internal fun DesktopTile(
     onClick: () -> Unit, announcement: String, tag: String, shape: Shape, ratio: Float, modifier: Modifier = Modifier,
+    /** What appears on the picture while a mouse rests on it. */
+    over: (@Composable BoxScope.() -> Unit)? = null,
     art: @Composable BoxScope.() -> Unit, words: @Composable ColumnScope.() -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -108,7 +114,10 @@ internal fun DesktopTile(
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(ratio).pictureRing(interaction, shape).clip(shape)) {
             art()
-            if (hovered) Box(Modifier.matchParentSize().background(Color.White.copy(alpha = .10f)))
+            if (hovered) {
+                Box(Modifier.matchParentSize().background(Color.White.copy(alpha = .10f)))
+                over?.invoke(this)
+            }
         }
         Column(Modifier.fillMaxWidth().clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp), content = words)
     }

@@ -40,6 +40,8 @@ interface DesktopPlaybackEngine : AutoCloseable {
     /** PLAY-29's M key. Engines without a mute control ignore it. */
     fun mute(muted: Boolean) {}
     fun informationQuality(mbps: Int?) {}
+    /** PLAY-26: what arrived since this was last asked; null when the title doesn't come from the server. */
+    fun arrived(): DesktopArrived? = null
     fun fullscreen(enabled: Boolean)
     fun viewport(topRatio: Double, bottomRatio: Double) {}
     fun viewportReceipt(): String? = null
@@ -107,7 +109,9 @@ data class EngineSnapshot(val positionSeconds: Double = 0.0, val durationSeconds
     /** Playing, but waiting for more of the title to arrive. */
     val buffering: Boolean = false,
     /** The newest thing asked of the server for this title failed; what is loaded plays on. */
-    val unreachable: Boolean = false) {
+    val unreachable: Boolean = false,
+    /** How far the title has been loaded, on its own clock; null when this player can't tell. */
+    val bufferedSeconds: Double? = null) {
     /** Until a picture shows, and once the player has failed, it counts from zero. That is never where the viewer is. */
     fun place(known: Double): Double = if (ready) positionSeconds else known
 }
@@ -140,6 +144,10 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
     /** A conversion comes in pieces, and a player that misses one goes on with the next. After a lost piece no other is handed out. */
     private val inPieces = decision.method == PlayMethod.Transcode && !decision.isLive
     @Volatile private var pieceLost = false
+    private val came = java.util.concurrent.atomic.AtomicLong()
+    private val waited = java.util.concurrent.atomic.AtomicLong()
+    /** The title's bytes since the last call, and how long the reads for them took. Time the player spent not asking is in neither. */
+    fun arrived() = DesktopArrived(came.getAndSet(0), waited.getAndSet(0))
     /** The bodies being read right now, since when. */
     private val reading = ConcurrentHashMap<java.io.InputStream, Long>()
     private val watch = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "desktop-media-watch").apply { isDaemon = true } }
@@ -176,7 +184,9 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                         exchange.sendResponseHeaders(response.statusCode(), if (length == 0L) 0 else length)
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
+                            val since = System.nanoTime()
                             val n = fromServer(turn) { arriving(body, buffer) }
+                            if (n > 0 && ofTitle(target)) { came.addAndGet(n.toLong()); waited.addAndGet(System.nanoTime() - since) }
                             if (n < 0) break
                             heard(target)
                             exchange.responseBody.write(buffer, 0, n)
@@ -254,6 +264,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     private val viewportReady = AtomicBoolean(false)
     private val render = Executors.newSingleThreadExecutor { r -> Thread(r, "pictureshow-native-render").apply { isDaemon = true } }
     private var listener: ComponentAdapter? = null
+    override fun arrived(): DesktopArrived? = proxy?.arrived()
     private var linux: LinuxPlayerWindow? = null
     private var savedTitle: String? = null
     private val audioSwitch = DesktopAudioSwitch()
@@ -475,7 +486,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             gaveUp = idleFor(p, ready) >= GAVE_UP_AFTER_NANOS,
             lost = brokeOff,
             buffering = ready && !eof && p.get("paused-for-cache") == "yes",
-            unreachable = proxy?.cut == true
+            unreachable = proxy?.cut == true,
+            bufferedSeconds = if (before) null else p.get("demuxer-cache-time")?.toDoubleOrNull()?.plus(offset)
         )
         if (ready && !stopped.get()) audioSwitch.poll(System.nanoTime(), p::get) { frozen, options ->
             // A seek queues behind a blocked demux read. Replace the input on the

@@ -652,8 +652,8 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
             if(c.state.value.route==DesktopRoute.Accounts) click("add-server")
             ready(DesktopRoute.Servers);click("server-address");type(server);click("connect");ready(DesktopRoute.SignIn)
         }
-        click("quick-connect")
-        waitFor("Quick Connect code"){c.state.value.route==DesktopRoute.QuickConnect&&c.state.value.quickCode!=null}
+        // The code stands beside the form; nothing has to be pressed for it.
+        waitFor("Quick Connect code"){c.state.value.route==DesktopRoute.SignIn&&c.state.value.quickCode!=null&&DesktopUiProbe.bounds.containsKey("quick-code")}
         val code=c.state.value.quickCode!!
         val temp=File(out,"quick-connect-request.tmp");temp.writeText("{\"code\":\"$code\"}\n");java.nio.file.Files.move(temp.toPath(),File(out,"quick-connect-request.json").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         screenshot("13-quick-connect");ready(DesktopRoute.Home);checks["quickConnect"]=true

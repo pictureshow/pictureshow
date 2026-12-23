@@ -106,6 +106,13 @@ class DesktopCatalogStreamTest {
                     path == "/DisplayPreferences/usersettings" -> displayPreferences.toString()
                     path == "/UserViews" -> ok(views)
                     path == "/UserItems/Resume" -> ok(resume)
+                    path.startsWith("/UserItems/") && path.endsWith("/UserData") && items.containsKey(path.split("/")[2]) -> {
+                        val id = path.split("/")[2]
+                        val before = items.getValue(id)
+                        val data = JsonObject((before["UserData"] as? JsonObject).orEmpty() + Json.parseToJsonElement(body).jsonObject)
+                        items[id] = JsonObject(before + ("UserData" to data))
+                        data.toString()
+                    }
                     path.startsWith("/UserPlayedItems/") -> buildJsonObject { put("Played", request.method == "POST") }.toString()
                     path == "/Shows/NextUp" -> ok(nextUp)
                     path == "/Items/Filters" -> """{"Genres":["Drama","Comedy"],"Years":[2001],"OfficialRatings":["PG"]}"""
@@ -242,24 +249,107 @@ class DesktopCatalogStreamTest {
         Server().use { s ->
             s.item("set", "A box set", "BoxSet")
             s.item("q1", "First", "Movie"); s.item("q2", "Second", "Movie"); s.item("qs", "A show", "Series")
-            s.children["set"] = listOf("q1", "qs", "q2")
+            for ((id, season) in listOf("e0" to 0, "e1" to 1, "e2" to 1)) s.item(id, id, "Episode", "ParentIndexNumber" to JsonPrimitive(season), "SeriesId" to JsonPrimitive("qs"))
+            s.children["set"] = listOf("q1", "qs", "q2"); s.children["qs"] = listOf("e0", "e1", "e2")
             val engine = Engine()
             DesktopController(directory(), playbackFactory = { engine }).use { c ->
                 c.login(s)
                 c.open(Json.decodeFromJsonElement<MediaItem>(s.items.getValue("set")))
                 c.await { it.route == DesktopRoute.Library && !it.busy && it.items.size == 3 }
+                assertNull(s.itemsQueries("set").last().query["sortBy"]?.takeIf(String::isNotBlank), "a collection keeps its own order")
                 c.playCollection(shuffle = false)
-                val first = c.await { it.playback?.item?.id == "q1" && it.playback?.ready == true }
-                assertEquals("q2", first.playback?.nextEpisode?.id, "the queue's next title, not an episode lookup")
-                val queued = s.requests.last { it.path == "/Items" && it.query["parentId"] == "set" && it.query["includeItemTypes"] != null }.query
-                assertEquals(collectionPlayScope("BoxSet", null)!!.includeItemTypes, queued["includeItemTypes"])
-                assertEquals("SortName", queued["sortBy"], "Play keeps the page's order; Shuffle asks for Random")
-                c.nextEpisode()
-                val second = c.await { it.playback?.item?.id == "q2" && it.playback?.ready == true }
-                assertNull(second.playback?.nextEpisode, "the queue's last title ends it")
+                for ((now, next) in listOf("q1" to "e1", "e1" to "e2", "e2" to "q2", "q2" to null)) {
+                    val playing = c.await { it.playback?.item?.id == now && it.playback?.ready == true && !it.busy }
+                    assertEquals(next, playing.playback?.nextEpisode?.id, "a show plays as its episodes in its place, without its specials, and the last title ends it")
+                    if (next != null) c.nextEpisode()
+                }
                 c.stopPlayback()
                 val back = c.await { it.route == DesktopRoute.Library && !it.busy }
                 assertEquals("set", back.library?.id, "Stop returns to the collection that started the queue")
+            }
+        }
+    }
+
+    @Test fun aPlaylistPlaysOnFromTheRowPressedAndStandsOnTheTitleReached(): Unit = runBlocking {
+        Server().use { s ->
+            s.item("list", "A playlist", "Playlist")
+            for (id in listOf("p1", "p2", "p3")) s.item(id, id, "Movie")
+            // The second title stands in it twice, and the list goes on from the one that was pressed.
+            s.children["list"] = listOf("p2", "p1", "p2", "p3")
+            DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
+                c.login(s)
+                c.open(Json.decodeFromJsonElement<MediaItem>(s.items.getValue("list")))
+                c.await { it.route == DesktopRoute.Library && !it.busy && it.items.map(MediaItem::id) == listOf("p2", "p1", "p2", "p3") }
+                c.playTitleList(1)
+                assertEquals("p2", c.await { it.playback?.item?.id == "p1" && it.playback?.ready == true && !it.busy }.playback?.nextEpisode?.id)
+                c.nextEpisode()
+                assertEquals("p3", c.await { it.playback?.item?.id == "p2" && it.playback?.ready == true && !it.busy }.playback?.nextEpisode?.id)
+                c.stopPlayback()
+                assertEquals(2, c.await { it.route == DesktopRoute.Library && !it.busy }.catalog.listAt)
+                c.sortTitleList("SortName", false)
+                c.await { !it.busy && it.sortBy == "SortName" && it.items.map(MediaItem::id) == listOf("p1", "p2", "p2", "p3") }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ HOME-31, HOME-32
+
+    private fun watching(s: Server) {
+        moviesLibrary(s)
+        s.item("half", "Half seen", "Movie", "UserData" to buildJsonObject { put("PlaybackPositionTicks", 300_000_000L); put("PlayCount", 2); put("IsFavorite", true) })
+        s.resume = listOf("half")
+    }
+
+    @Test fun removingForgetsOnlyThePlaceAndPuttingBackNeverOverwritesANewerOne(): Unit = runBlocking {
+        Server().use { s ->
+            watching(s)
+            DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
+                c.login(s)
+                val a = c.state.value.account!!
+                fun kept() = s.items.getValue("half").getValue("UserData").jsonObject
+                fun place() = kept().getValue("PlaybackPositionTicks").jsonPrimitive.long
+                // The card can be older than what the server has: what comes back is the server's place.
+                val card = c.await { state -> state.homeRows.any { row -> row.items.any { it.id == "half" } } }.homeRows.flatMap { it.items }.first { it.id == "half" }
+                    .let { it.copy(userData = it.userData.copy(playbackPositionTicks = 100)) }
+                val out = assertIs<ClientResult.Success<MediaItem>>(c.watching.takeOut(a, card)).value
+                assertEquals(0L, place()); assertEquals(2, kept().getValue("PlayCount").jsonPrimitive.int); assertTrue(kept().getValue("IsFavorite").jsonPrimitive.boolean)
+                assertIs<ClientResult.Success<MediaItem>>(c.watching.putBack(a, out))
+                assertEquals(300_000_000L, place())
+                c.watching.takeOut(a, card)
+                s.items["half"] = JsonObject(s.items.getValue("half") + ("UserData" to buildJsonObject { put("PlaybackPositionTicks", 50_000_000L) }))
+                c.watching.putBack(a, out)
+                assertEquals(50_000_000L, place(), "started again since, on another device")
+                c.watching.takeOut(a, card)
+                c.watching.putBack(a.copy(user = a.user.copy(id = "someone else")), out)
+                assertEquals(0L, place(), "another viewer here never gets someone else's place")
+            }
+        }
+    }
+
+    @Test fun aStartOpensOnTheLastHomeAndSigningOutForgetsIt(): Unit = runBlocking {
+        Server().use { s ->
+            watching(s)
+            val folder = directory()
+            val homes = java.io.File(folder, "home")
+            DesktopController(folder, playbackFactory = { Engine() }).use { c ->
+                c.login(s)
+                c.await { state -> !state.busy && state.homeRows.any { row -> row.items.any { it.id == "half" } } }
+                withTimeout(10000) { while (homes.listFiles().orEmpty().none { "half" in it.readText() }) delay(20) }
+                assertTrue(homes.listFiles()!!.none { "test-token" in it.readText() })
+            }
+            val answer = CountDownLatch(1)
+            s.beforeResponse = { if (it.path == "/Users/Me") answer.await(10, TimeUnit.SECONDS) }
+            s.resume = emptyList()
+            DesktopController(folder, playbackFactory = { Engine() }).use { c ->
+                c.start()
+                val shown = c.await { it.route == DesktopRoute.Home && it.homeRows.isNotEmpty() }
+                assertEquals(1L, answer.count, "shown before the server has answered anything")
+                assertTrue(shown.homeRows.any { row -> row.items.any { it.id == "half" } })
+                answer.countDown()
+                c.await { state -> !state.busy && state.homeRows.isNotEmpty() && state.homeRows.none { row -> row.key == "watching" && row.items.any { it.id == "half" } } }
+                c.signOut()
+                c.await { it.route == DesktopRoute.Accounts && !it.busy }
+                withTimeout(10000) { while (homes.listFiles().orEmpty().isNotEmpty()) delay(20) }
             }
         }
     }

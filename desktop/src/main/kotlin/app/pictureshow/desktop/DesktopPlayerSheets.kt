@@ -98,7 +98,7 @@ internal fun BoxScope.OptionsSheet(page: String?, p: DesktopPlaybackState, state
                 p.extras.speedMessage?.let { SheetNote(it) }
             }
             "quality" -> PlaybackQualityPresentation.choices.forEachIndexed { i, rate ->
-                SheetChoice(PlaybackQualityPresentation.choiceLabel(rate), rate == p.extras.qualityMbps, "quality:$i", note = if (rate == null) "As set in Settings" else null) { show("options"); if (rate != p.extras.qualityMbps) c.quality(rate) }
+                SheetChoice(PlaybackQualityPresentation.choiceLabel(rate), rate == p.extras.qualityMbps, "quality:$i", note = if (rate == null) c.loweredNotice(p) ?: "As set in Settings" else null) { show("options"); if (rate != p.extras.qualityMbps || p.extras.lowered != null) c.quality(rate) }
             }
             "sleep" -> SleepTimerChoice.entries.forEachIndexed { i, choice -> SheetChoice(sleepTimerLabel(choice, movie), choice == state.sleep.choice, "sleep:$i") { c.sleepAfter(choice); show("options") } }
             "boost" -> DialogueBoostMode.entries.forEachIndexed { i, mode ->
@@ -109,18 +109,18 @@ internal fun BoxScope.OptionsSheet(page: String?, p: DesktopPlaybackState, state
             }
             "together" -> DesktopTogetherInPlayer(c)
             "chapters" -> chapters.forEachIndexed { i, item -> SheetChoice(chapterName(i), i == chapter, "chapters:$i", trailing = clock(item.startMs / 1000.0)) { show(null); c.seekChapter(i) } }
-            "info" -> PlaybackInfo(playbackInfoSections(p, p.extras.qualityMbps ?: state.settings.bitrateMbps))
+            "info" -> { c.loweredNotice(p)?.let { SheetNote(it) }; PlaybackInfo(playbackInfoSections(p, p.extras.qualityMbps ?: state.settings.bitrateMbps)) }
             else -> {
                 if (!p.isLiveChannel) {
                     SheetRow("Speed", if (p.extras.speed == 1f) "Normal" else PlaybackSpeeds.label(p.extras.speed), "option-speed", entry = true) { show("speed") }
-                    if (p.decision.localFile() == null) SheetRow("Quality", PlaybackQualityPresentation.choiceLabel(p.extras.qualityMbps), "option-quality") { show("quality") }
+                    if (p.decision.localFile() == null) SheetRow("Quality", PlaybackQualityPresentation.choiceLabel(p.extras.qualityMbps), "option-quality", note = c.loweredNotice(p)) { show("quality") }
                     SheetRow("Sleep timer", sleepTimerLabel(state.sleep.choice, movie), "option-sleep") { show("sleep") }
                 }
                 val passes = "Unavailable with passthrough".takeIf { encoded }
                 SheetRow("Dialogue boost", desktopBoostLabel(tuning.dialogueBoost).takeIf { passes == null }, "option-boost", note = passes, enabled = passes == null, entry = p.isLiveChannel) { show("boost") }
                 if (tuning.downmix) SheetRow("Stereo volume", desktopLoudnessLabel(tuning.downmixBoostDb), "option-stereo") { show("stereo") }
                 if (p.zoom.offered) SheetRow("Zoom", if (p.zoom.zoomed) "Zoomed to picture" else "Whole frame", "picture-zoom", opens = false) { c.togglePictureZoom() }
-                if (chapters.isNotEmpty()) SheetRow("Chapters", chapterName(chapter), "option-chapters") { show("chapters") }
+                if (chapters.isNotEmpty() && c.stripOf(p) != app.pictureshow.core.PlayerStrip.Chapters) SheetRow("Chapters", chapterName(chapter), "option-chapters") { show("chapters") }
                 if (mini != null) SheetRow("Mini player", tag = "mini", opens = false) { show(null); mini() }
                 SheetRow("Playback info", if (p.decision.method == PlayMethod.Transcode) "Converting" else null, "playback-info") { show("info") }
                 if (c.together != null && !p.isLiveChannel) (p.decision.localFile() != null).let { local ->

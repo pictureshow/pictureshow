@@ -71,13 +71,14 @@ private val OverArt: Shadow @Composable get() = Shadow(LetterShade.copy(alpha = 
  */
 @Composable
 internal fun DetailPage(state: DesktopState, c: DesktopController) {
-    val item = state.detail ?: return
+    val opened = state.detail ?: return
+    val item = state.shownTitle ?: return
     val account = state.account ?: return
-    DesktopThemeMusic(account, item, c)
+    DesktopThemeMusic(account, opened, c)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val page = maxWidth
         val inset = LocalPageInset.current
-        val pictured = shownBackdrop(item) != null
+        val pictured = shownBackdrop(opened) != null
         val tall = minOf(maxHeight * .82f, maxWidth * .6f)
         // The words stand on the picture's foot. A window too short for both starts them under the way back.
         val words = if (pictured) minOf(maxHeight * .68f, maxWidth * .5f) else 0.dp
@@ -94,7 +95,7 @@ internal fun DetailPage(state: DesktopState, c: DesktopController) {
         }
         val shown = item.at(item.source(opens), place)
         val list = rememberLazyListState()
-        if (pictured) DetailPicture(account, item, list, Modifier.fillMaxWidth().height(tall))
+        if (pictured) DetailPicture(account, opened, list, Modifier.fillMaxWidth().height(tall))
         CatalogTabScope(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().probe("detail"), state = list, contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
                 item(key = "title") {
@@ -102,7 +103,8 @@ internal fun DetailPage(state: DesktopState, c: DesktopController) {
                         TitleWords(state, c, shown, account, page, opens) { next -> c.choose(account, item, next.takeUnless { it.plays(asked) }) }
                     }
                 }
-                if (state.seasons.isNotEmpty()) item(key = "seasons") {
+                // One season alone is named by the shelf under it.
+                if (state.seasons.size > 1) item(key = "seasons") {
                     CatalogLane("seasons", state.selectedSeason?.id ?: state.seasons.firstOrNull()?.id) {
                         DesktopLane(gap = 10.dp) { items(state.seasons, key = { it.id }) { s ->
                             SeasonChip(s.name, state.selectedSeason?.id == s.id, Modifier.catalogLaneItem(s.id), "season:${s.id}") { c.selectSeason(s) }
@@ -120,7 +122,18 @@ internal fun DetailPage(state: DesktopState, c: DesktopController) {
                         }
                     }
                 }
-                item(key = "title-rows") { TitleRows(item, account, c, page) }
+                val upcoming = if (opened.type == "Series") seriesNextUp(state.seriesUpcoming, state.seriesNext) else emptyList()
+                if (upcoming.isNotEmpty()) item(key = "upcoming") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ShelfHeading("Next up")
+                        CatalogLane("upcoming", upcoming.first().id) {
+                            DesktopLane { items(upcoming, key = { it.id }) { episode ->
+                                DesktopCard(episode, account, true, { c.detail(episode) }, Modifier.width(stillWidth(page)).catalogLaneItem(episode.id).probe("upcoming:${episode.id}"), announcement = catalogAnnouncement(episode), tag = "upcoming:${episode.id}")
+                            } }
+                        }
+                    }
+                }
+                item(key = "title-rows") { TitleRows(opened, account, c, page) }
                 item(key = "discovery") { DetailDiscoveryRows(state, c, page) }
             }
         }
@@ -130,7 +143,7 @@ internal fun DetailPage(state: DesktopState, c: DesktopController) {
 
 /** Behind the page from the window's top edge; it leaves with the page as that scrolls. */
 @Composable
-private fun DetailPicture(account: Account, item: MediaItem, list: LazyListState, modifier: Modifier) {
+internal fun DetailPicture(account: Account, item: MediaItem, list: LazyListState, modifier: Modifier) {
     val ground = MaterialTheme.colorScheme.background
     val clear = ground.copy(alpha = 0f)
     val wash = Wash
@@ -165,8 +178,9 @@ private fun TitleWords(state: DesktopState, c: DesktopController, item: MediaIte
             // Play and its other start stay together, and so do the marks: a narrow window puts one row under the other.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             // A season's and a show's words already hold the time left.
-            PlayPill(label, resume?.takeIf { !container }?.remaining?.let { detailPillTimeLeft(target) }, resume?.fraction, !state.busy && !item.isMissing) { c.play(item, fromStart) }
-            if (resume != null) QuietButton({ c.play(item, true) }, Modifier.controlFocus().heightIn(min = 52.dp).probe("play-start"), enabled = !state.busy, overArt = true) {
+            if (item.isEmptyContainer) Text(if (item.type == "Series") "None of its episodes are in your library yet." else "Nothing to play here yet.", Modifier.padding(vertical = 14.dp).probe("nothing-here"), style = body)
+            else PlayPill(label, resume?.takeIf { !container }?.remaining?.let { detailPillTimeLeft(target) }, resume?.fraction, !item.isMissing) { c.play(item, fromStart, returnToOpener = state.detail?.type == "Season") }
+            if (resume != null) QuietButton({ c.play(item, true, returnToOpener = state.detail?.type == "Season") }, Modifier.controlFocus().heightIn(min = 52.dp).probe("play-start"), enabled = !state.busy, overArt = true) {
                 Icon(tvIcon("restart"), null, Modifier.size(20.dp)); Text("Play from start", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
             }
             }
@@ -231,14 +245,14 @@ internal fun TitleAction(icon: ImageVector, caption: String, tag: String, modifi
 
 @Composable
 private fun TitleActions(state: DesktopState, c: DesktopController, item: MediaItem, opens: PlayChoice?) {
-    if (!item.isMissing) TitleAction(touchActionIcon(if (item.isWatched) "watched" else "watched-outline"), if (item.isWatched) "Watched" else "Mark watched", "watched", on = item.isWatched,
+    if (!item.isMissing && !item.isEmptyContainer) TitleAction(touchActionIcon(if (item.isWatched) "watched" else "watched-outline"), if (item.isWatched) "Watched" else "Mark watched", "watched", on = item.isWatched,
         spoken = if (item.isWatched) "Mark unwatched" else "Mark watched", state = if (item.isWatched) "Watched" else "Not watched") { c.toggleWatched() }
     val favorite = item.userData.isFavorite
     TitleAction(touchActionIcon(if (favorite) "heart" else "heart-outline"), "Favorite", "favorite", on = favorite,
         spoken = if (favorite) "Remove from favorites" else "Add to favorites", state = if (favorite) "Favorite" else "Not a favorite") { c.toggleFavorite() }
     // OFF-04a: this title's own download, and the way to start one (OFF-01).
     val offline by c.offline.state.collectAsState()
-    if (!item.isMissing) DesktopDetailDownload(item, offline, c.offline)
+    if (!item.isMissing && !item.isEmptyContainer) DesktopDetailDownload(item, offline, c.offline)
     if (!item.isFolder && !item.isMissing && item.type in DESKTOP_REMOTE_VIDEO_TYPES + "Audio") DesktopPlayOnButton(c, item)
     DesktopTitleMenu(state, c, item, opens)
 }
@@ -254,20 +268,25 @@ internal fun DesktopTitle(item: MediaItem, account: Account, opens: PlayChoice?,
     val runtime = source?.runTimeTicks ?: item.runTimeTicks
     val finish = if (!item.isFolder && runtime != null) endsAtText(
         if (state.finished?.itemId == item.id) 0L else item.userData.playbackPositionTicks / 10000, runtime / 10000) else null
-    val line = listOfNotNull(episodeCode(item).takeIf { item.type == "Episode" }, seriesYears(item), item.officialRating, item.communityRating?.takeIf { it.isFinite() && it > 0 }?.let { "★ ${"%.1f".format(it)}" }, runtimeLabel(runtime), finish)
+    val line = listOfNotNull(episodeCode(item).takeIf { item.type == "Episode" }, seriesYears(item), item.officialRating, item.communityRating?.takeIf { it.isFinite() && it > 0 }?.let { "★ ${"%.1f".format(it)}" }, runtimeLabel(runtime).takeUnless { item.type == "Series" }, seriesNetwork(item).takeIf { item.type == "Series" }, finish)
         .filter(String::isNotBlank).joinToString(" · ")
     if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyLarge.copy(shadow = OverArt), color = veil(.88f))
 }
 
-/** Four lines, then More: the shelves below stay within reach. A short one has nothing to open. */
+/** CAT-41: four lines, so the shelves below stay within reach. A text that is cut opens whole where it stands, by a click or Enter, and closes the same way. */
 @Composable
-private fun TitleStory(story: String, id: String) {
+internal fun TitleStory(story: String, id: String) {
     var open by rememberSaveable(id) { mutableStateOf(false) }
     var cut by remember(story) { mutableStateOf(false) }
-    Column {
-        Text(story, Modifier.widthIn(max = 640.dp), style = MaterialTheme.typography.bodyLarge.copy(shadow = OverArt), maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis, onTextLayout = { if (!open) cut = it.hasVisualOverflow })
-        if (cut || open) Text(if (open) "Less" else "More", Modifier.offset(x = (-8).dp).controlFocus(RoundedCornerShape(8.dp)).probe("story-more").clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { open = !open }.padding(horizontal = 8.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    val opens = cut || open
+    val shape = RoundedCornerShape(10.dp)
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val press = if (!opens) Modifier else Modifier.controlFocus(shape).probe("story").clip(shape).background(if (hovered) veil(.07f) else Color.Transparent)
+        .clickable(interaction, null, role = Role.Button, onClickLabel = if (open) "Show less" else "Show the whole text") { open = !open }
+    Row(Modifier.offset(x = (-10).dp).then(press).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
+        Text(story, Modifier.weight(1f, fill = false).widthIn(max = 640.dp), style = MaterialTheme.typography.bodyLarge.copy(shadow = OverArt), maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis, onTextLayout = { if (!open) cut = it.hasVisualOverflow })
+        if (opens) Icon(touchActionIcon("chevron-down"), null, Modifier.padding(start = 6.dp, bottom = 2.dp).size(20.dp).graphicsLayer { rotationZ = if (open) 180f else 0f }, tint = veil(.8f))
     }
 }
 
@@ -350,7 +369,9 @@ private fun Modifier.selectableTab(selected: Boolean, onClick: () -> Unit) = the
 /** A still with its number and name, how long it is and what happens (CAT-02, D-10). */
 @Composable
 private fun EpisodeCard(episode: MediaItem, account: Account, width: Dp, onClick: () -> Unit) {
-    DesktopTile(onClick, episodeRowAnnouncement(episode), "episode:${episode.id}", RoundedCornerShape(8.dp), 16f / 9f, Modifier.width(width).catalogLaneItem(episode.id).probe("episode:${episode.id}"), art = {
+    val opener = remember { FocusRequester() }
+    DesktopTile(onClick, episodeRowAnnouncement(episode), "episode:${episode.id}", RoundedCornerShape(8.dp), 16f / 9f, Modifier.width(width).catalogLaneItem(episode.id).probe("episode:${episode.id}").cardMenu(episode, false, opener),
+        over = { CardHoverActions(episode, false, opener) }, art = {
         CatalogArtwork(episode, account, true, Modifier.fillMaxSize())
         DesktopWatchedMark(episode, Modifier.align(Alignment.TopEnd).padding(6.dp))
         DesktopResumeBar(episode, Modifier.align(Alignment.BottomCenter).padding(6.dp))

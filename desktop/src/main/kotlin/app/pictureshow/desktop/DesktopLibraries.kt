@@ -28,8 +28,6 @@ import app.pictureshow.core.playback.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import androidx.compose.ui.input.pointer.onPointerEvent
 
 private fun <T> ClientResult<T>.success() = (this as? ClientResult.Success)?.value
@@ -78,7 +76,14 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
                 val genre = selected == LibraryTab.GENRES
                 val shown = if (genre) genres else sets
                 val grid = rememberLazyGridState()
-                val reads = remember { Semaphore(6) }
+                // A genre shows its best rated title that no genre before it shows; in order, so the pictures are the same each time.
+                val stills = remember { mutableStateMapOf<String, MediaItem>() }
+                if (genre) LaunchedEffect(account, genres.items) {
+                    genres.items.filter { it.id !in stills }.chunked(6).forEach { some ->
+                        some.map { one -> async { one.id to c.client.items(account, libraryQuery(library, "CommunityRating,SortName", true, LibraryFilters(genre = one.name), limit = 12)).success()?.items.orEmpty() } }
+                            .awaitAll().forEach { (id, titles) -> genreStill(titles, stills.values.mapTo(HashSet()) { it.id })?.let { stills[id] = it } }
+                    }
+                }
                 var error by remember { mutableStateOf<String?>(null) }
                 var retry by remember { mutableIntStateOf(0) }
                 val end = shown.items.size
@@ -103,11 +108,7 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
                                 } else c.open(item)
                             }, Modifier.probe("group:${item.id}"), announcement = catalogAnnouncement(item),
                                 artwork = if (!genre) collageArtwork(item, account, false, c) else { modifier ->
-                                    val still by produceState<MediaItem?>(null, account, library.id, item.id) {
-                                        val query = libraryQuery(library, "CommunityRating,SortName", true, LibraryFilters(genre = item.name), limit = 1)
-                                        value = reads.withPermit { c.client.items(account, query).success()?.items?.firstOrNull() }
-                                    }
-                                    val title = still
+                                    val title = stills[item.id]
                                     if (title != null && heroBackdrop(title) != null) DesktopHomeBackdrop(account, title, modifier)
                                     else CatalogArtwork(title ?: item, account, true, modifier)
                                 })
@@ -119,6 +120,12 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
         }
     }
 }
+}
+
+/** The first of [titles] with a wide picture that isn't [shown] already; else one that has a wide picture, else any. */
+internal fun genreStill(titles: List<MediaItem>, shown: Set<String>): MediaItem? {
+    val wide = titles.filter { heroBackdrop(it) != null }
+    return wide.firstOrNull { it.id !in shown } ?: wide.firstOrNull() ?: titles.firstOrNull()
 }
 
 @Composable
@@ -136,7 +143,7 @@ private fun ColumnScope.Recommendations(state: DesktopState, account: Account, l
                 HomeRow(sort, title, result.success()?.items.orEmpty())
             } }
         val first = listOf(HomeRow("resume", "Continue watching", resume.await(), wide = true),
-            HomeRow("next", "Next up", next.await(), wide = true)).filter { it.items.isNotEmpty() }
+            HomeRow("next", "Next up", nextUpBesideResume(resume.await(), next.await()), wide = true)).filter { it.items.isNotEmpty() }
         if (first.isNotEmpty()) shelves = first
         shelves = first + personal.await() + titles.awaitAll().filter { it.items.isNotEmpty() }
     }
