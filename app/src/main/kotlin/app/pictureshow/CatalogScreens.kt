@@ -877,7 +877,8 @@ internal fun CatalogHome(
         val arriving = coming && !rememberAfterDelay(coming, HOME_ACTIONS_DELAY_MS)
         Box(Modifier.fillMaxSize().then(opaque).clipToBounds()) {
             if (arriving) {
-                val hero = if (LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE) HOME_HERO_HEIGHT_LARGE_TYPE else HOME_HERO_HEIGHT
+                val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
+                val hero = if (largeType) HOME_HERO_HEIGHT_LARGE_TYPE else HOME_HERO_HEIGHT
                 HomeArriving(
                     Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
                         .padding(start = RailCollapsedWidth + HOME_INSET, top = hero)
