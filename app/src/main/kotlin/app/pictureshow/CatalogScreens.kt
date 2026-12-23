@@ -2627,7 +2627,13 @@ internal fun CatalogDetail(
     var shownEpisodeId by rememberSaveable(item?.id) { mutableStateOf<String?>(null) }
     // Back from an episode reached inside the player, the page names that one and not the one the viewer started from.
     val leftOn = LocalLeftOn.current
-    LaunchedEffect(leftOn, item?.id) { if (leftOn != null && seasonEpisodes) shownEpisodeId = leftOn }
+    LaunchedEffect(leftOn, item?.id) {
+        if (leftOn == null || !seasonEpisodes) return@LaunchedEffect
+        shownEpisodeId = leftOn
+        // Its card takes the focus too: OK there plays the episode the page names.
+        rowSelections = rowSelections + ("episodes" to leftOn)
+        if (selectedSection == "episodes") selectedId = leftOn
+    }
     fun playEpisode(nextUp: List<MediaItem>) = if (seasonEpisodes) {
         app.pictureshow.core.seasonPageEpisode(item, state.episodes, shownEpisodeId)
     } else {

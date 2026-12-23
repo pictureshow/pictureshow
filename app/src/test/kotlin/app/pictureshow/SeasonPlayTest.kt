@@ -5,11 +5,14 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -151,6 +154,41 @@ class SeasonPlayTest {
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         // PLAY-62: Play on a not-started episode is still a saved resume, so the player reads the server's position.
         compose.runOnIdle { assertEquals(listOf("e4" to true), played) }
+    }
+
+    /** The page named E4 while the ring stood on E3, so OK played another episode than the one named. */
+    @Test fun backFromAnEpisodeReachedInThePlayerNamesItAndStandsOnItsCard() {
+        var on by mutableStateOf<String?>(null)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            PictureshowTheme {
+                CompositionLocalProvider(LocalLeftOn provides on) {
+                    CatalogDetail(
+                        CatalogDetailState(
+                            account,
+                            season2,
+                            loading = false,
+                            selectedSeasonId = "s2",
+                            episodes = episodes,
+                            readSucceeded = true
+                        ),
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                        onPlay = { _, _ -> }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("detail:episodes:e3").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        on = "e4"
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E4 · Episode 4")
+        compose.onNodeWithTag("detail:episodes:e4").assertIsFocused()
     }
 
     @Config(qualifiers = "w600dp-h3000dp-port-xhdpi")
