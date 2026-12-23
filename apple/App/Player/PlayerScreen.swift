@@ -109,7 +109,7 @@ struct PlayerCaptions: View {
 
     var body: some View {
         ZStack {
-            if let cue = controller.cue, controller.error == nil {
+            if let cue = controller.cue, controller.error == nil, !controller.reconnecting {
                 GeometryReader { geometry in
                     let rect = subtitleRect(geometry)
                     let bottom: CGFloat = controlsVisible ? controlsHeight : platformValue(tv: 80, touch: 36)

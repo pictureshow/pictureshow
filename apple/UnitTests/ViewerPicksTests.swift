@@ -404,11 +404,10 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     func testALostFilmComesBackByItself() async throws {
         PlaybackController.reconnectSecond = 0.01
         for plain in [true, false] {
-            FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+            FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [plain ? Self.plainFile("film", rate: 3_000_000) : Self.file("film")]), version: nil)
             FilmServer.plain = plain
             let controller = await open(try app(), page: 12 * Self.minute)
             XCTAssertEqual(controller.decision?.method == .transcode, !plain)
-            controller.arrived(at: 720, landed: false)
             play(controller, from: 720)
             await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
             FilmServer.away = true
@@ -430,7 +429,6 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             XCTAssertEqual(controller.decision?.method == .transcode, !plain)
             XCTAssertTrue(controller.isUnpaused)
             XCTAssertEqual(controller.waitMessage, "Lost the connection. Reconnecting…", "until its picture is back")
-            controller.arrived(at: 900, landed: false)
             play(controller, from: 900)
             XCTAssertNil(controller.waitMessage)
             controller.close()
@@ -447,7 +445,6 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
         let controller = await open(try app(), page: 12 * Self.minute)
         defer { controller.close() }
-        controller.arrived(at: 720, landed: false)
         play(controller, from: 720)
         await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
         FilmServer.away = true
@@ -473,10 +470,9 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     func testAFileThatKeepsBreakingOffIsTheFilesFault() async throws {
         PlaybackController.reconnectSecond = 0.001
         for plain in [true, false] {
-            FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+            FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [plain ? Self.plainFile("film", rate: 3_000_000) : Self.file("film")]), version: nil)
             FilmServer.plain = plain
             let controller = await open(try app(), page: 12 * Self.minute)
-            controller.arrived(at: 720, landed: false)
             play(controller, from: 720)
             for opened in 2...4 {
                 lose(controller)
@@ -497,7 +493,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
 
     /// PLAY-02: no answer before the first picture isn't a file that can't play.
     func testAServerThatIsSlowToAnswerIsNotAskedToConvert() async throws {
-        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.plainFile("film", rate: 3_000_000)]), version: nil)
         FilmServer.plain = true
         let controller = await open(try app(), page: 12 * Self.minute)
         defer { controller.close() }
@@ -531,7 +527,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     /// is too heavy, and any conversion, is asked for again under it.
     func testAnotherNetworkLeavesAFilmThatFitsAlone() async throws {
         for (plain, rate, asks) in [(true, 3_900_000, 1), (true, 8_000_000, 2), (false, 3_000_000, 2)] {
-            FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+            FilmServer.reset(item: Self.film(place: 0, watched: "", files: [plain ? Self.plainFile("film", rate: 3_000_000) : Self.file("film")]), version: nil)
             FilmServer.plain = plain; FilmServer.rate = rate
             let controller = await open(try app())
             defer { controller.close() }
