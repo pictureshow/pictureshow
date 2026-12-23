@@ -351,10 +351,13 @@ struct HomeHero: View {
     @State private var full: MediaItem?
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var height
+    @Environment(\.horizontalSizeClass) private var width
     /// A phone on its side: the title and its buttons fit above the tab bar.
     private var low: Bool { height == .compact }
+    /// An iPad has the room to show the picture and not a strip of it.
+    private var tall: Bool { width == .regular && height == .regular }
     #else
-    private let low = false
+    private let low = false, tall = false
     #endif
 
     var body: some View {
@@ -362,7 +365,7 @@ struct HomeHero: View {
         ZStack(alignment: platformValue(tv: .bottomLeading, touch: .topLeading)) {
             ArtworkImage(url: backdropURL(shown), blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
                 .frame(maxWidth: .infinity)
-                .frame(height: platformValue(tv: 450, touch: low ? 230 : 320))
+                .frame(height: platformValue(tv: 450, touch: low ? 230 : tall ? 460 : 320))
                 .overlay(
                     LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: Theme.background.opacity(0.7), location: 0.65), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom)
                 )
@@ -410,7 +413,7 @@ struct HomeHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             #if os(iOS)
             .heroScrim()
-            .padding(.top, low ? 40 : 146)
+            .padding(.top, low ? 40 : tall ? 264 : 146)
             #endif
         }
         .task(id: item.id) {
