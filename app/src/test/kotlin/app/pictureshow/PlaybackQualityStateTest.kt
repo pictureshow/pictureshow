@@ -178,6 +178,25 @@ class PlaybackQualityStateTest {
         }
     }
 
+    /** A phone walks from Wi-Fi to mobile data (4 Mbps by default): a light file plays on, a heavy one is asked for again. */
+    @Test fun aNetworkChangeLeavesAFileThatFitsAlone() {
+        val host = createHost()
+        try {
+            for ((bitrate, kept) in listOf(3_900_000 to true, 8_000_000 to false)) {
+                host.playHomeFilm(bitrate)
+                host.network = PlaybackNetwork.Metered
+                assertEquals(4_000_000, host.effectiveSettings.maxStreamingBitrate)
+                assertEquals(kept, host.keepsStreamOnNetworkChange())
+            }
+            host.playConversion()
+            host.network = PlaybackNetwork.Home
+            assertEquals(false, host.keepsStreamOnNetworkChange())
+        } finally {
+            host.reportScope.cancel()
+            host.output.release()
+        }
+    }
+
     /** What arrived while the viewer had paused isn't counted against the film it added. */
     @Test fun aPauseStartsTheMeasurementOver() {
         val rate = ConvertedStreamRate()

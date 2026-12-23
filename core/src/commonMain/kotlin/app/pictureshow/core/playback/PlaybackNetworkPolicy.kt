@@ -68,6 +68,14 @@ object PlaybackNetworkPolicy {
     fun reroutes(cap: Int, estimate: Long, streamBitrate: Int?): Boolean =
         PlaybackQualityPresentation.affectsStream(cap, streamBitrate) && estimate > 0 && estimate / 5 * 4 < streamBitrate!!
 
+    /**
+     * PLAY-26: walking from mobile data to Wi-Fi, or back, leaves a file that plays as it is ([original]) alone when its
+     * known rate fits the new network's [cap]: asking again would only stop the picture for the same answer. Anything
+     * else is asked for again, so a limit for mobile data always holds and a conversion can become the original.
+     */
+    fun keepsStream(original: Boolean, streamBitrate: Int?, cap: Int): Boolean =
+        original && streamBitrate != null && streamBitrate > 0 && streamBitrate <= cap
+
     /** Less film than this says little about a stream's rate: a quiet scene, one odd piece. */
     const val MEASURED_MEDIA_MS = 5_000L
 

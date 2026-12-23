@@ -261,6 +261,56 @@
         "mediaMs": 0
       },
       "expected": null
+    },
+    {
+      "id": "quality-auto-floor.network-original-fits",
+      "operation": "network-keeps-stream",
+      "input": {
+        "original": true,
+        "streamBitrate": 3900000,
+        "cap": 4000000
+      },
+      "expected": true
+    },
+    {
+      "id": "quality-auto-floor.network-original-at-the-limit",
+      "operation": "network-keeps-stream",
+      "input": {
+        "original": true,
+        "streamBitrate": 4000000,
+        "cap": 4000000
+      },
+      "expected": true
+    },
+    {
+      "id": "quality-auto-floor.network-original-too-heavy",
+      "operation": "network-keeps-stream",
+      "input": {
+        "original": true,
+        "streamBitrate": 8000000,
+        "cap": 4000000
+      },
+      "expected": false
+    },
+    {
+      "id": "quality-auto-floor.network-rate-not-known",
+      "operation": "network-keeps-stream",
+      "input": {
+        "original": true,
+        "streamBitrate": null,
+        "cap": 200000000
+      },
+      "expected": false
+    },
+    {
+      "id": "quality-auto-floor.network-conversion-asks-again",
+      "operation": "network-keeps-stream",
+      "input": {
+        "original": false,
+        "streamBitrate": 3000000,
+        "cap": 200000000
+      },
+      "expected": false
     }
   ]
 }

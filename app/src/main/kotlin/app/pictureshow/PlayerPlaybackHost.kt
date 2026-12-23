@@ -249,6 +249,13 @@ internal class PlaybackHostState(
         convertedRate.reset()
     }
 
+    /** Asked once [network] is the new one and automatic quality has started over, so the cap is the new network's own. */
+    fun keepsStreamOnNetworkChange(): Boolean = app.pictureshow.core.playback.PlaybackNetworkPolicy.keepsStream(
+        original = state.decision?.method.let { it != null && it != app.pictureshow.core.playback.PlayMethod.Transcode },
+        streamBitrate = app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision),
+        cap = effectiveSettings.maxStreamingBitrate
+    ).also { if (it) PlaybackDiagnostics.write("network-keep network=${network.name} cap=${effectiveSettings.maxStreamingBitrate}") }
+
     fun resetAutomaticQuality() {
         estimatedBandwidth = null
         reducedStreamBitrate = null
@@ -1101,7 +1108,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     if (currentNetwork != null && network != currentNetwork) {
                         network = currentNetwork
                         resetAutomaticQuality()
-                        controller?.routeChanged()
+                        if (!keepsStreamOnNetworkChange()) controller?.routeChanged()
                     }
                     player?.let {
                         output.observeLiveWindow()
