@@ -289,7 +289,7 @@ internal class PlaybackHostState(
             return
         }
         val streamBitrate = app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision)
-            ?: bufferedPositionMs?.let { convertedRate.sample(state.decision, bytes, it) }
+            ?: bufferedPositionMs?.let { convertedRate.sample(state.decision, bytes, it, positionMs, nowMs, speed) }
         val lower = qualityGuard.reduction(
             effectiveSettings.maxStreamingBitrate,
             estimate,

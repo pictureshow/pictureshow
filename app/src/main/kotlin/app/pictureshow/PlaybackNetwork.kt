@@ -129,21 +129,36 @@ internal class ConvertedStreamRate {
     private var fromMs: Long? = null
     private var lastMs = 0L
     private var bytes = 0L
+    private var lastPositionMs = 0L
+    private var lastAtMs = 0L
 
     fun reset() {
         fromMs = null
     }
 
-    fun sample(stream: Any?, bytes: Long, bufferedPositionMs: Long): Int? {
-        if (stream !== this.stream || bufferedPositionMs < lastMs) fromMs = null
+    fun sample(stream: Any?, bytes: Long, bufferedPositionMs: Long, positionMs: Long, nowMs: Long, speed: Float = 1f): Int? {
+        if (stream !== this.stream || bufferedPositionMs < lastMs || skipped(positionMs, nowMs, speed)) fromMs = null
         this.stream = stream
         lastMs = bufferedPositionMs
+        lastPositionMs = positionMs
+        lastAtMs = nowMs
         val start = fromMs ?: bufferedPositionMs.also {
             fromMs = it
             this.bytes = -bytes
         }
         this.bytes += bytes
         return PlaybackNetworkPolicy.measuredBitrate(this.bytes, bufferedPositionMs - start)
+    }
+
+    /** The clock went back, or further than playing takes it: film that was skipped never arrived. */
+    private fun skipped(positionMs: Long, nowMs: Long, speed: Float): Boolean {
+        val moved = positionMs - lastPositionMs
+        return moved < -SKIP_SLACK_MS || moved > (nowMs - lastAtMs) * speed + SKIP_SLACK_MS
+    }
+
+    private companion object {
+        /** The position and the time are read a moment apart. */
+        const val SKIP_SLACK_MS = 2_000L
     }
 }
 

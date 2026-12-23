@@ -163,6 +163,24 @@ class PlaybackQualityStateTest {
         }
     }
 
+    /** Ten minutes skipped forward aren't film that arrived: counted as such, the rate read far too low and stayed there. */
+    @Test fun aSkipForwardInAConversionStartsTheMeasurementOver() {
+        val host = createHost()
+        try {
+            host.playConversion()
+            fun piece(step: Long, skipped: Long) {
+                val place = 2_000 + step * 6_000 + skipped
+                host.bandwidthSample(14_270_000, 10_800_000, step * 7_000, place + 4_000, place)
+            }
+            for (step in 0L..1L) piece(step, 0)
+            for (step in 2L..7L) piece(step, 600_000)
+            assertEquals(10_000_000, host.effectiveSettings.maxStreamingBitrate)
+        } finally {
+            host.reportScope.cancel()
+            host.output.release()
+        }
+    }
+
     /** The server converts slower than the film plays: a stream of 6 Mbps on the same line. Fewer bits wouldn't help. */
     @Test fun aSmallConversionIsKeptWhenTheServerIsTheSlowOne() {
         val host = createHost()
@@ -202,13 +220,14 @@ class PlaybackQualityStateTest {
     @Test fun aPauseStartsTheMeasurementOver() {
         val rate = ConvertedStreamRate()
         val stream = Any()
-        assertNull(rate.sample(stream, 10_800_000, 6_000))
-        assertEquals(14_400_000, rate.sample(stream, 10_800_000, 12_000))
+        fun piece(bufferedMs: Long, nowMs: Long, of: Any = stream) = rate.sample(of, 10_800_000, bufferedMs, bufferedMs - 4_000, nowMs)
+        assertNull(piece(6_000, 0))
+        assertEquals(14_400_000, piece(12_000, 7_000))
         rate.reset()
-        assertNull(rate.sample(stream, 10_800_000, 60_000))
-        assertEquals(14_400_000, rate.sample(stream, 10_800_000, 66_000))
-        assertNull(rate.sample(Any(), 1_000_000, 72_000))
-        assertNull(rate.sample(stream, 1_000_000, 30_000))
+        assertNull(piece(18_000, 90_000))
+        assertEquals(14_400_000, piece(24_000, 97_000))
+        assertNull(piece(30_000, 104_000, Any()))
+        assertNull(piece(12_000, 111_000))
     }
 
     private fun PlaybackHostState.playConversion() {
