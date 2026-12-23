@@ -184,7 +184,8 @@ ever and keeps the place. It never becomes a conversion for that: only a stream 
 while the server answers, breaks off once more is the file's fault, and goes the way of any file that fails. A channel, and a title that hadn't played
 yet, fail at once. Every failure but a channel's has Try again (first, and focused on TV) beside Back to details: the
 original file, from the same place. Losing the network is itself no reason to ask for the title again: what is already
-loaded plays on. `reconnect-wait` and `unanswered` in `playback-start.json`.
+loaded plays on. Firefox reports the loss at once and would play on all the same, so the web waits there until what was loaded has run out.
+`reconnect-wait` and `unanswered` in `playback-start.json`.
 
 On Apple platforms AVPlayer never reports a lost plain file: it waits for ever. So after three seconds in which nothing
 arrived the app asks the server whether it is there, and reconnects when it isn't. A conversion that stops is reported by the

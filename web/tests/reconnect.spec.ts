@@ -9,6 +9,17 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const clock = (page: Page) =>
     page.locator("video").evaluate((v: HTMLVideoElement) => v.currentTime);
+/** Where the film that is loaded without a gap ends. */
+const loadedTo = (page: Page) =>
+    page.locator("video").evaluate((v: HTMLVideoElement) => {
+        for (let n = 0; n < v.buffered.length; n++)
+            if (
+                v.buffered.start(n) <= v.currentTime + 0.05 &&
+                v.buffered.end(n) >= v.currentTime
+            )
+                return v.buffered.end(n);
+        return v.currentTime;
+    });
 const feedback = (page: Page) => page.locator(".player-wait");
 const middle = async (page: Page, what: string) => {
     const box = (await page.locator(what).boundingBox())!;
@@ -65,12 +76,14 @@ for (const converted of [false, true])
             test.slow();
             const { f, server, watched } = await open(page, converted),
                 asked = f.negotiations.length,
-                cutAt = await clock(page);
+                cutAt = await clock(page),
+                loaded = await loadedTo(page);
             server.lose(how);
             await expect(feedback(page)).toHaveText(LOST, { timeout: 60000 });
             const at = await clock(page);
-            // What was loaded played on first.
+            // What was loaded played on first, also in Firefox, which reports the loss at once.
             expect(at).toBeGreaterThan(cutAt);
+            expect(at).toBeGreaterThan(loaded - 1);
             // One ring, in the middle of the picture, where the round buttons made room for it.
             await expect(page.locator(".wait-ring")).toHaveCount(1);
             const ring = await middle(page, ".wait-ring"),

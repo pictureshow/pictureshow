@@ -2430,6 +2430,8 @@ export function Player({
             waitingAt = 0,
             /** hls.js asks for a piece and gets no answer. */
             lineLost = false,
+            /** The browser gave up on the file (Firefox at once) while some of it was still to be watched. */
+            playsOut = false,
             loadTimer: ReturnType<typeof setTimeout> | undefined,
             asking = false,
             askAt = 0;
@@ -2580,6 +2582,10 @@ export function Player({
         function waiting() {
             if (disposed || pauseIntent.current || ended.current) return;
             if (lineLost && ranOut()) return fail(undefined, false, true);
+            if (playsOut && ranOut()) {
+                playsOut = false;
+                return onError();
+            }
             if (waitTimer || naturalEnd()) return;
             setBuffering(true);
             startWait();
@@ -3028,6 +3034,11 @@ export function Player({
             if (disposed || naturalEnd()) return;
             if (!current || !viewing.current.started)
                 return fail(undefined, false, network);
+            // What is loaded plays on; `timer` sees it run out.
+            if (network && !el.paused && !el.seeking && !ranOut()) {
+                playsOut = true;
+                return;
+            }
             // The browser doesn't say whether the server refused or was gone, and can blame the file for either.
             clearWaiting();
             void streamAnswer(current).then((answer) =>
@@ -3095,7 +3106,7 @@ export function Player({
                 current &&
                 !replacing.current &&
                 !el.paused &&
-                el.currentTime === stoodAt &&
+                (el.currentTime === stoodAt || playsOut) &&
                 ranOut()
             )
                 waiting();
