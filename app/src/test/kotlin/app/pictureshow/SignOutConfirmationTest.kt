@@ -35,7 +35,7 @@ class SignOutConfirmationTest {
             MaterialTheme { SignOutConfirmation("Ana", onCancel = { cancelled++ }, onConfirm = { confirmed++ }) }
         }
         compose.onNodeWithText("Sign out of Ana?").assertIsDisplayed()
-        compose.onNodeWithText("You'll need the password to sign in again. Your account stays saved on this TV.").assertIsDisplayed()
+        compose.onNodeWithText("You'll have to sign in again. Your account stays saved on this TV.").assertIsDisplayed()
         compose.onNodeWithTag("sign-out:cancel").assertIsFocused()
         compose.onNodeWithTag("sign-out:cancel").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(1 to 0, cancelled to confirmed) }

@@ -138,8 +138,10 @@ class SearchViewModel(
                 val nextUpDef = async { session.call(account) { nextUp(account) } }
                 val suggested = (suggestedDef.await() as? ClientResult.Success)?.value?.items.orEmpty()
                 val popular = (popularDef.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                // HOME-32: a show taken out of Continue watching isn't offered here either, nor one hidden from Next up.
+                val home = session.homePreferences.saved(account)
                 val nextUp = (nextUpDef.await() as? ClientResult.Success)?.value?.items.orEmpty()
-                    .filterNot { it.isMissing }
+                    .filterNot { it.isMissing || it.seriesId in home.putAway || it.seriesId in home.hiddenSeries }
                     .distinctBy(MediaItem::id)
                     .take(12)
                 val picks = searchSuggestionItems(suggested, popular, nextUp = emptyList(), limit = 16)
