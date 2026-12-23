@@ -99,13 +99,15 @@ struct SettingsTab: View {
 private struct SettingsGroupList: View {
     @ObservedObject var choices: AccountChoices
     @State private var shown: SettingsGroup? = DebugSettings.group
+    /// The pictures grow with the words beside them.
+    @ScaledMetric(relativeTo: .title3) private var pictureWidth = 28.0
 
     var body: some View {
         List {
             ForEach(SettingsGroup.shown) { group in
                 NavigationLink(value: group) {
                     HStack(spacing: 16) {
-                        Image(systemName: group.symbol).font(.title3).foregroundStyle(Theme.accent).frame(width: 28)
+                        Image(systemName: group.symbol).font(.title3).foregroundStyle(Theme.accent).frame(width: pictureWidth)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(group.title)
