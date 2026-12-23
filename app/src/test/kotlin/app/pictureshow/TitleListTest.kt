@@ -8,7 +8,9 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
 import app.pictureshow.core.BrowseQuery
 import app.pictureshow.core.CatalogService
+import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.ItemPage
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
@@ -132,6 +134,28 @@ class TitleListTest {
         assertEquals("e300", list!!.after("e299")?.id)
         assertEquals("b", list!!.after("e750")?.id)
         assertNull(list!!.after("b"))
+    }
+
+    @Test fun aShowThatCannotBeReadIsNotReplacedByTheNextTitle() = runTest(dispatcher) {
+        val show = MediaItem("show", "Show", "Series", isFolder = true)
+        service.pageBlock = { query ->
+            if (query.parentId == "show" || query.sortBy == "Random") {
+                ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Away"))
+            } else {
+                ClientResult.Success(ItemPage(listOf(film("a"), show, film("b")), 3))
+            }
+        }
+        val vm = open(collection)
+        val said = mutableListOf<String>()
+        vm.play(1, { error("nothing else may start") }, { said += it })
+        advanceUntilIdle()
+        vm.shuffle({ error("nothing to shuffle") }, { said += it })
+        advanceUntilIdle()
+        assertEquals(listOf(LIST_START_FAILED, LIST_START_FAILED), said)
+        var played = emptyList<String>()
+        vm.play(0, { played = it.map(MediaItem::id) }, { said += it })
+        advanceUntilIdle()
+        assertEquals(listOf("a"), played, "Later on, the list ends before what can't be read")
     }
 
     @Test fun aListThatChangedDoesNotMoveUnderTheViewer() {

@@ -59,6 +59,58 @@ fun listQueue(titles: List<MediaItem>, from: Int = 0, limit: Int = QUEUE_LIMIT):
     .take(limit)
 
 /**
+ * BROWSE-06: reads a list as it plays, a part at a time. A show, season or collection inside it plays as its episodes and titles,
+ * in its place, all of them; [page] gives those from an offset, or null when the server couldn't. Then the list ends there, for
+ * nothing is jumped over, and with nothing to play before it the start has [failed]. Executed by `title-lists.json` (`list-read`).
+ */
+class ListReader(private val titles: List<MediaItem>, private val page: suspend (MediaItem, Int) -> ItemPage?) {
+    private val out = mutableListOf<MediaItem>()
+    private var next = 0
+    private var offset = 0
+    private var specials = emptyList<MediaItem>()
+    private var begun = false
+    val finished: Boolean get() = next >= titles.size
+    var failed = false
+        private set
+
+    /** Everything read so far, once [count] titles that can play are in it or the list has ended. */
+    suspend fun read(count: Int): List<MediaItem> {
+        while (!finished && out.count { it.playsInList } < count) {
+            val title = titles[next]
+            if (title.isFolder) {
+                part(title)
+            } else {
+                out += title
+                next++
+            }
+        }
+        return out.toList()
+    }
+
+    private suspend fun part(title: MediaItem) {
+        val found = page(title, offset)
+        if (found == null) {
+            failed = out.none { it.playsInList }
+            next = titles.size
+            return
+        }
+        offset += found.items.size
+        // Specials would come first, before a show has begun; a show of nothing else still plays them.
+        val (early, own) = found.items.filterNot { it.isMissing }.partition { title.type == "Series" && it.parentIndexNumber == 0 }
+        specials = specials + early
+        begun = begun || own.isNotEmpty()
+        out += own
+        if (found.items.isEmpty() || offset >= found.totalRecordCount) {
+            if (!begun) out += specials
+            next++
+            offset = 0
+            specials = emptyList()
+            begun = false
+        }
+    }
+}
+
+/**
  * BROWSE-06: where a list being played stands once [playing] is on screen, looking on from [at]. A title from somewhere else
  * (sent from a phone in between) leaves the place where it was, so the list goes on after it. Executed by
  * `title-lists.json` (`list-place`).

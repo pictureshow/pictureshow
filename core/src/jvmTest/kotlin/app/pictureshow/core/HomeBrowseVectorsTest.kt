@@ -185,6 +185,12 @@ class HomeBrowseVectorsTest {
                         }
                     )
                 }
+                "watched-since" -> JsonPrimitive(
+                    watchedSince(
+                        wire.decodeFromJsonElement(input.getValue("before")),
+                        wire.decodeFromJsonElement(input.getValue("now"))
+                    )
+                )
                 "watching-removal" -> wire.encodeToJsonElement(
                     watchingRemoval(
                         wire.decodeFromJsonElement<MediaItem>(input.getValue("item")),

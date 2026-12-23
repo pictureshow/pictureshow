@@ -587,9 +587,9 @@ private fun TvKindRow(
 
 /** Nothing on the page can be played: said once, where the press was. */
 @Composable
-internal fun rememberNothingToPlay(): () -> Unit {
+internal fun rememberListFailure(): (String) -> Unit {
     val context = LocalContext.current
     return remember(context) {
-        { android.widget.Toast.makeText(context, "Couldn't find anything here to play.", android.widget.Toast.LENGTH_SHORT).show() }
+        { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
     }
 }
