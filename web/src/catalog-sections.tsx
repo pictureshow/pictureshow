@@ -9,7 +9,13 @@ import { useHomePreferences } from "./home-store";
 import { voiceQuery } from "../core/src/catalog-search";
 import { catalogFields, missing } from "../core/src/discovery";
 import { nextUpParameters } from "../core/src/viewer-settings";
+import { nextUpBesideResume } from "../core/src/home";
 import { readPreferences } from "./settings";
+import {
+    onWatchingChanged,
+    WATCHING_CHANGED,
+    type WatchingChange,
+} from "./watching";
 type Props = {
     client: Jellyfin;
     navigate: (r: CatalogDestination) => void;
@@ -20,6 +26,19 @@ type Page = { Items: CatalogItem[] };
 const memo = new Map<string, { tab: string; genre?: string }>();
 /** Recommended as it was left, so going back finds the same rows in the same places while it asks again. */
 const shelves = new Map<string, Row[]>();
+const withoutTitle = (rows: Row[], out: CatalogItem) =>
+    rows
+        .map((r) =>
+            r.key.endsWith(":Continue watching")
+                ? { ...r, items: r.items.filter((i) => i.Id !== out.Id) }
+                : r,
+        )
+        .filter((r) => r.items.length);
+onWatchingChanged(({ item, out }) => {
+    if (out)
+        for (const [key, rows] of shelves)
+            shelves.set(key, withoutTitle(rows, item));
+});
 /** Opening a library, as opposed to going back to it (SET-28, "Open libraries on"). */
 export function openedAfresh(id: string) {
     for (const kept of [memo, shelves])
@@ -136,7 +155,11 @@ export function SearchSuggestions({ client, navigate, onError }: Props) {
             const next = c
                 .filter(
                     (i, at) =>
-                        !missing(i) && c.findIndex((j) => j.Id === i.Id) === at,
+                        !missing(i) &&
+                        // HOME-32: out of Continue watching is out of this row too.
+                        !Object.hasOwn(prefs.putAway, i.SeriesId ?? "") &&
+                        !prefs.hiddenSeries.includes(i.SeriesId ?? "") &&
+                        c.findIndex((j) => j.Id === i.Id) === at,
                 )
                 .slice(0, 12);
             setRows(
@@ -154,7 +177,14 @@ export function SearchSuggestions({ client, navigate, onError }: Props) {
         return () => {
             live = false;
         };
-    }, [client, attempt, prefs.nextUp.days, prefs.nextUp.rewatches]);
+    }, [
+        client,
+        attempt,
+        prefs.nextUp.days,
+        prefs.nextUp.rewatches,
+        prefs.putAway,
+        prefs.hiddenSeries,
+    ]);
     return (
         <>
             {rows.map((r) => (
@@ -377,9 +407,26 @@ export function LibrarySections({
                 },
             ];
         };
+        const going = progress("UserItems/Resume", "Continue watching");
         const reads: Promise<Row[]>[] = [
-            progress("UserItems/Resume", "Continue watching"),
-            ...(type === "Series" ? [progress("Shows/NextUp", "Next up")] : []),
+            going,
+            ...(type === "Series"
+                ? [
+                      // A show stands in one of the two rows, not in both (BROWSE-08).
+                      progress("Shows/NextUp", "Next up").then(async ([r]) => {
+                          const [resumed] = await going.catch(() => []);
+                          return [
+                              {
+                                  ...r,
+                                  items: nextUpBesideResume(
+                                      resumed?.items ?? [],
+                                      r.items,
+                                  ),
+                              },
+                          ];
+                      }),
+                  ]
+                : []),
             row("Recently added", {
                 sortBy: "DateCreated",
                 sortOrder: "Descending",
@@ -430,6 +477,15 @@ export function LibrarySections({
             live = false;
         };
     }, [key, enabled, type, tab, attempt, client, prefs]);
+    useEffect(() => {
+        const moved = (event: Event) => {
+            const { item, out } = (event as CustomEvent<WatchingChange>).detail;
+            if (out) setRows((r) => withoutTitle(r, item));
+            retry((n) => n + 1);
+        };
+        window.addEventListener(WATCHING_CHANGED, moved);
+        return () => window.removeEventListener(WATCHING_CHANGED, moved);
+    }, []);
     // Genres opens on one, not on an empty page.
     useEffect(() => {
         if (tab === "Genres" && !genre && genres.length)
@@ -522,6 +578,7 @@ export function LibrarySections({
                             }
                             row={r}
                             captions={(r as PersonalRow).captions}
+                            onChanged={() => retry((n) => n + 1)}
                             client={client}
                             navigate={navigate}
                             onError={onError}

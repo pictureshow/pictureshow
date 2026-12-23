@@ -5,6 +5,7 @@ import {
     aliasesFor,
     duplicateIds,
     homeRows,
+    showsWatchedAgain,
     type HomeItem,
     type Evidence,
     type HomeRow,
@@ -24,6 +25,8 @@ import {
 import { filterParameters } from "./library-browse";
 import { personalRows, type PersonalRow } from "./personal-rows";
 import { catalogAccountRevision } from "./detail-reads";
+import { changeHomePreferences } from "./home-store";
+import { goneFromWatching, onWatchingChanged } from "./watching";
 
 const fields =
     "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Settings";
@@ -46,6 +49,28 @@ export type HomeData = {
 type Cache = { data: HomeData };
 const cache = new WeakMap<Jellyfin, Cache>();
 export const cachedHome = (client: Jellyfin) => cache.get(client)?.data;
+/** HOME-32: a title taken out leaves the kept Home too, so going back to it doesn't flash the card. */
+export function withoutWatching(data: HomeData, out: HomeItem): HomeData {
+    const without = (rows: HomeRow[]) =>
+        rows
+            .map((r) =>
+                ["watching", "resume", "nextup"].includes(r.key)
+                    ? {
+                          ...r,
+                          items: r.items.filter(
+                              (i) => !goneFromWatching(i, out),
+                          ),
+                      }
+                    : r,
+            )
+            .filter((r) => r.items.length);
+    return { ...data, rows: without(data.rows) };
+}
+onWatchingChanged(({ client, item, out }) => {
+    const kept = cache.get(client);
+    if (out && kept)
+        cache.set(client, { data: withoutWatching(kept.data, item) });
+});
 const views = new WeakMap<Jellyfin, Promise<HomeItem[]>>();
 export function viewerLibraries(client: Jellyfin, refresh = false) {
     if (refresh) views.delete(client);
@@ -423,6 +448,19 @@ export async function streamHome(
     if (!live()) return;
     finished = true;
     emit();
+    if (!errors.length) {
+        // HOME-32: a show watched again is an ordinary show from then on.
+        const back = showsWatchedAgain(sources(), prefs, evidence);
+        if (back.length)
+            void changeHomePreferences(client, (p) => ({
+                ...p,
+                putAway: Object.fromEntries(
+                    Object.entries(p.putAway).filter(
+                        ([show]) => !back.includes(show),
+                    ),
+                ),
+            })).catch(() => {});
+    }
     const all = sources(),
         duplicates = [...duplicateIds(all)];
     // Latest rows already carry a library identity. Only resolve ambiguous unlabelled copies.

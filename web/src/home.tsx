@@ -20,7 +20,13 @@ import {
     RetryNotice,
     type CatalogDestination,
 } from "./catalog";
-import { cachedHome, streamHome, rowDestination } from "./home-data";
+import {
+    cachedHome,
+    streamHome,
+    rowDestination,
+    withoutWatching,
+} from "./home-data";
+import { WATCHING_CHANGED, type WatchingChange } from "./watching";
 import { HeroBackdrop } from "./home-art";
 import { Lengths, clockTime, endsAtLabel, useClock } from "./title-parts";
 import { EditHome } from "./edit-home";
@@ -280,6 +286,18 @@ export function Home({
             waiting.current = undefined;
         }
     }
+    // HOME-32: a title taken out leaves at once, also while the viewer is along the row.
+    useEffect(() => {
+        const moved = (event: Event) => {
+            const { item, out } = (event as CustomEvent<WatchingChange>).detail;
+            along.current = scrolled.current = false;
+            waiting.current = undefined;
+            if (out) setData((d) => d && withoutWatching(d, item));
+            setAttempt((a) => a + 1);
+        };
+        window.addEventListener(WATCHING_CHANGED, moved);
+        return () => window.removeEventListener(WATCHING_CHANGED, moved);
+    }, [client]);
     useLayoutEffect(() => {
         const shelf = watching(),
             old = previous.current;
@@ -466,6 +484,7 @@ export function Home({
                             client={client}
                             navigate={navigate}
                             onError={onError}
+                            onChanged={() => setAttempt((a) => a + 1)}
                             home={{
                                 afterFirst:
                                     listening && row === listeningRow ? (
@@ -513,18 +532,21 @@ export function Home({
                     </button>
                 </div>
             )}
-            <div className="catalog-account-actions">
-                {onSwitchUser && (
-                    <button data-focus="switch-user" onClick={onSwitchUser}>
-                        Switch user
-                    </button>
-                )}
-                {onSignOut && (
-                    <button data-focus="sign-out" onClick={onSignOut}>
-                        Sign out
-                    </button>
-                )}
-            </div>
+            {/* The account's own page has these; here they help somebody whose Home stays empty. */}
+            {!data?.rows.length && (!busy || !!data?.errors.length) && (
+                <div className="catalog-account-actions">
+                    {onSwitchUser && (
+                        <button data-focus="switch-user" onClick={onSwitchUser}>
+                            Switch user
+                        </button>
+                    )}
+                    {onSignOut && (
+                        <button data-focus="sign-out" onClick={onSignOut}>
+                            Sign out
+                        </button>
+                    )}
+                </div>
+            )}
         </div>
     );
 }

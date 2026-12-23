@@ -27,6 +27,7 @@ import {
     type Server,
     type Item,
 } from "@pictureshow/core";
+import { CardMenuHost } from "./card-menu";
 import { spatialKey } from "./navigation";
 import { forgetHomePreferences } from "./home-store";
 import { viewerLibraries } from "./home-data";
@@ -36,7 +37,15 @@ import { displayServer } from "../core/src/shell";
 import { installLastInput } from "./last-input";
 import { Player } from "./player";
 import { returnStop, type ReturnStop } from "./return-stop";
-import { Home, Detail, Search, Libraries, type CatalogRoute } from "./catalog";
+import {
+    Home,
+    Detail,
+    Search,
+    Libraries,
+    forgetSeasonPlace,
+    reachedInSeason,
+    type CatalogRoute,
+} from "./catalog";
 import {
     AccountChooser,
     Confirmation,
@@ -447,7 +456,10 @@ function App() {
         }
         setReturnBarrier(undefined);
         setReturnReportRetry(undefined);
-        if (next.kind === "detail") openedAfresh(next.id);
+        if (next.kind === "detail") {
+            openedAfresh(next.id);
+            forgetSeasonPlace(next.id);
+        }
         const current = document.activeElement as HTMLElement;
         const nextStack = [
             ...stack.slice(0, -1),
@@ -1226,10 +1238,25 @@ function App() {
                                     setStack(next);
                                     return;
                                 }
-                                const detail: Entry[] = [
-                                    ...stack.slice(0, -2),
-                                    { route: { kind: "detail", id: item.Id } },
-                                ];
+                                // The finished title's own page gives way to the next one's. Any
+                                // other page it was started from (Home, a season, a list) stays.
+                                const under = stack.at(-2)?.route,
+                                    own =
+                                        under?.kind === "detail" &&
+                                        under.id === route.item.Id;
+                                if (!own && under?.kind === "detail")
+                                    reachedInSeason(client, under.id, item);
+                                const detail: Entry[] = own
+                                    ? [
+                                          ...stack.slice(0, -2),
+                                          {
+                                              route: {
+                                                  kind: "detail",
+                                                  id: item.Id,
+                                              },
+                                          },
+                                      ]
+                                    : stack.slice(0, -1);
                                 appHistory.publish(detail, true);
                                 const next: Entry[] = [
                                     ...detail,
@@ -1266,6 +1293,13 @@ function App() {
                     )}
                 </main>
             </MusicSession>
+            {account && verified && (
+                <CardMenuHost
+                    client={client}
+                    navigate={navigate}
+                    page={route}
+                />
+            )}
             <p className="sr-only app-announcement" aria-live="polite">
                 {announcement}
             </p>

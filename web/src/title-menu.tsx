@@ -12,6 +12,13 @@ import { Icon } from "./icons";
 import { playerTrackLabels } from "./player-track-labels";
 import { Sheet } from "./sheet";
 import { ActionFace } from "./title-parts";
+import {
+    canPutBack,
+    putBackInWatching,
+    removedNote,
+    takeOutOfWatching,
+    watchingChanged,
+} from "./watching";
 
 type Place =
     | "menu"
@@ -154,6 +161,8 @@ export function TitleMenu({
     item,
     source,
     playAll,
+    season,
+    changed,
 }: {
     client: Jellyfin;
     item: CatalogItem;
@@ -161,6 +170,10 @@ export function TitleMenu({
     source?: Source;
     /** A show somebody has begun: its first episode, from the start. */
     playAll?: () => void;
+    /** A season's page acts on its episodes; the season as a whole is changed here (CAT-06b). */
+    season?: { label: string; run: () => void }[];
+    /** The title's place was cleared or restored. */
+    changed: () => void;
 }) {
     const [place, setPlace] = useState<Place>(),
         [choices, setChoices] = useState<List[]>(),
@@ -241,6 +254,27 @@ export function TitleMenu({
             },
         );
     /** The title's page on the viewer's own server: anyone who can sign in there can open it. */
+    const out = canPutBack(client, item.Id),
+        started =
+            ["Movie", "Episode", "Video"].includes(item.Type) &&
+            (item.UserData?.PlaybackPositionTicks ?? 0) > 0;
+    /** HOME-32. */
+    const move = () =>
+        void task(
+            async () =>
+                watchingChanged(
+                    client,
+                    await (out ? putBackInWatching : takeOutOfWatching)(
+                        client,
+                        item,
+                    ),
+                    !out,
+                ),
+            () => {
+                setNote(out ? "" : removedNote(item));
+                changed();
+            },
+        );
     async function share() {
         const { url, id } = client.server,
             link = `${url.replace(/\/+$/, "")}/web/#/details?id=${encode(item.Id)}&serverId=${encode(id)}`,
@@ -318,6 +352,19 @@ export function TitleMenu({
                     <div ref={page} key={place}>
                         {place === "menu" && (
                             <>
+                                {season?.map(({ label, run }, index) => (
+                                    <button
+                                        key={label}
+                                        className="ps-choice"
+                                        data-first={!index || undefined}
+                                        onClick={() => {
+                                            go(undefined);
+                                            run();
+                                        }}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
                                 {playAll &&
                                     row(
                                         "Play all from episode 1",
@@ -328,7 +375,7 @@ export function TitleMenu({
                                         undefined,
                                         true,
                                     )}
-                                {row(
+                                {!season && row(
                                     "Add to playlist",
                                     () => go("playlists"),
                                     opens,
@@ -343,7 +390,7 @@ export function TitleMenu({
                                         () => go("collections"),
                                         opens,
                                     )}
-                                {row(
+                                {!season && row(
                                     "Rate",
                                     () => go("rating"),
                                     <>
@@ -355,7 +402,14 @@ export function TitleMenu({
                                         {opens}
                                     </>,
                                 )}
-                                {row("Share", () => void share())}
+                                {(started || out) &&
+                                    row(
+                                        out
+                                            ? "Put back in Continue watching"
+                                            : "Remove from Continue watching",
+                                        move,
+                                    )}
+                                {!season && row("Share", () => void share())}
                                 {source &&
                                     row(
                                         "File details",

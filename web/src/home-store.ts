@@ -180,6 +180,17 @@ function createSession(client: Jellyfin) {
         void apply(store.change(key, transform));
     }
 
+    /** The same, for a change whose caller must know what was kept. */
+    async function changeNow(
+        transform: (p: Required<HomePreferences>) => HomePreferences,
+    ) {
+        if (expired) throw expired;
+        publish({ ...state, saving: true, status: null, retrySave: false });
+        const operation = store.change(key, transform);
+        void apply(operation);
+        return (await operation).preferences;
+    }
+
     return {
         subscribe(listener: () => void) {
             listeners.add(listener);
@@ -194,20 +205,29 @@ function createSession(client: Jellyfin) {
         snapshot: () => state,
         expired: () => expired,
         change,
+        changeNow,
         retry: () => change((p) => p),
     };
 }
 
 const sessions = new WeakMap<Jellyfin, ReturnType<typeof createSession>>();
-export function useHomePreferences(
-    client: Jellyfin,
-    onError?: (error: unknown) => void,
-) {
+function sessionFor(client: Jellyfin) {
     let session = sessions.get(client);
     if (!session) {
         session = createSession(client);
         sessions.set(client, session);
     }
+    return session;
+}
+export const changeHomePreferences = (
+    client: Jellyfin,
+    transform: (p: Required<HomePreferences>) => HomePreferences,
+) => sessionFor(client).changeNow(transform);
+export function useHomePreferences(
+    client: Jellyfin,
+    onError?: (error: unknown) => void,
+) {
+    const session = sessionFor(client);
     const state = useSyncExternalStore(session.subscribe, session.snapshot);
     const error = session.expired();
     useEffect(() => {

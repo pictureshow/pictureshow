@@ -964,3 +964,73 @@ html:not([data-input="keyboard"]) .search-types [aria-pressed="true"]:hover {
         flex-basis: 360px;
     }
 }
+
+/* CAT-40: a card's menu. A mouse finds its ⋯ on the picture, the keys one Tab past the card;
+   a finger holds the card. */
+.catalog-shelf li {
+    position: relative;
+}
+.catalog-shelf .catalog-card {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+/* Lies exactly over the picture, whose height is its width's. */
+.card-more-place {
+    position: absolute;
+    inset: calc(0.4rem + 2px) calc(0.4rem + 2px) auto;
+    aspect-ratio: 2/3;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 8px;
+    pointer-events: none;
+    z-index: 2;
+}
+.card-more-place.wide {
+    aspect-ratio: 16/10;
+}
+.catalog-resume-shelf .card-more-place {
+    aspect-ratio: 16/9;
+}
+.home-page .card-more-place {
+    inset: 0 0 auto;
+}
+.catalog-list .card-more-place {
+    inset: 0;
+    aspect-ratio: auto;
+    align-items: center;
+}
+.app-content .card-more {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgb(var(--deep) / 82%);
+    color: rgb(var(--ink));
+    opacity: 0;
+}
+.card-more .icon {
+    width: 20px;
+    height: 20px;
+}
+@media (hover: hover) {
+    html:not([data-input="keyboard"]) li:hover > .card-more-place > .card-more {
+        opacity: 1;
+        pointer-events: auto;
+    }
+    .app-content .card-more:hover {
+        background: rgb(var(--ink));
+        color: rgb(var(--deep));
+    }
+}
+html[data-input="keyboard"] li:focus-within > .card-more-place > .card-more,
+.app-content .card-more:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+}

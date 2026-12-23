@@ -145,6 +145,8 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
         (n) =>
             n.getClientRects().length &&
             !n.closest("[inert]") &&
+            // Tab reaches a card's ⋯; arrows go from card to card.
+            !n.matches(".card-more") &&
             (!sideRail ||
                 !["ArrowDown", "ArrowUp"].includes(e.key) ||
                 !!rail.contains(n) === inRail),

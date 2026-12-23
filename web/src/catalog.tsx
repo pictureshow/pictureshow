@@ -103,7 +103,9 @@ import {
     spokenLength,
     emptyContainer,
 } from "../core/src/catalog-presentation";
-import { homeSubtitle } from "../core/src/home";
+import { homeCardCaption, homeSubtitle } from "../core/src/home";
+import { seasonPageEpisode, seriesNextUp } from "../core/src/title-lists";
+import { hasCardMenu, openCardMenu } from "./card-menu";
 import { ResumeFrame } from "./home-art";
 import {
     projectCompletion,
@@ -467,6 +469,8 @@ export function Cards({
     onSelect,
     onCardFocus,
     captions,
+    standsOn,
+    onChanged,
 }: Props & {
     row: Row;
     grid?: boolean;
@@ -486,13 +490,54 @@ export function Cards({
     onSelect?: (i: CatalogItem) => void;
     onCardFocus?: (i: CatalogItem) => void;
     captions?: Record<string, string>;
+    /** The card the row opens on, when that isn't its first. */
+    standsOn?: string;
+    /** A card's menu changed its title. */
+    onChanged?: (i: CatalogItem) => void;
 }) {
     const [photo, setPhoto] = useState<CatalogItem>();
     const [lastFocus, setLastFocus] = useState<string>();
-    const tabId = row.items.some((i) => i.Id === lastFocus)
-        ? lastFocus
-        : row.items[0]?.Id;
+    const tabId =
+        [lastFocus, standsOn].find((id) =>
+            row.items.some((i) => i.Id === id),
+        ) ?? row.items[0]?.Id;
     const opener = useRef<HTMLButtonElement | null>(null);
+    // What a card's menu changed stands until the page reads the title again.
+    const [own, setOwn] = useState(new Map<Item, CatalogItem>());
+    const list = useRef<HTMLUListElement>(null),
+        stood = useRef(false);
+    useLayoutEffect(() => {
+        const shelf = list.current,
+            card = standsOn && shelf?.querySelector(`[data-stands]`);
+        if (stood.current || !shelf || !card) return;
+        stood.current = true;
+        const place = card.getBoundingClientRect(),
+            room = shelf.getBoundingClientRect();
+        if (place.right > room.right || place.left < room.left)
+            shelf.scrollLeft +=
+                place.left + place.width / 2 - room.left - room.width / 2;
+    }, [standsOn, row.items]);
+    const press = useRef<{ x: number; y: number; timer: number }>(undefined),
+        swallow = useRef(0);
+    const lift = () => {
+        clearTimeout(press.current?.timer);
+        press.current = undefined;
+    };
+    useEffect(() => lift, []);
+    function openMenu(raw: Item, item: CatalogItem, card: HTMLElement) {
+        lift();
+        openCardMenu({
+            item,
+            card,
+            inWatching:
+                ["watching", "resume"].includes(row.key) ||
+                /^lib:.*:Continue watching$/.test(row.key),
+            changed: (next) => {
+                setOwn((was) => new Map(was).set(raw, next));
+                onChanged?.(next);
+            },
+        });
+    }
 
     useCompletionPresentation(client);
     return (
@@ -514,11 +559,12 @@ export function Cards({
                 )}
             </h2>
             <ul
+                ref={list}
                 className={grid ? "catalog-grid" : "catalog-cards"}
                 data-shelf={row.key}
             >
                 {(row.items as CatalogItem[]).map((raw, index) => {
-                    const item = projectCompletion(client, raw);
+                    const item = projectCompletion(client, own.get(raw) ?? raw);
                     // A library's own art is wide; its name says what it holds.
                     const view = isLibraryView(item),
                         resumeRow = [
@@ -533,17 +579,26 @@ export function Cards({
                             wide || item.Type === "Episode" || resumeRow,
                         ),
                         state = itemState(item);
+                    const caption = homeCardCaption(
+                        /^lib:.*:Continue watching$/.test(row.key)
+                            ? "rec:resume"
+                            : row.key,
+                        item,
+                        (home?.captions ?? captions)?.[item.Id],
+                    );
                     const subtitle =
                         home && resumeRow && !view && item.Type !== "Episode"
-                            ? cardCaption(item)
-                            : (captions?.[item.Id] ??
-                              (home && !view
+                            ? // What is left of a started film; a next one keeps its place in the show.
+                              caption
+                                ? homeSubtitle(item, caption, item.LibraryName)
+                                : cardCaption(item)
+                            : ((home && !view
                                   ? homeSubtitle(
                                         item,
-                                        home.captions?.[item.Id],
+                                        caption ?? undefined,
                                         item.LibraryName,
                                     ) || undefined
-                                  : undefined) ??
+                                  : caption) ??
                               (view
                                   ? undefined
                                   : item.Type === "Episode"
@@ -575,8 +630,12 @@ export function Cards({
                             : row.key === "nextup"
                               ? "next"
                               : row.key;
+                    const menu = hasCardMenu(item);
                     const card = (
-                        <li key={item.Id}>
+                        <li
+                            key={item.Id}
+                            data-stands={item.Id === standsOn || undefined}
+                        >
                             <button
                                 type="button"
                                 tabIndex={grid || item.Id === tabId ? 0 : -1}
@@ -657,17 +716,63 @@ export function Cards({
                                     onCardFocus?.(item);
                                 }}
                                 onContextMenu={
-                                    onSelect
+                                    menu
                                         ? (e) => {
                                               e.preventDefault();
-                                              navigate({
-                                                  kind: "detail",
-                                                  id: item.Id,
-                                              });
+                                              openMenu(
+                                                  raw,
+                                                  item,
+                                                  e.currentTarget,
+                                              );
                                           }
                                         : undefined
                                 }
+                                // Safari on a phone has no long press of its own.
+                                onPointerDown={
+                                    menu
+                                        ? (e) => {
+                                              lift();
+                                              if (e.pointerType !== "touch")
+                                                  return;
+                                              const card = e.currentTarget;
+                                              press.current = {
+                                                  x: e.clientX,
+                                                  y: e.clientY,
+                                                  timer: window.setTimeout(
+                                                      () => {
+                                                          swallow.current =
+                                                              Date.now();
+                                                          openMenu(
+                                                              raw,
+                                                              item,
+                                                              card,
+                                                          );
+                                                      },
+                                                      500,
+                                                  ),
+                                              };
+                                          }
+                                        : undefined
+                                }
+                                onPointerMove={(e) => {
+                                    const at = press.current;
+                                    if (
+                                        at &&
+                                        Math.hypot(
+                                            e.clientX - at.x,
+                                            e.clientY - at.y,
+                                        ) > 10
+                                    )
+                                        lift();
+                                }}
+                                onPointerUp={lift}
+                                onPointerCancel={lift}
                                 onClick={(e) => {
+                                    // The finger that held the card lifts: that isn't a press.
+                                    if (Date.now() - swallow.current < 1500) {
+                                        swallow.current = 0;
+                                        return;
+                                    }
                                     onOpen?.();
                                     if (item.Type === "Photo") {
                                         opener.current = e.currentTarget;
@@ -776,6 +881,36 @@ export function Cards({
                                     </span>
                                 )}
                             </button>
+                            {menu && (
+                                <span
+                                    className={`card-more-place${wide || item.Type === "Episode" ? " wide" : ""}`}
+                                >
+                                    <button
+                                        type="button"
+                                        className="card-more"
+                                        aria-label="More options"
+                                        aria-description={episodeTitle(item)}
+                                        aria-haspopup="dialog"
+                                        title="More options"
+                                        tabIndex={
+                                            item.Id === lastFocus ? 0 : -1
+                                        }
+                                        onClick={(e) =>
+                                            openMenu(
+                                                raw,
+                                                item,
+                                                e.currentTarget
+                                                    .closest("li")!
+                                                    .querySelector<HTMLElement>(
+                                                        ".catalog-card",
+                                                    )!,
+                                            )
+                                        }
+                                    >
+                                        <Icon name="more" />
+                                    </button>
+                                </span>
+                            )}
                         </li>
                     );
                     return index === 0 && home?.afterFirst
@@ -980,22 +1115,28 @@ async function detailData(client: Jellyfin, id: string): Promise<DetailData> {
         episodes = episodePage.Items;
         next = nextPage.Items.find(playable);
     } else if (item.Type === "Season" && item.SeriesId) {
-        episodes = (
-            await catalog<ItemPage>(
+        const series = encode(item.SeriesId),
+            // Without its tabs, or without knowing where the show goes on, a season still plays.
+            optional = (path: string) =>
+                catalog<ItemPage>(client, path).then(
+                    (page) => page.Items,
+                    () => [],
+                );
+        const [episodePage, siblings, following] = await Promise.all([
+            catalog<ItemPage>(
                 client,
-                `Shows/${encode(item.SeriesId!)}/Episodes?seasonId=${encode(id)}&fields=${encode(CARD_FIELDS + ",Trickplay")}`,
-            )
-        ).Items;
-        try {
-            seasons = (
-                await catalog<ItemPage>(
-                    client,
-                    `Shows/${encode(item.SeriesId)}/Seasons?fields=${encode(CARD_FIELDS)}`,
-                )
-            ).Items;
-        } catch {
-            /* The current season remains playable. */
-        }
+                `Shows/${series}/Episodes?seasonId=${encode(id)}&fields=${encode(CARD_FIELDS + ",Trickplay")}`,
+            ),
+            optional(
+                `Shows/${series}/Seasons?fields=${encode(CARD_FIELDS)}`,
+            ),
+            optional(
+                `Shows/NextUp?seriesId=${series}&limit=24&fields=${encode(CARD_FIELDS)}`,
+            ),
+        ]);
+        episodes = episodePage.Items;
+        seasons = siblings;
+        next = following.find(playable);
     }
     return { item, seasons, episodes, next, completionRead };
 }
@@ -1008,12 +1149,32 @@ function detailPlay(data: DetailData): CatalogItem | undefined {
 type PendingAction =
     | { kind: "play" }
     | { kind: "restart" }
-    | { kind: "watched" | "favorite"; desired: boolean };
+    /** `on` is the title it changes: a season's page changes its episode (CAT-06b). */
+    | { kind: "watched" | "favorite"; desired: boolean; on?: string };
 function sameAction(a: PendingAction, b: PendingAction) {
     return (
         a.kind === b.kind &&
-        (!("desired" in a) || ("desired" in b && a.desired === b.desired))
+        (!("desired" in a) ||
+            ("desired" in b && a.desired === b.desired && a.on === b.on))
     );
+}
+/** What a page's buttons are about: a season's episode, else the title itself. */
+const pageSubject = (data: DetailData, shown: string | undefined) =>
+    seasonPageEpisode(
+        data.item,
+        data.episodes,
+        shown,
+        data.next ? [data.next] : [],
+    ) ?? data.item;
+/** A season opened afresh stands where the viewer is, not on the card rested on last time. */
+export function forgetSeasonPlace(id: string) {
+    for (const key of seasonSelections.keys())
+        if (key.endsWith(":" + id)) seasonSelections.delete(key);
+}
+/** The player went on to another episode of a season's page: Back finds that one there. */
+export function reachedInSeason(client: Jellyfin, page: string, item: Item) {
+    if ((item as CatalogItem).SeasonId === page)
+        seasonSelections.set(`${accountKey(client)}:${page}`, item.Id);
 }
 /** The page already names the show: "S1 E3 · 11m". */
 const episodeCaptions = (episodes: CatalogItem[]) =>
@@ -1457,6 +1618,13 @@ export function Detail({
         setFeedback("");
         setAttempt((value) => value + 1);
     }
+    /** Something outside this page's own buttons changed a title on it. */
+    function reread() {
+        mutations.set(cacheKey, (mutations.get(cacheKey) ?? 0) + 1);
+        readyRef.current = false;
+        setLoading(true);
+        setAttempt((value) => value + 1);
+    }
     const process = useCallback(async () => {
         if (processing.current || !readyRef.current || !alive.current) return;
         processing.current = true;
@@ -1477,16 +1645,11 @@ export function Detail({
                 setFeedback("");
                 setPendingMessage("");
                 if (action.kind === "play" || action.kind === "restart") {
-                    const selected =
+                    const target =
                         current.item.Type === "Season"
-                            ? current.episodes.find(
-                                  (e) =>
-                                      e.Id === episodeRef.current &&
-                                      playable(e),
-                              )
-                            : undefined;
-                    const target = selected ?? detailPlay(current);
-                    if (!target) {
+                            ? pageSubject(current, episodeRef.current)
+                            : detailPlay(current);
+                    if (!target || target.Type === "Season") {
                         setPendingMessage(
                             ["Series", "Season"].includes(current.item.Type)
                                 ? "No episodes are available."
@@ -1525,6 +1688,10 @@ export function Detail({
                     });
                     return;
                 }
+                const subject = !action.on
+                    ? pageSubject(current, episodeRef.current)
+                    : (current.episodes.find((e) => e.Id === action.on) ??
+                      current.item);
                 if (
                     current.item.Type === "Person" ||
                     (action.kind === "watched" &&
@@ -1550,8 +1717,8 @@ export function Detail({
                 }
                 const accepted =
                     action.kind === "watched"
-                        ? watched(current.item)
-                        : !!current.item.UserData?.IsFavorite;
+                        ? watched(subject)
+                        : !!subject.UserData?.IsFavorite;
                 if (accepted === action.desired) continue;
                 lastWrite.current = action;
                 writePending.current = action;
@@ -1563,7 +1730,7 @@ export function Detail({
                     >(
                         userPath(
                             client,
-                            `${action.kind === "watched" ? "UserPlayedItems" : "UserFavoriteItems"}/${encode(id)}`,
+                            `${action.kind === "watched" ? "UserPlayedItems" : "UserFavoriteItems"}/${encode(subject.Id)}`,
                         ),
                         undefined,
                         action.desired ? "POST" : "DELETE",
@@ -1572,16 +1739,21 @@ export function Detail({
                     if (!alive.current) return;
                     mutations.set(cacheKey, (mutations.get(cacheKey) ?? 0) + 1);
                     // The viewer's own choice replaces a stop shown from the player.
-                    if (hintRef.current?.id === id) {
+                    if (hintRef.current?.id === subject.Id) {
                         hintRef.current.end();
                         setHint(undefined);
                     }
+                    const take = (item: CatalogItem) =>
+                        item.Id === subject.Id
+                            ? {
+                                  ...item,
+                                  UserData: { ...item.UserData, ...response },
+                              }
+                            : item;
                     const next = {
                         ...current,
-                        item: {
-                            ...current.item,
-                            UserData: { ...current.item.UserData, ...response },
-                        },
+                        item: take(current.item),
+                        episodes: current.episodes.map(take),
                     };
                     // Accept the returned authoritative state, never invent parent counts.
                     detailCache.set(cacheKey, next);
@@ -1653,7 +1825,15 @@ export function Detail({
         }, 1000);
         return () => clearInterval(timer);
     }, [pendingMessage, loading, savingReport]);
-    function offer(action: PendingAction) {
+    function offer(asked: PendingAction) {
+        // The episode a season's page is on now, whatever it is on when the press runs.
+        const action: PendingAction =
+            "desired" in asked && !asked.on && dataRef.current
+                ? {
+                      ...asked,
+                      on: pageSubject(dataRef.current, episodeRef.current).Id,
+                  }
+                : asked;
         // A press during "Saving…" is not dropped: like Android's queueReadyMutation it
         // joins the same ordered queue (CAT-09: distinct requests serialize, duplicates
         // deduplicate) and runs against the state the save returns.
@@ -1666,7 +1846,16 @@ export function Detail({
             return;
         }
         queue.current.push({ action, expires: Date.now() + 30000 });
-        if (action.kind === "watched") recordPlayedChoice(client, id);
+        if (action.kind === "watched") {
+            const on = action.on ?? id;
+            recordPlayedChoice(client, on);
+            // The one just marked stays on the page, so a second press takes it back.
+            if (dataRef.current?.item.Type === "Season" && on !== id) {
+                seasonSelections.set(cacheKey, on);
+                episodeRef.current = on;
+                setEpisodeId(on);
+            }
+        }
         if (writePending.current && readyRef.current) {
             requestedCue.current = action.kind;
             setPendingMessage(
@@ -1975,10 +2164,23 @@ export function Detail({
             />
         );
     const current = projectCompletion(client, view?.item ?? shown),
+        shownEpisode =
+            view && shown.Type === "Season"
+                ? seasonPageEpisode(
+                      view.item,
+                      view.episodes,
+                      episodeId,
+                      view.next ? [view.next] : [],
+                  )
+                : null,
+        // What Favorite and Mark watched act on, and whose state they show.
+        subject = shownEpisode
+            ? projectCompletion(client, shownEpisode)
+            : current,
         opens = view
-            ? ((shown.Type === "Season"
-                  ? view.episodes.find((e) => e.Id === episodeId && playable(e))
-                  : undefined) ?? detailPlay(view))
+            ? shown.Type === "Season"
+                ? (shownEpisode ?? undefined)
+                : detailPlay(view)
             : undefined,
         // The chosen version goes on from a place of its own.
         target =
@@ -2054,8 +2256,8 @@ export function Detail({
             (shown.Type === "Season"
                 ? view?.episodes.find((e) => e.SeriesName)?.SeriesName
                 : undefined),
-        acceptedWatched = watched(current),
-        acceptedFavorite = !!current.UserData?.IsFavorite;
+        acceptedWatched = watched(subject),
+        acceptedFavorite = !!subject.UserData?.IsFavorite;
     // A failed completion restores its own known raw value even while report
     // recovery holds commands. Unrelated cached controls retain neutral state
     // until their current read succeeds.
@@ -2117,6 +2319,27 @@ export function Detail({
                         />
                     )}
                     <div className="catalog-detail-copy">
+                {shown.Type === "Season" && view && view.seasons.length > 1 && (
+                    <nav aria-label="Seasons" className="catalog-season-chips season-tabs">
+                        {view.seasons.map((v) => (
+                            <button
+                                key={v.Id}
+                                data-focus={"season-tab:" + v.Id}
+                                aria-current={v.Id === id ? "page" : undefined}
+                                onClick={() => {
+                                    if (v.Id !== id && ready)
+                                        navigate({
+                                            kind: "detail",
+                                            id: v.Id,
+                                            replaceSeason: true,
+                                        });
+                                }}
+                            >
+                                {v.Name}
+                            </button>
+                        ))}
+                    </nav>
+                )}
                         {logo && (
                             <TitleLogo
                                 client={client}
@@ -2169,9 +2392,11 @@ export function Detail({
                                     shown.Type === "Series"
                                         ? seriesNetwork(shown)
                                         : undefined,
-                                    shown.OfficialRating,
-                                    typeof shown.CommunityRating === "number"
-                                        ? `★ ${shown.CommunityRating.toFixed(1)}`
+                                    headerItem.OfficialRating ??
+                                        shown.OfficialRating,
+                                    typeof headerItem.CommunityRating ===
+                                    "number"
+                                        ? `★ ${headerItem.CommunityRating.toFixed(1)}`
                                         : undefined,
                                     runtimeLabel(headerItem.RunTimeTicks),
                                     endsAt && endsAtLabel(endsAt),
@@ -2457,7 +2682,7 @@ export function Detail({
                                     aria-pressed={
                                         ready ||
                                         (presentedCompletion.current &&
-                                            typeof current.UserData?.Played ===
+                                            typeof subject.UserData?.Played ===
                                                 "boolean")
                                             ? acceptedWatched
                                             : undefined
@@ -2522,14 +2747,57 @@ export function Detail({
                                         "Episode",
                                         "Video",
                                         "Series",
+                                        ...(empty ? [] : ["Season"]),
                                     ].includes(shown.Type) && (
                                         <TitleMenu
                                             key={shown.Id}
                                             client={client}
                                             item={current}
+                                            changed={reread}
+                                            season={
+                                                shown.Type === "Season"
+                                                    ? [
+                                                          {
+                                                              label: watched(
+                                                                  current,
+                                                              )
+                                                                  ? "Mark season unwatched"
+                                                                  : "Mark season watched",
+                                                              run: () =>
+                                                                  offer({
+                                                                      kind: "watched",
+                                                                      desired:
+                                                                          !watched(
+                                                                              current,
+                                                                          ),
+                                                                      on: id,
+                                                                  }),
+                                                          },
+                                                          {
+                                                              label: current
+                                                                  .UserData
+                                                                  ?.IsFavorite
+                                                                  ? "Remove season from favorites"
+                                                                  : "Add season to favorites",
+                                                              run: () =>
+                                                                  offer({
+                                                                      kind: "favorite",
+                                                                      desired:
+                                                                          !current
+                                                                              .UserData
+                                                                              ?.IsFavorite,
+                                                                      on: id,
+                                                                  }),
+                                                          },
+                                                      ]
+                                                    : undefined
+                                            }
                                             source={
-                                                choice?.source ??
-                                                view.item.MediaSources?.[0]
+                                                shown.Type === "Season"
+                                                    ? undefined
+                                                    : (choice?.source ??
+                                                      view.item
+                                                          .MediaSources?.[0])
                                             }
                                             playAll={
                                                 shown.Type === "Series" &&
@@ -2601,27 +2869,6 @@ export function Detail({
                         />
                     )}
                 </section>
-                {shown.Type === "Season" && view && view.seasons.length > 1 && (
-                    <nav aria-label="Seasons" className="catalog-season-chips">
-                        {view.seasons.map((v) => (
-                            <button
-                                key={v.Id}
-                                data-focus={"season-tab:" + v.Id}
-                                aria-current={v.Id === id ? "page" : undefined}
-                                onClick={() => {
-                                    if (v.Id !== id && ready)
-                                        navigate({
-                                            kind: "detail",
-                                            id: v.Id,
-                                            replaceSeason: true,
-                                        });
-                                }}
-                            >
-                                {v.Name}
-                            </button>
-                        ))}
-                    </nav>
-                )}
                 {writeError && (
                     <RetryNotice
                         announce={false}
@@ -2704,6 +2951,8 @@ export function Detail({
                             items: episodes,
                         }}
                         captions={episodeCaptions(episodes)}
+                        standsOn={shownEpisode?.Id}
+                        onChanged={reread}
                         onCardFocus={
                             shown.Type === "Season"
                                 ? (ep) => {
@@ -2734,8 +2983,12 @@ export function Detail({
                         onError={onError}
                     />
                 )}
-                {view?.next && (
+                {/* A season's own strip has it, and a show's Play already names it (CAT-06a). */}
+                {shown.Type === "Series" &&
+                    view?.next &&
+                    seriesNextUp([view.next], target?.Id).length > 0 && (
                     <Cards
+                        onChanged={reread}
                         onSelect={(ep) => {
                             if (ready && playable(ep))
                                 navigate({
