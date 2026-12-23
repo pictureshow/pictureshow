@@ -876,6 +876,8 @@ internal fun CatalogHome(
         val coming = rows.isEmpty() && state.loading && shownError == null
         val arriving = coming && !rememberAfterDelay(coming, HOME_ACTIONS_DELAY_MS)
         Box(Modifier.fillMaxSize().then(opaque).clipToBounds()) {
+            HomeHeroBackdropLayer(heroState, rows, heroFallback, account, homeMusic)
+            // Over the backdrop, whose shading would cut through the shapes.
             if (arriving) {
                 val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
                 val hero = if (largeType) HOME_HERO_HEIGHT_LARGE_TYPE else HOME_HERO_HEIGHT
@@ -884,7 +886,6 @@ internal fun CatalogHome(
                         .padding(start = RailCollapsedWidth + HOME_INSET, top = hero)
                 )
             }
-            HomeHeroBackdropLayer(heroState, rows, heroFallback, account, homeMusic)
             // HOME-28: the time, top right over the hero with a subtle top scrim for contrast over bright art.
             BrowseClockOverlay(scrimOver = false)
             Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth).onFocusChanged { onShelves = it.hasFocus }) {
