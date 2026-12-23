@@ -559,15 +559,16 @@ class CatalogFocusTest {
         compose.onNodeWithTag("home:watching:film-0").assertDoesNotExist()
         compose.onNodeWithTag("home:watching:film-30").assertIsFocused().assertIsDisplayed()
 
-        // The same for a card the viewer walked to.
-        repeat(3) { key(Key.DirectionRight) }
-        compose.onNodeWithTag("home:watching:film-3").assertIsFocused()
-        val left = listOf(movies[30]) + movies.take(9).drop(1).filterNot { it.id == "film-3" }
-        compose.runOnIdle { service.resumeItems = ClientResult.Success(ItemPage(left)) }
+        // A viewer in the side menu stays in it, and finds the new first title when they come back.
+        key(Key.DirectionLeft)
+        compose.onNodeWithTag("home:home").assertIsFocused()
+        compose.runOnIdle { service.resumeItems = ClientResult.Success(ItemPage(listOf(movies[31]) + movies.take(9).drop(1))) }
         compose.runOnIdle { vm.reload() }
         compose.waitForIdle()
-        compose.onNodeWithTag("home:watching:film-3").assertDoesNotExist()
-        compose.onNodeWithTag("home:watching:film-4").assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithTag("home:watching:film-30").assertDoesNotExist()
+        compose.onNodeWithTag("home:home").assertIsFocused()
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("home:watching:film-31").assertIsFocused().assertIsDisplayed()
     }
 
     @Test

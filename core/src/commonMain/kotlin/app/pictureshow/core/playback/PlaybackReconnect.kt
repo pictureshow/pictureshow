@@ -11,7 +11,7 @@ object PlaybackReconnect {
     private const val QUICK_TRIES = 14
     private const val TRIES = 30
 
-    /** How often in a row a stream may break off while the server itself answers, before that counts as the file's fault. */
+    /** How often in a row a broken stream is asked for again while the server itself answers; the next break is the file's fault. */
     const val STREAM_BREAKS = 3
 
     /**

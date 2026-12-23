@@ -176,8 +176,8 @@ is marked watched or follows by itself. `stop-report`, `ended-early`, `broke-off
 stopped answering isn't over. The player says "Lost the connection. Reconnecting…" and asks for the same file, version and
 tracks again at the place it stopped: after 1, 2 and 4 seconds, then every 5, after a minute every 15, for about five
 minutes. A proxy's 502, 503 or 504 counts as no answer. A seek meanwhile moves the place it will start at; Back leaves as
-ever and keeps the place. It never becomes a conversion for that: only a stream that breaks off three times in a row while
-the server answers is the file's fault, and goes the way of any file that fails. A channel, and a title that hadn't played
+ever and keeps the place. It never becomes a conversion for that: only a stream that, asked for again three times in a row
+while the server answers, breaks off once more is the file's fault, and goes the way of any file that fails. A channel, and a title that hadn't played
 yet, fail at once. Every failure but a channel's has Try again (first, and focused on TV) beside Back to details: the
 original file, from the same place. Losing the network is itself no reason to ask for the title again: what is already
 loaded plays on. `reconnect-wait` and `unanswered` in `playback-start.json`.
