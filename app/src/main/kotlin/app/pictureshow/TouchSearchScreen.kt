@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
@@ -172,10 +174,8 @@ internal fun TouchSearchScreen(
                     if (!state.loading && !state.allFailed && state.completed && state.rows.isEmpty()) Text("No results for “$term”.")
                     state.showingFor?.let { Text(searchCorrectionLine(term, it)) }
                     if (term.length < 2) {
-                        Text(
-                            "Search by title, artist or person. Enter at least 2 characters.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        // The empty box already says what it is for.
+                        if (term.isNotEmpty()) Text("Enter at least 2 characters.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (state.recent.isNotEmpty()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TouchCatalogHeading("Recent searches", Modifier.weight(1f), section = true)
@@ -185,7 +185,11 @@ internal fun TouchSearchScreen(
                                 ) { Text("Clear") }
                             }
                             // One row, as on a TV: a list of words pushed the pictures under it off the screen.
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(
+                                Modifier.pastPadding(20.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 items(state.recent, key = { it }) { recent ->
                                     AssistChip(
                                         onClick = {
@@ -238,4 +242,12 @@ internal fun TouchSearchScreen(
             }
         }
     }
+}
+
+/** Lets a row run to the screen's edges inside a column that keeps [side] free on both, as the picture rows do. */
+private fun Modifier.pastPadding(side: Dp): Modifier = layout { measurable, constraints ->
+    val extra = side.roundToPx()
+    val wide = constraints.maxWidth + 2 * extra
+    val row = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+    layout(constraints.maxWidth, row.height) { row.place(-extra, 0) }
 }
