@@ -303,6 +303,7 @@ internal class Media3PlaybackOutput(
     }
 
     override fun received(): Long? = mpvProxy?.received ?: loadDiagnostics?.received
+    override fun unanswered(): Boolean = mpvProxy == null && loadDiagnostics?.unanswered == true
 
     override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
         releasePlayer(closeSession = false)
