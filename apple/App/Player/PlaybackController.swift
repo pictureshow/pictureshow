@@ -118,7 +118,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private var lastReport = Date.distantPast
     private var started = false
     /// Picture or sound of this viewing moved; until then there is no stop to report or to show on the pages.
-    private var viewingBegan = false
+    private(set) var viewingBegan = false
     /// The same for the stream that is open now, and the clock that decides it.
     private var streamPlayed = false
     private var clock = PlayedClock()
@@ -775,6 +775,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// The longest this stream has said it is. When pieces of a converted film can't be had, the player drops them from its
     /// length and calls the last one it got the end, so a length that shrinks isn't believed.
     private var streamLength = 0.0
+    #if DEBUG
+    private static var lost = false
+    #endif
 
     func streamIs(_ seconds: Double) {
         guard seconds.isFinite, seconds > 0 else { return }
@@ -1185,6 +1188,16 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 self.streamPlayed ? self.stoppedLoading() : self.itemStatusChanged(.failed, error: error)
             }
         }
+        #if DEBUG
+        // PICTURESHOW_LOSE=8: the connection goes after so many seconds, once, to look at what the viewer then sees.
+        if !Self.lost, let after = ProcessInfo.processInfo.environment["PICTURESHOW_LOSE"].flatMap(Double.init) {
+            Self.lost = true
+            Task { [weak playerItem] in
+                try? await Task.sleep(for: .seconds(after))
+                if let playerItem { NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: playerItem) }
+            }
+        }
+        #endif
         let viewing = generation
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: playerItem, queue: .main) { [weak self, weak playerItem] _ in
             // The ended item and viewing are captured: a retired item's late end can't finish a replacement (SYN-09).

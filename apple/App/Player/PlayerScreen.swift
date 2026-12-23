@@ -101,7 +101,7 @@ struct PlayerOverlays: View {
                     .onAppear { AccessibilityNotification.Announcement(line).post() }
             }
             if let error = controller.error {
-                PlayerError(message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
+                PlayerError(title: controller.viewingBegan ? nil : "This video didn't play", message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
             }
         }
     }
@@ -163,19 +163,27 @@ struct SubtitleText: View {
 }
 
 struct PlayerError: View {
+    /// None for a film that was playing: the message says what happened.
+    var title: String?
     let message: String
     let retry: () -> Void
     let close: () -> Void
+    @FocusState private var ready: Bool
     var body: some View {
         VStack(spacing: 18) {
             Image(systemName: "exclamationmark.triangle").font(.system(size: 44)).foregroundStyle(.white)
-            Text("This video didn't play").font(.title2.weight(.bold)).foregroundStyle(.white)
-            Text(message).font(.callout).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center).frame(maxWidth: 640)
+            if let title { Text(title).font(.title2.weight(.bold)).foregroundStyle(.white) }
+            Text(message).font(title == nil ? .headline : .callout).foregroundStyle(.white.opacity(title == nil ? 1 : 0.8))
+                .multilineTextAlignment(.center).frame(maxWidth: 640)
             HStack(spacing: 16) {
-                Button("Try again", action: retry).primaryAction()
+                Button("Try again", action: retry).primaryAction().focused($ready)
                 Button("Close", action: close).secondaryAction()
             }
         }
+        #if os(tvOS)
+        .focusSection()
+        .task { ready = true }
+        #endif
         .padding(40)
         .background(RoundedRectangle(cornerRadius: 24).fill(.black.opacity(0.75)))
     }
@@ -288,8 +296,10 @@ struct PlayerContent: View {
         ZStack(alignment: .bottomTrailing) {
             SystemPlayer(controller: controller, zoom: zoom, syncRevision: syncRevision,
                          showPreview: { seeking = true }, findSubtitles: { findingSubtitles = true })
+                // The remote goes to the message's buttons; the empty player would keep it.
+                .disabled(controller.error != nil)
             PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: false)
-            if controller.transportVisible && !controller.adjustingSubtitleTiming {
+            if controller.transportVisible && !controller.adjustingSubtitleTiming && controller.error == nil {
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
                     VStack(alignment: .leading, spacing: 6) {
                         if let end = controller.endsAt { Text(end).bold() }
@@ -670,8 +680,9 @@ struct PlayerContent: View {
                     if controlsVisible { captionBottom = frame.maxY }
                 }
             }
-            if controlsVisible && !pip.active { controls.transition(.opacity) }
-            if !pip.active {
+            // An error stands alone in the picture: nothing behind it would work.
+            if controlsVisible && !pip.active && controller.error == nil { controls.transition(.opacity) }
+            if !pip.active, controller.error == nil {
             VStack(alignment: .trailing, spacing: 12) {
                 Spacer()
                 if let segment = controller.skippable {
