@@ -12,6 +12,7 @@ import * as gridNav from "./grid-navigation";
 import * as home from "./home";
 import * as musicCatalog from "./music-catalog";
 import * as personal from "./personal-discovery";
+import * as lists from "./title-lists";
 import { SeekPreviewPolicy } from "./seek-previews";
 import { decodeCatalog, serverText } from "./server-text";
 import * as facts from "../../src/detail-facts";
@@ -31,6 +32,22 @@ export const browseSliceVectors: Record<
             search.searchLibraryName(i.ancestors, i.libraries),
         "voice-search-query": (i) => search.voiceQuery(i.results),
     },
+    "title-lists": {
+        "season-page-episode": (i) =>
+            lists.seasonPageEpisode(i.season, i.episodes, i.shown, i.nextUp)
+                ?.Id ?? null,
+        "series-next-up": (i) => ids(lists.seriesNextUp(i.nextUp, i.playing)),
+        "next-up-beside-resume": (i) =>
+            ids(home.nextUpBesideResume(i.resume, i.nextUp)),
+        "collection-rows": (i) =>
+            lists
+                .collectionRows(i.items)
+                .map((r) => ({ title: r.title, ids: ids(r.items) })),
+        "list-queue": (i) => ids(lists.listQueue(i.items, i.from)),
+        "list-place": (i) => lists.listPlace(i.queue, i.at, i.playing),
+        "list-count": (i) => lists.listCountLabel(i.items, i.total),
+        "list-length": (i) => lists.listLengthLabel(i.ticks),
+    },
     "detail-actions": { "detail-action-slots": (i) => family.actionSlots(i) },
     "detail-family": {
         "air-date": (i) => family.airDate(i.item),
@@ -49,6 +66,8 @@ export const browseSliceVectors: Record<
                 people: item.People.map((p: any) => p.Name + " / " + p.Role),
             };
         },
+        "player-strip": (i) =>
+            family.playerStrip(i.item, i.chapters, i.alone, i.inList),
         "chapter-art-source": (i) => family.chapterArt(i.item, i.chapterIndex),
         "chapter-fallback-backdrop": (i) => family.chapterBackdrop(i.item),
         "chapter-row-times-only": (i) => family.chapterTimesOnly(i.item),

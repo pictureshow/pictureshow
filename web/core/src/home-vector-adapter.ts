@@ -69,7 +69,10 @@ export const homeVectorOperations: Record<string, (i: any) => unknown> = {
     "card-badge": (i) => {
         const b = card.cardBadge(i.item);
         return b && b !== "watched"
-            ? { badge: "unplayed", label: b }
+            ? {
+                  badge: i.item.Type === "BoxSet" ? "titles" : "unplayed",
+                  label: b,
+              }
             : { badge: b };
     },
     "card-progress": (i) => ({
@@ -101,6 +104,8 @@ export const homeVectorOperations: Record<string, (i: any) => unknown> = {
             ids: r.items.map((v) => v.Id),
             captions: r.captions ?? {},
         })),
+    "home-card-caption": (i) => home.homeCardCaption(i.row, i.item, i.caption),
+    "watching-removal": (i) => home.watchingRemoval(i.item, i.showLastWatched),
     "home-card-subtitle": (i) =>
         home.homeSubtitle(i.item, i.caption, i.library),
     "home-duplicate-ids": (i) => {

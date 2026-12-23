@@ -173,8 +173,6 @@ const spec =
     fileURLToPath(new URL("../../../spec", import.meta.url));
 // Suites intentionally excluded on web, each with why a browser cannot or should not run it.
 const browserExcludedSuites: Record<string, string> = {
-    "title-lists":
-        "the season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): web port owed",
     "frame-rate-match": "a browser has no control of the display refresh rate",
     "playback-engine": "a browser has one HTML5 media engine",
     "music-offline": "no in-app offline downloads in the browser at launch",
@@ -213,6 +211,7 @@ const browserExcludedSuites: Record<string, string> = {
         "Android TV Compose panel scroll-indicator contrast and focus measurement profile with no pure rule function",
 };
 const catalogSuites = new Set([
+    "title-lists",
     "shell",
     "home-hero",
     "browse-cards",
@@ -303,24 +302,6 @@ const homeBrowse: Record<string, (i: any) => unknown> = {
     "detail-play-item": (i) =>
         family.playItem(i.item, i.nextUp, i.episodes)?.Id ?? null,
 };
-/** Single cases the web has still to follow, each with what is owed. */
-const webOwed: [RegExp, string][] = [
-    [/^player-strip-/, "the pictures Down opens in the player (PLAY-67)"],
-    [
-        /^(put-away-show|watching-removal)-/,
-        "Remove from Continue watching (HOME-32)",
-    ],
-    [/^home-card-caption-/, "the line under a started film's card on Home"],
-    [
-        /^card-badge\.collection-shows-its-titles$/,
-        "a collection's card says how many titles its page lists (BROWSE-12)",
-    ],
-    [
-        /^facts-dolby-vision-outside-its-rules-/,
-        "Dolby Vision outside its rules is named by the picture under it",
-    ],
-];
-const owedOnWeb = (id: string) => webOwed.find(([own]) => own.test(id))?.[1];
 const viewerSettingsExcluded: Record<string, string> = {
     "downloads-starting-limit": "no in-app offline downloads in the browser",
     "discovered-server-label":
@@ -3342,11 +3323,6 @@ for (const file of files) {
     if (catalogSuites.has(suite.suite)) {
         describe("shared " + file, () => {
             for (const c of suite.cases) {
-                const owed = owedOnWeb(c.id);
-                if (owed) {
-                    it.todo(`${c.id} (web port owed: ${owed})`);
-                    continue;
-                }
                 const execute =
                     browseSliceVectors[suite.suite]?.[c.operation] ??
                     homeVectorOperations[c.operation];
@@ -3549,11 +3525,6 @@ for (const file of files) {
     if (suite.suite === "home-browse") {
         describe("shared " + file, () => {
             for (const c of suite.cases) {
-                const owed = owedOnWeb(c.id);
-                if (owed) {
-                    it.todo(`${c.id} (web port owed: ${owed})`);
-                    continue;
-                }
                 const run = homeBrowse[c.operation];
                 if (!run) {
                     throw new Error(

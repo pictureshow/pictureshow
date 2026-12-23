@@ -67,6 +67,9 @@ export function emptyContainer(item: PresentationItem) {
 }
 export function cardBadge(item: PresentationItem) {
     if (emptyContainer(item)) return null;
+    // A collection says how many titles its page lists, not every episode inside its shows (BROWSE-12).
+    if (item.Type === "BoxSet" && item.ChildCount)
+        return item.UserData?.Played ? "watched" : String(item.ChildCount);
     if (item.UserData?.Played) return "watched";
     const count = item.UserData?.UnplayedItemCount ?? 0;
     return count > 999 ? "999+" : count > 0 ? String(count) : null;

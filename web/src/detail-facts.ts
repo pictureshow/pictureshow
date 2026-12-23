@@ -5,6 +5,7 @@ import { playerTrackLabels } from "./player-track-labels";
 type MediaStream = Stream & {
     VideoRangeType?: string;
     AudioSpatialFormat?: string;
+    ColorTransfer?: string;
     IsDefault?: boolean;
 };
 const codecs: Record<string, string> = {
@@ -101,7 +102,12 @@ export function mediaFacts(
     const badges = [
         resolution,
         codec ? (codecs[codec] ?? codec.toUpperCase()) : null,
-        range &&
+        // Dolby Vision outside its own rules is named by the picture under it.
+        range === "DOVIInvalid"
+            ? ({ smpte2084: "HDR10", "arib-std-b67": "HLG" }[
+                  video?.ColorTransfer?.toLowerCase() ?? ""
+              ] ?? null)
+            : range &&
             (/^DOVI(?:With(?:HDR10(?:Plus)?|HLG|SDR|EL(?:HDR10Plus)?))?$/.test(
                 range,
             )

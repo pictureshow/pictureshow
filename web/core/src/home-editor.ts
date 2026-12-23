@@ -90,7 +90,28 @@ export function normalizeHomePreferences(p: HomePreferences = {}): Required<Home
         ),
         optionalRows: [...(p.optionalRows ?? [])],
         nextUp: nextUpRule(p.nextUp),
+        putAway: { ...(p.putAway ?? {}) },
     };
+}
+/**
+ * HOME-32: beside the layout, not in it. An app that doesn't know these shows writes the whole
+ * layout back without them, and leaves a key it doesn't know alone.
+ */
+const PUT_AWAY = "pictureshow.putAway.v1";
+function readPutAway(raw: unknown): Record<string, string> | null {
+    if (typeof raw !== "string") return null;
+    try {
+        const shows = JSON.parse(raw);
+        return shows &&
+            typeof shows === "object" &&
+            !Array.isArray(shows) &&
+            Object.values(shows).every((v) => typeof v === "string")
+            ? shows
+            : null;
+    } catch {
+        // An unreadable list only brings shows back; it doesn't cost the viewer their layout.
+        return null;
+    }
 }
 
 export function homeLanding(
@@ -126,11 +147,15 @@ export function homePreferencesDocument(
         !Array.isArray(before.CustomPrefs)
             ? (before.CustomPrefs as Record<string, unknown>)
             : {};
+    const { putAway, ...layout } = normalizeHomePreferences(preferences);
     return {
         ...before,
         CustomPrefs: {
             ...existingCustom,
-            "pictureshow.home.v1": JSON.stringify(normalizeHomePreferences(preferences)),
+            "pictureshow.home.v1": JSON.stringify(layout),
+            ...(Object.keys(putAway).length || PUT_AWAY in existingCustom
+                ? { [PUT_AWAY]: JSON.stringify(putAway) }
+                : {}),
         },
         Client: "pictureshow",
     };
@@ -146,7 +171,13 @@ export function readHomePreferences(
         if (typeof raw !== "string") return null;
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-        return normalizeHomePreferences(parsed as HomePreferences);
+        const putAway = readPutAway(
+            (custom as Record<string, unknown>)[PUT_AWAY],
+        );
+        return normalizeHomePreferences({
+            ...(parsed as HomePreferences),
+            ...(putAway ? { putAway } : {}),
+        });
     } catch {
         return null;
     }
@@ -254,7 +285,11 @@ export function resetHomeLayout(
 ): Required<HomePreferences> {
     const norm = normalizeHomePreferences(preferences);
     return confirmed
-        ? normalizeHomePreferences({ libraries: norm.libraries })
+        ? // What was taken out of Continue watching isn't part of the layout (HOME-32).
+          normalizeHomePreferences({
+              libraries: norm.libraries,
+              putAway: norm.putAway,
+          })
         : norm;
 }
 

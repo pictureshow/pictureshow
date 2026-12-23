@@ -207,21 +207,42 @@ export function filmography(items: FamilyItem[]) {
             ),
         }));
 }
+const watchedAt = (i: Item) =>
+    (i.UserData as { LastPlayedDate?: string } | undefined)?.LastPlayedDate ??
+    "";
 export function playItem<T extends FamilyItem>(
     item: T,
     next: T[],
     episodes: T[],
 ) {
     const available = episodes.filter((i) => !missing(i));
-    if (item.Type === "Series" || item.Type === "Season")
+    if (item.Type === "Series" || item.Type === "Season") {
+        const following = next.find((i) => !missing(i));
+        // CAT-06b: a season goes on where the show does, else at the one started and watched last.
+        const own =
+            item.Type === "Series"
+                ? following
+                : (available.find((i) => i.Id === following?.Id) ??
+                  available
+                      .filter(
+                          (i) =>
+                              (i.UserData?.PlaybackPositionTicks ?? 0) > 0 &&
+                              !i.UserData?.Played,
+                      )
+                      .reduce<T | undefined>(
+                          (last, i) =>
+                              last && watchedAt(last) >= watchedAt(i)
+                                  ? last
+                                  : i,
+                          undefined,
+                      ));
         return (
-            (item.Type === "Series"
-                ? next.find((i) => !missing(i))
-                : undefined) ??
+            own ??
             available.find((i) => !i.UserData?.Played) ??
             available[0] ??
             null
         );
+    }
     return ["Movie", "Episode", "Video"].includes(item.Type) && !missing(item)
         ? item
         : null;
@@ -313,6 +334,23 @@ export function chapterCards(chapters: Chapter[]) {
             startTicks: ticks,
         };
     });
+}
+/** PLAY-67: what lies below the player's buttons. A group can't change episodes, so there it is the chapters. */
+export function playerStrip(
+    item: FamilyItem & { SeasonId?: string },
+    chapters: number,
+    alone = true,
+    inList = false,
+): "Titles" | "Episodes" | "Chapters" | null {
+    if (alone && inList) return "Titles";
+    if (
+        alone &&
+        item.Type === "Episode" &&
+        item.SeriesId?.trim() &&
+        item.SeasonId?.trim()
+    )
+        return "Episodes";
+    return chapters >= 2 ? "Chapters" : null;
 }
 export function chapterTile(i: FamilyItem, index: number) {
     const c = i.Chapters?.[index],

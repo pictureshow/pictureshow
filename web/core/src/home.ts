@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { episodeMarker, type PresentationItem } from "./catalog-presentation";
+import { timeLeft } from "./detail-family";
 export type HomeItem = PresentationItem & {
     ProviderIds?: Record<string, string>;
     IndexNumberEnd?: number;
@@ -19,6 +20,8 @@ export type HomePrefs = {
     mergeWatching?: boolean;
     hiddenSeries?: string[];
     optionalRows?: string[];
+    /** HOME-32: shows taken out of Continue watching, by id, with when each had last been watched by then. */
+    putAway?: Record<string, string>;
 };
 export type Evidence = {
     series?: HomeItem[];
@@ -187,6 +190,75 @@ export function nextCaption(item: HomeItem): string {
         .filter(Boolean)
         .join(" · ");
 }
+/** HOME-32: out until something of the show is watched after it was put away. Both dates are the server's. */
+function isPutAway(i: HomeItem, prefs: HomePrefs, evidence: Evidence) {
+    const id = seriesId(i);
+    if (!id || !Object.hasOwn(prefs.putAway ?? {}, id)) return false;
+    const own = date(i),
+        show = started(i) ? undefined : instant(evidence.showWatched?.[i.Id]),
+        watched = own === undefined || newer(show, own) ? (show ?? own) : own;
+    if (watched === undefined) return true;
+    const since = instant(prefs.putAway![id]);
+    return since !== undefined && watched <= since;
+}
+/** The put-away shows something has been watched of since, which Home then forgets. */
+export function showsWatchedAgain(
+    rows: HomeRow[],
+    prefs: HomePrefs,
+    evidence: Evidence,
+) {
+    return [
+        ...new Set(
+            rows
+                .filter((r) => ["resume", "nextup"].includes(r.key))
+                .flatMap((r) => r.items)
+                .filter((i) => !isPutAway(i, prefs, evidence))
+                .map((i) => seriesId(i) ?? "")
+                .filter((id) => Object.hasOwn(prefs.putAway ?? {}, id)),
+        ),
+    ];
+}
+/** What "Remove from Continue watching" writes; watched, the play count and the favorite are never part of it. */
+export function watchingRemoval(
+    item: HomeItem,
+    showLastWatched?: string,
+): { positionTicks?: number; seriesId?: string; lastWatched?: string } {
+    const series = seriesId(item);
+    let newest = "";
+    for (const text of [item.UserData?.LastPlayedDate, showLastWatched]) {
+        const at = instant(text);
+        if (at !== undefined && (!newest || newer(at, instant(newest))))
+            newest = text!.trim();
+    }
+    return {
+        ...(started(item) ? { positionTicks: 0 } : {}),
+        ...(series ? { seriesId: series, lastWatched: newest } : {}),
+    };
+}
+/** HOME-33: the words that stand where a card's year does: the row's own, else what is left of a started film. */
+export function homeCardCaption(
+    row: string,
+    item: HomeItem,
+    caption?: string | null,
+) {
+    return (
+        caption ??
+        (["watching", "resume", "rec:resume"].includes(row) &&
+        ["Movie", "Video", "MusicVideo"].includes(item.Type)
+            ? timeLeft(item)
+            : null)
+    );
+}
+/** HOME-03 where the two rows stand apart: Next up without the shows Continue watching already has. */
+export function nextUpBesideResume<T extends HomeItem>(resume: T[], next: T[]) {
+    const resumed = latest(resume, seriesId);
+    return next.filter((n) => {
+        if (resume.some((r) => r.Id === n.Id)) return false;
+        const own =
+            seriesId(n) && resumed.find((r) => seriesId(r) === seriesId(n));
+        return !own || supersedes(own, n, []);
+    });
+}
 export function homeRows(
     rows: HomeRow[],
     prefs: HomePrefs = {},
@@ -212,18 +284,20 @@ export function homeRows(
         .sort(compare)[0];
     const visible = rows.filter((r) => !pending.includes(r.key));
     const next = (visible.find((r) => r.key === "nextup")?.items ?? []).filter(
-        (i) => !prefs.hiddenSeries?.includes(i.SeriesId ?? ""),
+        (i) =>
+            !prefs.hiddenSeries?.includes(i.SeriesId ?? "") &&
+            !isPutAway(i, prefs, evidence),
     );
+    const going = (
+        visible.find((r) => r.key === "resume")?.items ?? []
+    ).filter((i) => !isPutAway(i, prefs, evidence));
     let result: HomeRow[];
     if (merged) {
         const aliases = aliasesFor(evidence.series ?? []);
         const key = (i: HomeItem) =>
             aliases.get(seriesId(i) ?? "") ?? seriesId(i);
         const upcoming = latest(next, key, true);
-        const resume = latest(
-            visible.find((r) => r.key === "resume")?.items ?? [],
-            key,
-        ).filter((i) => {
+        const resume = latest(going, key).filter((i) => {
             const n = key(i) && upcoming.find((other) => key(other) === key(i));
             return !n || !supersedes(i, n, evidence.history ?? []);
         });
@@ -258,7 +332,11 @@ export function homeRows(
         ];
     } else
         result = visible.map((r) =>
-            r.key === "nextup" ? { ...r, items: next } : r,
+            r.key === "nextup"
+                ? { ...r, items: next }
+                : r.key === "resume"
+                  ? { ...r, items: going }
+                  : r,
         );
     return result
         .filter(
