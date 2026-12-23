@@ -72,6 +72,8 @@ struct TitleMore: View {
     @State private var note: String?
     @State private var rating: String?
     @State private var busy = false
+    /// What was last done here with Continue watching: the row stays under the remote while the page reads the title again.
+    @State private var movedOut: Bool?
     /// The server lets this viewer change its collections.
     @State private var managesCollections = false
     /// The season's marks as last changed here.
@@ -166,13 +168,14 @@ struct TitleMore: View {
 
     /// Out of Continue watching, and back, in the same row (HOME-32).
     @ViewBuilder private var watchingRow: some View {
-        let out = app.isTakenOut(item)
-        if out || item.isResumable, ["Movie", "Episode", "Video", "MusicVideo"].contains(item.type) {
+        let out = movedOut ?? app.isTakenOut(item)
+        if out || movedOut != nil || item.isResumable, ["Movie", "Episode", "Video", "MusicVideo"].contains(item.type) {
             SettingsButton(out ? "Put back in Continue watching" : "Remove from Continue watching") {
                 guard !busy else { return }
                 busy = true
                 Task {
                     let done = out ? await app.putBackInWatching(item) : await app.takeOutOfWatching(item)
+                    if done { movedOut = !out }
                     note = done && out ? nil : app.watchingNote?.text
                     app.watchingNote = nil
                     busy = false
