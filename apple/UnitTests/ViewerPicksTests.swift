@@ -508,7 +508,8 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     /// PLAY-26: a conversion that arrives slower than it plays is asked for again smaller, and the wait says so. One that is well
     /// ahead isn't, however slow a single piece came.
     func testAConvertedFilmIsLoweredOnlyWhenItFallsBehind() async throws {
-        for (ahead, lowered) in [(3_000, true), (30_000, false)] {
+        // The last one stands still with twenty seconds loaded, and AVPlayer doesn't go on.
+        for (ahead, waiting, lowered) in [(3_000, false, true), (30_000, false, false), (20_000, true, true)] {
             FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
             let controller = await open(try app())
             defer { controller.close() }
@@ -516,7 +517,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             // 14.4 Mbps of film in every second, fetched at 5 Mbps, and a little less than plays.
             for second in 0...30 where !controller.loweringQuality {
                 let film = second * 900
-                controller.arrived(bytes: 1_000 + film * 1_800, in: Double(film) * 14_400 / 5_000_000, bufferedMs: ahead + film, positionMs: second * 1_000, nowMs: second * 1_000)
+                controller.arrived(bytes: 1_000 + film * 1_800, in: Double(film) * 14_400 / 5_000_000, bufferedMs: ahead + film, positionMs: waiting ? 0 : second * 1_000, nowMs: second * 1_000, waiting: waiting)
             }
             XCTAssertEqual(controller.waitMessage, lowered ? "The connection is slow. Lowering the quality…" : nil)
             await wait { FilmServer.bodies("POST /Items/film/PlaybackInfo").count == (lowered ? 2 : 1) }

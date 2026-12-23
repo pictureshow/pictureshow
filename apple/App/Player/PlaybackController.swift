@@ -387,11 +387,12 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard let ready = playing.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(now) || abs(($0.end - now).seconds) < 0.5 }) else { return }
         let bytes = events.reduce(0) { $0 + Int(max(0, $1.numberOfBytesTransferred)) }
         let seconds = events.reduce(0.0) { $0 + max(0, $1.transferDuration) }
-        arrived(bytes: bytes, in: seconds, bufferedMs: Int(ready.end.seconds * 1000), positionMs: Int(currentSeconds * 1000), nowMs: clockMs)
+        arrived(bytes: bytes, in: seconds, bufferedMs: Int(ready.end.seconds * 1000), positionMs: Int(currentSeconds * 1000), nowMs: clockMs, waiting: isBuffering)
     }
 
-    /// `bytes` and `seconds` are the totals of this stream so far.
-    func arrived(bytes: Int, in seconds: Double, bufferedMs: Int, positionMs: Int, nowMs: Int) {
+    /// `bytes` and `seconds` are the totals of this stream so far. A player that waits is short of film, however much it has:
+    /// AVPlayer goes on when it expects to get through, not at five seconds, and on a line that is too slow it never does.
+    func arrived(bytes: Int, in seconds: Double, bufferedMs: Int, positionMs: Int, nowMs: Int, waiting: Bool = false) {
         guard let decision else { return }
         let last = fetched ?? (0, 0)
         guard bytes > last.bytes else { return }
@@ -402,7 +403,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard took > 0 else { return }
         let ceiling = streamingPreferences.maxStreamingBitrate
         let estimate = Int(min(Double(Int32.max), Double(came) * 8 / took))
-        guard let lower = bandwidth.reduction(cap: ceiling, estimate: estimate, bytes: came, nowMs: nowMs, bufferedMs: bufferedMs, positionMs: positionMs,
+        guard let lower = bandwidth.reduction(cap: ceiling, estimate: estimate, bytes: came, nowMs: nowMs, bufferedMs: bufferedMs, positionMs: waiting ? bufferedMs : positionMs,
                                               speed: Float(speed), applies: { PlaybackQuality.adjustment(ceiling: ceiling, estimate: $0, stream: known ?? measured).reroute })
         else { return }
         log.notice("Lowering the quality estimate=\(lower) stream=\(known ?? measured ?? 0) measured=\(known == nil)")
@@ -1389,8 +1390,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             MainActor.assumeIsolated {
                 guard let self, let playerItem, self.observedItem === playerItem else { return }
-                // The item still says it is ready, and the player only stops.
-                self.streamPlayed ? self.stoppedLoading() : self.itemStatusChanged(.failed, error: error)
+                // The item still says it is ready, and the player only stops. One asked for again that breaks off before its
+                // picture is back counts as another break, not as a file that can't play.
+                self.streamPlayed || self.startTold ? self.stoppedLoading() : self.itemStatusChanged(.failed, error: error)
             }
         }
         #if DEBUG

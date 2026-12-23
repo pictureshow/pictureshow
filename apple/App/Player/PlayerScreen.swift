@@ -67,7 +67,9 @@ struct PlayerOverlays: View {
                     ProgressView().controlSize(.large).tint(.white)
                     if let line = controller.waitMessage {
                         Text(line).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center)
-                            .frame(maxWidth: platformValue(tv: 760, touch: 270)).shadow(color: .black, radius: 6) // clear of the notice, sideways
+                            .padding(.horizontal, 18).padding(.vertical, 10)
+                            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous)) // on a bright picture
+                            .frame(maxWidth: platformValue(tv: 800, touch: 300)) // clear of the notice, sideways
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
