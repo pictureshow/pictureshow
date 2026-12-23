@@ -208,6 +208,11 @@ extension SharedPorts {
         playback-settings.subtitle.appearance-roundtrip|playback-settings/subtitle-style
         playback-settings.subtitle.defaults|playback-settings/subtitle-style
         playback-settings.subtitle.invalid-values|playback-settings/subtitle-style
+        playback-start.a-lost-connection-is-not-the-end|playback-start/broke-off
+        playback-start.a-lost-connection-of-unknown-length-is-not-the-end|playback-start/broke-off
+        playback-start.an-end-with-the-connection-whole-is-the-end|playback-start/broke-off
+        playback-start.a-last-piece-that-never-came-is-the-end|playback-start/broke-off
+        playback-start.a-lost-connection-in-a-short-clip-is-not-the-end|playback-start/broke-off
         playback-start.end-after-it-played-is-the-end|playback-start/ended-early
         playback-start.ready-and-paused-has-not-played|playback-start/played
         playback-start.a-moving-clock-has-played|playback-start/played

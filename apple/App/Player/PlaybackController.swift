@@ -786,9 +786,15 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         viewingChanged()
     }
 
-    /// An end more than half a minute short is a stream that was cut. The last seconds are let go: a conversion can list one
-    /// piece too many.
-    private var brokeOff: Bool { !isLive && local == nil && streamLength - place > 30 }
+    /// An end well short of the stream's length is a stream that was cut. A file's length is its own, whatever the server
+    /// thinks. The list of a converted film is made from the title's length, so one that closes early was cut as well, with
+    /// no piece missing.
+    private var brokeOff: Bool {
+        guard !isLive, local == nil, let decision else { return false }
+        let own = streamLength > 0 ? decision.serverPositionTicks(playerSeconds: streamLength) : 0
+        let length = decision.url.pathExtension == "m3u8" ? max(own, decision.source.runTimeTicks ?? item.runTimeTicks ?? 0) : own
+        return PlaybackStops.brokeOff(cut: length > 0, playedToTicks: decision.serverPositionTicks(playerSeconds: place), runtimeTicks: length)
+    }
 
     private func reportFailure() {
         guard let decision else { return }

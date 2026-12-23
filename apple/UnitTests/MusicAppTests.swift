@@ -165,7 +165,7 @@ final class MusicAppTests: XCTestCase {
     /// The player leaves out the pieces it can't have and says the song has ended. It waits at its place instead, with the
     /// queue behind it; a song that is really over moves on.
     func testASongThatStopsLoadingIsNotOver() async throws {
-        for (length, last) in [(200.0, "network a"), (4.0, "at a")] {
+        for (length, last) in [(200.0, "network a"), (0.0, "at a")] {
             let engine = QueuePlayerEngine(), heard = Heard()
             engine.events = heard
             engine.replace(["a", "b"].map { MusicEngineItem(entry: $0, url: URL(string: "https://192.0.2.1/\($0)/main.m3u8")!) }, at: 0)

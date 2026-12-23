@@ -33,6 +33,8 @@ enum PlaybackPorts {
                 }.played
             case "ended-early":
                 return PlaybackStops.endedEarly(played: flag("played"), requestedTicks: (input["requestedTicks"] as! NSNumber).int64Value, runtimeTicks: (input["runtimeTicks"] as? NSNumber)?.int64Value)
+            case "broke-off":
+                return PlaybackStops.brokeOff(cut: flag("cut"), playedToTicks: (input["playedToTicks"] as! NSNumber).int64Value, runtimeTicks: (input["runtimeTicks"] as? NSNumber)?.int64Value)
             case "press-start": return PlaybackTuning.pressStart(fromStart: text("action") == "from-start", cardTicks: int("cardTicks"), freshTicks: input["freshTicks"] as? Int)
             case "press-resumes": return PlaybackTuning.pressResumes(playsAgain: flag("playsAgain"), played: flag("played"), cardTicks: int("cardTicks"))
             case "quality-cap": return try tuning.bitrate(homeMbps: input["homeMbps"] as? Int, network: network(), estimate: quality.estimatedBandwidth, overrideMbps: quality.overrideMbps)

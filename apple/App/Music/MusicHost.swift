@@ -651,7 +651,7 @@ struct MusicPrompt: Identifiable {
         let ready = Array(target.prefix { prepared[$0] != nil })
         guard !ready.isEmpty else { return }
         let plan = MusicQueue.plan(held: engine.held, playing: engine.playing, target: ready)
-        let items = { (ids: [String]) in ids.compactMap { id in self.prepared[id].map { MusicEngineItem(entry: id, url: $0.decision.url) } } }
+        let items = { (ids: [String]) in ids.compactMap { id in self.prepared[id].map { MusicEngineItem(entry: id, url: $0.decision.url, seconds: $0.decision.source.runTimeTicks.map(Ticks.seconds)) } } }
         if plan.replace {
             engine.replace(items(plan.add), at: Double(positionTicks) / 10_000_000)
             seconds = Double(positionTicks) / 10_000_000

@@ -9,6 +9,8 @@ import SwiftUI
 struct MusicEngineItem: Equatable {
     var entry: String
     var url: URL
+    /// How long the server says the song is; nil when it doesn't.
+    var seconds: Double? = nil
 }
 
 /// Why the output stopped on a track.
@@ -116,6 +118,7 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
         playerItem.preferredForwardBufferDuration = 30
         let key = ObjectIdentifier(playerItem)
         entries[key] = item.entry
+        if let seconds = item.seconds { isLong(playerItem, seconds) }
         itemObservers[key] = [
             playerItem.observe(\.status, options: [.new]) { [weak self] observed, _ in
                 guard observed.status == .failed else { return }
@@ -132,7 +135,7 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
 
     func isLong(_ item: AVPlayerItem, _ seconds: Double) {
         // Only a stream in pieces can lose some of them, and the length of a plain MP3 can be a guess.
-        guard ours(item), seconds.isFinite, (item.asset as? AVURLAsset)?.url.pathExtension == "m3u8" else { return }
+        guard ours(item), seconds.isFinite, seconds > 0, (item.asset as? AVURLAsset)?.url.pathExtension == "m3u8" else { return }
         lengths[ObjectIdentifier(item)] = max(lengths[ObjectIdentifier(item)] ?? 0, seconds)
     }
 
@@ -209,7 +212,8 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
     private func playedToEnd(_ item: AVPlayerItem?) {
         guard let item, ours(item) else { return }
         let at = item.currentTime().seconds
-        if let length = lengths[ObjectIdentifier(item)], at.isFinite, length - at > 10 { return cutShort(item, at: at) }
+        if let length = lengths[ObjectIdentifier(item)], at.isFinite, length - at > 2,
+           PlaybackStops.brokeOff(cut: true, playedToTicks: Ticks.from(seconds: at), runtimeTicks: Ticks.from(seconds: length)) { return cutShort(item, at: at) }
         if repeatsOne, item === player.currentItem {
             // The output holds just this entry: start it again and count a natural move, as the reducer expects.
             player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -230,7 +234,7 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
     /// isn't over: it waits at its place, with the queue behind it, and says the connection was lost.
     private func cutShort(_ item: AVPlayerItem, at seconds: Double) {
         let held = ([item] + player.items().filter { $0 !== item }).compactMap { one in
-            entries[ObjectIdentifier(one)].flatMap { entry in (one.asset as? AVURLAsset).map { MusicEngineItem(entry: entry, url: $0.url) } }
+            entries[ObjectIdentifier(one)].flatMap { entry in (one.asset as? AVURLAsset).map { MusicEngineItem(entry: entry, url: $0.url, seconds: lengths[ObjectIdentifier(one)]) } }
         }
         wantsPlay = false
         player.pause()

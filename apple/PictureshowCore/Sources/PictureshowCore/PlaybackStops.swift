@@ -6,6 +6,10 @@ import Foundation
 public enum PlaybackStops {
     /// A resume that lands this near the end can honestly finish without playing first.
     private static let endTicks: Int64 = 100_000_000
+    /// A conversion can list one piece more than the server makes, so the last seconds of a title may go missing. In a short
+    /// clip they would be most of it, so there it is a twentieth.
+    private static let lastPieceTicks: Int64 = 300_000_000
+    private static let lastPart: Int64 = 20
 
     /// Whether a viewing that is over tells the server where it stopped. One that never played has no place to tell: it
     /// was asked to start before the saved place or at zero, and a title the server knows no length for counts as watched
@@ -17,6 +21,14 @@ public enum PlaybackStops {
         guard !played, requestedTicks > 0 else { return false }
         guard let runtimeTicks, runtimeTicks > 0 else { return true }
         return requestedTicks < runtimeTicks - endTicks
+    }
+
+    /// The connection was lost and the player, which can't tell, says the title ended: a failure at the place it played to,
+    /// never a finished viewing.
+    public static func brokeOff(cut: Bool, playedToTicks: Int64, runtimeTicks: Int64?) -> Bool {
+        guard cut else { return false }
+        guard let runtimeTicks, runtimeTicks > 0 else { return true }
+        return playedToTicks < runtimeTicks - min(lastPieceTicks, runtimeTicks / lastPart)
     }
 }
 

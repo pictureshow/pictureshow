@@ -351,19 +351,20 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     }
 
     /// The connection goes partway. When pieces of a converted film can't be had the player leaves them out and says it has
-    /// ended; at other times it only stops. Neither is the end of the film.
+    /// ended, as it does when the server's list closes early; at other times it only stops. None is the end of the film.
     func testAFilmThatStopsLoadingIsNotOver() async throws {
-        for said in [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification] {
+        for (said, lengths) in [(AVPlayerItem.didPlayToEndTimeNotification, [7_200.0, 735]), (AVPlayerItem.didPlayToEndTimeNotification, [735]),
+                                (AVPlayerItem.failedToPlayToEndTimeNotification, [7_200])] {
             FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
             let controller = await open(try app(), page: 12 * Self.minute)
             let stream = try XCTUnwrap(controller.player.currentItem)
-            controller.streamIs(7_200)
+            controller.streamIs(lengths[0])
             play(controller, from: 720)
             await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
-            if said == AVPlayerItem.didPlayToEndTimeNotification { controller.streamIs(735) }
+            controller.streamIs(lengths.last!)
             NotificationCenter.default.post(name: said, object: stream)
             XCTAssertEqual(controller.error, "The video stopped loading. Try again, or go back.")
-            XCTAssertEqual(controller.duration, 7_200, "the film is as long as it was")
+            XCTAssertEqual(controller.duration, lengths[0], "a length that shrinks isn't believed")
             XCTAssertNil(controller.nextCountdown)
             controller.close()
             await wait { FilmServer.bodies("POST /Sessions/Playing/Stopped").contains { $0["Failed"] as? Bool != true } }
@@ -375,10 +376,11 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
 
     /// One that really reaches its end is over.
     func testAFilmThatReachesItsEndIsOver() async throws {
-        FilmServer.reset(item: Self.film(place: 119 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
-        let controller = await open(try app(), page: 119 * Self.minute)
-        controller.streamIs(7_150)
-        play(controller, from: 7_140)
+        let place: Int64 = 71_800_000_000
+        FilmServer.reset(item: Self.film(place: place, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app(), page: place)
+        controller.streamIs(7_190)
+        play(controller, from: 7_180)
         controller.reachedEnd(current: true)
         XCTAssertNil(controller.error)
         XCTAssertTrue(controller.finished)
