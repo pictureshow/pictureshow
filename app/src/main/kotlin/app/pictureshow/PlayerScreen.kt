@@ -944,7 +944,13 @@ internal fun PlayerItemScreen(
             )
             // PLAY-27: top of the frame, away from bottom subtitles and controls; never takes remote focus.
             // It yields while a top-positioned cue (signs, forced translations) is on screen.
-            val topNoticeInset = if (controlsVisible) TV_PLAYER_TOP_CHROME + 8.dp else 36.dp
+            val groupState = host.sync?.state?.collectAsState()?.value
+            val groupChip = groupState != null && (groupState.groupId != null || groupState.phase == "Reconnecting")
+            // Under the logo and clock while the controls are up, and under the group's chip, however tall its words make it.
+            var chipHeight by remember { mutableIntStateOf(0) }
+            val chipTop = if (controlsVisible) TV_PLAYER_TOP_CHROME else 28.dp
+            val chipSpace = if (groupChip) with(LocalDensity.current) { chipHeight.toDp() } else 0.dp
+            val topNoticeInset = chipTop + 8.dp + chipSpace
             PlayerConversionNotice(
                 state.decision,
                 state.subtitleIndex,
@@ -978,19 +984,23 @@ internal fun PlayerItemScreen(
                 modifier = Modifier.align(Alignment.TopEnd)
                     .padding(start = TV_PLAYER_SIDE_INSET, end = TV_PLAYER_SIDE_INSET, top = topNoticeInset, bottom = 36.dp)
             )
-            // Status notices are brief toasts at the top, never a sentence under the controls.
+            // Status notices are brief toasts at the top, never a sentence under the controls, and they wait for the
+            // conversion notice, which stands in the same line.
+            val statusWaits = host.conversionNotice.phase == 1
             Column(
-                Modifier.align(Alignment.TopCenter).padding(top = 36.dp),
+                Modifier.align(Alignment.TopCenter).padding(top = topNoticeInset),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TvPlayerToast(
-                    host.adaptiveQualityNotice.takeUnless { state.preparing || offline != null || error != null || switching },
+                    host.adaptiveQualityNotice.takeUnless {
+                        state.preparing || offline != null || error != null || switching || statusWaits
+                    },
                     tag = "player:quality-notice",
                     durationMs = 8_000
                 )
                 TvPlayerToast(
-                    state.reportError?.takeIf { error == null }?.let { "Could not save progress: $it" },
+                    state.reportError?.takeIf { error == null && !statusWaits }?.let { "Could not save progress: $it" },
                     tag = "player:report-error",
                     durationMs = 8_000
                 )
@@ -1049,9 +1059,10 @@ internal fun PlayerItemScreen(
                     .padding(
                         start = TV_PLAYER_SIDE_INSET,
                         end = TV_PLAYER_SIDE_INSET,
-                        top = if (controlsVisible) TV_PLAYER_TOP_CHROME else 28.dp
+                        top = chipTop
                     )
-                    .widthIn(max = 640.dp),
+                    .widthIn(max = 640.dp)
+                    .onSizeChanged { chipHeight = it.height },
                 tv = true
             )
             // Composed with the control column (also under a panel, hidden) so its nodes keep their ids for the reader.

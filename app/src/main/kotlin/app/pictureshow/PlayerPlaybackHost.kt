@@ -957,6 +957,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.onBuffering = { waiting, source -> session.buffering(waiting, source) }
                 output.onProgress = { session.progress(it) }
                 output.onFailure = { retry, source -> session.failed(retry, source) }
+                output.onConnectionLost = { source -> session.failed(false, source, CONNECTION_LOST) }
                 output.onEngineStalled = { action ->
                     if (action == app.pictureshow.core.playback.FirstFrameAction.Platform) engineFailed() else controller?.routeChanged()
                 }
