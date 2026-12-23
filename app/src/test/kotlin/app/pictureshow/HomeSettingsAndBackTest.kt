@@ -313,8 +313,10 @@ class HomeSettingsAndBackTest {
         key(Key.DirectionUp)
         key(Key.DirectionUp)
         compose.onNodeWithTag("home:account").assertIsFocused()
-        // Nothing lies above it.
+        // Up from the top goes round to Settings at the foot, and Down from there comes back.
         key(Key.DirectionUp)
+        compose.onNodeWithTag("home:settings").assertIsFocused()
+        key(Key.DirectionDown)
         compose.onNodeWithTag("home:account").assertIsFocused()
         key(Key.DirectionRight)
         compose.onNodeWithTag("home:resume:film-0").assertIsFocused()

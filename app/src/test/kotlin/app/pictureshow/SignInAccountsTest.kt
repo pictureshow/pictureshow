@@ -362,6 +362,8 @@ class SignInAccountsTest {
         repeat(3) {
             click("Switch server")
             waitForText("Find your Jellyfin server")
+            // The remembered server has the first focus; the address is beside it.
+            compose.onNodeWithContentDescription("Server address").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
             key(Key.DirectionCenter)
             compose.onNodeWithContentDescription("Server address").performTextInput("bad.example.test")
             click("Remembered accounts")

@@ -250,8 +250,7 @@ class SignInFocusTest {
         assertEquals(expected, accounts.snapshots.value.accounts)
         assertEquals(account.key, accounts.snapshots.value.currentKey)
         assertEquals(expected, runBlocking { AccountStore(persistence).load() }.accounts)
-        key(Key.DirectionDown)
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForProfile("Sam on Renamed Cinema")
         waitForProfile("Robin on Renamed Cinema")
         compose.onNodeWithText("Switch server").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
@@ -329,7 +328,7 @@ class SignInFocusTest {
         compose.onNodeWithContentDescription("Server address").assertIsFocused()
         key(Key.DirectionCenter)
         compose.onNodeWithContentDescription("Server address").performImeAction()
-        waitForText("Sign in to Screen room")
+        waitForText("123456")
     }
 
     private fun connectAsANewViewer() {

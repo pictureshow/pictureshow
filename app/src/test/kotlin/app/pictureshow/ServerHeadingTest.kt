@@ -106,7 +106,10 @@ class ServerHeadingTest {
         val title = compose.onNodeWithText("Find your Jellyfin server")
         val initialBounds = title.getUnclippedBoundsInRoot()
         compose.onNodeWithText("Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onRoot().performKeyInput { repeat(4) { pressKey(Key.DirectionDown) } }
+        compose.onRoot().performKeyInput {
+            pressKey(Key.DirectionLeft)
+            repeat(3) { pressKey(Key.DirectionDown) }
+        }
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithText("Search finished.").onParent().assertIsFocused().assertIsDisplayed()
         assertTrue(

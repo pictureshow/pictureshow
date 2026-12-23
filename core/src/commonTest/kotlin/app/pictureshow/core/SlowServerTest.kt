@@ -182,7 +182,7 @@ class SlowServerTest {
     fun candidateProbesKeepTheirShortBound() = runTest {
         val start = testScheduler.currentTime
         val failure = assertIs<ClientResult.Failure>(JellyfinClient(http(stalled = true), identity).probe("example.test"))
-        assertTrue(failure.error.message.contains("too long"))
+        assertEquals(ADDRESS_UNREACHED, failure.error.message)
         assertEquals(16_000L, testScheduler.currentTime - start)
     }
 }

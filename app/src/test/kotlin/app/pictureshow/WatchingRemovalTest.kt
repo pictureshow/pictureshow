@@ -59,7 +59,8 @@ class WatchingRemovalTest {
             ClientResult.Success(ItemPage(if (query.sortBy == "DatePlayed" && query.parentId == "show") listOf(episode) else emptyList()))
         }
     }
-    private val session = CatalogSession(fake, AccountStore(NoPersistence))
+    private val accounts = AccountStore(NoPersistence)
+    private val session = CatalogSession(fake, accounts)
 
     @BeforeTest fun setup() = Dispatchers.setMain(dispatcher)
 
@@ -84,6 +85,7 @@ class WatchingRemovalTest {
     }
 
     @Test fun anEpisodeTakesItsShowOutUntilItIsWatchedAgain() = runTest(dispatcher) {
+        accounts.remember(account)
         fake.detail = ClientResult.Success(episode)
         val vm = CatalogHomeViewModel(account, session).also { store.put("home", it) }
         vm.watchingInView(true)
@@ -113,6 +115,14 @@ class WatchingRemovalTest {
         runCurrent()
         assertEquals(setOf("e2", "film"), vm.watching().toSet())
         assertTrue(session.homePreferences.saved(account).putAway.isEmpty())
+    }
+
+    @Test fun nothingChangesWhenTheShowCannotBeKeptOut() = runTest(dispatcher) {
+        // An account this device doesn't keep has nowhere to save the choice.
+        fake.detail = ClientResult.Success(episode)
+        assertIs<ClientResult.Failure>(session.takeOutOfWatching(account, episode))
+        assertTrue(fake.resumePoints.isEmpty())
+        assertTrue(session.takenOut.value.isEmpty())
     }
 
     @Test fun nothingChangesWhenTheServerCannotSayWhenTheShowWasWatched() = runTest(dispatcher) {

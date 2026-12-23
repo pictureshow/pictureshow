@@ -327,15 +327,22 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
             }
         }
         val removal = app.pictureshow.core.watchingRemoval(before, newest)
+        // The show first: with only the place forgotten, its next episode would stand where this one was.
+        removal.seriesId?.let { series ->
+            val kept = homePreferences.change(account) { it.copy(putAway = it.putAway + (series to removal.lastWatched.orEmpty())) }
+            if (series !in kept.preferences.putAway) {
+                return ClientResult.Failure(ClientError(ErrorKind.SERVER, "Couldn’t remove it. Try again."))
+            }
+        }
         val after = removal.positionTicks?.let { place ->
             when (val answer = call(account) { resumePoint(account, item.id, place) }) {
-                is ClientResult.Failure -> return answer
+                is ClientResult.Failure -> {
+                    removal.seriesId?.let { series -> homePreferences.change(account) { it.copy(putAway = it.putAway - series) } }
+                    return answer
+                }
                 is ClientResult.Success -> answer.value
             }
         } ?: before.userData
-        removal.seriesId?.let { series ->
-            homePreferences.change(account) { it.copy(putAway = it.putAway + (series to removal.lastWatched.orEmpty())) }
-        }
         mutableTakenOut.update { it + (item.id to before) }
         return ClientResult.Success(item.copy(userData = after))
     }
