@@ -1833,6 +1833,8 @@ class DesktopController(
                             events.log("playback stop item=${v.item.id} position=${position.toLong()} ended=${v.ended} local=outbox")
                         } else runCatching {
                             val stop = PlaybackReports(v.decision).stopped(position.seconds, failed = failed)
+                            // The server keeps no place from a stop that failed, and may not have heard of the last minutes.
+                            if (failed) playbackClient.reportProgress(v.account, PlaybackReports(v.decision).progress(position.seconds, true, null, null))
                             playbackClient.reportStopped(v.account, stop).let { if (it is ClientResult.Failure) playbackClient.reportStopped(v.account, stop) else it }
                         }.onSuccess { stopped ->
                             if (stopped is ClientResult.Failure) {

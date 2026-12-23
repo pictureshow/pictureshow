@@ -772,6 +772,8 @@ class DesktopControllerTest {
                 f.away = false
                 c.stopPlayback(); c.await { it.route == DesktopRoute.Detail && !it.busy }
                 assertTrue(f.stops().single().contains("\"PositionTicks\":1750000000"), f.stops().single())
+                // The server ignores the place in a stop that failed.
+                assertTrue(f.requests.last { it.first == "/Sessions/Playing/Progress" }.second.contains("\"PositionTicks\":1750000000"))
                 assertEquals(0, f.count("/UserPlayedItems/movie"), "five seconds from the end is still not the end")
             }
         }
