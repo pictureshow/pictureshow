@@ -105,12 +105,7 @@ data class EngineSnapshot(val positionSeconds: Double = 0.0, val durationSeconds
 /** Longer than [DesktopStartWait]'s patience, so the wait ends in words and not in a dropped request. */
 private const val SERVER_ANSWER_SECONDS = 60L
 private const val GAVE_UP_AFTER_NANOS = 1_000_000_000L
-
-/**
- * Whether a stream whose connection was lost ended short of the title's end. The player calls both an end, and taking the first
- * for the second marks a film watched that nobody saw. The last seconds are let go: a conversion can list one piece too many.
- */
-internal fun brokeOff(playedTo: Double, duration: Double): Boolean = duration <= 0 || duration - playedTo > 30
+private const val TICKS_PER_SECOND = 10_000_000
 
 /** A per-viewing loopback capability. Every redirect and HLS reference is checked before credentials leave the process. */
 internal class DesktopMediaProxy(private val account: Account, private val decision: PlayDecision) : AutoCloseable {
@@ -123,9 +118,10 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
     /** True from the first byte of the title itself. Subtitle files come from elsewhere on the server and prove nothing about it. */
     @Volatile var heard = false
         private set
-    /** The last thing asked of the title was refused or broke off on the server's side. The player only sees a stream that ended. */
+    /** The newest thing asked of the title was refused or broke off on the server's side. The player only sees a stream that ended. */
     @Volatile var cut = false
         private set
+    private val turns = java.util.concurrent.atomic.AtomicLong()
     init {
         require(PlayDecisions.isSameOrigin(account.server, decision.url))
         server.executor = executor
@@ -134,9 +130,10 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                 val id = exchange.requestURI.path.substringAfterLast('/')
                 val target = requests[id] ?: run { exchange.sendResponseHeaders(404, -1); return@createContext }
                 if (exchange.requestMethod !in listOf("GET", "HEAD")) { exchange.sendResponseHeaders(405, -1); return@createContext }
-                val response = fromServer(target) { fetch(target, exchange.requestMethod, exchange.requestHeaders.getFirst("Range"), 0) }
+                val turn = if (exchange.requestMethod == "GET" && ofTitle(target)) synchronized(turns) { turns.incrementAndGet() } else null
+                val response = fromServer(turn) { fetch(target, exchange.requestMethod, exchange.requestHeaders.getFirst("Range"), 0) }
                 // Asking past the last byte is how a player finds the end.
-                if (ofTitle(target)) cut = response.statusCode() !in 200..299 && response.statusCode() != 416
+                outcome(turn, response.statusCode() !in 200..299 && response.statusCode() != 416)
                 val body = response.body(); bodies.add(body)
                 try {
                     val type = response.headers().firstValue("Content-Type").orElse("application/octet-stream")
@@ -144,7 +141,7 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                     val manifest = type.contains("mpegurl", true) || response.uri().path.endsWith(".m3u8", true)
                     if (exchange.requestMethod == "HEAD") exchange.sendResponseHeaders(response.statusCode(), -1)
                     else if (manifest && response.statusCode() in 200..299) {
-                        val bytes = fromServer(target) { body.readNBytes(4 * 1024 * 1024 + 1) }
+                        val bytes = fromServer(turn) { body.readNBytes(4 * 1024 * 1024 + 1) }
                         if (bytes.isNotEmpty()) heard(target)
                         require(bytes.size <= 4 * 1024 * 1024) { "Manifest too large" }
                         val text = rewriteManifest(bytes.toString(Charsets.UTF_8), response.uri().toString())
@@ -157,7 +154,7 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                         exchange.sendResponseHeaders(response.statusCode(), if (length == 0L) 0 else length)
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
-                            val n = fromServer(target) { body.read(buffer) }
+                            val n = fromServer(turn) { body.read(buffer) }
                             if (n < 0) break
                             heard(target)
                             exchange.responseBody.write(buffer, 0, n)
@@ -179,7 +176,9 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
     private fun ofTitle(url: String) = !url.contains("/Subtitles/", ignoreCase = true)
     private fun heard(url: String) { if (ofTitle(url)) heard = true }
     /** What fails in here failed on the server's side; a player that hangs up fails in the writing. */
-    private inline fun <T> fromServer(url: String, block: () -> T): T = try { block() } catch (e: Exception) { if (ofTitle(url)) cut = true; throw e }
+    private inline fun <T> fromServer(turn: Long?, block: () -> T): T = try { block() } catch (e: Exception) { outcome(turn, true); throw e }
+    /** What an older request does after a newer one was made (a seek leaves it behind) says nothing about what plays. */
+    private fun outcome(turn: Long?, broke: Boolean) = synchronized(turns) { if (turn == turns.get()) cut = broke }
     private fun fetch(url: String, method: String, range: String?, redirects: Int): HttpResponse<java.io.InputStream> {
         require(redirects <= 8 && PlayDecisions.isSameOrigin(account.server, url)) { "Unsafe media redirect" }
         val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(SERVER_ANSWER_SECONDS)).method(method, HttpRequest.BodyPublishers.noBody())
@@ -394,7 +393,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         val duration = (p.get("duration")?.toDoubleOrNull() ?: 0.0) + offset
         val eof = p.get("eof-reached") == "yes"
         if (ready && !eof && reloadingAt == null) playedTo = position!! + offset
-        val brokeOff = eof && sourceDecision?.isLive != true && proxy?.cut == true && brokeOff(playedTo, duration)
+        val brokeOff = eof && sourceDecision?.isLive != true &&
+            PlaybackStops.brokeOff(proxy?.cut == true, (playedTo * TICKS_PER_SECOND).toLong(), (duration * TICKS_PER_SECOND).toLong())
         val snapshot = EngineSnapshot(
             positionSeconds = if (brokeOff) playedTo else (reloadingAt ?: position ?: 0.0) + offset,
             durationSeconds = duration,

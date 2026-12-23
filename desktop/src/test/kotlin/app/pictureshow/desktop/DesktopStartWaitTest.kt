@@ -46,8 +46,11 @@ class DesktopStartWaitTest {
     /** To the player a lost connection and the end of a film look the same; only the relay can tell, and only of the title itself. */
     @Test fun aServerThatBreaksOffIsNotTheEndOfTheTitle() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+        val asked = java.util.concurrent.CountDownLatch(1); val answer = java.util.concurrent.CountDownLatch(1)
         server.createContext("/") { x ->
             when {
+                "/slow" in x.requestURI.path -> { asked.countDown(); answer.await(); x.sendResponseHeaders(200, 5); x.responseBody.write("hello".toByteArray()) }
                 "/whole" in x.requestURI.path -> { x.sendResponseHeaders(200, 5); x.responseBody.write("hello".toByteArray()) }
                 "/past" in x.requestURI.path -> x.sendResponseHeaders(416, -1)
                 "/half" in x.requestURI.path -> { x.sendResponseHeaders(200, 5_000_000); x.responseBody.write(ByteArray(200_000)); x.responseBody.flush() }
@@ -67,11 +70,13 @@ class DesktopStartWaitTest {
                 ask("whole"); assertFalse(proxy.cut, "it came back")
                 ask("past"); assertFalse(proxy.cut, "past the last byte is the end")
                 ask("Subtitles/1"); assertFalse(proxy.cut, "a subtitle isn't the film")
+                val older = kotlin.concurrent.thread { ask("slow") }
+                asked.await()
                 ask("gone"); assertTrue(proxy.cut)
+                answer.countDown(); older.join()
+                assertTrue(proxy.cut, "an answer to what was asked before says nothing about now")
             }
         } finally { server.stop(0) }
-        assertTrue(brokeOff(playedTo = 894.0, duration = 1354.0))
-        assertFalse(brokeOff(playedTo = 1345.0, duration = 1354.0))
     }
 
     /** A subtitle file sits on another disk and answers at once; only the title's own bytes start its clock. */
