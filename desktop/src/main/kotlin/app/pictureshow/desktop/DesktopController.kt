@@ -1220,7 +1220,7 @@ class DesktopController(
         val decision = when (answer) {
             null -> return false
             is ClientResult.Failure -> {
-                if (PlaybackReconnect.unanswered(answer.error.kind == ErrorKind.NETWORK, answerStatus(answer.error))) return false
+                if (PlaybackReconnect.unanswered(answer.error.kind == ErrorKind.NETWORK, answer.error.status)) return false
                 lost.refusal = answer.error.message
                 return true
             }
@@ -1944,8 +1944,6 @@ internal val DESKTOP_BITMAP_SUBTITLE_FORMATS = mapOf(
 private val AV1_DECODERS = setOf("av1", "libdav1d", "libaom-av1", "av1_cuvid", "av1_qsv")
 private const val RECONNECTING = "Lost the connection. Reconnecting…"
 private const val STOPPED_LOADING = "The video stopped loading. Try again, or go back."
-/** The playback client says which status it was refused with in its words only. */
-private fun answerStatus(error: ClientError): Int? = error.status ?: Regex("\\((\\d{3})\\)").find(error.message)?.groupValues?.get(1)?.toInt()
 /** A server on its way up may take this long to say what it has; one that takes longer is asked again. */
 private const val RECONNECT_ANSWER_MS = 20_000L
 
