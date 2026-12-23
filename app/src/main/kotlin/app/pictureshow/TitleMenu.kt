@@ -153,7 +153,11 @@ internal class TitleMenuState(
         return listOfNotNull(
             row("season-played", if (item.isWatched) "Mark season unwatched" else "Mark season watched", actions.onPlayed)
                 .takeUnless { item.isEmptyContainer },
-            row("season-favorite", if (item.userData.isFavorite) "Remove season from favorites" else "Add season to favorites", actions.onFavorite),
+            row(
+                "season-favorite",
+                if (item.userData.isFavorite) "Remove season from favorites" else "Add season to favorites",
+                actions.onFavorite
+            ),
             actions.onDownload?.let { download -> row("season-download", "Download season") { download(item) } }
         )
     }
