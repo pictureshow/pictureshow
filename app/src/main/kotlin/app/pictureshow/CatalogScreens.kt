@@ -34,8 +34,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -264,7 +266,8 @@ private fun HomeHeroHeaderBlock(
     fallback: MediaItem?,
     account: Account,
     handoff: Boolean,
-    music: HomeMusic?
+    music: HomeMusic?,
+    arriving: Boolean
 ) {
     val heroShown = rememberHomeHeroShown(heroState, rows, fallback)
     val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
@@ -296,8 +299,32 @@ private fun HomeHeroHeaderBlock(
                 logoReady = heroLogo(heroShown)?.let { heroState.hero.image(it) } != null,
                 switch = heroState.hero
             )
-        } else {
+        } else if (!arriving) {
             CatalogHeading("Pictureshow")
+        }
+    }
+}
+
+/**
+ * What a TV shows for the second or so its first Home takes: the shapes of the two shelves that are coming, where they will be.
+ * A line of text on an empty page looked unfinished on every start. It says "Loading your home…" to a screen reader.
+ */
+@Composable
+private fun HomeArriving(modifier: Modifier) {
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, androidx.compose.animation.core.tween(300, delayMillis = 150)) }
+    val shape = Color(0xFF1A2030)
+    Column(modifier.graphicsLayer { alpha = shown.value }.semantics { contentDescription = "Loading your home…" }) {
+        for (wide in listOf(true, false)) {
+            Box(Modifier.padding(vertical = 6.dp).size(width = 168.dp, height = 16.dp).background(shape, RoundedCornerShape(4.dp)))
+            Row(Modifier.padding(top = 14.dp, bottom = 65.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                repeat(if (wide) 4 else 6) {
+                    Box(
+                        Modifier.requiredSize(if (wide) 240.dp else 144.dp, if (wide) 135.dp else 216.dp)
+                            .background(shape, RoundedCornerShape(12.dp))
+                    )
+                }
+            }
         }
     }
 }
@@ -846,13 +873,22 @@ internal fun CatalogHome(
         // The window behind Home is this same colour (app_background), so at rest Home skips one full-screen fill a frame
         // (TV GPUs are fill-bound). It paints its own while it isn't resumed: navigation fades it over or under a page.
         val opaque = if (homeLifecycle == Lifecycle.State.RESUMED) Modifier else Modifier.background(CatalogBackground)
-        Box(Modifier.fillMaxSize().then(opaque)) {
+        val coming = rows.isEmpty() && state.loading && shownError == null
+        val arriving = coming && !rememberAfterDelay(coming, HOME_ACTIONS_DELAY_MS)
+        Box(Modifier.fillMaxSize().then(opaque).clipToBounds()) {
+            if (arriving) {
+                val hero = if (LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE) HOME_HERO_HEIGHT_LARGE_TYPE else HOME_HERO_HEIGHT
+                HomeArriving(
+                    Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
+                        .padding(start = RailCollapsedWidth + HOME_INSET, top = hero)
+                )
+            }
             HomeHeroBackdropLayer(heroState, rows, heroFallback, account, homeMusic)
             // HOME-28: the time, top right over the hero with a subtle top scrim for contrast over bright art.
             BrowseClockOverlay(scrimOver = false)
             Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth).onFocusChanged { onShelves = it.hasFocus }) {
                 // HOME-20..22: the focused title's logo or name, facts and summary, above the shelves.
-                HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff, homeMusic)
+                HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff, homeMusic, arriving)
                 LazyColumn(
                     state = list,
                     modifier = reveal.then(listEnd).fillMaxWidth().weight(1f).testTag("home").accessibilityGroup().onPreviewKeyEvent {
@@ -880,7 +916,7 @@ internal fun CatalogHome(
                             modifier = Modifier.padding(start = HOME_INSET, end = 48.dp).accessibilityGroup(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (state.loading && !askingAgain) {
+                            if (state.loading && !askingAgain && !arriving) {
                                 Text("Loading your home…", modifier = Modifier.catalogFocusTarget(!handoff))
                             }
                             CatalogError(
