@@ -783,5 +783,12 @@ class CatalogModelsTest {
             actions += Triple("favorite", id, value)
             return actionBlock?.invoke() ?: actionResult
         }
+
+        /** Where each title was left, as the server was told, in order. */
+        val resumePoints = mutableListOf<Pair<String, Long>>()
+        override suspend fun resumePoint(account: Account, id: String, positionTicks: Long): ClientResult<ItemUserData> {
+            resumePoints += id to positionTicks
+            return actionBlock?.invoke() ?: ClientResult.Success(ItemUserData(playbackPositionTicks = positionTicks))
+        }
     }
 }

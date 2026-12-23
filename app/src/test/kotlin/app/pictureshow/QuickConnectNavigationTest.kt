@@ -207,6 +207,11 @@ class QuickConnectNavigationTest {
         waitFor("exactly one text node '$text'") { compose.onAllNodesWithText(text).fetchSemanticsNodes().size == 1 }
     }
 
+    private fun usePassword() {
+        waitForText("123456")
+        compose.onNodeWithText("Use a password").performSemanticsAction(SemanticsActions.OnClick) { it() }
+    }
+
     private fun assertFirstHomeCardAfterDelayedLoad(expectedUser: String = account.user.id) {
         // The focused profile row can scroll the lazy header out of composition. Identify this destination
         // by its root and the real gated request, rather than requiring offscreen loading-label semantics.
@@ -308,8 +313,7 @@ class QuickConnectNavigationTest {
         runBlocking { accounts.remember(account) }
         launch()
         waitForText("Viewer")
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForText("Who’s watching?")
         compose.runOnIdle {
             runBlocking {
@@ -332,6 +336,7 @@ class QuickConnectNavigationTest {
         waitForText("Sign in to Screen room")
         compose.onNodeWithText("Sign in to Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
+        usePassword()
         waitForText("Sign in to Screen room")
         compose.onNodeWithText("Your session ended. Sign in again.").assertDoesNotExist()
     }
@@ -342,6 +347,7 @@ class QuickConnectNavigationTest {
         key(Key.DirectionCenter)
         compose.onNodeWithContentDescription("Server address").performTextInput(server.url)
         compose.onNodeWithContentDescription("Server address").performImeAction()
+        usePassword()
         waitForText("Sign in to Screen room")
         compose.onNodeWithText("Your session ended. Sign in again.").assertDoesNotExist()
     }
@@ -352,11 +358,11 @@ class QuickConnectNavigationTest {
         runBlocking { accounts.remember(account) }
         launch()
         waitForText("Viewer")
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForText("Who’s watching?")
         compose.onNodeWithContentDescription("Add user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
+        usePassword()
         waitForText("Sign in to Screen room")
         compose.onNodeWithText("Your session ended. Sign in again.").assertDoesNotExist()
     }

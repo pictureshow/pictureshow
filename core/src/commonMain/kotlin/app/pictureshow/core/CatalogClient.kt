@@ -19,6 +19,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 interface CatalogService {
     suspend fun displayPreferences(account: Account): ClientResult<JsonObject> =
@@ -85,6 +87,10 @@ interface CatalogService {
     suspend fun played(account: Account, id: String, value: Boolean): ClientResult<ItemUserData>
 
     suspend fun favorite(account: Account, id: String, value: Boolean): ClientResult<ItemUserData>
+
+    /** HOME-32: moves the resume point and nothing else: played, the play count and the dates stay as they are. */
+    suspend fun resumePoint(account: Account, id: String, positionTicks: Long): ClientResult<ItemUserData> =
+        ClientResult.Failure(ClientError(ErrorKind.SERVER, "The server can't change where you stopped."))
 
     /** CAT-30..32. Optional rows: a server without them answers with nothing rather than an error page. */
     suspend fun localTrailers(account: Account, id: String): ClientResult<List<MediaItem>> = ClientResult.Success(emptyList())
@@ -397,6 +403,13 @@ internal class CatalogClient(private val client: HttpClient, private val identit
         account,
         "UserFavoriteItems/${id.encodeURLPathPart()}",
         method = if (value) HttpMethod.Post else HttpMethod.Delete
+    )
+
+    override suspend fun resumePoint(account: Account, id: String, positionTicks: Long): ClientResult<ItemUserData> = request(
+        account,
+        "UserItems/${id.encodeURLPathPart()}/UserData",
+        method = HttpMethod.Post,
+        body = buildJsonObject { put("PlaybackPositionTicks", positionTicks) }.toString()
     )
 
     override suspend fun localTrailers(account: Account, id: String): ClientResult<List<MediaItem>> =

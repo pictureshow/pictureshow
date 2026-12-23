@@ -479,6 +479,7 @@ internal fun CatalogHome(
         selectedRow == "live-tv" && (!railLiveTv || !liveTv) -> "search"
         selectedRow == "requests" && (!railRequests || onRequests == null) -> "search"
         selectedRow == "customize" && (onCustomize == null || !app.pictureshow.core.canOpenHomeEditor(state.preferencesReady)) -> "search"
+        selectedRow == "profile" && rows.isNotEmpty() -> null
         selectedRow in listOf("account", "search", "favorites", "settings", "live-tv", "requests", "customize", "profile") -> selectedRow
         rows.isEmpty() && !state.loading -> if (state.error != null) "retry" else "profile"
         else -> null
@@ -489,7 +490,7 @@ internal fun CatalogHome(
         "settings" -> "Settings"
         "live-tv" -> "Live TV"
         "requests" -> requestsLabel
-        "customize" -> "Customize home"
+        "customize" -> "Edit Home"
         "profile" -> "Switch user"
         "account" -> account.user.name
         "retry" -> if (onWatchDownloads != null) {
@@ -651,26 +652,11 @@ internal fun CatalogHome(
         }
     } == true
 
-    // The footer isn't a shelf: the last shelf keeps the pivot and the footer shows under it (jumping to the footer
-    // itself left the last shelf cut in half above it). When the last shelf fills the screen (large type, a short
-    // screen) the footer would stay below it, so it comes up from the bottom edge instead (review-f1 #3).
-    suspend fun focusFooter(requester: FocusRequester): Boolean {
-        val footerIndex = rows.size + headerItems
-        if (rows.isEmpty()) return focusAction("profile", footerIndex, requester)
-        list.jumpTo(footerIndex - 1)
-        withFrameNanos { }
-        if (list.layoutInfo.visibleItemsInfo.none { it.key == "profile" }) {
-            list.jumpTo(footerIndex)
-            withFrameNanos { }
-            val info = list.layoutInfo
-            info.visibleItemsInfo.firstOrNull { it.key == "profile" }?.let { footer ->
-                val room = info.viewportEndOffset - info.afterContentPadding - footer.offset - footer.size
-                if (room > 0) list.scrollBy(-room.toFloat())
-            }
-        }
-        return focusAction("profile", footerIndex, requester, jump = false)
-    }
+    // Switch user and Sign out stand under an empty Home only; with shelves the account in the rail and Settings have them.
+    suspend fun focusFooter(requester: FocusRequester): Boolean = rows.isEmpty() && focusAction("profile", headerItems, requester)
     fun moveRow(index: Int) {
+        // Nothing is below the last shelf.
+        if (rows.isNotEmpty() && index >= rows.size) return
         movement?.cancel()
         movement = scope.launch {
             when {
@@ -842,7 +828,7 @@ internal fun CatalogHome(
             add(
                 RailEntry(
                     "customize",
-                    "Customize home",
+                    "Edit Home",
                     tvIcon("customize"),
                     "home:customize",
                     onClick = {
@@ -869,7 +855,7 @@ internal fun CatalogHome(
                     onSettings()
                 },
                 enabled = !state.busy,
-                groupStart = onCustomize == null,
+                foot = true,
                 modifier = target(Modifier, restoreAction == "settings").focusRequester(settingsFocus)
                     .onFocusChanged { if (it.isFocused && (restored || initialNavigation)) selectedRow = "settings" }
             )
@@ -1088,6 +1074,7 @@ internal fun CatalogHome(
                                                             showResumeFrame = firstCardFocused &&
                                                                 (row.key == "resume" || row.key == "watching"),
                                                             shelf = true,
+                                                            watching = row.key == "resume" || row.key == "watching",
                                                             onClick = {
                                                                 select(rowIndex, itemIndex)
                                                                 onOpen(item)
@@ -1104,7 +1091,7 @@ internal fun CatalogHome(
                         }
                     }
                     item(key = "profile") {
-                        if (state.settling) return@item
+                        if (state.settling || rows.isNotEmpty()) return@item
                         // While the first rows are on their way these hold the remote's focus, but two account buttons
                         // flashing up on an empty page say nothing: they show once the wait is long enough to want them,
                         // and answer OK only once they can be seen.
@@ -1527,7 +1514,11 @@ fun CatalogGrid(
     /** Push the top-right position readout below the browse clock when no tab bar reserves the top row. */
     clockOffset: Boolean = false,
     /** Optional per-item artwork URL overrides (e.g. Genre tiles backed by their top item's still). */
-    artworkUrls: Map<String, String> = emptyMap()
+    artworkUrls: Map<String, String> = emptyMap(),
+    /** Above the header; less where a tab bar already keeps it off the screen's edge. */
+    topPadding: Dp = 32.dp,
+    /** Counts Down presses from a tab bar above: each one goes past Sort to the title the viewer was on, or the first. */
+    cardRequests: Int = 0
 ) {
     var selectedId by rememberSaveable { mutableStateOf("") }
     var restored by remember { mutableStateOf(false) }
@@ -1755,7 +1746,7 @@ fun CatalogGrid(
                 contentPadding = PaddingValues(
                     start = 56.dp,
                     end = if (railShown) 56.dp + LetterRailWidth else 56.dp,
-                    top = if (pinStrip) ContextStripHeight + 8.dp else 32.dp,
+                    top = if (pinStrip) ContextStripHeight + 8.dp else topPadding,
                     bottom = 32.dp
                 ),
                 horizontalArrangement = Arrangement.spacedBy(if (state.list) 20.dp else 16.dp),
@@ -1778,104 +1769,111 @@ fun CatalogGrid(
                     ) {
                         head?.invoke()
                         tabs?.invoke()
-                        // Title and count on one line, as a heading and its subtitle (Round 4).
+                        // Title, count and controls share one line, so the second row of posters starts on the first screen;
+                        // large type puts the controls on a line of their own.
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            itemVerticalAlignment = Alignment.Bottom
+                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
-                            CatalogHeading(headerTitle, large = tabs == null)
-                            Text(
-                                itemCountLabel(state.total, state.parent),
-                                color = CatalogMuted,
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(bottom = 4.dp).testTag("grid:count")
-                            )
-                        }
-                        if (showSort) {
                             FlowRow(
-                                modifier = Modifier.accessibilityGroup().semantics {
-                                    traversalIndex = 1f
-                                }.then(
-                                    // Keep the visual/input controls while withholding their early accessibility targets.
-                                    if (!restored) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
-                                ).onPreviewKeyEvent {
-                                    // Down from the controls returns to the card Up left, in its column. A control on
-                                    // an upper wrapped line goes to the line below it first.
-                                    if (it.type != KeyEventType.KeyDown) {
-                                        false
-                                    } else if (it.key == Key.DirectionDown &&
-                                        items.isNotEmpty() &&
-                                        sortBottoms[focusedSort] == sortBottoms.values.maxOrNull()
-                                    ) {
-                                        moving?.isActive == true || focusCard(focusedIndex.coerceAtLeast(0), FocusDirection.Down)
-                                    } else {
-                                        dropWaitingMoves()
-                                        false
-                                    }
-                                },
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                itemVerticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                itemVerticalAlignment = Alignment.Bottom
                             ) {
-                                fun sortControl(index: Int) = Modifier.onFocusChanged { if (it.isFocused) focusedSort = index }
-                                    .onGloballyPositioned { sortBottoms[index] = it.positionInParent().y + it.size.height }
-                                DisposableEffect(state.sortBy) {
-                                    sortRequests[state.sortBy] = firstSort
-                                    onDispose { sortRequests.remove(state.sortBy) }
-                                }
-                                val sortName = GridSorts.firstOrNull { it.first == state.sortBy }?.second ?: "Name"
-                                val hasDirection = app.pictureshow.core.sortHasDirection(state.sortBy)
-                                androidx.tv.material3.AssistChip(
-                                    onClick = { sorting = true },
-                                    modifier = Modifier.focusRequester(
-                                        firstSort
-                                    ).then(sortControl(0)).testTag("grid:sort:${state.sortBy}").semantics {
-                                        // BROWSE-08: the spoken name says what the control is, not just its value.
-                                        contentDescription = "Sort: $sortName"
-                                        if (hasDirection) stateDescription = sortDirectionLabel(state.descending)
-                                    }
-                                ) {
-                                    val sortArrow = when {
-                                        !hasDirection -> null
-                                        state.descending -> "arrow-down"
-                                        else -> "arrow-up"
-                                    }
-                                    SortChipContent(sortName, sortArrow, leading = "sort")
-                                }
-                                if (onFilters != null) {
-                                    // A funnel, and the number of filters on when there are any; the words are its spoken name.
-                                    androidx.tv.material3.FilterChip(
-                                        selected = state.filters.active,
-                                        onClick = onFilters,
-                                        modifier = sortControl(1).testTag("grid:filters").semantics {
-                                            contentDescription = filterChipLabel(state.filters)
-                                        }
-                                    ) { SortChipContent(filterSummary(state.filters), null, leading = "filter") }
-                                }
-                                if (onDisplay != null) {
-                                    androidx.tv.material3.AssistChip(
-                                        onClick = { viewing = true },
-                                        modifier = sortControl(2).testTag("grid:display").semantics {
-                                            contentDescription = "View: ${state.view.spoken}"
-                                        }
-                                    ) {
-                                        SortChipContent(null, null, leading = if (state.list) "list" else "grid")
-                                    }
-                                }
-                                if (onShuffle != null && state.items.isNotEmpty()) {
-                                    androidx.tv.material3.AssistChip(
-                                        onClick = onShuffle,
-                                        modifier = sortControl(3).testTag("grid:shuffle").semantics {
-                                            contentDescription = "Shuffle"
-                                        }
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                CatalogHeading(headerTitle, large = tabs == null)
+                                Text(
+                                    itemCountLabel(state.total, state.parent, kind = contentKey as? app.pictureshow.core.LibraryTab),
+                                    color = CatalogMuted,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.padding(bottom = 4.dp).testTag("grid:count")
+                                )
+                            }
+                            if (showSort) {
+                                FlowRow(
+                                    modifier = Modifier.accessibilityGroup().semantics {
+                                        traversalIndex = 1f
+                                    }.then(
+                                        // Keep the visual/input controls while withholding their early accessibility targets.
+                                        if (!restored) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
+                                    ).onPreviewKeyEvent {
+                                        // Down from the controls returns to the card Up left, in its column. A control on
+                                        // an upper wrapped line goes to the line below it first.
+                                        if (it.type != KeyEventType.KeyDown) {
+                                            false
+                                        } else if (it.key == Key.DirectionDown &&
+                                            items.isNotEmpty() &&
+                                            sortBottoms[focusedSort] == sortBottoms.values.maxOrNull()
                                         ) {
-                                            val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
-                                            Icon(tvIcon("shuffle"), contentDescription = null, modifier = Modifier.size(size * 1.25f))
-                                            Text("Shuffle", Modifier.clearAndSetSemantics {})
+                                            moving?.isActive == true || focusCard(focusedIndex.coerceAtLeast(0), FocusDirection.Down)
+                                        } else {
+                                            dropWaitingMoves()
+                                            false
+                                        }
+                                    },
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    fun sortControl(index: Int) = Modifier.onFocusChanged { if (it.isFocused) focusedSort = index }
+                                        .onGloballyPositioned { sortBottoms[index] = it.positionInParent().y + it.size.height }
+                                    DisposableEffect(state.sortBy) {
+                                        sortRequests[state.sortBy] = firstSort
+                                        onDispose { sortRequests.remove(state.sortBy) }
+                                    }
+                                    val sortName = GridSorts.firstOrNull { it.first == state.sortBy }?.second ?: "Name"
+                                    val hasDirection = app.pictureshow.core.sortHasDirection(state.sortBy)
+                                    androidx.tv.material3.AssistChip(
+                                        onClick = { sorting = true },
+                                        modifier = Modifier.focusRequester(
+                                            firstSort
+                                        ).then(sortControl(0)).testTag("grid:sort:${state.sortBy}").semantics {
+                                            // BROWSE-08: the spoken name says what the control is, not just its value.
+                                            contentDescription = "Sort: $sortName"
+                                            if (hasDirection) stateDescription = sortDirectionLabel(state.descending)
+                                        }
+                                    ) {
+                                        val sortArrow = when {
+                                            !hasDirection -> null
+                                            state.descending -> "arrow-down"
+                                            else -> "arrow-up"
+                                        }
+                                        SortChipContent(sortName, sortArrow, leading = "sort")
+                                    }
+                                    if (onFilters != null) {
+                                        // A funnel, and the number of filters on when there are any; the words are its spoken name.
+                                        androidx.tv.material3.FilterChip(
+                                            selected = state.filters.active,
+                                            onClick = onFilters,
+                                            modifier = sortControl(1).testTag("grid:filters").semantics {
+                                                contentDescription = filterChipLabel(state.filters)
+                                            }
+                                        ) { SortChipContent(filterSummary(state.filters), null, leading = "filter") }
+                                    }
+                                    if (onDisplay != null) {
+                                        androidx.tv.material3.AssistChip(
+                                            onClick = { viewing = true },
+                                            modifier = sortControl(2).testTag("grid:display").semantics {
+                                                contentDescription = "View: ${state.view.spoken}"
+                                            }
+                                        ) {
+                                            SortChipContent(null, null, leading = if (state.list) "list" else "grid")
+                                        }
+                                    }
+                                    if (onShuffle != null && state.items.isNotEmpty()) {
+                                        androidx.tv.material3.AssistChip(
+                                            onClick = onShuffle,
+                                            modifier = sortControl(3).testTag("grid:shuffle").semantics {
+                                                contentDescription = "Shuffle"
+                                            }
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
+                                                Icon(tvIcon("shuffle"), contentDescription = null, modifier = Modifier.size(size * 1.25f))
+                                                Text("Shuffle", Modifier.clearAndSetSemantics {})
+                                            }
                                         }
                                     }
                                 }
@@ -2011,6 +2009,16 @@ fun CatalogGrid(
                 modifier = Modifier.align(Alignment.CenterEnd).padding(top = ContextStripHeight, end = 12.dp, bottom = 16.dp)
             )
         }
+    }
+    var answeredRequest by remember { mutableIntStateOf(cardRequests) }
+    LaunchedEffect(cardRequests) {
+        if (cardRequests == answeredRequest) return@LaunchedEffect
+        answeredRequest = cardRequests
+        val index = focusedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0))
+        focusCard(index, FocusDirection.Down)
+        moving?.join()
+        // The grid's restorer sends whoever comes in from outside to its last stop, which can be Sort. From there it's a plain move.
+        if (!cardFocused) focusCard(index, FocusDirection.Down)
     }
     if (sorting) CatalogSortPicker(state, onSort) { sorting = false }
     // A letter jump has loaded through its title: it takes focus once, wherever the grid was.
@@ -5201,8 +5209,11 @@ internal fun CatalogCard(
      * A shelf card (Home, Recommended): the title on one line, scrolling in full while focused, and the line under it always
      * held, so every card in a shelf is the same height and the year never drops below the screen.
      */
-    shelf: Boolean = false
+    shelf: Boolean = false,
+    /** The card stands in Continue watching (CAT-40). */
+    watching: Boolean = false
 ) {
+    val onHold = onLongClick ?: if (artworkUrl == null) LocalCardMenus.current?.hold(item, watching) else null
     // Read only inside drawWithContent so moving focus never recomposes the card subtree.
     val focusState = remember { mutableStateOf(false) }
     // A missing episode says so wherever its card appears (CAT-21).
@@ -5232,7 +5243,7 @@ internal fun CatalogCard(
     val poster = !compact
     Card(
         onClick = onClick,
-        onLongClick = onLongClick,
+        onLongClick = onHold,
         colors = if (poster) {
             CardDefaults.colors(
                 containerColor = Color.Transparent,
@@ -5255,6 +5266,16 @@ internal fun CatalogCard(
             else -> CardDefaults.border()
         },
         modifier = modifier.onFocusChanged { focusState.value = it.isFocused }.then(selection).then(
+            if (onHold == null) {
+                Modifier
+            } else {
+                Modifier.onPreviewKeyEvent {
+                    if (it.key != Key.Menu) return@onPreviewKeyEvent false
+                    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) onHold()
+                    true
+                }
+            }
+        ).then(
             if (width == null) Modifier.fillMaxWidth() else Modifier.width(width)
         )
     ) {
@@ -5439,7 +5460,7 @@ internal fun CatalogCard(
                         // The chosen season keeps a visible mark when focus moves on to its episodes (T-13).
                         if (selected == true) {
                             Text(
-                                "Now showing",
+                                "Selected",
                                 modifier = Modifier.testTag("card:selected-mark"),
                                 color = SelectedSeasonOutline,
                                 style = MaterialTheme.typography.labelSmall

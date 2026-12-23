@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,10 +52,12 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -93,7 +96,9 @@ internal class RailEntry(
     val description: String = label,
     val avatar: String? = null,
     /** A gap before this entry separates groups (navigation, libraries, settings). */
-    val groupStart: Boolean = false
+    val groupStart: Boolean = false,
+    /** Stays in view at the rail's foot, outside the part that scrolls (Settings). */
+    val foot: Boolean = false
 )
 
 internal val RailCollapsedWidth = 72.dp
@@ -108,7 +113,8 @@ private val RailExpandedWidth = 248.dp
  * a 98%-opaque gradient that faded out over its last fifth, right where the hero's text starts: on the projector the
  * hero's summary read through beside the labels, half-faded, and white text at 2-5% still shows in a dark room
  * (leg 190 `rail-open2.jpg`). The account stays pinned at the top, outside the part that scrolls, so it is one press up
- * from Search however many libraries the rail lists.
+ * from Search however many libraries the rail lists. Settings stays at the foot the same way, and the two ends meet: Up from
+ * the account is Settings, Down from Settings the account. An entry that doesn't fit whole isn't drawn.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -143,7 +149,11 @@ internal fun TvNavRail(
         homeEntry.requestFocus()
     }
     val pinned = entries.takeWhile { it.avatar != null }
-    val scrolled = entries.drop(pinned.size)
+    val feet = entries.filter { it.foot }
+    val scrolled = entries.drop(pinned.size) - feet.toSet()
+    val ends = remember { listOf(FocusRequester(), FocusRequester()) }
+    val lastEntry = remember { FocusRequester() }
+    val (top, bottom) = listOf(entries.firstOrNull(), entries.lastOrNull())
     Box(modifier.fillMaxSize()) {
         // The page behind an open rail dims, as a drawer's does, so nothing under the panel's soft edge competes with
         // the labels. Paint alpha on a plain fill: no offscreen layer.
@@ -197,11 +207,16 @@ internal fun TvNavRail(
                 // the strip back to an entry left earlier (review-f1 #4).
                 var focusedKey by remember { mutableStateOf<String?>(null) }
                 var settlePending by remember { mutableStateOf(false) }
-                pinned.forEach { entry ->
-                    key(entry.key) {
-                        Box(Modifier.onFocusChanged { if (it.hasFocus) focusedKey = null }) { RailItem(entry, labelAlpha) }
-                    }
+
+                @Composable
+                fun Fixed(entry: RailEntry) = key(entry.key) {
+                    Box(
+                        Modifier.onFocusChanged { if (it.hasFocus) focusedKey = null }
+                            .then(if (entry === top) Modifier.railEnd(ends[0], Key.DirectionUp, ends[1]) else Modifier)
+                            .then(if (entry === bottom) Modifier.railEnd(ends[1], Key.DirectionDown, ends[0]) else Modifier)
+                    ) { RailItem(entry, labelAlpha) }
                 }
+                pinned.forEach { Fixed(it) }
                 val scroll = rememberScrollState()
                 val placed = remember { mutableStateMapOf<String, IntRange>() }
                 var viewport by remember { mutableIntStateOf(0) }
@@ -241,7 +256,7 @@ internal fun TvNavRail(
                     val tail = with(LocalDensity.current) { railTailSpace(placed.values, viewport).toDp() }
                     Column(
                         Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewport = it.height }
-                            .railTopFade(scroll).verticalScroll(scroll).padding(bottom = tail),
+                            .railTopFade(scroll).focusGroup().verticalScroll(scroll).padding(bottom = tail),
                         verticalArrangement = Arrangement.spacedBy(RailGap)
                     ) {
                         scrolled.forEach { entry ->
@@ -250,8 +265,22 @@ internal fun TvNavRail(
                             key(entry.key) {
                                 if (entry.groupStart) Spacer(Modifier.height(14.dp))
                                 DisposableEffect(Unit) { onDispose { placed.remove(entry.key) } }
+                                val whole by remember(entry.key) {
+                                    derivedStateOf { placed[entry.key]?.let { it.last < scroll.value + viewport } ?: true }
+                                }
+                                val shown by animateFloatAsState(if (whole) 1f else 0f, tween(120), label = "rail-entry")
                                 Box(
-                                    Modifier.then(if (entry.key == "home") Modifier.focusRequester(homeEntry) else Modifier).onPlaced {
+                                    Modifier.graphicsLayer { alpha = shown }.then(
+                                        if (entry === scrolled.last()) Modifier.focusRequester(lastEntry) else Modifier
+                                    ).then(
+                                        if (entry.key ==
+                                            "home"
+                                        ) {
+                                            Modifier.focusRequester(homeEntry)
+                                        } else {
+                                            Modifier
+                                        }
+                                    ).onPlaced {
                                         val top = it.positionInParent().y.toInt()
                                         placed[entry.key] = top until top + it.size.height
                                     }.onFocusChanged {
@@ -265,6 +294,18 @@ internal fun TvNavRail(
                         }
                     }
                 }
+                Box(
+                    // Settings follows the list's last entry, shown or not, so Up from it goes there and not to the nearest mark.
+                    Modifier.onPreviewKeyEvent {
+                        if (it.type != KeyEventType.KeyDown ||
+                            it.key != Key.DirectionUp ||
+                            scrolled.isEmpty()
+                        ) {
+                            return@onPreviewKeyEvent false
+                        }
+                        lastEntry.requestFocus()
+                    }
+                ) { Column(verticalArrangement = Arrangement.spacedBy(RailGap)) { feet.forEach { Fixed(it) } } }
             }
         }
     }
@@ -272,6 +313,9 @@ internal fun TvNavRail(
 
 private val RailGap = 4.dp
 private val RailTopFade = 16.dp
+
+/** The icon column's centre, where the mark for more entries below sits. */
+private val RailMoreCentre = 22.dp
 
 /**
  * The scroll value that shows [item] (content pixels) whole with [gap] around it, starting from [current] in a strip
@@ -330,23 +374,30 @@ private class RailScrollSpec(private val scroll: ScrollState, private val placed
     }
 }
 
+/** One end of the rail: a fresh press past it goes [to] the other end; a held key stops here. */
+private fun Modifier.railEnd(here: FocusRequester, past: Key, to: FocusRequester): Modifier = focusRequester(here).onPreviewKeyEvent {
+    if (it.type != KeyEventType.KeyDown || it.key != past) return@onPreviewKeyEvent false
+    if (it.nativeKeyEvent.repeatCount == 0) to.requestFocus()
+    true
+}
+
 /**
- * A 16 dp fade at the strip's top while entries sit above it, so they slide under the pinned account softly, and the
- * same at the bottom while more entries wait below, so the last visible one reads as "more" rather than as cut.
+ * A 16 dp fade at the strip's top while entries sit above it, so they slide under the pinned account softly, and a small
+ * down mark at its bottom while more entries wait below it.
  */
 private fun Modifier.railTopFade(scroll: ScrollState): Modifier =
     // The fade needs an offscreen layer only while there is something to fade; a rail that fits draws straight.
-    graphicsLayer { compositingStrategy = fadeLayer(scroll.value > 0 || scroll.canScrollForward) }.drawWithContent {
+    graphicsLayer { compositingStrategy = fadeLayer(scroll.value > 0) }.drawWithContent {
         drawContent()
         val fade = RailTopFade.toPx()
         if (scroll.value > 0) {
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = 0f, endY = fade), blendMode = BlendMode.DstIn)
         }
         if (scroll.canScrollForward) {
-            drawRect(
-                Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - fade, endY = size.height),
-                blendMode = BlendMode.DstIn
-            )
+            val (middle, foot, reach) = Triple(RailMoreCentre.toPx(), size.height - 3.dp.toPx(), 5.dp.toPx())
+            listOf(-reach, reach).forEach { side ->
+                drawLine(CatalogMuted, Offset(middle + side, foot - reach), Offset(middle, foot), 1.5.dp.toPx(), StrokeCap.Round)
+            }
         }
     }
 

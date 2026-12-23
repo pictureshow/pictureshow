@@ -21,7 +21,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.tv.material3.MaterialTheme
@@ -144,7 +143,7 @@ class ConfirmationAcknowledgementTest {
             MaterialTheme { Pictureshow() }
         }
         compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("Viewer A").fetchSemanticsNodes().size == 1 }
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.switchUser()
         compose.onNodeWithText("Who’s watching?").assertExists()
         // AUTH-20: removal lives in Manage profiles, a page of the same chooser route.
         compose.onNodeWithText("Manage profiles").performSemanticsAction(SemanticsActions.OnClick) { it() }

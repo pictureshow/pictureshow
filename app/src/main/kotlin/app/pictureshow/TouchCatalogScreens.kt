@@ -228,7 +228,7 @@ internal fun TouchCatalogHome(
                                 DropdownMenu(homeMenu, { homeMenu = false }) {
                                     DropdownMenuItem(
                                         enabled = app.pictureshow.core.canOpenHomeEditor(state.preferencesReady),
-                                        text = { Text("Customize home") },
+                                        text = { Text("Edit Home") },
                                         onClick = {
                                             homeMenu = false
                                             if (app.pictureshow.core.canOpenHomeEditor(state.preferencesReady)) onCustomize()
@@ -264,6 +264,7 @@ internal fun TouchCatalogHome(
                     onTitle,
                     subtitle = { item -> homeRowSubtitle(row, item) },
                     fromStartOnNewFirst = row.key == "watching" || row.key == "resume",
+                    watching = row.key == "watching" || row.key == "resume",
                     onOpen = onOpen
                 )
             }
@@ -577,9 +578,10 @@ internal fun touchGridCellMinimum(windowWidth: Dp, wide: Boolean): Dp = when {
 private fun TouchCount(state: CatalogGridState, modifier: Modifier = Modifier, noun: String? = null) {
     if (state.total <= 0) return
     val count = java.text.NumberFormat.getIntegerInstance().format(state.total)
-    val spoken = itemCountLabel(state.total, state.parent, count)
+    val named = noun?.let { "$count ${if (state.total == 1) it.removeSuffix("s") else it}" }
+    val spoken = named ?: itemCountLabel(state.total, state.parent, count)
     Text(
-        if (noun == null) count else "$count ${if (state.total == 1) noun.removeSuffix("s") else noun}",
+        named ?: count,
         modifier.testTag("touch:count").semantics { contentDescription = spoken },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1236,6 +1238,8 @@ internal fun TouchCatalogShelf(
     artworkUrl: (MediaItem) -> String? = { null },
     /** HOME-30: Continue watching shows from its start when what it shows first changes. */
     fromStartOnNewFirst: Boolean = false,
+    /** The row is Continue watching, so its cards can be taken out of it (CAT-40). */
+    watching: Boolean = false,
     onOpen: (MediaItem) -> Unit
 ) {
     val shortWindow = isShortTouchWindow()
@@ -1280,7 +1284,8 @@ internal fun TouchCatalogShelf(
                         reserveLines = reserveLines,
                         subtitle = subtitle(item),
                         announceSubtitle = announceSubtitle,
-                        artworkUrl = artworkUrl(item)
+                        artworkUrl = artworkUrl(item),
+                        watching = watching
                     )
                 }
             }
@@ -1360,7 +1365,9 @@ internal fun TouchCatalogCard(
     showProgress: Boolean = true,
     subtitle: String? = null,
     announceSubtitle: Boolean = false,
-    artworkUrl: String? = null
+    artworkUrl: String? = null,
+    /** The card stands in Continue watching (CAT-40). */
+    watching: Boolean = false
 ) = app.pictureshow.ui.CatalogCard(
     item,
     account,
@@ -1379,7 +1386,8 @@ internal fun TouchCatalogCard(
         { art -> TouchCatalogArtwork(item, account, wide, art) }
     } else {
         null
-    }
+    },
+    onHold = if (artworkUrl == null) LocalCardMenus.current?.hold(item, watching) else null
 )
 
 @Composable

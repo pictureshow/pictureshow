@@ -20,6 +20,7 @@ import app.pictureshow.core.CatalogService
 import app.pictureshow.core.HomePreferences
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.homeCardCaption
 import app.pictureshow.core.homeCardSubtitle
 import app.pictureshow.core.missingItemLabel
 import kotlinx.coroutines.CoroutineStart
@@ -31,11 +32,12 @@ import org.koin.core.parameter.parametersOf
 internal fun localToday(): String = java.time.LocalDate.now().toString()
 
 /**
- * The line under a Home card's title: a missing episode says so (CAT-21); otherwise the merged row's "Next · S1 E2"
- * and, for a title also on Home from another library, that library's name (HOME-12, HOME-13). Null keeps the card's own.
+ * The line under a Home card's title: a missing episode says so (CAT-21); otherwise the merged row's "Next · S1 E2" or
+ * what is left of a started film (HOME-33) and, for a title also on Home from another library, that library's name
+ * (HOME-12, HOME-13). Null keeps the card's own.
  */
 internal fun homeRowSubtitle(row: HomeRow, item: MediaItem): String? = missingItemLabel(item, localToday())
-    ?: row.captions[item.id].let { caption ->
+    ?: homeCardCaption(row.key, item, row.captions[item.id]).let { caption ->
         val library = row.libraryNames[item.id]
         if (caption == null && library == null) null else homeCardSubtitle(item, caption, library)
     }

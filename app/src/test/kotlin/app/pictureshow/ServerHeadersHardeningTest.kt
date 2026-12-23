@@ -817,7 +817,7 @@ class ServerHeadersHardeningTest {
             for (address in listOf("[2001:db8::1::2]", "[1:2:3:4:5:6:7:8:9]", "[a:b]", "http://[a:b]")) {
                 connect.address(address)
                 connect.connect()
-                assertEquals("Enter a valid server address.", connect.state.value.error, address)
+                assertEquals(app.pictureshow.core.ADDRESS_HELP, connect.state.value.error, address)
                 assertEquals(listOf(accessSecret.name), connect.state.value.draftHeaderNames)
                 assertNull(connect.consumeConnected())
             }

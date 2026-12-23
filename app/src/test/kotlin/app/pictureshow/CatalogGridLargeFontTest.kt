@@ -238,7 +238,7 @@ class CatalogGridLargeFontTest {
     }
 
     private val longRows =
-        listOf(HomeRow("first", "Movies", longTitles), HomeRow("second", "Shows", longTitles), HomeRow("third", "More", longTitles))
+        listOf(HomeRow("first", "Movies", longTitles), HomeRow("second", "Series", longTitles), HomeRow("third", "More", longTitles))
 
     @Test fun homeShelfShowsAWholeLongTitleCard() {
         showLarge { CatalogHome(CatalogHomeState(longRows, loading = false), account, {}, {}, {}, {}) }
@@ -566,12 +566,12 @@ class CatalogGridLargeFontTest {
         showSearch(scale = scale, rows = longRows)
         assertSectionTitleWholeOrGone("Movies", "arrival at $scale")
         press(Key.DirectionDown)
-        focusedRow("Shows", "second row at $scale")
+        focusedRow("Series", "second row at $scale")
         assertSectionTitleWholeOrGone("Movies", "second row at $scale")
         press(Key.DirectionDown)
         focusedRow("More", "third row at $scale")
         press(Key.DirectionUp)
-        focusedRow("Shows", "back up at $scale")
+        focusedRow("Series", "back up at $scale")
         assertSectionTitleWholeOrGone("Movies", "back up at $scale")
     }
 

@@ -7,6 +7,7 @@ import app.pictureshow.core.AccountStore
 import app.pictureshow.core.ApiTimeouts
 import app.pictureshow.core.BrowseQuery
 import app.pictureshow.core.CatalogService
+import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.HomeRow
@@ -26,7 +27,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -297,6 +300,81 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         return result
     }
 
+    private val mutableTakenOut = MutableStateFlow<Map<Pair<String, String>, MediaItem>>(emptyMap())
+
+    /**
+     * HOME-32: what was taken out of Continue watching since the app started, as it was, so each can be put back. By viewer
+     * and title: another profile on this device is never offered, or given, someone else's place.
+     */
+    internal val takenOut = mutableTakenOut.asStateFlow()
+
+    internal data class WatchingChange(val item: MediaItem, val out: Boolean)
+    private val mutableWatchingChanges = MutableSharedFlow<WatchingChange>(extraBufferCapacity = 8)
+    internal val watchingChanges = mutableWatchingChanges.asSharedFlow()
+
+    /**
+     * HOME-32: forgets where the viewer stopped and nothing else: watched, the play count and the favorite stay. An episode's
+     * show stays out with it, or its next episode would take the card's place at once. Gives the title as it is now;
+     * [watchingChanged] then tells the pages.
+     */
+    internal suspend fun takeOutOfWatching(account: Account, item: MediaItem): ClientResult<MediaItem> {
+        // The card's copy can be old: what is put back must be the place the server had.
+        val before = when (val read = call(account) { item(account, item.id) }) {
+            is ClientResult.Failure -> return read
+            is ClientResult.Success -> read.value
+        }
+        val newest = item.seriesId?.takeIf { item.type == "Episode" && it.isNotBlank() }?.let { series ->
+            val query = BrowseQuery(series, "Episode", recursive = true, sortBy = "DatePlayed", descending = true, limit = 1, fields = "")
+            when (val read = call(account) { items(account, query) }) {
+                is ClientResult.Failure -> return read
+                is ClientResult.Success -> read.value.items.firstOrNull()?.userData?.lastPlayedDate.orEmpty()
+            }
+        }
+        val removal = app.pictureshow.core.watchingRemoval(before, newest)
+        // The show first: with only the place forgotten, its next episode would stand where this one was.
+        removal.seriesId?.let { series ->
+            val kept = homePreferences.change(account) { it.copy(putAway = it.putAway + (series to removal.lastWatched.orEmpty())) }
+            if (series !in kept.preferences.putAway) {
+                return ClientResult.Failure(ClientError(ErrorKind.SERVER, "Couldn’t remove it. Try again."))
+            }
+        }
+        val after = removal.positionTicks?.let { place ->
+            when (val answer = call(account) { resumePoint(account, item.id, place) }) {
+                is ClientResult.Failure -> {
+                    removal.seriesId?.let { series -> homePreferences.change(account) { it.copy(putAway = it.putAway - series) } }
+                    return answer
+                }
+                is ClientResult.Success -> answer.value
+            }
+        } ?: before.userData
+        mutableTakenOut.update { it + ((account.key to item.id) to before) }
+        return ClientResult.Success(item.copy(userData = after))
+    }
+
+    /** Restores the place and the show. A title started again since, here or on another device, keeps its newer place. */
+    internal suspend fun putBackInWatching(account: Account, item: MediaItem): ClientResult<MediaItem> {
+        val before = takenOut.value[account.key to item.id] ?: return ClientResult.Success(item)
+        val now = when (val read = call(account) { item(account, item.id) }) {
+            is ClientResult.Failure -> return read
+            is ClientResult.Success -> read.value.userData
+        }
+        val after = before.userData.playbackPositionTicks.takeIf { it > 0 && now.playbackPositionTicks <= 0 }?.let { place ->
+            when (val answer = call(account) { resumePoint(account, item.id, place) }) {
+                is ClientResult.Failure -> return answer
+                is ClientResult.Success -> answer.value
+            }
+        } ?: now
+        before.seriesId?.let { series -> homePreferences.change(account) { it.copy(putAway = it.putAway - series) } }
+        mutableTakenOut.update { it - (account.key to item.id) }
+        return ClientResult.Success(item.copy(userData = after))
+    }
+
+    /** Home drops the card at once, even while the viewer is along the row, and then reads itself again. */
+    internal fun watchingChanged(item: MediaItem, out: Boolean) {
+        mutableWatchingChanges.tryEmit(WatchingChange(item, out))
+        changed(item)
+    }
+
     /** Keep the report's write guard, but do not wait for an obsolete read after Retry succeeds. */
     internal suspend fun completionItem(account: Account, id: String): ClientResult<MediaItem> {
         val key = account.key to id
@@ -517,6 +595,25 @@ class CatalogHomeViewModel internal constructor(
                     reload()
                 }
                 revision = changes.revision
+            }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            session.watchingChanges.collect { change ->
+                if (!change.out) return@collect
+                heldWatching = null
+                val gone = change.item
+                val show = gone.seriesId?.takeIf { gone.type == "Episode" }
+                mutableState.update { current ->
+                    current.copy(
+                        rows = current.rows.map { row ->
+                            if (row.key !in setOf("watching", "resume", "nextup")) return@map row
+                            row.copy(items = row.items.filterNot { it.id == gone.id || show != null && it.seriesId == show })
+                        }
+                    )
+                }
             }
         }
     }
@@ -793,6 +890,9 @@ class CatalogHomeViewModel internal constructor(
                 }
                 var fullest = customized
                 if (!unreachable) {
+                    // HOME-32: a show watched again is an ordinary show from then on.
+                    val back = app.pictureshow.core.showsWatchedAgain(rows, preferences.preferences, dated(evidence))
+                    if (back.isNotEmpty()) session.homePreferences.change(account) { it.copy(putAway = it.putAway - back) }
                     val upcoming = rows.firstOrNull { it.key == "nextup" }?.items.orEmpty()
                     val shownDates = showWatched
                     if (showDates == ShowDates.KEPT) {
@@ -907,7 +1007,9 @@ class CatalogGridViewModel(
     private val scope: GridScope = GridScope()
 ) : ViewModel() {
     private val preferenceKey = scope.preferenceKey ?: parent.id
-    private val mutableState = MutableStateFlow(CatalogGridState(account, parent))
+
+    // Loading from the start: a grid still reading its saved sort isn't an empty one, whose focus goes to Sort.
+    private val mutableState = MutableStateFlow(CatalogGridState(account, parent, loading = true))
     val state = mutableState.asStateFlow()
     private var job: Job? = null
     private var offset = 0

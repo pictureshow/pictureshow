@@ -552,6 +552,8 @@ internal class PersistentIdentityService(
         call(account.deviceId) { it.episodesAfter(account, seriesId, seasonId, itemId, limit) }
     override suspend fun played(account: Account, id: String, value: Boolean) = call(account.deviceId) { it.played(account, id, value) }
     override suspend fun favorite(account: Account, id: String, value: Boolean) = call(account.deviceId) { it.favorite(account, id, value) }
+    override suspend fun resumePoint(account: Account, id: String, positionTicks: Long) =
+        call(account.deviceId) { it.resumePoint(account, id, positionTicks) }
 
     private suspend fun newSignInId(): String {
         // Check identity storage before starting sign-in; legacy accounts continue to use its saved id.

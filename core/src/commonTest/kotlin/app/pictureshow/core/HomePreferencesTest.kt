@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 class HomePreferencesTest {
@@ -365,5 +366,22 @@ class HomePreferencesTest {
             assertEquals(readHomePreferences(remote), store.saved(viewer))
             assertFalse(viewer.key in accounts.load().pendingHomePreferences)
         }
+    }
+
+    /** HOME-32: an app that doesn't know put-away shows rewrites the layout whole; the shows must not come back by it. */
+    @Test
+    fun putAwayShowsOutliveALayoutSavedByAnAppThatDoesNotKnowThem() {
+        val mine = HomePreferences(landing = "libraries", putAway = mapOf("show" to "2026-12-20T20:00:00Z"))
+        val saved = homePreferencesDocument(JsonObject(emptyMap()), mine)
+        assertEquals(mine, readHomePreferences(saved))
+        val custom = saved.getValue("CustomPrefs").jsonObject
+        val older = JsonObject(
+            saved + ("CustomPrefs" to JsonObject(custom + ("pictureshow.home.v1" to JsonPrimitive("""{"landing":"home"}"""))))
+        )
+        assertEquals(mine.copy(landing = "home"), readHomePreferences(older))
+        val back = homePreferencesDocument(older, mine.copy(putAway = emptyMap()))
+        assertTrue(readHomePreferences(back)!!.putAway.isEmpty())
+        val broken = JsonObject(saved + ("CustomPrefs" to JsonObject(custom + ("pictureshow.putAway.v1" to JsonPrimitive("broken")))))
+        assertEquals("libraries", readHomePreferences(broken)!!.landing)
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -25,7 +26,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -186,6 +186,39 @@ class CatalogFocusTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun downFromTheTabsReachesTheTitlesEvenAfterSortHadFocus() {
+        var requests by mutableStateOf(0)
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                androidx.compose.foundation.layout.Column {
+                    Button(onClick = { requests++ }, modifier = androidx.compose.ui.Modifier.testTag("tab")) { Text("All") }
+                    CatalogGrid(
+                        CatalogGridState(account, MediaItem("library", "Cinema"), movies, 90),
+                        {},
+                        {},
+                        { _, _ -> },
+                        {},
+                        cardRequests = requests
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        fun fromTheTab() {
+            compose.onNodeWithTag("tab").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitForIdle()
+        }
+        fromTheTab()
+        compose.onNodeWithTag("grid:${movies.first().id}").assertIsFocused()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithTag("grid:${movies[1].id}").assert(SemanticsMatcher.expectValue(SemanticsProperties.Focused, false))
+        fromTheTab()
+        compose.onNodeWithTag("grid:${movies[1].id}").assertIsFocused()
     }
 
     @Test
@@ -864,12 +897,9 @@ class CatalogFocusTest {
     @Test
     fun backFromARailDestinationLeavesHomeWhereItWasScrolled() {
         compose.setContent { Harness() }
-        repeat(8) {
-            val footer = compose.onAllNodesWithTag("home:switch-user").fetchSemanticsNodes().singleOrNull()
-            if (footer?.config?.getOrNull(SemanticsProperties.Focused) != true) key(Key.DirectionDown)
-        }
-        compose.onNodeWithTag("home:switch-user").assertIsFocused().assertIsDisplayed()
-        val footer = compose.onNodeWithTag("home:switch-user").getUnclippedBoundsInRoot()
+        repeat(8) { key(Key.DirectionDown) }
+        val last = "home:latest:library:film-0"
+        val left = compose.onNodeWithTag(last).assertIsFocused().assertIsDisplayed().getUnclippedBoundsInRoot()
         compose.onNodeWithTag("home:settings").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.waitForIdle()
         key(Key.DirectionCenter)
@@ -878,8 +908,8 @@ class CatalogFocusTest {
         compose.onNodeWithTag("home:settings").assertIsFocused()
         // The rail entry takes the remote back; the shelves stay where the viewer left them rather than jumping to the
         // top (it used to scroll Home to its header first, a visible jump on every return from Settings).
-        val back = compose.onNodeWithTag("home:switch-user").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertEquals(footer.top.value, back.top.value, 1f)
+        val back = compose.onNodeWithTag(last).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(left.top.value, back.top.value, 1f)
     }
 
     @Test
@@ -931,18 +961,24 @@ class CatalogFocusTest {
         compose.onNodeWithTag("home:settings").assertIsFocused().assertIsDisplayed()
     }
 
+    /** Up from the top of the side menu is Settings at its foot, and Down from there the account again. */
     @Test
     fun freshAccountCanReachProfileAndSignOutWithOnlyDpad() {
         compose.setContent { Harness(state = home.copy(rows = home.rows.drop(2))) }
         compose.onNodeWithTag("home:libraries:library").assertIsFocused()
-        key(Key.DirectionDown)
-        compose.onNodeWithTag("home:latest:library:film-0").assertIsFocused()
-        key(Key.DirectionDown)
-        compose.onNodeWithTag("home:switch-user").assertIsFocused().assertIsDisplayed()
-        key(Key.DirectionRight)
-        compose.onNodeWithTag("home:sign-out").assertIsFocused().assertIsDisplayed()
+        key(Key.DirectionLeft)
+        repeat(6) {
+            if (compose.onNodeWithTag("home:account").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) != true) {
+                key(Key.DirectionUp)
+            }
+        }
+        compose.onNodeWithTag("home:account").assertIsFocused()
         key(Key.DirectionUp)
-        compose.onNodeWithTag("home:latest:library:film-0").assertIsFocused()
+        compose.onNodeWithTag("home:settings").assertIsFocused().assertIsDisplayed()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("home:account").assertIsFocused()
+        key(Key.DirectionCenter)
+        compose.onNodeWithTag("home:account:sign-out").assertExists()
     }
 
     /** review-f1 #11: back up to the first shelf, a refresh error above it stays on screen. */
@@ -957,22 +993,5 @@ class CatalogFocusTest {
         key(Key.DirectionUp)
         compose.onNodeWithTag("home:resume:film-0").assertIsFocused()
         compose.onNodeWithText("Couldn't refresh your home.").assertIsDisplayed()
-    }
-
-    /** review-f1 #3: a poster shelf last on a short screen at large type fills the view; the footer still comes up. */
-    @Test
-    @Config(qualifiers = "w960dp-h360dp-land-xhdpi")
-    fun theFooterIsReachableWhenThePosterShelfLastFillsTheScreen() {
-        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
-        try {
-            compose.setContent { Harness(state = home.copy(rows = home.rows.drop(2))) }
-            compose.onNodeWithTag("home:libraries:library").assertIsFocused()
-            key(Key.DirectionDown)
-            compose.onNodeWithTag("home:latest:library:film-0").assertIsFocused()
-            key(Key.DirectionDown)
-            compose.onNodeWithTag("home:switch-user").assertIsFocused().assertIsDisplayed()
-        } finally {
-            org.robolectric.RuntimeEnvironment.setFontScale(1f)
-        }
     }
 }

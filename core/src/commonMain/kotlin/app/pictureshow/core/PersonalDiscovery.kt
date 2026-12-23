@@ -17,7 +17,7 @@ data class MovieRecommendation(
 
 /**
  * HOME-15: optional personalized Home rows, off by default in the Home editor. Each row loads on its own via HOME-14
- * only when the viewer turns it on in Customize home.
+ * only when the viewer turns it on in Edit Home.
  */
 val OPTIONAL_HOME_ROWS: List<Pair<String, String>> = listOf(
     "personal:because-you-watched" to "Because you watched",

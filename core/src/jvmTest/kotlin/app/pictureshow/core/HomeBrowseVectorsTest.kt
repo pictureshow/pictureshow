@@ -185,11 +185,24 @@ class HomeBrowseVectorsTest {
                         }
                     )
                 }
+                "watching-removal" -> wire.encodeToJsonElement(
+                    watchingRemoval(
+                        wire.decodeFromJsonElement<MediaItem>(input.getValue("item")),
+                        input["showLastWatched"]?.jsonPrimitive?.content
+                    )
+                )
                 "home-duplicate-ids" -> Json.encodeToJsonElement(
                     wireRows(input).let { rows ->
                         val duplicates = homeDuplicateIds(rows)
                         rows.flatMap { it.items }.map { it.id }.distinct().filter { it in duplicates }
                     }
+                )
+                "home-card-caption" -> Json.encodeToJsonElement(
+                    homeCardCaption(
+                        input.getValue("row").jsonPrimitive.content,
+                        wire.decodeFromJsonElement<MediaItem>(input.getValue("item")),
+                        input["caption"]?.jsonPrimitive?.contentOrNull
+                    )
                 )
                 "home-card-subtitle" -> Json.encodeToJsonElement(
                     homeCardSubtitle(

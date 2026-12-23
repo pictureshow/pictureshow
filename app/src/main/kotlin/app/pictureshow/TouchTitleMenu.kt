@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TouchTitleMenu(menu: TitleMenuState) {
+internal fun TouchTitleMenu(menu: TitleMenuHost) {
     if (!menu.isOpen) return
     val page = menu.page
     ModalBottomSheet(onDismissRequest = menu::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

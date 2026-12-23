@@ -86,6 +86,13 @@ class DetailFamilyVectorsTest {
                 "chapter-art-source" -> JsonPrimitive(
                     chapterArtSource(item(), input.getValue("chapterIndex").jsonPrimitive.content.toInt()).name
                 )
+                "player-strip" -> text(
+                    playerStrip(
+                        item(),
+                        List(input.getValue("chapters").jsonPrimitive.content.toInt()) { Chapter(it * 10_000_000L) },
+                        input.getValue("alone").jsonPrimitive.content.toBoolean()
+                    )?.name
+                )
                 "chapter-row-times-only" -> JsonPrimitive(chapterRowTimesOnly(item()))
                 "person-credit" -> text(personCredit(json.decodeFromJsonElement<MediaPerson>(input.getValue("person"))))
                 "chapter-fallback-backdrop" -> chapterFallbackBackdrop(item())?.let { ref ->

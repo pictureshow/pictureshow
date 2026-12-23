@@ -234,6 +234,7 @@ private fun TouchRecommended(
                 row.wide,
                 subtitle = { homeRowSubtitle(row, it) },
                 fromStartOnNewFirst = row.key == "rec:resume",
+                watching = row.key == "rec:resume",
                 onOpen = onOpen
             )
         }

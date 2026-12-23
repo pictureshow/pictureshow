@@ -113,6 +113,19 @@ fun chapterCards(chapters: List<Chapter>): List<ChapterCard> {
     }
 }
 
+/** PLAY-67: what Down from the player's buttons opens. */
+enum class PlayerStrip { Episodes, Chapters }
+
+/**
+ * An episode offers its season; anything else its chapters, from two up. A group or a player away from the server ([alone]
+ * false) can't change episodes, so an episode there offers its own chapters. Null: Down has nothing to open.
+ */
+fun playerStrip(item: MediaItem, chapters: List<Chapter>, alone: Boolean = true): PlayerStrip? = when {
+    alone && item.type == "Episode" && !item.seriesId.isNullOrBlank() && !item.seasonId.isNullOrBlank() -> PlayerStrip.Episodes
+    chapters.size >= 2 -> PlayerStrip.Chapters
+    else -> null
+}
+
 /** "0:00", "2:58", "1:02:03" from ticks. */
 fun clockLabel(ticks: Long): String {
     val seconds = ticks.coerceAtLeast(0) / 10_000_000

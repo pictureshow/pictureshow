@@ -201,6 +201,22 @@ class CatalogClientTest {
         )
     }
 
+    /** HOME-32: the request names the place and nothing else, so watched, the count and the favorite can't change. */
+    @Test
+    fun resumePointSendsOnlyThePosition() = runTest {
+        val seen = mutableListOf<Triple<String, HttpMethod, String>>()
+        val client = client("""{"Played":true,"PlayCount":3,"PlaybackPositionTicks":0}""") {
+            seen += Triple(
+                it.url.encodedPath.substringAfter("/base/jellyfin/"),
+                it.method,
+                (it.body as io.ktor.http.content.TextContent).text
+            )
+        }
+        val answer = assertIs<ClientResult.Success<ItemUserData>>(client.resumePoint(account, "film-a", 0)).value
+        assertTrue(answer.played)
+        assertEquals(listOf(Triple("UserItems/film-a/UserData", HttpMethod.Post, """{"PlaybackPositionTicks":0}""")), seen)
+    }
+
     @Test
     fun unauthorizedIsExpiredAndUnreadableDataIsReported() = runTest {
         val expired = JellyfinClient(

@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -159,12 +160,17 @@ private fun TouchChapterChoices(host: PlaybackHostState, account: Account?, onDi
     val chapters = host.metadata.chapters
     val current = chapters.indexOfLast { it.startMs <= host.position }
     // PLAY-13: the current chapter is on screen when the sheet opens, however long the list.
-    LazyColumn(Modifier.selectableGroup(), state = rememberLazyListState(initialFirstVisibleItemIndex = current.coerceAtLeast(0))) {
+    LazyColumn(state = rememberLazyListState(initialFirstVisibleItemIndex = current.coerceAtLeast(0))) {
         itemsIndexed(chapters) { index, chapter ->
-            TouchRadioRow(index == current, Modifier.testTag("touch:chapter:$index"), onClick = {
-                onSeek(chapter.startMs)
-                onDismiss()
-            }) {
+            // Places to jump to, not a setting: a plain row, and only the one playing says where the film is.
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) {
+                    onSeek(chapter.startMs)
+                    onDismiss()
+                }.semantics { selected = index == current }.padding(vertical = 4.dp).testTag("touch:chapter:$index"),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 val tag = chapter.imageTag
                 if (tag != null && account != null) {
                     AsyncImage(
@@ -174,6 +180,7 @@ private fun TouchChapterChoices(host: PlaybackHostState, account: Account?, onDi
                     )
                 }
                 Text("${chapter.name.ifBlank { "Chapter ${index + 1}" }} · ${playerTime(chapter.startMs)}", Modifier.weight(1f))
+                if (index == current) Text("Now", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge)
             }
         }
     }

@@ -94,9 +94,9 @@ fun nextUpSeriesHint(shown: Boolean): String = if (shown) "Shown in Next up" els
 fun homePinPickerSupport(pinned: Boolean, count: Int?): String? =
     listOfNotNull(if (pinned) "On your home" else null, count?.let { titleCountLabel(it) }).joinToString(" · ").ifBlank { null }
 
-/** A confirmed home reset keeps independent library display choices. */
+/** A confirmed home reset keeps the library display choices, and doesn't bring back what was taken out of Continue watching. */
 fun resetHomeLayout(preferences: HomePreferences, confirmed: Boolean): HomePreferences =
-    if (confirmed) HomePreferences(libraries = preferences.libraries) else preferences
+    if (confirmed) HomePreferences(libraries = preferences.libraries, putAway = preferences.putAway) else preferences
 
 fun titleCountLabel(count: Int, exact: Boolean = true): String =
     if (count == 1 && exact) "1 title" else "$count${if (exact) "" else "+"} titles"

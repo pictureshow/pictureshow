@@ -594,6 +594,7 @@ internal fun TabbedLibrary(
     val tabFocus = remember { LibraryTab.entries.associateWith { FocusRequester() } }
     val tabItems = remember(tabs) { tabs.map { TvTabItem(it, it.title, "grid:tab:${it.name.lowercase()}") } }
     var tabBarHasFocus by remember { mutableStateOf(false) }
+    var cardRequests by remember { mutableIntStateOf(0) }
 
     fun selectTab(next: LibraryTab) {
         chosen = next
@@ -659,7 +660,9 @@ internal fun TabbedLibrary(
                     onShuffle = if (canShuffle) ({ titles.shufflePlay(onShufflePlay) }) else null,
                     suppressInitialFocus = tabBarHasFocus,
                     headerTitle = tabHeaderTitle,
-                    artworkUrls = if (tab == LibraryTab.GENRES) genreArtwork else emptyMap()
+                    artworkUrls = if (tab == LibraryTab.GENRES) genreArtwork else emptyMap(),
+                    topPadding = if (tabs.isNotEmpty()) 8.dp else 32.dp,
+                    cardRequests = cardRequests
                 )
             }
         }
@@ -672,6 +675,14 @@ internal fun TabbedLibrary(
                     .fillMaxWidth()
                     .padding(start = 42.dp, end = 160.dp, top = 16.dp)
                     .onFocusChanged { tabBarHasFocus = it.hasFocus }
+                    .onPreviewKeyEvent {
+                        // Down is for the titles; Sort and the rest are one Up from their first row.
+                        if (it.key != Key.DirectionDown || tab == LibraryTab.RECOMMENDED || shown.items.isEmpty()) {
+                            return@onPreviewKeyEvent false
+                        }
+                        if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) cardRequests++
+                        true
+                    }
             ) {
                 TvTabBar(
                     tabs = tabItems,
@@ -943,6 +954,7 @@ internal fun RecommendedLibraryContent(
                                                     width = if (row.wide) 224.dp else 124.dp,
                                                     subtitle = homeRowSubtitle(row, item),
                                                     showResumeFrame = row.key == "rec:resume",
+                                                    watching = row.key == "rec:resume",
                                                     shelf = true,
                                                     onClick = { onOpen(item) },
                                                     modifier = cardModifier

@@ -4,6 +4,7 @@
 package app.pictureshow
 
 import app.pictureshow.core.LibraryFilters
+import app.pictureshow.core.LibraryTab
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.constraintKeys
 import app.pictureshow.core.constraintLabel
@@ -22,15 +23,22 @@ internal fun communityRatingLabel(rating: Double, locale: Locale = Locale.getDef
 
 /**
  * A grid's count, the same on TV and touch: "titles" for a library or collection of films and shows, "items" only where
- * the list mixes kinds (folders, playlists, photos and home videos).
+ * the list mixes kinds (folders, a playlist, photos and home videos). A page of genres, collections or playlists ([kind] is the
+ * library's tab) counts those.
  */
-internal fun itemCountLabel(total: Int, parent: MediaItem? = null, shown: String = total.toString()): String {
+internal fun itemCountLabel(total: Int, parent: MediaItem? = null, shown: String = total.toString(), kind: LibraryTab? = null): String {
     val mixed = parent != null &&
         (
-            parent.collectionType in setOf("photos", "homevideos", "folders", "playlists") ||
+            parent.collectionType in setOf("photos", "homevideos", "folders") ||
                 parent.type in setOf("Folder", "Playlist", "PhotoAlbum")
             )
-    val noun = if (mixed) "item" else "title"
+    val noun = when {
+        kind == LibraryTab.GENRES -> "genre"
+        kind == LibraryTab.COLLECTIONS || parent?.collectionType == "boxsets" -> "collection"
+        parent?.collectionType == "playlists" -> "playlist"
+        mixed -> "item"
+        else -> "title"
+    }
     return if (total == 1) "1 $noun" else "$shown ${noun}s"
 }
 

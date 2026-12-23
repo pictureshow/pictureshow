@@ -127,7 +127,7 @@ class FavoritesViewModel(val account: Account, private val session: CatalogSessi
                         add(HomeRow("fav:movies", "Movies", it))
                     }
                     (s as? ClientResult.Success)?.value?.items?.takeIf { it.isNotEmpty() }?.let {
-                        add(HomeRow("fav:shows", "TV Shows", it))
+                        add(HomeRow("fav:shows", "Shows", it))
                     }
                     (e as? ClientResult.Success)?.value?.items?.takeIf { it.isNotEmpty() }?.let {
                         add(HomeRow("fav:episodes", "Episodes", it, wide = true))
