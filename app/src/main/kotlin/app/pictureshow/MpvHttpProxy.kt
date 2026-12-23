@@ -67,6 +67,20 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
     /** Bytes of picture and sound the server has sent for this title. */
     val received: Long get() = arrived.get()
 
+    /**
+     * The newest request for picture or sound was refused or broke off on the server's side. mpv only sees a stream that ended,
+     * so without this a lost connection reads as the end of the film (PLAY-20).
+     */
+    @Volatile
+    var cut = false
+        private set
+    private val turns = java.util.concurrent.atomic.AtomicLong()
+
+    /** What an older request does after a newer one was made (a seek leaves it behind) says nothing about what plays. */
+    private fun outcome(turn: Long, broke: Boolean) = synchronized(turns) {
+        if (turn == turns.get()) cut = broke
+    }
+
     /** The loopback URL for a server URL, or null when [url] isn't on the server's origin (never proxied). */
     fun local(url: String): String? {
         val clean = app.pictureshow.core.playback.Redaction.stripApiKey(url)
@@ -128,21 +142,25 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
             if (method == "HEAD") head()
             kept.forEach { (name, value) -> header(name, value) }
         }.build()
+        val media = method == "GET" && !target.contains("/Subtitles/", ignoreCase = true)
+        val turn = if (media) synchronized(turns) { turns.incrementAndGet() } else NOT_MEDIA
         val call = client.newCall(request)
         try {
-            call.execute().use { response ->
+            fromServer(turn) { call.execute() }.use { response ->
+                // Asking past the last byte is how a player finds the end.
+                if (!response.isSuccessful) outcome(turn, response.code != RANGE_PAST_END)
                 val head = StringBuilder("HTTP/1.1 ${response.code} ${response.message.ifBlank { "OK" }}\r\n")
                 for (name in FORWARDED) response.header(name)?.let { head.append("$name: $it\r\n") }
                 head.append("Connection: close\r\n\r\n")
                 output.write(head.toString().toByteArray(Charsets.ISO_8859_1))
                 if (method != "HEAD") {
-                    val subtitles = target.contains("/Subtitles/", ignoreCase = true)
                     val body = response.body.byteStream()
                     val buffer = ByteArray(BUFFER_BYTES)
                     while (true) {
-                        val read = body.read(buffer)
+                        val read = fromServer(turn) { body.read(buffer) }
                         if (read < 0) break
-                        if (!subtitles) arrived.addAndGet(read.toLong())
+                        if (media) arrived.addAndGet(read.toLong())
+                        if (cut && response.isSuccessful) outcome(turn, false)
                         output.write(buffer, 0, read)
                     }
                 }
@@ -152,6 +170,14 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
             // mpv closed the connection (a seek or stop) or the server failed; mpv sees the short read and retries.
             call.cancel()
         }
+    }
+
+    /** What fails in [block] failed on the server's side; mpv hanging up fails in the writing. */
+    private inline fun <T> fromServer(turn: Long, block: () -> T): T = try {
+        block()
+    } catch (failure: IOException) {
+        outcome(turn, true)
+        throw failure
     }
 
     private fun status(output: OutputStream, code: Int, text: String) {
@@ -195,6 +221,8 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
         const val MAX_HEADER_BYTES = 8 * 1024
         const val HEADER_DEADLINE_MS = 5_000L
         const val MAX_WORKERS = 8
+        const val RANGE_PAST_END = 416
+        const val NOT_MEDIA = -1L
         const val MAX_UNPROVEN = 32
         const val REQUEST_LINE_DEADLINE_MS = 500L
         val FORWARDED = listOf("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag")

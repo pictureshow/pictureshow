@@ -219,6 +219,9 @@ private const val SILENT_SERVER_MS = 45_000L
 /** How far playback moves on before a picked track counts as playing. */
 private const val PICK_PLAYED_MS = 1_000L
 
+/** [PlaybackSession.failed]'s reason when the server's side of the stream broke off partway. */
+internal const val CONNECTION_LOST = "connection-lost"
+
 /** What a slow wait says; a server that hasn't sent anything yet is a different wait from a stalled one. */
 internal fun slowPlaybackMessage(state: PlaybackState): String = if (state.serverSilent) {
     "Waiting for the server to send this title. You can go back and try again."
@@ -811,8 +814,12 @@ internal class PlaybackSession(
                 )
             } else {
                 output.pauseForApp()
-                mutable.value =
-                    mutable.value.copy(preparing = false, error = "Playback failed. The server could not provide a playable stream.")
+                val message = if (reason == CONNECTION_LOST) {
+                    "The video stopped loading. Go back and try again."
+                } else {
+                    "Playback failed. The server could not provide a playable stream."
+                }
+                mutable.value = mutable.value.copy(preparing = false, error = message)
             }
         }
 

@@ -71,6 +71,13 @@ class FrameRateMatchVectorsTest {
                             input.getValue("runtimeTicks").takeUnless { it == JsonNull }?.jsonPrimitive?.long
                         )
                     )
+                    "broke-off" -> JsonPrimitive(
+                        PlaybackStops.brokeOff(
+                            input.getValue("cut").jsonPrimitive.boolean,
+                            input.getValue("playedToTicks").jsonPrimitive.long,
+                            input.getValue("runtimeTicks").takeUnless { it == JsonNull }?.jsonPrimitive?.long
+                        )
+                    )
                     "played" -> JsonPrimitive(
                         input.getValue("clock").jsonArray.map { it.jsonObject }.fold(PlayedClock()) { clock, look ->
                             clock.next(
