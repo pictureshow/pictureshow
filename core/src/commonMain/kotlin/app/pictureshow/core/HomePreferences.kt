@@ -101,11 +101,23 @@ fun homeEditorPinLabel(pin: HomePin, rows: List<HomeRow>): String =
     rows.firstOrNull { it.key == pin.key && it.items.isNotEmpty() }?.title ?: "Pinned ${pin.kind.name.lowercase()}"
 
 /** Unknown fields and other clients' custom values survive every save. */
+/**
+ * HOME-32: beside the layout, not in it. An app that doesn't know these shows (an older one, another platform's) writes the
+ * whole layout back without them, and leaves a key it doesn't know alone.
+ */
+private const val PUT_AWAY_KEY = "pictureshow.putAway.v1"
+
 fun homePreferencesDocument(before: JsonObject, preferences: HomePreferences): JsonObject {
     val custom = (before["CustomPrefs"] as? JsonObject).orEmpty()
+    val layout = mapOf("pictureshow.home.v1" to JsonPrimitive(Json.encodeToString(preferences.copy(putAway = emptyMap()))))
+    val shows = if (preferences.putAway.isEmpty() && PUT_AWAY_KEY !in custom) {
+        emptyMap()
+    } else {
+        mapOf(PUT_AWAY_KEY to JsonPrimitive(Json.encodeToString(preferences.putAway)))
+    }
     return JsonObject(
         before + mapOf(
-            "CustomPrefs" to JsonObject(custom + ("pictureshow.home.v1" to JsonPrimitive(Json.encodeToString(preferences)))),
+            "CustomPrefs" to JsonObject(custom + layout + shows),
             "Client" to JsonPrimitive("pictureshow")
         )
     )
@@ -113,7 +125,12 @@ fun homePreferencesDocument(before: JsonObject, preferences: HomePreferences): J
 
 fun readHomePreferences(document: JsonObject): HomePreferences? = try {
     val value = document["CustomPrefs"]?.jsonObject?.get("pictureshow.home.v1")?.jsonPrimitive?.contentOrNull
-    value?.let { Json { ignoreUnknownKeys = true }.decodeFromString<HomePreferences>(it) }
+    val putAway = document["CustomPrefs"]?.jsonObject?.get(PUT_AWAY_KEY)?.jsonPrimitive?.contentOrNull
+    value?.let { Json { ignoreUnknownKeys = true }.decodeFromString<HomePreferences>(it) }?.let { home ->
+        // An unreadable list only brings shows back; it doesn't cost the viewer their layout.
+        val shows = putAway?.let { runCatching { Json.decodeFromString<Map<String, String>>(it) }.getOrNull() }
+        if (shows == null) home else home.copy(putAway = shows)
+    }
 } catch (_: IllegalArgumentException) {
     null
 }

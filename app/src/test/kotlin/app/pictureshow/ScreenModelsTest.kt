@@ -265,7 +265,7 @@ class ScreenModelsTest {
         val vm = own(ServerViewModel(service, discovery { error("network interface unavailable") }))
         vm.scan()
         advanceUntilIdle()
-        assertTrue(vm.state.value.error!!.contains("Enter"))
+        assertTrue(vm.state.value.error!!.contains("Type the server's address"))
         vm.address("wrong.example.test")
         vm.connect()
         advanceUntilIdle()

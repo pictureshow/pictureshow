@@ -77,7 +77,7 @@ class SlowNetworkModelsTest {
             advanceTimeBy(30_000)
             runCurrent()
             assertFalse(vm.state.value.busy)
-            assertTrue(vm.state.value.error.orEmpty().contains("too long"))
+            assertEquals(app.pictureshow.core.ADDRESS_UNREACHED, vm.state.value.error)
             vm.signIn()
             advanceUntilIdle()
             assertTrue(vm.state.value.signedIn)

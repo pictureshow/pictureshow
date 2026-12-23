@@ -58,15 +58,16 @@ class HomeInitialFocusTest {
     }
 
     @Test
-    fun deliberateProfileNavigationDuringLoadingIsPreservedWhenRowsArrive() {
+    fun theRemoteGoesFromSignOutToTheFirstCardWhenRowsArrive() {
         var state by mutableStateOf(CatalogHomeState(loading = true))
         compose.setContent { MaterialTheme(colorScheme = darkColorScheme()) { CatalogHome(state, account, {}, {}, {}, {}) } }
         compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithTag("home:sign-out").assertIsFocused()
         compose.runOnIdle { state = loaded }
-        // Loading completion does not move the user's deliberate choice back to Switch user.
-        compose.onNodeWithTag("home:sign-out").assertIsFocused()
+        // The two buttons leave with the empty page (AUTH-10); the remote is never left on nothing.
+        compose.onNodeWithTag("home:sign-out").assertDoesNotExist()
+        compose.onNodeWithTag("home:libraries:library").assertIsFocused()
     }
 
     private val failed = CatalogHomeState(loading = false, error = "Could not reach the server.", unreachable = true)
