@@ -503,7 +503,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard current else { previews?.stop(); await discard(next); throw CancellationError() }
         #endif
         let previous = decision
-        let wasPaused = previous != nil && !isUnpaused && !forceTranscode
+        let wasPaused = previous != nil && !isUnpaused && !forceTranscode && !tryingAgain
+        tryingAgain = false
         decision = next
         clock = PlayedClock(); streamPlayed = false; lastPing = Date()
         // PLAY-63: subtitles the server burns into the frame sit on the bars a zoom pushes off screen, so that path
@@ -972,8 +973,12 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                              mediaSourceID: source?.id, streams: source?.mediaStreams ?? [], selectedAudio: selectedAudio ?? -1)
     }
 
+    /// The player was stopped for the message, not by the viewer: Try again plays.
+    private var tryingAgain = false
+
     func retry() {
         error = nil
+        tryingAgain = true
         if local == nil, decision == nil {
             // Nothing has opened yet, so there are no tracks or place to go back to: the opening starts over.
             isBuffering = true

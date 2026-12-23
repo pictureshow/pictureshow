@@ -374,6 +374,22 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         }
     }
 
+    /// Try again goes on from the same place, and it plays: it was the message that stopped the film, not the viewer.
+    func testTryAgainPlays() async throws {
+        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app(), page: 12 * Self.minute)
+        defer { controller.close() }
+        play(controller, from: 720)
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: try XCTUnwrap(controller.player.currentItem))
+        XCTAssertNotNil(controller.error)
+        XCTAssertFalse(controller.isUnpaused)
+        controller.retry()
+        await wait { controller.isUnpaused }
+        XCTAssertTrue(controller.isUnpaused)
+        XCTAssertNil(controller.error)
+        XCTAssertEqual(controller.place, 720)
+    }
+
     /// One that really reaches its end is over.
     func testAFilmThatReachesItsEndIsOver() async throws {
         let place: Int64 = 71_800_000_000
