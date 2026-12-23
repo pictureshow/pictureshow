@@ -58,8 +58,11 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
     val page = remember { FocusRequester() }
     val targets = remember { groups.associateWith { FocusRequester() } }
     var returning by remember { mutableStateOf<SettingsGroup?>(null) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 820.dp && LocalDensity.current.fontScale < 1.6f
+    val inset = LocalPageInset.current
+    Column(Modifier.fillMaxSize()) {
+    PageHeader("Settings")
+    BoxWithConstraints(Modifier.weight(1f)) {
+        val wide = maxWidth >= 760.dp && LocalDensity.current.fontScale < 1.6f
         val showMenu = wide || selected == null
         LaunchedEffect(wide, selected) {
             if (!wide && selected != null) returning = selected
@@ -70,18 +73,17 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
                 returning = null
             }
         }
-        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-            if (showMenu) Box(if (wide) Modifier.width(272.dp) else Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize().verticalScroll(menuScroll).padding(start = 4.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CatalogHeading("Settings", Modifier.padding(start = 12.dp, bottom = 12.dp))
+        Row(Modifier.fillMaxSize().padding(start = inset - 12.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            if (showMenu) Box(if (wide) Modifier.width(264.dp) else Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().verticalScroll(menuScroll).padding(top = 8.dp, end = if (wide) 0.dp else 24.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     groups.forEach { group ->
                         val active = wide && group == shown
                         val shape = RoundedCornerShape(12.dp)
                         Surface(onClick = {
                             if (!wide) returning = group
                             c.selectSettingsGroup(group, !wide)
-                        }, shape = shape, color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                        }, shape = shape, color = if (active) Color.White.copy(alpha = .10f) else Color.Transparent,
                             modifier = Modifier.fillMaxWidth().focusRequester(targets.getValue(group))
                                 .onPreviewKeyEvent { e ->
                                     if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) false
@@ -92,11 +94,14 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
                                         true
                                     }
                                 }.controlFocus(shape).probe("jump:${group.name}").semantics { this.selected = active }) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 12.dp),
+                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Icon(settingsIcon(group), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-                                Text(group.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                                if (!wide) Text("›", color = MaterialTheme.colorScheme.primary)
+                                Icon(settingsIcon(group), null, Modifier.size(22.dp), tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(Modifier.weight(1f)) {
+                                    Text(group.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+                                    Text(settingsInside(group), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (!wide) Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -106,12 +111,11 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
             if (wide || selected != null) pages.SaveableStateProvider(shown.name) {
                 val scroll = rememberScrollState()
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    Column(Modifier.fillMaxWidth().widthIn(max = 800.dp).verticalScroll(scroll)
-                        .padding(start = 8.dp, end = 22.dp, top = 18.dp, bottom = 36.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                        CatalogHeading(shown.title, Modifier.focusRequester(page).controlFocus(RoundedCornerShape(6.dp))
-                            .probe("settings:heading").focusable())
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(Modifier.fillMaxWidth().verticalScroll(scroll).widthIn(max = 760.dp)
+                        .padding(start = 8.dp, end = 28.dp, top = 12.dp, bottom = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Text(shown.title, Modifier.focusRequester(page).controlFocus(RoundedCornerShape(6.dp))
+                            .probe("settings:heading").focusable().semantics { heading() }, style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.Medium))
                         GroupSettings(shown, state, c, onSignOut)
                     }
                     VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
@@ -125,6 +129,17 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
             }
         }
     }
+    }
+}
+
+/** SET-25's line under each group, in the shared words where they are true here: a computer has no mobile data, Wi-Fi rule or casting. */
+internal fun settingsInside(group: SettingsGroup): String = when (group) {
+    SettingsGroup.Appearance -> "Size of text and controls"
+    SettingsGroup.Playback -> "Quality, skipping, what plays next"
+    SettingsGroup.Sound -> "Surround sound, volume"
+    SettingsGroup.Downloads -> "How much space they can take"
+    SettingsGroup.Devices -> "Who can control this computer, requests"
+    else -> group.inside
 }
 
 @Composable
@@ -132,17 +147,17 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
     val s = state.settings
     when (group) {
         SettingsGroup.Account -> {
-            SettingRow(state.account?.user?.name ?: "Signed out", spokenServerName(state.account?.server?.name)) {
-                OutlinedButton(onClick = c::accounts, modifier = Modifier.controlFocus().probe("settings:switch")) { Text("Switch user") }
+            SettingRow(state.account?.user?.name ?: "Signed out", state.account?.server?.let { serverDisplayName(it, state.rememberedServers + it) }.orEmpty()) {
+                QuietButton(onClick = c::accounts, modifier = Modifier.controlFocus().probe("settings:switch")) { Text("Switch user") }
             }
             ProfilePinSettingsSection(state, c)
             QuickConnectApprovalSection(state, c)
-            if (state.account?.signedIn == true) OutlinedButton(onSignOut, Modifier.controlFocus().probe("sign-out")) { Text("Sign out") }
+            if (state.account?.signedIn == true) QuietButton(onSignOut, Modifier.controlFocus().probe("sign-out")) { Text("Sign out") }
         }
         SettingsGroup.Home -> {
             val prefs = state.catalog.preferences
             SettingRow("Edit Home", "Choose the rows on Home and their order.") {
-                OutlinedButton(c::openHomeEditor, Modifier.controlFocus().probe("settings:edit-home"), enabled = prefs != null) { Text("Edit") }
+                QuietButton(c::openHomeEditor, Modifier.controlFocus().probe("settings:edit-home"), enabled = prefs != null) { Text("Edit") }
             }
             SettingRow("Separate Next up row", "Show Next up in its own row instead of inside Continue watching.") {
                 Switch(prefs?.mergeWatching == false, { separate -> c.changeHome { it.copy(mergeWatching = !separate) } },
@@ -197,7 +212,7 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
                     choices.map { it to offlineBytes(it) }, used.capBytes ?: choices.lastOrNull() ?: 0L, "settings:cap", onChoose = c.offline::setCap)
             }
             MacStoreStorage.packaged?.let { StoreDownloadFolderRow(it) }
-            OutlinedButton(onClick = c::downloads, modifier = Modifier.controlFocus().probe("settings:downloads")) { Text("Manage downloads") }
+            QuietButton(onClick = c::downloads, modifier = Modifier.controlFocus().probe("settings:downloads")) { Text("Manage downloads") }
         }
         SettingsGroup.Devices -> {
             DesktopPlaybackSections(group, state, c)
@@ -224,7 +239,7 @@ internal fun SettingsSection(title: String, content: @Composable ColumnScope.() 
 internal fun SettingRow(title: String, caption: String, trailing: @Composable () -> Unit) {
     val description: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
             if (caption.isNotBlank()) Text(caption, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("caption:$title"))
         }
@@ -243,23 +258,35 @@ internal fun SettingRow(title: String, caption: String, trailing: @Composable ()
 internal fun SettingSwitch(title:String,caption:String,value:Boolean,tag:String,enabled:Boolean=true,onChange:(Boolean)->Unit) {
     SettingRow(title, caption) { Switch(value,onChange,Modifier.controlFocus().probe(tag).semantics { contentDescription=title },enabled=enabled) }
 }
+/** One setting with its value on the button; the choices open beside it. */
 @Composable
-internal fun <T> Choice(label:String,items:List<Pair<T,String>>,selected:T,tag:String,buttonValue:String?=null,buttonWidth:Dp=560.dp,icon:ImageVector?=null,trailingIcon:ImageVector?=DesktopGlyph.ChevronDown,fixedWidth:Boolean=false,menuMinWidth:Dp=Dp.Unspecified,enabled:Boolean=true,onChoose:(T)->Unit) {
+internal fun <T> Choice(
+    label: String, items: List<Pair<T, String>>, selected: T, tag: String, buttonValue: String? = null, buttonWidth: Dp = 560.dp, icon: ImageVector? = null,
+    trailingIcon: ImageVector? = app.pictureshow.touchActionIcon("chevron-down"), fixedWidth: Boolean = false, menuMinWidth: Dp = Dp.Unspecified, enabled: Boolean = true, onChoose: (T) -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
     val opener = remember { FocusRequester() }
-    val initialFocus = remember { FocusRequester() }
-    val initialKey = items.firstOrNull { it.first == selected }?.first ?: items.firstOrNull()?.first
-    // Quality has a label and a supporting line; preserve their room on every desktop font.
-    val popupWidth = if (tag == "quality" && (!menuMinWidth.isSpecified || menuMinWidth < 360.dp)) 360.dp else menuMinWidth
+    val current = items.firstOrNull { it.first == selected }
     Box {
-        OutlinedButton(onClick={expanded=true},enabled=enabled && items.isNotEmpty(),contentPadding = if (icon != null) PaddingValues(horizontal = 12.dp) else ButtonDefaults.ContentPadding,modifier = Modifier.focusRequester(opener).controlFocus(enabled = !expanded).then(if (fixedWidth) Modifier.width(buttonWidth) else Modifier.widthIn(max=buttonWidth)).probe(tag).semantics { contentDescription = "$label: ${items.firstOrNull{it.first==selected}?.second ?: "Default"}" }) {
+        Button(
+            { expanded = true }, enabled = enabled && items.isNotEmpty(), contentPadding = PaddingValues(start = 16.dp, end = 12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = .09f), contentColor = MaterialTheme.colorScheme.onSurface),
+            modifier = Modifier.focusRequester(opener).controlFocus(enabled = !expanded).then(if (fixedWidth) Modifier.width(buttonWidth) else Modifier.widthIn(max = buttonWidth)).heightIn(min = 40.dp).probe(tag)
+                .semantics { contentDescription = "$label: ${current?.second ?: "Default"}" }
+        ) {
             Row(if (fixedWidth) Modifier.fillMaxWidth() else Modifier, verticalAlignment = Alignment.CenterVertically) {
-                if(icon!=null) { Icon(icon,contentDescription=null,modifier=Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-                Text(buttonValue ?: "$label · ${items.firstOrNull{it.first==selected}?.second ?: "Default"}",modifier=Modifier.weight(1f, fill=fixedWidth),maxLines=if (fixedWidth) Int.MAX_VALUE else 1,overflow=TextOverflow.Ellipsis,fontWeight=MaterialTheme.typography.labelLarge.fontWeight)
-                if (trailingIcon != null) { Spacer(Modifier.width(8.dp)); Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                if (icon != null) Icon(icon, null, Modifier.padding(end = 8.dp).size(18.dp))
+                Text(buttonValue ?: "$label · ${current?.second ?: "Default"}", Modifier.weight(1f, fill = fixedWidth), maxLines = if (fixedWidth) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+                if (trailingIcon != null) Icon(trailingIcon, null, Modifier.padding(start = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        DesktopDropdownMenu(expanded,onDismissRequest={expanded=false},opener=opener,initialFocus=initialFocus,modifier=Modifier.widthIn(min=popupWidth).probe("$tag-menu")) { items.forEach { (key,text) -> DropdownMenuItem(text={Column { Text(text); if (tag == "quality") qualitySupport((key as? Int) ?: 0)?.let { Text(it, style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant) } }},onClick={expanded=false;onChoose(key)},leadingIcon={RadioButton(selected==key,null)},modifier=Modifier.then(if (key == initialKey) Modifier.focusRequester(initialFocus) else Modifier).menuItemFocus().then(if (tag == "quality") Modifier.heightIn(min=64.dp) else Modifier).probe("$tag:$key")) } }
+        // The longest quality line keeps to one line beside its mark, also in the wider fonts some systems fall back to.
+        val width = if (tag == "quality") 440.dp else if (menuMinWidth.isSpecified) menuMinWidth + 100.dp else 340.dp
+        DesktopSheet(expanded, label, opener, { expanded = false }, width = width, tag = "$tag-menu") {
+            items.forEachIndexed { index, (key, text) ->
+                SheetChoice(text, key == selected, "$tag:$key", note = if (tag == "quality") qualitySupport((key as? Int) ?: 0) else null, entry = key == selected || index == 0 && current == null) { expanded = false; onChoose(key) }
+            }
+        }
     }
 }
 

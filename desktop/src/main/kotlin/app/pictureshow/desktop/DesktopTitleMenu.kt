@@ -1,0 +1,120 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow.desktop
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.pictureshow.core.*
+import app.pictureshow.core.playback.*
+import app.pictureshow.playerActionIcon
+import app.pictureshow.touchActionIcon
+import app.pictureshow.tvIcon
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+private val PLAYABLE = setOf("Movie", "Episode", "Video")
+
+/** Everything a title offers beyond its buttons, in Android's order, and only what applies to it. */
+@Composable
+internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: MediaItem, opens: PlayChoice?) {
+    val account = state.account ?: return
+    if (item.isMissing || item.type !in PLAYABLE + setOf("Series", "Season")) return
+    val scope = rememberCoroutineScope()
+    val opener = remember { FocusRequester() }
+    var open by remember(item.id) { mutableStateOf(false) }
+    var page by remember(item.id) { mutableStateOf<String?>(null) }
+    var from by remember(item.id) { mutableStateOf<String?>(null) }
+    var note by remember(item.id) { mutableStateOf<String?>(null) }
+    var busy by remember(item.id) { mutableStateOf(false) }
+    var collections by remember(account.key) { mutableStateOf(false) }
+    var lists by remember(item.id, page) { mutableStateOf<List<MediaItem>?>(null) }
+    var likes by remember(item.id, item.userData.likes) { mutableStateOf(item.userData.likes) }
+    val source = item.source(opens)
+    if (open) LaunchedEffect(account.key) { collections = c.titles.managesCollections(account) }
+    fun go(to: String?) { if (to != null) from = to; page = to; note = null }
+    fun close() { open = false; page = null; from = null; note = null }
+    /** One change at a time: a second click while the server answers would send it twice. */
+    fun <T> ask(send: suspend () -> ClientResult<T>, done: (T) -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                when (val answer = send()) {
+                    is ClientResult.Failure -> note = if (answer.error.status == 403) "Your account can't change this on the server." else answer.error.message
+                    is ClientResult.Success -> done(answer.value)
+                }
+            } finally { busy = false }
+        }
+    }
+    Box {
+        TitleAction(touchActionIcon("more"), "More", "title-more", Modifier.focusRequester(opener)) { open = true }
+        val name = when (page) { "playlist" -> "Add to playlist"; "collection" -> "Add to collection"; "new-playlist" -> "New playlist"; "new-collection" -> "New collection"; "rate" -> "Rate"; "file" -> "File details"; else -> item.name }
+        DesktopSheet(open, name, opener, ::close, width = 380.dp, tag = "title-menu", page = page ?: "menu",
+            onBack = if (page != null) ({ go(when (page) { "new-playlist" -> "playlist"; "new-collection" -> "collection"; else -> null }) }) else null) {
+            when (val at = page) {
+                "playlist", "collection" -> {
+                    val shared = at == "collection"
+                    LaunchedEffect(at) { when (val answer = c.titles.lists(account, shared)) { is ClientResult.Failure -> { lists = emptyList(); note = answer.error.message }; is ClientResult.Success -> lists = answer.value } }
+                    SheetRow(if (shared) "New collection" else "New playlist", tag = "title-menu:new", icon = DesktopGlyph.Plus, entry = true) { go("new-$at") }
+                    if (lists == null) SheetNote("Loading…")
+                    lists?.forEach { list -> SheetRow(list.name, tag = "title-menu:list:${list.id}", opens = false, enabled = !busy) { ask({ c.titles.add(account, shared, list.id, item.id) }) { go(null); note = "Added to ${list.name}." } } }
+                }
+                "new-playlist", "new-collection" -> {
+                    val shared = at == "new-collection"
+                    var typed by remember { mutableStateOf("") }
+                    val field = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { withFrameNanos { }; withFrameNanos { }; runCatching { field.requestFocus() } }
+                    fun create() { val title = typed.trim(); if (title.isNotEmpty()) ask({ c.titles.create(account, shared, title, item.id) }) { go(null); note = "Added to $title." } }
+                    OutlinedTextField(typed, { typed = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().focusRequester(field).probe("title-menu:name"),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { create() }), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done))
+                    SheetNote(if (shared) "Everyone who can see this title sees the collection." else "Only you can see a new playlist.")
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Button(::create, Modifier.controlFocus(allowInModal = true).probe("title-menu:create"), enabled = typed.isNotBlank() && !busy) { Text("Create") } }
+                }
+                "rate" -> listOf(true to "I like it", false to "Not for me", null to "No rating").forEach { (value, label) ->
+                    SheetChoice(label, likes == value, "title-menu:rate:$value", enabled = !busy) { ask({ c.titles.rate(account, item.id, value) }) { likes = value; go(null) } }
+                }
+                "file" -> source?.let { desktopFileFacts(it).forEach { (fact, value) -> SheetHeading(fact); Text(value, Modifier.padding(horizontal = 12.dp).padding(bottom = 4.dp), style = MaterialTheme.typography.bodyMedium) } }
+                else -> {
+                    if (item.type in setOf("Series", "Season")) SheetRow("Play all from episode 1", tag = "title-menu:play-all", icon = touchActionIcon("play"), opens = false, entry = from == null, enabled = !state.busy) { close(); c.play(item, true, returnToOpener = true, allEpisodes = true) }
+                    val show = item.seriesId?.takeIf(String::isNotBlank)
+                    if (item.type in setOf("Episode", "Season") && show != null) SheetRow("Go to show", tag = "title-menu:show", icon = tvIcon("shows"), opens = false, entry = from == null && item.type == "Episode") { close(); c.open(MediaItem(show, item.seriesName.orEmpty(), "Series")) }
+                    if (item.type != "Season") {
+                        SheetRow("Add to playlist", tag = "title-menu:playlist", icon = tvIcon("playlist"), entry = from == "playlist" || from == null && item.type in setOf("Movie", "Video")) { go("playlist") }
+                        if (collections && item.type in setOf("Movie", "Series", "Video")) SheetRow("Add to collection", tag = "title-menu:collection", icon = tvIcon("collection"), entry = from == "collection") { go("collection") }
+                        SheetRow("Rate", when (likes) { true -> "Liked"; false -> "Not for me"; null -> null }, "title-menu:rate", icon = DesktopGlyph.StarOutline, entry = from == "rate") { go("rate") }
+                    }
+                    state.catalog.trailers.firstOrNull()?.takeIf { state.catalog.discoveryFor == item.id }?.let { SheetRow("Watch the trailer", tag = "title-menu:trailer", icon = tvIcon("videos"), opens = false) { close(); c.openTrailer(it) } }
+                    if (item.type in PLAYABLE && c.together != null) SheetRow("Watch together", tag = "title-menu:together", icon = playerActionIcon("syncplay"), opens = false) { close(); c.watchTogether() }
+                    if (item.type in PLAYABLE && source != null) SheetRow("File details", tag = "title-menu:file", icon = playerActionIcon("info"), entry = from == "file") { go("file") }
+                }
+            }
+            note?.let { SheetNote(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        }
+    }
+}
+
+/** What a person might want to know about the file, in the order they would ask. */
+internal fun desktopFileFacts(source: MediaSourceInfo): List<Pair<String, String>> = buildList {
+    val words = Locale.getDefault()
+    source.path?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf(String::isNotBlank)?.let { add("Name" to it) }
+    source.size?.takeIf { it > 0 }?.let { add("Size" to String.format(words, "%.2f GB", it / 1_000_000_000.0)) }
+    source.mediaStreams.firstOrNull { it.type == MediaStreamType.Video }?.let { video ->
+        val size = if (video.width != null && video.height != null) "${video.width} × ${video.height}" else null
+        val rate = (video.realFrameRate ?: video.averageFrameRate)?.let { String.format(words, "%.3g fps", it) }
+        add("Video" to listOfNotNull(videoCodecName(video.codec), size, rate, dynamicRangeName(video.videoRangeType)).joinToString(" · "))
+    }
+    source.bitrate?.takeIf { it > 0 }?.let { add("Bitrate" to String.format(words, "%.1f Mbps", it / 1_000_000.0)) }
+    fun tracks(type: MediaStreamType) = trackLabels(source.mediaStreams.filter { it.type == type }).takeIf { it.isNotEmpty() }?.joinToString("\n")
+    tracks(MediaStreamType.Audio)?.let { add("Audio" to it) }
+    tracks(MediaStreamType.Subtitle)?.let { add("Subtitles" to it) }
+    source.container?.takeIf(String::isNotBlank)?.let { add("Container" to it.uppercase()) }
+}

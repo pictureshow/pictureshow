@@ -80,7 +80,7 @@ dialog.ps-sheet {
     max-width: none;
 }
 .ps-line:focus-within {
-    background: #ffffff09;
+    background: rgb(var(--ink) / 4%);
 }
 .ps-options {
     display: flex;
@@ -174,18 +174,22 @@ dialog.ps-sheet {
     padding: 0 1.25rem 1.5rem;
     border: 0;
     border-radius: 24px 0 0 24px;
-    background: #1b1e2b;
+    background: var(--raised);
     box-shadow: -8px 0 40px rgb(0 0 0 / 45%);
 }
 [dir="rtl"] dialog.ps-sheet {
     border-radius: 0 24px 24px 0;
 }
 .sheet-top {
-    background: #1b1e2b;
+    background: var(--raised);
     border: 0;
     padding: 1.1rem 0 0.6rem;
+    /* A first row's focus ring clears the heading. */
+    margin-bottom: 0.4rem;
 }
 .sheet-top h2 {
+    flex: 1;
+    min-width: 0;
     font-size: 1.375rem;
     font-weight: 600;
 }
@@ -200,7 +204,7 @@ dialog.ps-sheet {
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
 }
 .sheet-close .icon {
     width: 22px;
@@ -216,17 +220,25 @@ dialog.ps-sheet {
     font-weight: 400;
 }
 html:not([data-input="keyboard"]) :is(.ps-choice, .queue-line):hover {
-    background: rgb(255 255 255 / 7%);
+    background: rgb(var(--ink) / 7%);
 }
 .ps-choice .icon {
     width: 20px;
     height: 20px;
     color: var(--muted);
 }
+/* On the row the keys are on, the mark reads against that row's light. */
+html[data-input="keyboard"] .ps-choice:focus-visible .icon {
+    color: inherit;
+}
+/* A row as wide as the sheet lights up in place; growing would slide its words sideways. */
+html[data-input="keyboard"] .app-content .ps-sheet .ps-choice:focus-visible {
+    transform: none;
+}
 .ps-line > select {
     border: 0;
     border-radius: 99px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     padding: 0 1rem;
     min-height: 44px;
 }
@@ -299,7 +311,7 @@ html:not([data-input="keyboard"]) :is(.ps-choice, .queue-line):hover {
         width: 36px;
         height: 4px;
         border-radius: 4px;
-        background: rgb(255 255 255 / 30%);
+        background: rgb(var(--ink) / 30%);
     }
     .sheet-top {
         padding-top: 1.6rem;
@@ -326,7 +338,7 @@ html:not([data-input="keyboard"]) :is(.ps-choice, .queue-line):hover {
 .ps-sheet :is(.ps-options button, .pin-pad button, .sheet-action),
 .home-row-line > button:not(:first-child) {
     border: 0;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
 }
 .home-row-line > button:not(:first-child) {
     flex: none;
@@ -360,6 +372,10 @@ html:not([data-input="keyboard"]) :is(.ps-choice, .queue-line):hover {
     }
     .sheet-top h2 {
         font-size: 1.9rem;
+    }
+    .ps-choice .icon {
+        width: 30px;
+        height: 30px;
     }
     .sheet-close {
         width: 64px;

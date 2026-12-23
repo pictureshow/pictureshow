@@ -101,6 +101,9 @@ async function start(
     await page.route("https://catalog.example/**", async (route) => {
         const url = new URL(route.request().url()),
             method = route.request().method();
+        // A person's own picture is public and asked for without a token.
+        if (/^\/Users\/[^/]+\/Images\/Primary$/.test(url.pathname))
+            return route.fulfill({ status: 404 });
         expect(route.request().headers().authorization).toContain(
             "fixture-viewer-only",
         );
@@ -167,6 +170,12 @@ async function scan(page: Page) {
 test("catalog partial rows survive, library labels are friendly, paging deduplicates, and sort resets results", async ({
     page,
 }) => {
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "pictureshow.preferences",
+            JSON.stringify({ libraryOpens: "All" }),
+        ),
+    );
     let failedResume = true;
     const browseQueries: URLSearchParams[] = [];
     await start(page, async (url) => {
@@ -337,7 +346,9 @@ test("desired-state favorite retry never inverts intent and authoritative metada
     ).toHaveAttribute("aria-pressed", "true");
     expect(writes).toEqual(["POST", "POST"]);
     await expect(
-        page.getByText("2026 · PG · ★ 8.1 · 2 hr 30 min", { exact: true }),
+        page.getByText("2026 · PG · ★ 8.1 · 2h 30m · Ends at", {
+            exact: false,
+        }),
     ).toBeVisible();
     await expect(page.getByText("Drama", { exact: true })).toBeVisible();
     await scan(page);
@@ -482,6 +493,8 @@ test("search bounds and generation guard preserve ordered partial results, accou
     await page.keyboard.press("Escape");
     await expect(person).toBeFocused();
     await expect(field).toHaveValue("new");
+    await scan(page);
+    await field.fill("");
     await expect(
         page.getByRole("button", { name: "new", exact: true }),
     ).toBeVisible();
@@ -546,6 +559,7 @@ test("CAT-37 retries a successful empty search and remembers the title that answ
     );
     await expect(result).toBeFocused();
     await expect(field).toHaveValue("advnture time");
+    await field.fill("");
     const recent = search.getByRole("region", { name: "Recent searches" });
     await expect(
         recent.getByRole("button", { name: title, exact: true }),
@@ -1293,6 +1307,12 @@ const films = {
 test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and clear one at a time, the rail jumps, Play queues", async ({
     page,
 }) => {
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "pictureshow.preferences",
+            JSON.stringify({ libraryOpens: "All" }),
+        ),
+    );
     const queries: URLSearchParams[] = [];
     // 70 titles: Apple 0–64 then Zebra 65–69, so Z sits past the first page.
     const all = Array.from({ length: 70 }, (_, i) => ({

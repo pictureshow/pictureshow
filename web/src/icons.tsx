@@ -98,9 +98,12 @@ const MIRRORED = new Set<IconName>([
 export function Icon({
     name,
     className,
+    seconds = 10,
 }: {
     name: IconName;
     className?: string;
+    /** The number inside the skip marks. */
+    seconds?: number;
 }) {
     const skip = name === "back10" || name === "forward10";
     return (
@@ -137,7 +140,7 @@ export function Icon({
                         textAnchor="middle"
                         className="icon-number"
                     >
-                        10
+                        {seconds}
                     </text>
                 </>
             ) : name === "volume-off" ? (

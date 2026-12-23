@@ -39,6 +39,7 @@ import {
     progressReport,
     stopReport,
     assembleHome,
+    browserProfile,
 } from "./index";
 import {
     decodeSettings,
@@ -78,8 +79,18 @@ import * as rc28 from "./rc28";
 import * as playbackInformation from "./playback-information";
 import * as playbackFormats from "./playback-formats";
 import * as catalogReturn from "./catalog-return";
-import { controlProjection, controlSuites, reduceQueue, runControlCase } from "./control";
-import { playerSuites, playerOperations, tuningOperations, playerVector } from "./player-vector-adapter";
+import {
+    controlProjection,
+    controlSuites,
+    reduceQueue,
+    runControlCase,
+} from "./control";
+import {
+    playerSuites,
+    playerOperations,
+    tuningOperations,
+    playerVector,
+} from "./player-vector-adapter";
 import { playerTrackLabels } from "../../src/player-track-labels";
 import { browseSliceVectors } from "./browse-slice-vectors.test-support";
 import * as cardPresentation from "./catalog-presentation";
@@ -87,6 +98,10 @@ import { discoveryRequest, photoRequest } from "./discovery";
 import * as family from "./detail-family";
 import { HeroSwitch } from "./hero-switch";
 import { normalizeHomePreferences } from "./home-editor";
+import * as choices from "./viewer-settings";
+import * as playChoice from "./play-choice";
+import { heldSeekStep } from "./player-input";
+import { narrowedSearch, searchTypes } from "./catalog-search";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
 import { lyricLineAt, parseLyrics } from "./music-lyrics";
@@ -139,13 +154,18 @@ function decodeLuma(rows: string[]): LumaFrame {
     return new LumaFrame(width, rows.length, luma);
 }
 
-function expectBand(actual: PictureBand | null, expected: { top: number; bottom: number } | null) {
+function expectBand(
+    actual: PictureBand | null,
+    expected: { top: number; bottom: number } | null,
+) {
     if (actual === null || expected === null) {
         expect(actual).toEqual(expected);
         return;
     }
     expect(Math.abs(actual.top - expected.top)).toBeLessThanOrEqual(0.0001);
-    expect(Math.abs(actual.bottom - expected.bottom)).toBeLessThanOrEqual(0.0001);
+    expect(Math.abs(actual.bottom - expected.bottom)).toBeLessThanOrEqual(
+        0.0001,
+    );
 }
 
 const spec =
@@ -164,19 +184,31 @@ const browserExcludedSuites: Record<string, string> = {
     "offline-plan": "no in-app offline downloads in the browser at launch",
     "offline-reconnect": "no in-app offline downloads in the browser at launch",
     "offline-next": "no in-app offline downloads in the browser at launch",
-    "offline-detail-source": "no in-app offline downloads in the browser at launch",
+    "offline-detail-source":
+        "no in-app offline downloads in the browser at launch",
     "offline-fmp4": "no in-app offline downloads in the browser at launch",
-    "playback-settings-layout": "Android Compose measured dp/dialog layout profile with no pure rule function",
-    "player-control-affordances": "Android Compose measured pixel-ink and TV overflow profile with no pure rule function",
-    "sync-phone-player-chrome": "Android Compose measured phone player chrome/scrim pixel profile with no pure rule function",
-    "sync-phone-quality-cue": "Android Compose measured phone quality-cue/dialog settle profile with no pure rule function",
-    "sync-phone-remote-chrome": "Android Compose measured phone remote bar/scroll-thumb pixel profile with no pure rule function",
-    "sync-phone-remote-search": "Android Compose measured phone IME/viewport geometry profile with no pure rule function",
-    "sync-phone-surfaces": "Android Compose measured compact phone transport reveal profile with no pure rule function",
-    "sync-tv-surfaces": "Android TV Compose measured focus-mark/divider/IME paint profile with no pure rule function",
-    "sync-tv-rhythm": "Android TV Compose 156 dpi spacing and typography paint profile with no pure rule function",
-    "sync-tv-attention": "Android TV Compose focus contrast and reading-order measurement profile with no pure rule function",
-    "sync-tv-structure-discovery": "Android TV Compose panel scroll-indicator contrast and focus measurement profile with no pure rule function",
+    "playback-settings-layout":
+        "Android Compose measured dp/dialog layout profile with no pure rule function",
+    "player-control-affordances":
+        "Android Compose measured pixel-ink and TV overflow profile with no pure rule function",
+    "sync-phone-player-chrome":
+        "Android Compose measured phone player chrome/scrim pixel profile with no pure rule function",
+    "sync-phone-quality-cue":
+        "Android Compose measured phone quality-cue/dialog settle profile with no pure rule function",
+    "sync-phone-remote-chrome":
+        "Android Compose measured phone remote bar/scroll-thumb pixel profile with no pure rule function",
+    "sync-phone-remote-search":
+        "Android Compose measured phone IME/viewport geometry profile with no pure rule function",
+    "sync-phone-surfaces":
+        "Android Compose measured compact phone transport reveal profile with no pure rule function",
+    "sync-tv-surfaces":
+        "Android TV Compose measured focus-mark/divider/IME paint profile with no pure rule function",
+    "sync-tv-rhythm":
+        "Android TV Compose 156 dpi spacing and typography paint profile with no pure rule function",
+    "sync-tv-attention":
+        "Android TV Compose focus contrast and reading-order measurement profile with no pure rule function",
+    "sync-tv-structure-discovery":
+        "Android TV Compose panel scroll-indicator contrast and focus measurement profile with no pure rule function",
 };
 const catalogSuites = new Set([
     "shell",
@@ -257,16 +289,91 @@ const homeBrowse: Record<string, (i: any) => unknown> = {
     }),
     "filter-constraint-label": (i) => browse.constraintLabel(i.filters, i.key),
     "resolution-summary": (i) => browse.resolutionSummary(i.resolution),
-    "title-count-label": (i) => browse.titleCountLabel(i.count, i.exact ?? true),
+    "title-count-label": (i) =>
+        browse.titleCountLabel(i.count, i.exact ?? true),
     "sort-direction-label": (i) => browse.sortDirectionLabel(i.descending),
     "library-browse-scope": (i) => browse.libraryBrowseScope(i.collectionType),
     "letter-jump": (i) => browse.letterJump(i.sortNames, i.letter),
     "collection-play-scope": (i) =>
         browse.collectionPlayScope(i.type, i.collectionType),
     "queue-limit": () => browse.QUEUE_LIMIT,
-    "missing-item-label": i=>family.missingLabel(i.item,i.today),
-    "detail-play-item":i=>family.playItem(i.item,i.nextUp,i.episodes)?.Id ?? null,
+    "missing-item-label": (i) => family.missingLabel(i.item, i.today),
+    "detail-play-item": (i) =>
+        family.playItem(i.item, i.nextUp, i.episodes)?.Id ?? null,
 };
+const viewerSettingsExcluded: Record<string, string> = {
+    "downloads-starting-limit": "no in-app offline downloads in the browser",
+    "discovered-server-label":
+        "a browser cannot look for servers on the network",
+    "louder-sample": "the browser mixes the sound down itself",
+};
+const viewerSettings: Record<string, (i: any) => unknown> = {
+    "player-choices": (i) => choices.playerChoices(JSON.parse(i.raw)),
+    "held-step": (i) => heldSeekStep(i.heldMs, i.durationMs, i.baseMs),
+    "controls-timeout": (i) =>
+        choices.controlsTimeout(i.controlsSeconds, i.automaticMs),
+    "settings-groups": (i) => choices.settingsGroupTitles(i.downloads),
+    "next-up-query": (i) => choices.nextUpParameters(i, new Date(i.now)),
+    "search-types": (i) => {
+        const names: Record<string, string> = {
+                Movies: "MOVIES",
+                "TV Shows": "SHOWS",
+                Episodes: "EPISODES",
+                People: "PEOPLE",
+                Collections: "COLLECTIONS",
+                Albums: "ALBUMS",
+                Songs: "SONGS",
+                Artists: "ARTISTS",
+            },
+            kinds = i.titles.map((title: string) => names[title] ?? title),
+            shown = narrowedSearch(kinds, i.chosen);
+        return {
+            types: searchTypes(kinds),
+            rows: i.titles.filter((_: string, at: number) =>
+                shown.includes(kinds[at]),
+            ),
+        };
+    },
+    "library-filter-query": (i) => browse.filterParameters(i.filters, i.shows),
+    "watch-state": (i) =>
+        Object.fromEntries(
+            Object.entries(
+                browse.withWatchState(i.filters, i.key, i.on),
+            ).filter(([, value]) => value !== false),
+        ),
+    "filter-languages": (i) => browse.filterLanguages(i.facets),
+    conversion: (i) => conversionRequest(i),
+};
+/** A browser that decodes H.264, HEVC and AV1, asked for a 4K file it could play as it is. */
+function conversionRequest(i: any) {
+    const tuning = choices.conversionChoices(i);
+    // Music, and a repair that needs the picture copied, are never touched by these choices.
+    const applied = i.audio || i.requireVideoStreamCopy ? undefined : tuning;
+    const probe = (type: string) => /avc1|hvc1|hev1|av01|mp4a/.test(type);
+    const profile: any = browserProfile(
+        probe,
+        undefined,
+        undefined,
+        undefined,
+        applied ?? { ...tuning, convert: "WhenNeeded" },
+    );
+    const width = profile.CodecProfiles?.[0].Conditions.find(
+        (c: any) => c.Property === "Width",
+    );
+    const videos = profile.TranscodingProfiles.flatMap((t: any) =>
+        t.VideoCodec.split(","),
+    );
+    return {
+        directPlay:
+            !applied ||
+            (applied.playOriginals && applied.convert !== "Everything"),
+        directStream: false,
+        copyVideo: applied?.convert !== "Everything",
+        playsAv1: videos.includes("av1"),
+        widest: width ? Number(width.Value) : 3840,
+        firstConverted: profile.TranscodingProfiles[0].VideoCodec.split(",")[0],
+    };
+}
 const files = readdirSync(spec + "/vectors", { recursive: true })
     .filter((p) => String(p).endsWith(".json"))
     .map((p) => String(p));
@@ -319,6 +426,8 @@ for (const file of files) {
             "live-dvr",
             "live-presentation",
             "hero-switch",
+            "viewer-settings",
+            "play-choice",
             ...catalogSuites,
             ...musicSuites,
             ...remoteSuites,
@@ -538,7 +647,9 @@ for (const file of files) {
                                 ).toBe(c.expected);
                                 return;
                             default:
-                                throw new Error("Unknown sync-clock op: " + c.op);
+                                throw new Error(
+                                    "Unknown sync-clock op: " + c.op,
+                                );
                         }
                     }
                     if (suite.suite === "sync-drift") {
@@ -726,7 +837,9 @@ for (const file of files) {
                                 repeat: state.queue?.repeatMode ?? null,
                                 shuffle: state.queue?.shuffleMode ?? null,
                             };
-                            for (const [k, v] of Object.entries(step.expected)) {
+                            for (const [k, v] of Object.entries(
+                                step.expected,
+                            )) {
                                 if (k === "noticeContains") {
                                     expect(state.notice ?? "").toContain(v);
                                 } else {
@@ -1138,7 +1251,8 @@ for (const file of files) {
         describe(file, () => {
             for (const c of suite.cases as any[]) {
                 if (
-                    suite.suite === "sync-group-social-summary-and-picker-role" &&
+                    suite.suite ===
+                        "sync-group-social-summary-and-picker-role" &&
                     !(
                         (c.profile === "authoritative-directional-transport" &&
                             c.id !== "native-direction-none-middle") ||
@@ -1428,7 +1542,10 @@ for (const file of files) {
                             .operations()
                             .filter((op) => membershipOps.has(op));
                         expect(posted).toEqual(c.posted);
-                        if (c.item !== null && c.posted.includes("SetNewQueue")) {
+                        if (
+                            c.item !== null &&
+                            c.posted.includes("SetNewQueue")
+                        ) {
                             const req = rig.sent.find(
                                 (s) => s.request.operation === "SetNewQueue",
                             )!.request;
@@ -1538,9 +1655,9 @@ for (const file of files) {
                                         : { ...rig.account };
                             rig.host.bind(replacement);
                             await flush();
-                            expect(
-                                rig.host.pendingExternalRoute !== null,
-                            ).toBe(c.expectedPending);
+                            expect(rig.host.pendingExternalRoute !== null).toBe(
+                                c.expectedPending,
+                            );
                             await rig.host.leaveForExternalRoute();
                             expect(oldRoutes).toBe(c.expectedRoutes);
                             await rig.host.leaveForExternalRoute();
@@ -1597,9 +1714,9 @@ for (const file of files) {
                                     fresh.id,
                                 );
                             }
-                            expect(
-                                rig.host.pendingExternalRoute !== null,
-                            ).toBe(c.expectedPendingAfterObsolete);
+                            expect(rig.host.pendingExternalRoute !== null).toBe(
+                                c.expectedPendingAfterObsolete,
+                            );
                             expect(oldRoutes + newRoutes).toBe(
                                 c.expectedRoutesAfterObsolete,
                             );
@@ -1615,9 +1732,8 @@ for (const file of files) {
                             c.expectedFinalRoutes,
                         );
                         expect(
-                            rig
-                                .operations()
-                                .filter((op) => op === "Leave").length,
+                            rig.operations().filter((op) => op === "Leave")
+                                .length,
                         ).toBe(c.expectedLeaveRequests);
                         expect(rig.host.pendingExternalRoute).toBeNull();
                         expect(rig.host.externalRouteConsent).toBeNull();
@@ -1686,7 +1802,9 @@ for (const file of files) {
                         suite.suite ===
                         "sync-group-social-summary-and-picker-role"
                     ) {
-                        if (c.profile === "authoritative-directional-transport") {
+                        if (
+                            c.profile === "authoritative-directional-transport"
+                        ) {
                             const rig = makeHostRig();
                             await rig.host.join("g");
                             rig.host.receive(makeJoined("Paused"));
@@ -1938,7 +2056,8 @@ for (const file of files) {
                     return (
                         i.pages as { ids: string[]; total: number }[]
                     ).reduce<musicCatalog.MusicPageState>(
-                        (s, p) => musicCatalog.mergeMusicPage(s, p.ids, p.total),
+                        (s, p) =>
+                            musicCatalog.mergeMusicPage(s, p.ids, p.total),
                         { ids: [], offset: 0, total: 0, ended: false },
                     );
                 case "list-state":
@@ -1948,7 +2067,9 @@ for (const file of files) {
                         i.kind ? { kind: i.kind, status: i.status } : null,
                     );
                 case "playable":
-                    return musicCatalog.playableTracks(i.tracks).map((t) => t.Id);
+                    return musicCatalog
+                        .playableTracks(i.tracks)
+                        .map((t) => t.Id);
                 case "recently-played":
                     return musicCatalog
                         .musicRecentlyPlayedShelf(i.tracks, i.limit)
@@ -1970,7 +2091,11 @@ for (const file of files) {
                         repeats: musicQueue.musicOutputRepeats(i),
                     };
                 case "plan":
-                    return musicQueue.planWindow(i.held, i.playing ?? null, i.target);
+                    return musicQueue.planWindow(
+                        i.held,
+                        i.playing ?? null,
+                        i.target,
+                    );
                 case "id-batches": {
                     const batches = musicCatalog.musicIdBatches(i.ids);
                     return {
@@ -2070,7 +2195,9 @@ for (const file of files) {
                 case "playlist":
                     return musicPlaylists.reducePlaylistEdit(state, event);
                 default:
-                    throw new Error("Unknown music step operation: " + operation);
+                    throw new Error(
+                        "Unknown music step operation: " + operation,
+                    );
             }
         };
         const musicProject = (actual: any, expected: any): any => {
@@ -2079,7 +2206,11 @@ for (const file of files) {
                 typeof expected === "object" &&
                 !Array.isArray(expected)
             ) {
-                if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
+                if (
+                    actual === null ||
+                    typeof actual !== "object" ||
+                    Array.isArray(actual)
+                ) {
                     return actual;
                 }
                 const out: Record<string, unknown> = {};
@@ -2101,17 +2232,21 @@ for (const file of files) {
                         if (c.exact != null) {
                             expect(actual).toEqual(c.expected);
                         } else {
-                            expect(
-                                musicProject(actual, c.expected),
-                            ).toEqual(c.expected);
+                            expect(musicProject(actual, c.expected)).toEqual(
+                                c.expected,
+                            );
                         }
                     } else {
                         let state = c.state;
                         for (const step of c.steps) {
-                            const out = musicStep(c.operation, state, step.event);
-                            expect(
-                                musicProject(out, step.expected),
-                            ).toEqual(step.expected);
+                            const out = musicStep(
+                                c.operation,
+                                state,
+                                step.event,
+                            );
+                            expect(musicProject(out, step.expected)).toEqual(
+                                step.expected,
+                            );
                             state = c.operation === "queue" ? out.queue : out;
                         }
                     }
@@ -2198,7 +2333,9 @@ for (const file of files) {
                                 ),
                             );
                             actual = {
-                                selectable: seerr.seerrSelectableSeasons(i.title),
+                                selectable: seerr.seerrSelectableSeasons(
+                                    i.title,
+                                ),
                                 taken: sortedTaken,
                             };
                             break;
@@ -2243,10 +2380,8 @@ for (const file of files) {
                             break;
                         case "link":
                             actual =
-                                seerr.seerrLinkedUser(
-                                    i.users,
-                                    i.jellyfinUserId,
-                                )?.id ?? null;
+                                seerr.seerrLinkedUser(i.users, i.jellyfinUserId)
+                                    ?.id ?? null;
                             break;
                         case "session-cookie":
                             actual = seerr.seerrSessionCookie(i.setCookie);
@@ -2481,6 +2616,36 @@ for (const file of files) {
                                 i.cardTicks,
                             );
                             break;
+                        case "stop-report":
+                            actual = playbackStart.stopReports(
+                                i.started,
+                                i.failed,
+                                i.live,
+                            );
+                            break;
+                        case "played": {
+                            const clock = new playbackStart.PlayedClock();
+                            actual = i.clock
+                                .map((look: any) =>
+                                    clock.look(look.positionMs, look.playing),
+                                )
+                                .at(-1);
+                            break;
+                        }
+                        case "ended-early":
+                            actual = playbackStart.endedEarly(
+                                i.played,
+                                i.requestedTicks,
+                                i.runtimeTicks,
+                            );
+                            break;
+                        case "broke-off":
+                            actual = playbackStart.brokeOff(
+                                i.cut,
+                                i.playedToTicks,
+                                i.runtimeTicks,
+                            );
+                            break;
                         default:
                             throw new Error(
                                 "Unknown playback-start operation: " +
@@ -2599,7 +2764,12 @@ for (const file of files) {
                         i.transportHeight,
                         i.safeArea
                             ? toRect(i.safeArea)
-                            : { left: 0, top: 0, right: i.width, bottom: i.height },
+                            : {
+                                  left: 0,
+                                  top: 0,
+                                  right: i.width,
+                                  bottom: i.height,
+                              },
                     );
                     expect(actual).toEqual(c.expected);
                 });
@@ -2632,7 +2802,8 @@ for (const file of files) {
                             safe,
                             p.clearance,
                         );
-                        const left = p.width / 2 + offset.x - p.transportWidth / 2;
+                        const left =
+                            p.width / 2 + offset.x - p.transportWidth / 2;
                         const row: LayoutRect = {
                             left,
                             top: offset.y,
@@ -2663,7 +2834,9 @@ for (const file of files) {
                             ...blockers.map((b) => b.bottom),
                         );
                         const upperGap = row.top - blockerBottom;
-                        expect(Math.abs(upperGap - lowerGap)).toBeLessThanOrEqual(
+                        expect(
+                            Math.abs(upperGap - lowerGap),
+                        ).toBeLessThanOrEqual(
                             p.expected.maximumFreeBandGapImbalance,
                         );
                     });
@@ -2681,7 +2854,12 @@ for (const file of files) {
             videoDecoders: [
                 {
                     codec: "H264",
-                    profiles: ["Constrained Baseline", "Baseline", "Main", "High"],
+                    profiles: [
+                        "Constrained Baseline",
+                        "Baseline",
+                        "Main",
+                        "High",
+                    ],
                     maxLevel: { major: 5, minor: 1 },
                     maxWidth: 3840,
                     maxHeight: 2160,
@@ -2738,7 +2916,12 @@ for (const file of files) {
             videoDecoders: [
                 {
                     codec: "H264",
-                    profiles: ["Constrained Baseline", "Baseline", "Main", "High"],
+                    profiles: [
+                        "Constrained Baseline",
+                        "Baseline",
+                        "Main",
+                        "High",
+                    ],
                     maxLevel: { major: 5, minor: 2 },
                     maxWidth: 3840,
                     maxHeight: 2160,
@@ -3053,7 +3236,10 @@ for (const file of files) {
     }
     if (suite.suite === "live-dvr") {
         describe("shared " + file, () => {
-            for (const c of suite.cases) it(c.id, async () => expect(await runDvrVector(c)).toEqual(c.expected));
+            for (const c of suite.cases)
+                it(c.id, async () =>
+                    expect(await runDvrVector(c)).toEqual(c.expected),
+                );
         });
         continue;
     }
@@ -3187,9 +3373,9 @@ for (const file of files) {
                     let state = c.state;
                     for (const step of c.steps) {
                         const actual = execCast(c.operation, state, step.event);
-                        expect(controlProjection(actual, step.expected)).toEqual(
-                            step.expected,
-                        );
+                        expect(
+                            controlProjection(actual, step.expected),
+                        ).toEqual(step.expected);
                         state = actual;
                     }
                 });
@@ -3201,6 +3387,123 @@ for (const file of files) {
         const reason = browserExcludedSuites[suite.suite];
         describe(`excluded (${reason}) ${file}`, () => {
             for (const c of suite.cases) it.todo(c.id);
+        });
+        continue;
+    }
+    if (suite.suite === "viewer-settings") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                const owed = viewerSettingsExcluded[c.operation];
+                if (owed) {
+                    it.todo(`${c.id} (${owed})`);
+                    continue;
+                }
+                const run = viewerSettings[c.operation];
+                if (!run)
+                    throw new Error(
+                        `Missing viewer-settings operation: ${c.operation} (${c.id})`,
+                    );
+                it(c.id, () =>
+                    // A browser never asks for a direct stream, and leads with H.264 until told otherwise.
+                    expect(run(c.input)).toEqual(
+                        c.operation === "conversion"
+                            ? {
+                                  ...c.expected,
+                                  directStream: false,
+                                  firstConverted:
+                                      c.input.convertedFormat === "Hevc"
+                                          ? "hevc"
+                                          : "h264",
+                              }
+                            : c.expected,
+                    ),
+                );
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "play-choice") {
+        const by = (sources: any[], id: string) =>
+            sources.find((s) => s.Id === id);
+        const picked = (i: any, sources: any[]) =>
+            playChoice.playChoiceOf(
+                by(sources, i.pick.source),
+                i.pick.audio,
+                i.pick.subtitle,
+                i.picked,
+            );
+        const shown = (c: playChoice.PlayChoice | null) =>
+            c && { source: c.source, audio: c.audio, subtitle: c.subtitle };
+        const marks = ({ picked }: playChoice.PlayChoice) => ({
+            version: !!picked?.version,
+            audio: !!picked?.audio,
+            subtitle: !!picked?.subtitle,
+        });
+        // What another player is told: only the viewer's rows, and the file they belong to.
+        const handed = (c: playChoice.PlayChoice) => {
+            const m = marks(c);
+            return {
+                source: m.version || m.audio || m.subtitle ? c.source : null,
+                audio: m.audio ? c.audio : null,
+                subtitle: m.subtitle ? c.subtitle : null,
+            };
+        };
+        const run: Record<string, (i: any) => unknown> = {
+            offered: (i) => playChoice.playChoiceOffered(i.sources),
+            choosable: (i) =>
+                playChoice.choosableVersions(i.sources).map((s) => s.Id),
+            line: (i) =>
+                playChoice.playChoiceLine(
+                    picked(i, i.sources),
+                    i.sources,
+                    (l) => l,
+                ),
+            resolve: (i) =>
+                shown(playChoice.resolvePlayChoice(picked(i, [i.was]), i.now)),
+            "on-version": (i) =>
+                shown(
+                    playChoice.playChoiceOnVersion(
+                        picked(i, i.sources),
+                        by(i.sources, i.pick.source),
+                        by(i.sources, i.to),
+                        "eng",
+                    ),
+                ),
+            pick: (i) => {
+                const from = picked(i, i.sources),
+                    file = by(i.sources, from.source);
+                const next =
+                    i.row === "version"
+                        ? playChoice.playChoiceOnVersion(
+                              from,
+                              file,
+                              by(i.sources, i.key),
+                              "eng",
+                          )
+                        : (i.row === "audio"
+                              ? playChoice.playChoiceOnAudio
+                              : playChoice.playChoiceOnSubtitle)(
+                              from,
+                              file,
+                              +i.key,
+                          );
+                return {
+                    ...shown(next),
+                    picked: marks(next),
+                    handed: handed(next),
+                };
+            },
+            handed: (i) => handed(picked(i, i.sources)),
+            saved: (i) => marks(i.saved),
+            position: (i) => playChoice.playChoicePosition(i.title, i.version),
+            start: (i) =>
+                playChoice.playChoiceStart(i.page, i.title, i.version),
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases)
+                it(c.id, () =>
+                    expect(run[c.operation](c.input)).toEqual(c.expected),
+                );
         });
         continue;
     }
@@ -3277,47 +3580,108 @@ for (const file of files) {
                 if (suite.suite === "picture-band") {
                     switch (c.operation) {
                         case "find":
-                            return expectBand(PictureBandRules.find(i.frames.map(decodeLuma), i.frameAspect), c.expected);
+                            return expectBand(
+                                PictureBandRules.find(
+                                    i.frames.map(decodeLuma),
+                                    i.frameAspect,
+                                ),
+                                c.expected,
+                            );
                         case "watch": {
                             const watch = new PictureBandWatch(i.frameAspect);
                             expect(i.frames).toHaveLength(c.expected.length);
                             for (const [index, rows] of i.frames.entries()) {
-                                expectBand(watch.offer(decodeLuma(rows)), c.expected[index]);
+                                expectBand(
+                                    watch.offer(decodeLuma(rows)),
+                                    c.expected[index],
+                                );
                             }
                             return;
                         }
                         case "zoom-frame": {
-                            const band = i.band === null ? null : new PictureBand(i.band.top, i.band.bottom);
+                            const band =
+                                i.band === null
+                                    ? null
+                                    : new PictureBand(
+                                          i.band.top,
+                                          i.band.bottom,
+                                      );
                             const actual = pictureZoomFrame(
-                                i.container[0], i.container[1], i.frame[0], i.frame[1], band, i.progress,
+                                i.container[0],
+                                i.container[1],
+                                i.frame[0],
+                                i.frame[1],
+                                band,
+                                i.progress,
                             );
                             expect(actual).toHaveLength(c.expected.length);
                             actual.forEach((v, index) =>
-                                expect(Math.abs(v - c.expected[index])).toBeLessThanOrEqual(0.1));
+                                expect(
+                                    Math.abs(v - c.expected[index]),
+                                ).toBeLessThanOrEqual(0.1),
+                            );
                             return;
                         }
                         case "display-aspect": {
-                            const actual = frameDisplayAspect(i.width, i.height, i.pixelRatio, i.rotation);
+                            const actual = frameDisplayAspect(
+                                i.width,
+                                i.height,
+                                i.pixelRatio,
+                                i.rotation,
+                            );
                             if (c.expected === null) expect(actual).toBeNull();
-                            else expect(Math.abs((actual ?? NaN) - c.expected)).toBeLessThanOrEqual(0.001);
+                            else
+                                expect(
+                                    Math.abs((actual ?? NaN) - c.expected),
+                                ).toBeLessThanOrEqual(0.001);
                             return;
                         }
                         case "orientation": {
-                            const band = i.band === null ? null : new PictureBand(i.band.top, i.band.bottom);
-                            expect(pictureOrientation(i.frameAspect, band, i.zoomed)).toBe(c.expected);
+                            const band =
+                                i.band === null
+                                    ? null
+                                    : new PictureBand(
+                                          i.band.top,
+                                          i.band.bottom,
+                                      );
+                            expect(
+                                pictureOrientation(
+                                    i.frameAspect,
+                                    band,
+                                    i.zoomed,
+                                ),
+                            ).toBe(c.expected);
                             return;
                         }
                         default:
-                            throw new Error("Unknown picture-band operation " + c.operation);
+                            throw new Error(
+                                "Unknown picture-band operation " + c.operation,
+                            );
                     }
                 }
-                if(playerSuites.includes(suite.suite) || suite.suite==="application" && playerOperations.includes(c.operation)){
-                    expect(playerVector(suite.suite,c.operation,i)).toEqual(c.expected);
+                if (
+                    playerSuites.includes(suite.suite) ||
+                    (suite.suite === "application" &&
+                        playerOperations.includes(c.operation))
+                ) {
+                    expect(playerVector(suite.suite, c.operation, i)).toEqual(
+                        c.expected,
+                    );
                     return;
                 }
                 if (suite.suite === "catalog-return") {
-                    if (c.operation === "refresh") expect(catalogReturn.catalogReturnRefresh(i.page)).toEqual(c.expected);
-                    else if (c.operation === "progress") expect(catalogReturn.playbackReturnData(i.previous, i.positionTicks, i.ended)).toEqual(c.expected);
+                    if (c.operation === "refresh")
+                        expect(
+                            catalogReturn.catalogReturnRefresh(i.page),
+                        ).toEqual(c.expected);
+                    else if (c.operation === "progress")
+                        expect(
+                            catalogReturn.playbackReturnData(
+                                i.previous,
+                                i.positionTicks,
+                                i.ended,
+                            ),
+                        ).toEqual(c.expected);
                     else if (c.operation === "watching-place")
                         expect(
                             catalogReturn.watchingPlace(
@@ -3333,11 +3697,28 @@ for (const file of files) {
                 }
                 if (suite.suite === "playback-formats") {
                     switch (c.operation) {
-                        case "range": value = playbackFormats.sourceRange(i.range, i.profile); break;
-                        case "profile": value = playbackFormats.profile(i.profile); break;
-                        case "decoder": value = playbackFormats.decoder(i.hwdec); break;
-                        case "display": value = playbackFormats.display(i.transfer, i.output); break;
-                        default: throw new Error("Unknown playback format operation");
+                        case "range":
+                            value = playbackFormats.sourceRange(
+                                i.range,
+                                i.profile,
+                            );
+                            break;
+                        case "profile":
+                            value = playbackFormats.profile(i.profile);
+                            break;
+                        case "decoder":
+                            value = playbackFormats.decoder(i.hwdec);
+                            break;
+                        case "display":
+                            value = playbackFormats.display(
+                                i.transfer,
+                                i.output,
+                            );
+                            break;
+                        default:
+                            throw new Error(
+                                "Unknown playback format operation",
+                            );
                     }
                     expect(value).toEqual(c.expected);
                     return;
@@ -3350,7 +3731,11 @@ for (const file of files) {
                     return;
                 }
                 switch (c.operation) {
-                    case "detail-play-item":value=family.playItem(i.item,i.nextUp,i.episodes)?.Id ?? null;break;
+                    case "detail-play-item":
+                        value =
+                            family.playItem(i.item, i.nextUp, i.episodes)?.Id ??
+                            null;
+                        break;
                     case "detail-play-label":
                         value = family.playLabel(
                             i.item,
@@ -4267,11 +4652,25 @@ for (const file of files) {
                                 case "catalog.localTrailers":
                                 case "catalog.specialFeatures":
                                 case "catalog.similar": {
-                                    const kind = i.action==="catalog.similar"?"similar":i.action==="catalog.specialFeatures"?"extras":"trailers";
-                                    const r=discoveryRequest(kind,i.itemId);await client.request(r.path,r.query);break;
+                                    const kind =
+                                        i.action === "catalog.similar"
+                                            ? "similar"
+                                            : i.action ===
+                                                "catalog.specialFeatures"
+                                              ? "extras"
+                                              : "trailers";
+                                    const r = discoveryRequest(kind, i.itemId);
+                                    await client.request(r.path, r.query);
+                                    break;
                                 }
                                 case "catalog.photos": {
-                                    const r=photoRequest(i.parentId,i.sortBy,i.descending);await client.request(r.path,r.query);break;
+                                    const r = photoRequest(
+                                        i.parentId,
+                                        i.sortBy,
+                                        i.descending,
+                                    );
+                                    await client.request(r.path, r.query);
+                                    break;
                                 }
                                 case "catalog.screensaverItems":
                                     await client.screensaverItems();
@@ -4280,7 +4679,18 @@ for (const file of files) {
                                     await client.parentalRatings();
                                     break;
                                 case "catalog.sortNames":
-                                    await client.request("Items",browse.sortNamesParameters(i.parentId,i.includeItemTypes,i.recursive,i.sortBy,i.descending,i.filters));break;
+                                    await client.request(
+                                        "Items",
+                                        browse.sortNamesParameters(
+                                            i.parentId,
+                                            i.includeItemTypes,
+                                            i.recursive,
+                                            i.sortBy,
+                                            i.descending,
+                                            i.filters,
+                                        ),
+                                    );
+                                    break;
                                 case "catalog.items":
                                     await client.items(i);
                                     break;

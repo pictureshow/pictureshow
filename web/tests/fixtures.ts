@@ -190,7 +190,12 @@ export async function fixture(page: Page) {
             return route.fulfill({ status: 204, headers });
         } else if (p === "/Videos/ActiveEncodings" || p === "/Sessions/Logout")
             return route.fulfill({ status: 204, headers });
-        else if (p.includes("/Images/")) {
+        else if (/^\/Users\/[^/]+\/Images\/Primary$/.test(p)) {
+            // A person's own picture is public: no token may go along. This person has none.
+            expect(u.searchParams.get("ApiKey")).toBeNull();
+            expect(req.headers()["authorization"]).toBeUndefined();
+            return route.fulfill({ status: 404, headers });
+        } else if (p.includes("/Images/")) {
             expect(u.searchParams.get("ApiKey")).toBe(
                 req.headers()["authorization"]?.includes("guest-token")
                     ? "guest-token"

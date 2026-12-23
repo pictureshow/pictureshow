@@ -39,7 +39,7 @@ button {
         transform 0.15s;
 }
 button:hover {
-    background: #36323e;
+    background: var(--hover);
 }
 button:disabled,
 button[aria-disabled="true"] {
@@ -53,13 +53,13 @@ input:focus-visible,
 select:focus-visible,
 :where(html[data-input="keyboard"]) a:focus-visible,
 :where(html[data-input="keyboard"]) video:focus-visible {
-    outline: 3px solid #eaddff;
+    outline: 3px solid var(--ring);
     outline-offset: 5px;
-    box-shadow: 0 0 0 8px #625071;
+    box-shadow: 0 0 0 8px var(--ring-halo);
 }
 :where(html[data-input="keyboard"]) button:focus-visible,
 :where(html[data-input="keyboard"]) button[data-ring]:focus {
-    background: #494151;
+    background: var(--chosen);
     /* Focus can swap foreground and background to a light treatment. Change
        those colors together so the first frame retains readable contrast. */
     transition: transform 0.15s;
@@ -69,7 +69,7 @@ header {
     align-items: center;
     gap: 2rem;
     padding: 1.6rem 4vw;
-    border-bottom: 1px solid #37333d;
+    border-bottom: 1px solid var(--line);
 }
 header button {
     margin-left: auto;
@@ -149,7 +149,7 @@ select {
     width: 100%;
     border: 1px solid transparent;
     border-radius: 0.9rem;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     color: inherit;
     padding: 1rem;
     min-height: 48px;
@@ -157,14 +157,14 @@ select {
 .primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #29194b;
+    color: var(--on-accent);
     font-weight: 700;
 }
 .primary:hover,
 :where(html[data-input="keyboard"]) .primary:focus-visible,
 :where(html[data-input="keyboard"]) .primary[data-ring]:focus {
-    background: #eaddff;
-    color: #29194b;
+    background: var(--ring);
+    color: var(--on-accent);
 }
 .secondary {
     width: 100%;
@@ -209,7 +209,7 @@ form p {
 .card:hover,
 :where(html[data-input="keyboard"]) .card:focus-visible {
     transform: translateY(-3px);
-    background: #302936;
+    background: var(--hover);
 }
 .card-title {
     font-weight: 650;
@@ -219,7 +219,7 @@ form p {
     position: relative;
     width: 100%;
     aspect-ratio: 2/3;
-    background: linear-gradient(145deg, #494151, #272132);
+    background: var(--art);
     border-radius: 0.65rem;
     overflow: hidden;
     display: grid;
@@ -229,7 +229,7 @@ form p {
     aspect-ratio: 16/10;
 }
 .art > span {
-    color: #d0bcff;
+    color: var(--accent);
     font-size: 2rem;
 }
 .art img {
@@ -258,7 +258,7 @@ form p {
 .overview {
     max-width: 760px;
     white-space: pre-line;
-    color: #d5cfda;
+    color: var(--text);
 }
 .poster {
     width: 25%;
@@ -270,7 +270,7 @@ form p {
     aspect-ratio: 2/3;
     display: grid;
     place-items: center;
-    background: linear-gradient(145deg, #494151, #272132);
+    background: var(--art);
     color: var(--accent);
     font-size: 3rem;
 }
@@ -282,8 +282,8 @@ form p {
 }
 .error {
     padding: 1.2rem;
-    border: 1px solid #ffb4ab;
-    color: #ffdad6;
+    border: 1px solid var(--danger);
+    color: var(--danger-text);
     border-radius: 0.75rem;
     margin: 1.5rem 0;
     display: flex;
@@ -359,7 +359,7 @@ footer {
     color: var(--muted);
     font-size: 0.8rem;
     padding: 2rem;
-    border-top: 1px solid #37333d;
+    border-top: 1px solid var(--line);
 }
 @media (max-width: 650px) {
     header {
@@ -436,12 +436,12 @@ main.theater {
 /* Real-user review 2026-11-15: inline field errors, the picked-user line,
    and the technical causes under an error. */
 .field-error {
-    color: #ffb4ab;
+    color: var(--danger);
     font-weight: 600;
     margin: 0;
 }
 input[aria-invalid="true"] {
-    border-color: #ffb4ab;
+    border-color: var(--danger);
 }
 .signing-in-as {
     margin: 0;
@@ -465,7 +465,7 @@ button.link {
 .signin .user-picker button[aria-pressed="true"]:hover {
     background: var(--accent);
     border-color: var(--accent);
-    color: #29194b;
+    color: var(--on-accent);
 }
 /* Message top left, Dismiss top right, details across the second row. */
 .error {
@@ -511,7 +511,7 @@ button.link {
     padding: 12px 0;
 }
 .error-detail summary:focus-visible {
-    outline: 3px solid #eaddff;
+    outline: 3px solid var(--ring);
     outline-offset: 5px;
 }
 .quick-steps {
@@ -548,6 +548,6 @@ button.link {
 
 select option,
 select optgroup {
-    background: #1d1b22;
-    color: #fff;
+    background: var(--raised);
+    color: rgb(var(--ink));
 }

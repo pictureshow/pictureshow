@@ -26,6 +26,8 @@ test("DVR reviews provider options, edits a refreshed rule, confirms cancellatio
         Id: "recorded",
         Type: "Movie",
         Name: "Last week's matinée",
+        RunTimeTicks: 40e7,
+        UserData: { PlaybackPositionTicks: 10e7 },
         CanDelete: true,
         Status: "Completed",
     };
@@ -96,6 +98,8 @@ test("DVR reviews provider options, edits a refreshed rule, confirms cancellatio
         }
         if (path === "/LiveTv/Recordings")
             return send({ Items: recorded ? [recording] : [] });
+        if (path === "/Items" && u.searchParams.get("ids") === "recorded")
+            return send({ Items: [recording] });
         if (path === "/Items/recorded" && method === "DELETE") {
             writes.push(method + " " + path);
             recorded = false;
@@ -155,9 +159,40 @@ test("DVR reviews provider options, edits a refreshed rule, confirms cancellatio
         page.getByText("Schedule cancelled.", { exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Recordings", exact: true }).click();
-    await page
-        .getByRole("button", { name: "Delete recorded file", exact: true })
-        .click();
+    const deletes = page.getByRole("button", {
+        name: "Delete recorded file",
+        exact: true,
+    });
+    // A half-watched recording goes on where it was left, not at its end: from the library, then from the menu's Live TV.
+    for (const entrance of ["library", "menu"]) {
+        if (entrance === "menu") {
+            await page
+                .getByRole("navigation", { name: "Main navigation" })
+                .getByRole("button", { name: "Live TV", exact: true })
+                .click();
+            await page
+                .getByRole("button", { name: "Recordings", exact: true })
+                .click();
+        }
+        const opening = page.waitForRequest(
+            (r) =>
+                r.url().endsWith("/Items/recorded/PlaybackInfo") &&
+                r.method() === "POST",
+        );
+        await page
+            .getByRole("button", { name: /^Last week's matinée/ })
+            .click();
+        expect((await opening).postDataJSON().StartTimeTicks, entrance).toBe(
+            10e7,
+        );
+        await page.mouse.move(300, 300);
+        await page.mouse.move(320, 320);
+        await page.getByRole("button", { name: "Stop and go back" }).click();
+        await page
+            .getByRole("button", { name: "Recordings", exact: true })
+            .click();
+    }
+    await deletes.click();
     await expect(
         page
             .getByRole("dialog")

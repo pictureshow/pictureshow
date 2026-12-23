@@ -35,7 +35,7 @@ describe("browser persistence boundaries", () => {
             passthrough: true,
             subtitleSize: "System",
             segments: { Intro: "Ask" },
-            screenReader: true,
+            screenReader: false,
         });
     });
     it("SET-11 conversion notice defaults On, keeps a stored Off and ignores malformed values", () => {

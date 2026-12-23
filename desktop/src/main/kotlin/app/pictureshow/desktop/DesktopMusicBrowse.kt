@@ -70,6 +70,12 @@ internal fun formatDesktopMusicTime(ms: Long): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, rest) else "%d:%02d".format(minutes, rest)
 }
 
+/** A whole album's length, written as film lengths are: "42m", "1h 5m". */
+internal fun desktopMusicLength(ms: Long): String {
+    val minutes = ((ms + 30_000) / 60_000).coerceAtLeast(1)
+    return if (minutes < 60) "${minutes}m" else "${minutes / 60}h" + if (minutes % 60 == 0L) "" else " ${minutes % 60}m"
+}
+
 internal fun desktopMusicRepeatLabel(mode: String): String = when (mode) {
     "one" -> "Repeat: this track"
     "all" -> "Repeat: all"
@@ -345,6 +351,10 @@ class DesktopMusicDetail internal constructor(
         mutable.update { it.copy(loading = true, error = null) }
         job = scope.launch {
             val before = state.value
+            // "Go to album" and "Go to artist" bring only a name: the cover, the year and the heart come from the server.
+            if (!before.isTrack && !before.isGenre) launch {
+                (client.item(account, before.item.id) as? ClientResult.Success)?.value?.let { read -> mutable.update { it.copy(item = read) } }
+            }
             when {
                 before.isTrack -> mutable.update { it.copy(tracks = listOf(before.item), loading = false) }
                 before.isPlaylist -> {

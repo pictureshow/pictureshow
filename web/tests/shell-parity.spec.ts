@@ -312,9 +312,7 @@ test("About, all bundled license text, device JSON and unavailable support are r
     await fixture(page);
     await signIn(page);
     await openSettings(page, "Help & about");
-    await page
-        .getByRole("button", { name: "About Pictureshow", exact: true })
-        .click();
+    await page.getByRole("button", { name: /^About Pictureshow/ }).click();
     await expect(
         page.getByText("Web 0.1.0 · MPL-2.0 · Legitimate LLC"),
     ).toBeVisible();
@@ -488,10 +486,11 @@ test("failed final report retries its exact viewing snapshot before fresh action
         "https://jellyfin.example/Sessions/Playing/Stopped",
         (route) => {
             attempts.push(route.request().postDataJSON());
+            // Both of the player's own attempts fail.
             return route.fulfill({
-                status: attempts.length === 1 ? 503 : 204,
+                status: attempts.length <= 2 ? 503 : 204,
                 headers: { "access-control-allow-origin": "*" },
-                body: attempts.length === 1 ? "Unavailable" : undefined,
+                body: attempts.length <= 2 ? "Unavailable" : undefined,
             });
         },
     );
@@ -504,7 +503,7 @@ test("failed final report retries its exact viewing snapshot before fresh action
                 .locator("video")
                 .evaluate((v: HTMLVideoElement) => v.currentTime),
         )
-        .toBeGreaterThan(10);
+        .toBeGreaterThan(10.8);
     await page.getByRole("button", { name: "Stop and go back" }).click();
     const retry = page.getByRole("button", {
         name: "Retry saving progress",
@@ -521,8 +520,9 @@ test("failed final report retries its exact viewing snapshot before fresh action
         "false",
     );
     await retry.click();
-    await expect.poll(() => attempts.length).toBe(2);
+    await expect.poll(() => attempts.length).toBe(3);
     expect(attempts[1]).toEqual(attempts[0]);
+    expect(attempts[2]).toEqual(attempts[0]);
     await expect(page.locator('[data-focus="play"]')).toHaveAttribute(
         "data-state",
         "ready",

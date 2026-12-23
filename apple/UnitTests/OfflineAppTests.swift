@@ -118,6 +118,31 @@ final class OfflineAppTests: XCTestCase {
         XCTAssertFalse(OriginalSupport.playsHere(nil))
     }
 
+    /// OFF-01: a season's sizes are the chosen episodes' together, and a quality one of them can't have isn't offered for all.
+    func testASeasonsDownloadCountsTheChosenEpisodesAndLeavesOutTheMissingOnes() {
+        func episode(_ id: String, container: String, size: Int64?, missing: Bool = false) -> [String: Any] {
+            var source: [String: Any] = ["Id": id, "Container": container, "MediaStreams": [["Index": 0, "Type": "Video", "Codec": "h264"], ["Index": 1, "Type": "Audio", "Codec": "aac"]]]
+            source["Size"] = size
+            return ["Id": id, "Name": id, "Type": "Episode", "LocationType": missing ? "Virtual" : "FileSystem", "CanDownload": true,
+                    "RunTimeTicks": 12_000_000_000, "MediaSources": missing ? [[String: Any]]() : [source]]
+        }
+        let facts = OfflineAPI.facts(["Items": [episode("e1", container: "mp4", size: 1_000), episode("e2", container: "mp4", size: 2_000),
+                                                 episode("e3", container: "mkv", size: 4_000), episode("e4", container: "mp4", size: nil)]])
+        XCTAssertEqual(facts.map(\.item.id), ["e1", "e2", "e3", "e4"])
+        XCTAssertTrue(OfflineAPI.facts(["Items": [episode("gone", container: "mp4", size: nil, missing: true)]])[0].item.isMissing)
+        let policy = OfflinePolicy(enableDownloads: true, enablePlayback: true, videoTranscoding: true, audioTranscoding: true)
+        let options = DownloadOptions(titles: facts.map { DownloadOptions.Title($0.item, $0.video, policy: policy) }, freeBytes: nil, capBytes: nil, usedBytes: 0)
+        func original(_ chosen: Set<String>) -> DownloadOptions.Choice? { options.choices(for: chosen).first { $0.preset == .original } }
+        XCTAssertNil(original(["e1", "e2"])?.refused)
+        XCTAssertEqual(original(["e1", "e2"])?.bytes, 3_000)
+        XCTAssertEqual(original(["e1", "e2"])?.counted, true)
+        XCTAssertEqual(original(["e1", "e4"])?.counted, false, "one size isn't known")
+        XCTAssertEqual(original(["e1", "e3"])?.refused, "original", "this device doesn't play the third one's file")
+        let small = options.choices(for: ["e1", "e3"]).first { $0.preset == .video720 }
+        XCTAssertNotNil(small)
+        XCTAssertNil(small?.refused, "its conversion plays")
+    }
+
     func testOfflineItemCarriesWhatTheNextEpisodeCardShows() {
         let item = entry().offlineItem
         XCTAssertEqual(item.type, "Episode")

@@ -217,7 +217,7 @@ public enum PlayDecisions {
 /// Conservative AVFoundation profile: unsupported containers/codecs negotiate server HLS.
 /// No Android decoder, passthrough or software-FFmpeg claims apply to Apple devices.
 public enum AppleProfile {
-    public static func json(supportsHEVC: Bool = false, maxStreamingBitrate: Int = 200_000_000, hevcTranscodeCapabilities: DeviceCapabilities? = nil, forceAVCTranscode: Bool = false, maxAudioChannels: Int? = nil) -> [String:Any] {
+    public static func json(supportsHEVC: Bool = false, maxStreamingBitrate: Int = 200_000_000, hevcTranscodeCapabilities: DeviceCapabilities? = nil, forceAVCTranscode: Bool = false, maxAudioChannels: Int? = nil, conversion: ConversionChoices = .init()) -> [String:Any] {
         let channels = String(min(6, maxAudioChannels ?? 6))
         func condition(_ name: String, _ property: String, _ value: String) -> [String:Any] {
             ["Condition": name, "Property": property, "Value": value, "IsRequired": false]
@@ -251,7 +251,7 @@ public enum AppleProfile {
         let subtitles = embedded + ["srt", "ass", "ssa", "sub", "pgssub", "dvdsub", "vtt", "webvtt"].map { ["Format": $0, "Method": "Encode"] }
         var profiles = [transcode]
         var codecs = [h264, hevc, audio]
-        if !forceAVCTranscode, let capabilities = hevcTranscodeCapabilities, ReferenceDeviceProfile.prefersHevcTranscode(capabilities) {
+        if !forceAVCTranscode, let capabilities = hevcTranscodeCapabilities, conversion.format == .hevc || ReferenceDeviceProfile.prefersHevcTranscode(capabilities) {
             var preferred = transcode
             preferred["Container"] = "mp4"; preferred["VideoCodec"] = "hevc"
             profiles.insert(preferred, at: 0)
@@ -265,6 +265,7 @@ public enum AppleProfile {
             ]]
         }
         codecs += [h264Wide, h264Upright]
+        if conversion.videos.skipsFourK { codecs.append(ReferenceDeviceProfile.belowFourK()) }
         return ["Name": "Pictureshow Apple", "MaxStreamingBitrate": maxStreamingBitrate, "MaxStaticBitrate": maxStreamingBitrate,
                 "DirectPlayProfiles": [direct], "TranscodingProfiles": profiles, "CodecProfiles": codecs, "SubtitleProfiles": subtitles]
     }

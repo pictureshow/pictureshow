@@ -1,3 +1,7 @@
+import { forgetPlayChoices } from "./play-choice";
+import { forgetLibraryTabs, openedAfresh } from "./catalog-sections";
+import { PersonFace } from "./person";
+import { forgetSearches } from "./recent-searches";
 import { Icon } from "./icons";
 import { Pin, proof, needsPin, useRelock, forgetPin } from "./profile";
 import { RemoteHost } from "./devices";
@@ -52,6 +56,7 @@ import {
 } from "./settings";
 import { Information, type InformationRoute } from "./information";
 import "./style.css";
+import "./theme.css";
 import "./shell.css";
 import {
     useAppHistory,
@@ -205,6 +210,16 @@ function App() {
         look.artwork = preferences.showArtwork ? "on" : "off";
         look.marks = preferences.showMarks ? "on" : "off";
         look.motion = preferences.lessMotion ? "less" : "full";
+        const bright = matchMedia("(prefers-color-scheme: light)");
+        const paint = () => {
+            const light =
+                preferences.theme === "Light" ||
+                (preferences.theme === "System" && bright.matches);
+            look.theme = light ? "light" : "dark";
+        };
+        paint();
+        bright.addEventListener("change", paint);
+        return () => bright.removeEventListener("change", paint);
     }, [preferences]);
     // The lit navigation item is the root stored on the page showing (TOUCH-02).
     const rooted = withRoots(stack);
@@ -432,6 +447,7 @@ function App() {
         }
         setReturnBarrier(undefined);
         setReturnReportRetry(undefined);
+        if (next.kind === "detail") openedAfresh(next.id);
         const current = document.activeElement as HTMLElement;
         const nextStack = [
             ...stack.slice(0, -1),
@@ -658,6 +674,9 @@ function App() {
             });
             forgetPin(account!);
             forgetHomePreferences(account!);
+            forgetSearches(account!);
+            forgetLibraryTabs(account!);
+            forgetPlayChoices(account!);
             forgetMusic(account!);
             void forgetRequests(account!).catch(() =>
                 setError("Could not clear saved request settings."),
@@ -757,6 +776,9 @@ function App() {
             for (const a of doomed) {
                 forgetPin(a);
                 forgetHomePreferences(a);
+                forgetSearches(a);
+                forgetLibraryTabs(a);
+                forgetPlayChoices(a);
                 forgetMusic(a);
                 void forgetRequests(a).catch(() =>
                     setError("Could not clear saved request settings."),
@@ -930,6 +952,8 @@ function App() {
                 client={client}
                 active={!!account && verified && !chooser}
                 video={player}
+                navigate={navigate}
+                here={route.kind === "detail" ? route.id : undefined}
             >
                 {" "}
                 <main
@@ -1096,7 +1120,7 @@ function App() {
                                     item,
                                     start:
                                         (item.UserData?.PlaybackPositionTicks ??
-                                            0) / 10000,
+                                            0) / 1e7,
                                 })
                             }
                         />
@@ -1227,6 +1251,7 @@ function App() {
                             client={client}
                             value={preferences}
                             onChange={setPreferences}
+                            onSignOut={() => void logout()}
                             navigate={navigate}
                             onError={fail}
                             group={route.group}
@@ -1280,10 +1305,7 @@ function App() {
                         onClick={() => navigate({ kind: "accounts" })}
                         title={viewerLabel}
                     >
-                        <span className="rail-avatar" aria-hidden="true">
-                            {account.user.Name.trim().charAt(0).toUpperCase() ||
-                                "?"}
-                        </span>
+                        <PersonFace account={account} className="rail-avatar" />
                         <span className="rail-account-label">
                             {viewerLabel}
                         </span>
@@ -1373,9 +1395,13 @@ function MusicSession({
     client,
     active,
     video,
+    navigate,
+    here,
     children,
 }: {
     client: Jellyfin;
+    navigate: React.ComponentProps<typeof MusicHost>["navigate"];
+    here?: string;
     active: boolean;
     open: (item: Item, start: number) => void;
     onError: (e: unknown) => void;
@@ -1388,6 +1414,8 @@ function MusicSession({
             key={accountKey(client.account!)}
             client={client}
             video={video}
+            navigate={navigate}
+            here={here}
         >
             <TogetherHost client={client} open={open}>
                 <RemoteHost client={client} open={open}>

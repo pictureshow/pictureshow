@@ -14,6 +14,8 @@ import PictureshowCore
     init() {
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        // Four library tabs don't fit a phone in equal parts: "Recommended" needs more than "All".
+        UISegmentedControl.appearance().apportionsSegmentWidthsByContent = true
         #endif
     }
 
@@ -116,7 +118,7 @@ struct RootView: View {
     }
 }
 
-enum MainTab: Hashable { case home, libraries, requests, search, downloads, settings, accounts, customize, live, library(String) }
+enum MainTab: Hashable { case home, libraries, requests, search, settings, accounts, customize, live, library(String) }
 
 private struct MainTabStyle: ViewModifier {
     @Environment(\.dynamicTypeSize) private var textSize
@@ -131,7 +133,7 @@ private struct MainTabStyle: ViewModifier {
         if width == .regular && textSize.isAccessibilitySize {
             content.tabViewStyle(.tabBarOnly)
         } else {
-            content.tabViewStyle(.sidebarAdaptable)
+            content.tabViewStyle(.sidebarAdaptable).tint(width == .regular ? Theme.sideBar : Theme.accent)
         }
         #else
         content.tabViewStyle(.sidebarAdaptable)
@@ -142,7 +144,7 @@ private struct MainTabStyle: ViewModifier {
 /// Tab bar on iPhone and Apple TV; on iPad the same tabs adapt into a sidebar.
 struct MainShell: View {
     @EnvironmentObject private var app: AppModel
-    @State private var tab: MainTab = .home
+    @State private var tab: MainTab = DebugLaunch.tab
     @State private var libraries: [MediaItem] = []
     @State private var consumedLanding = false
     @State private var landingItem: MediaItem?
@@ -154,7 +156,7 @@ struct MainShell: View {
         })) {
             #if os(tvOS)
             Tab(app.account?.username ?? "Account", systemImage: "person.crop.circle", value: MainTab.accounts) {
-                RoutedStack { ViewerAccounts(settings: { tab = .settings }) }
+                RoutedStack { AccountsPage(settings: { tab = .settings }) }
             }
             Tab("Search", systemImage: "magnifyingglass", value: MainTab.search) { SearchView() }
             #endif
@@ -171,7 +173,7 @@ struct MainShell: View {
             ForEach(libraries.filter { !$0.isLiveTvLibrary }) { library in
                 Tab(library.name, systemImage: library.symbol, value: MainTab.library(library.id)) {
                     RoutedStack {
-                        LibraryDestination(library: library)
+                        LibraryDestination(library: library, atRoot: true)
                     }
                 }
             }
@@ -197,14 +199,11 @@ struct MainShell: View {
             Tab(value: MainTab.search, role: .search) {
                 SearchView()
             }
-            Tab("Downloads", systemImage: "arrow.down.circle", value: MainTab.downloads) {
-                RoutedStack { DownloadsView() }
-            }
             #else
             Tab("Customize Home", systemImage: "slider.horizontal.3", value: MainTab.customize) { RoutedStack { HomeEditor() } }
             #endif
             Tab("Settings", systemImage: "gearshape", value: MainTab.settings) {
-                RoutedStack { SettingsView() }
+                SettingsTab()
             }
         }
         .modifier(MainTabStyle())
@@ -213,9 +212,9 @@ struct MainShell: View {
         // With no network at all, a cold start goes straight to what still plays (OFF-04).
         .task {
             try? await Task.sleep(for: .milliseconds(400))
-            if !app.downloads.networkUp, app.downloads.hasReady(app.account) { tab = .downloads }
+            if !app.downloads.networkUp, app.downloads.hasReady(app.account) { app.showingDownloads = true }
         }
-        .onChange(of: app.showingDownloads) { _, show in if show { tab = .downloads; app.showingDownloads = false } }
+        .onChange(of: app.showingDownloads) { _, show in if show { tab = .libraries } }
         #endif
         .onChange(of: app.seerr.config(app.account?.key) == nil) { _, gone in if gone && tab == .requests { tab = .home } }
         .task {
@@ -231,6 +230,9 @@ struct MainShell: View {
         if libraries != views { libraries = views }
         guard !consumedLanding else { return }
         consumedLanding = true
+        #if DEBUG
+        if DebugLaunch.tab != .home { return }
+        #endif
         if layout.landing == "libraries" { tab = .libraries; return }
         if let library = views.first(where: { "library:" + $0.id == layout.landing }) {
             #if os(tvOS)
@@ -244,34 +246,28 @@ struct MainShell: View {
 
 private struct LibraryDestination: View {
     let library: MediaItem
+    var atRoot = false
     var body: some View {
         if library.isLiveTvLibrary { LiveTVRoute() }
         else if let music = library.musicRoute { MusicRouteView(route: music) }
-        else { LibraryView(library: library) }
+        else { LibraryView(library: library, atRoot: atRoot) }
     }
 }
 
 /// A navigation stack that knows how to open every route the catalog produces.
 struct RoutedStack<Root: View>: View {
     @EnvironmentObject private var app: AppModel
+    /// False where the page around the stack carries the bars itself (Settings' two columns).
+    var bars = true
     var onOpenRootResult: (() -> Void)?
     @ViewBuilder var root: () -> Root
     @State private var path = NavigationPath()
     /// The mini player's height (0 while nothing plays), for the pages' bottom inset on tvOS.
     @State private var miniPlayerHeight: CGFloat = 0
 
-    var body: some View {
-        stack
-        #if os(iOS)
-            .safeAreaInset(edge: .bottom, spacing: 0) { if !RemoteBar.usesAccessory { RemoteBar(remote: app.remote) } }
-        #endif
-            // MUS-03: what's playing stays one tap away on every tab.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                MiniPlayer(music: app.music)
-                    // The bar's own height: on tvOS its frame here also spans the screen's bottom safe area, which
-                    // the pages already keep.
-                    .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height - $0.safeAreaInsets.bottom) } action: { miniPlayerHeight = $0 }
-            }
+    @ViewBuilder var body: some View {
+        Group { if bars { stack.modifier(PlayingBars(height: $miniPlayerHeight)) } else { stack } }
+            .tint(Theme.accent)
     }
 
     private var stack: some View {
@@ -287,6 +283,7 @@ struct RoutedStack<Root: View>: View {
                         case .item(let item): DetailView(seed: item)
                         case .library(let library):
                             LibraryDestination(library: library)
+                        case .genre(let library, let genre): LibraryView(library: library, genre: genre)
                         case .person(let id, let name): PersonView(personID: id, name: name)
                         case .photo(let photo, let sortBy, let descending): PhotoViewer(photo: photo, sortBy: sortBy, descending: descending)
                         case .liveTV: LiveTVRoute()
@@ -302,6 +299,25 @@ struct RoutedStack<Root: View>: View {
         .onChange(of: path.count) { previous, count in
             if previous == 0 && count > 0 { onOpenRootResult?() }
         }
+    }
+}
+
+/// What's playing on a TV or in the music player, one tap away under every tab (REM-01, MUS-03).
+struct PlayingBars: ViewModifier {
+    @EnvironmentObject private var app: AppModel
+    var height: Binding<CGFloat> = .constant(0)
+
+    func body(content: Content) -> some View {
+        content
+        #if os(iOS)
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !RemoteBar.usesAccessory { RemoteBar(remote: app.remote) } }
+        #endif
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                MiniPlayer(music: app.music)
+                    // The bar's own height: on tvOS its frame here also spans the screen's bottom safe area, which
+                    // the pages already keep.
+                    .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height - $0.safeAreaInsets.bottom) } action: { height.wrappedValue = $0 }
+            }
     }
 }
 
@@ -343,10 +359,25 @@ enum DebugOrientation {
 }
 #endif
 
+#if !DEBUG
+enum DebugLaunch { static let tab = MainTab.home }
+#endif
+
 #if DEBUG
 /// Test seam: launching with PICTURESHOW_PLAY=<item id> (simctl: SIMCTL_CHILD_PICTURESHOW_PLAY) plays that item for
 /// the signed-in viewer, so a headless Apple TV can reach a given file without typing a search. Debug builds only.
 enum DebugLaunch {
+    /// PICTURESHOW_TAB=settings (libraries, search, accounts) opens the app on that tab.
+    static var tab: MainTab {
+        switch ProcessInfo.processInfo.environment["PICTURESHOW_TAB"] {
+        case "settings": return .settings
+        case "libraries": return .libraries
+        case "search": return .search
+        case "accounts": return .accounts
+        default: return .home
+        }
+    }
+
     private static var done = false
     @MainActor static func playFromEnvironment(_ app: AppModel) async {
         guard !done, let id = ProcessInfo.processInfo.environment["PICTURESHOW_PLAY"],
@@ -360,9 +391,10 @@ enum DebugLaunch {
     /// PICTURESHOW_OPEN=<item id> opens that item's page (or a photo's viewer) in the first tab that asks.
     @MainActor static func routeFromEnvironment(_ app: AppModel) async -> Route? {
         guard !opened, let id = ProcessInfo.processInfo.environment["PICTURESHOW_OPEN"],
-              let account = app.account, let client = app.client else { return nil }
+              let account = app.account, let client = app.client,
+              let item = try? await client.item(account: account, id: id) else { return nil }
         opened = true
-        return (try? await client.item(account: account, id: id))?.route
+        return item.route
     }
 }
 #endif
@@ -374,8 +406,9 @@ struct RemoteSheets: ViewModifier {
     @ObservedObject var remote: RemoteControl
     func body(content: Content) -> some View {
         accessory(content)
-            .sheet(isPresented: $remote.choosing) { PlayOnSheet(remote: remote).environmentObject(app) }
+            .sheet(isPresented: $remote.choosing) { PlayOnSheet(remote: remote, sync: app.syncPlay).environmentObject(app) }
             .sheet(isPresented: $remote.showingRemote) { RemoteScreen(remote: remote).presentationDetents([.large]) }
+            .sheet(isPresented: $remote.watchingTogether) { WatchTogetherSheet(sync: app.syncPlay, item: nil).environmentObject(app) }
     }
 
     @ViewBuilder private func accessory(_ content: Content) -> some View {

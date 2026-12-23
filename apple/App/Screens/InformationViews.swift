@@ -13,59 +13,49 @@ struct DeviceInfoView: View {
     @State private var showProfile = false
 
     var body: some View {
-        Form {
+        SettingsPage(title: "What this \(DeviceIdentity.name) can play") {
             if let report {
-                Section {
-                    // INFO "plain first": one sentence a viewer can act on before any table.
-                    Text(report.verdict).font(.body)
+                // INFO "plain first": one sentence a viewer can act on before any table.
+                SettingsBlock { SettingsFact("In short", report.verdict, reads: true) }
+                SettingsBlock("Video and sound") {
+                    SettingsFact("Plays as they are", "MP4, M4V and MOV files", reads: true)
+                    SettingsFact("H.264", "Up to 1080p, 8-bit", reads: true)
+                    SettingsFact("HEVC (H.265)", report.hevcDecode ? "Up to 10-bit, decoded by this \(DeviceIdentity.name)" : "Not here. Your server converts it.", reads: true)
+                    SettingsFact("When your server converts", report.hevcTranscode, reads: true)
+                    SettingsFact("Sound", "AAC, MP3, ALAC, Dolby Digital and Dolby Digital Plus, up to 5.1", reads: true)
+                    SettingsFact("Quality at home", app.preferences.playback.bitrateMbps.map { "Up to \($0) Mbps" } ?? "Auto", reads: true)
+                    SettingsNote("Your server converts anything else, such as MKV files and DTS or TrueHD sound. Pictureshow says so when it happens.")
                 }
-                Section("Device") {
-                    LabeledContent("Model", value: report.model)
-                    LabeledContent("System", value: report.system)
-                    LabeledContent("Pictureshow", value: "\(AppInfo.version) (\(AppInfo.build))")
+                SettingsBlock("This \(DeviceIdentity.name)") {
+                    SettingsFact("Screen", "\(report.screen) · \(report.hdr ? "HDR" : "No HDR")", reads: true)
+                    SettingsFact("Model and system", "\(report.model) · \(report.system)", reads: true)
+                    SettingsFact("Pictureshow", "\(AppInfo.version) (\(AppInfo.build))", reads: true)
                 }
-                Section {
-                    LabeledContent("Screen", value: report.screen)
-                    LabeledContent("HDR video", value: report.hdr ? "Supported" : "Not supported")
-                } header: { Text("Display") }
-                Section {
-                    LabeledContent("Plays directly", value: "MP4, M4V and MOV files")
-                    LabeledContent("H.264", value: "Up to 1080p, 8-bit")
-                    LabeledContent("HEVC (H.265)", value: report.hevcDecode ? "Hardware decoding, up to 10-bit" : "Not supported, the server converts it")
-                    LabeledContent("HEVC conversions", value: report.hevcTranscode)
-                    LabeledContent("Audio", value: "AAC, MP3, ALAC, AC-3 and E-AC-3, up to 5.1")
-                    LabeledContent("Streaming quality", value: app.preferences.playback.bitrateMbps.map { "Up to \($0) Mbps" } ?? "Best available")
-                } header: {
-                    Text("Video and audio")
-                } footer: {
-                    Text("Anything else (MKV files, DTS or TrueHD sound, HDR on this device) is converted by the server, and Pictureshow says so when it happens.")
-                }
-                Section {
-                    Button(showProfile ? "Hide technical details" : "Technical details") { showProfile.toggle() }
+                SettingsBlock {
+                    SettingsButton(showProfile ? "Hide technical details" : "Technical details", note: "What Pictureshow tells your server before every video.") { showProfile.toggle() }
                     if showProfile {
                         // Chunks of lines keep a long report light to draw; on Apple TV each chunk takes focus
                         // so the remote can scroll through all of it.
                         ForEach(Array(report.profileChunks.enumerated()), id: \.offset) { _, chunk in
                             Text(chunk).font(.system(.caption, design: .monospaced))
                                 #if os(tvOS)
+                                .padding(.horizontal, TVRow.inset)
                                 .focusable()
                                 #else
                                 .textSelection(.enabled)
                                 #endif
                         }
                     }
-                } footer: {
-                    Text("This is what Pictureshow sends the server with every playback request.")
                 }
             } else {
                 ProgressView()
             }
-            Section { Button("Refresh") { Task { await load() } } }
         }
-        .navigationTitle(DeviceIdentity.thisDevice)
-        #if os(iOS)
-        .scrollContentBackground(.hidden)
-        .pageBackground()
+        #if os(tvOS)
+        .frame(maxWidth: 1240)
+        .padding(.top, 40)
+        #else
+        .navigationBarTitleDisplayMode(.inline)
         #endif
         .task { await load() }
     }
@@ -107,7 +97,7 @@ struct DeviceReport {
             screen: "\(w) × \(h), up to \(screen.maximumFramesPerSecond) Hz",
             hdr: AVPlayer.eligibleForHDRPlayback,
             hevcDecode: hevc,
-            hevcTranscode: hevcCapabilities == nil ? "Asks for H.264" : "Asks for HEVC up to 1080p",
+            hevcTranscode: hevcCapabilities == nil ? "Asks for H.264, up to 1080p" : "Asks for HEVC, up to 1080p",
             profileLines: json.components(separatedBy: "\n"),
             device: DeviceIdentity.thisDevice)
     }
@@ -115,33 +105,40 @@ struct DeviceReport {
 
 struct AboutView: View {
     var body: some View {
-        Form {
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
+        SettingsPage(title: platformValue(tv: "About Pictureshow", touch: "")) {
+            SettingsBlock {
+                VStack(alignment: .leading, spacing: 10) {
                     Wordmark()
-                    Text("A free, open-source app for watching your Jellyfin library.").foregroundStyle(Theme.muted)
+                    Text("A free, open-source app for watching your own library.").foregroundStyle(Theme.muted)
                 }
+                #if os(tvOS)
+                .padding(.horizontal, TVRow.inset).padding(.bottom, 12)
+                #else
                 .padding(.vertical, 6)
-                LabeledContent("Version", value: "\(AppInfo.version) (\(AppInfo.build))")
-                LabeledContent("License", value: "Mozilla Public License 2.0")
-                LabeledContent("Made by", value: "Legitimate LLC")
+                #endif
+                SettingsFact("Version", "\(AppInfo.version) (\(AppInfo.build))")
+                SettingsFact("Made by", "Legitimate LLC")
             }
-            Section {
-                NavigationLink("Open-source license") { LicenseView() }
+            SettingsBlock {
+                SettingsLink("Open-source license", note: "Mozilla Public License 2.0") { LicenseView() }
                 #if os(iOS)
-                Link("Source code", destination: URL(string: "https://github.com/pictureshow/pictureshow")!)
-                Link("Privacy policy", destination: URL(string: "https://pictureshow.app/privacy/")!)
+                Link(destination: URL(string: "https://github.com/pictureshow/pictureshow")!) { SettingsRowText(title: "Source code", note: "github.com/pictureshow/pictureshow") }
+                Link(destination: URL(string: "https://pictureshow.app/privacy/")!) { SettingsRowText(title: "Privacy policy", note: "pictureshow.app/privacy") }
                 #else
                 // Apple TV has no browser, so show the addresses to open on another device.
-                LabeledContent("Source code", value: "github.com/pictureshow/pictureshow")
-                LabeledContent("Privacy policy", value: "pictureshow.app/privacy")
+                SettingsFact("Source code", "github.com/pictureshow/pictureshow")
+                SettingsFact("Privacy policy", "pictureshow.app/privacy")
                 #endif
             }
+            #if os(iOS)
+            .foregroundStyle(.primary)
+            #endif
         }
-        .navigationTitle("About Pictureshow")
-        #if os(iOS)
-        .scrollContentBackground(.hidden)
-        .pageBackground()
+        #if os(tvOS)
+        .frame(maxWidth: 1240)
+        .padding(.top, 40)
+        #else
+        .navigationBarTitleDisplayMode(.inline)
         #endif
     }
 }

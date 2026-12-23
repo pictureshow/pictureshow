@@ -1,3 +1,6 @@
+import { begun, TitleMenu } from "./title-menu";
+import { PlayChoiceLine, usePlayChoice } from "./play-choice";
+import { ThemeMusic } from "./theme-music";
 import { Devices } from "./devices";
 import { MissingTitles } from "./requests";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
@@ -18,7 +21,6 @@ import {
     encode,
     fetchMedia,
     progress,
-    runtimeLabel,
     resumeLabel,
     resumeStartMs,
     episodeLabel,
@@ -52,19 +54,34 @@ import {
 } from "../core/src/detail-family";
 import {
     correctedSearch,
-    searchKinds as kinds,
+    searchKinds as allKinds,
+    narrowedSearch,
+    narrowedType,
+    searchTypes,
+    type SearchType,
     searchGroupOrder,
     searchRequest,
     normalizeSearch,
     searchLibraryName,
 } from "../core/src/catalog-search";
+import {
+    clearSearches,
+    readDraft,
+    readSearches,
+    recordSearch,
+    saveDraft,
+    searchResults,
+} from "./recent-searches";
 import { mediaFacts, creditsChoices, tagline } from "./detail-facts";
 import {
     ActionFace,
+    Lengths,
     Overview,
     TitleBackdrop,
     TitleLogo,
+    endsAtLabel,
     titleArt,
+    useClock,
 } from "./title-parts";
 import { Icon } from "./icons";
 import { readPreferences } from "./settings";
@@ -81,6 +98,9 @@ import {
     cardBadge,
     cardProgress,
     cardCaption,
+    heroFacts,
+    runtimeLabel,
+    spokenLength,
     emptyContainer,
 } from "../core/src/catalog-presentation";
 import { homeSubtitle } from "../core/src/home";
@@ -135,6 +155,8 @@ import { useHomePreferences } from "./home-store";
 import { useReach } from "./reach";
 import { homeNotice } from "../core/src/home";
 import { FilterDialog } from "./library-filters";
+import { LibraryViewButton, libraryLook } from "./library-view";
+import type { LibraryDisplay } from "../core/src/home-editor";
 
 export type CatalogRoute =
     | { kind: "home" }
@@ -438,6 +460,7 @@ export function Cards({
     client,
     navigate,
     grid = false,
+    wide = false,
     onOpen,
     home,
     photoOrder,
@@ -447,6 +470,8 @@ export function Cards({
 }: Props & {
     row: Row;
     grid?: boolean;
+    /** Wide pictures instead of posters. */
+    wide?: boolean;
     onOpen?: () => void;
     home?: {
         captions?: Record<string, string>;
@@ -472,7 +497,7 @@ export function Cards({
     useCompletionPresentation(client);
     return (
         <section
-            className={`catalog-shelf${["resume", "next", "watching", "nextup"].includes(row.key) ? " catalog-resume-shelf" : ""}${row.key === "libraries" ? " catalog-library-shelf" : ""}${home?.passed ? " home-passed" : ""}`}
+            className={`catalog-shelf${["resume", "next", "watching", "nextup", "search:upnext", "search:EPISODES"].includes(row.key) ? " catalog-resume-shelf" : ""}${row.key === "libraries" ? " catalog-library-shelf" : ""}${home?.passed ? " home-passed" : ""}`}
             aria-labelledby={`catalog-${row.key}`}
         >
             <h2 id={`catalog-${row.key}`}>
@@ -496,13 +521,16 @@ export function Cards({
                     const item = projectCompletion(client, raw);
                     // A library's own art is wide; its name says what it holds.
                     const view = isLibraryView(item),
-                        resumeRow = ["resume", "watching", "nextup"].includes(
-                            row.key,
-                        );
+                        resumeRow = [
+                            "resume",
+                            "watching",
+                            "nextup",
+                            "search:upnext",
+                        ].includes(row.key);
                     const art = imagePath(
                             item,
                             resumeRow ? 640 : 480,
-                            item.Type === "Episode" || resumeRow,
+                            wide || item.Type === "Episode" || resumeRow,
                         ),
                         state = itemState(item);
                     const subtitle =
@@ -566,7 +594,10 @@ export function Cards({
                                     })
                                 }
                                 aria-label={[
-                                    [episodeTitle(item), subtitle]
+                                    [
+                                        episodeTitle(item),
+                                        subtitle && spokenLength(subtitle),
+                                    ]
                                         .filter(Boolean)
                                         .join(" "),
                                     ...state,
@@ -587,18 +618,37 @@ export function Cards({
                                         event.stopPropagation();
                                         return;
                                     }
+                                    const search =
+                                        event.key === "ArrowUp" &&
+                                        event.currentTarget.closest(
+                                            ".catalog-search",
+                                        );
+                                    // Up from the first shelf: the types, the recent searches, then the field.
                                     if (
-                                        row.key.startsWith("search:") &&
-                                        index === 0 &&
-                                        event.key === "ArrowUp"
+                                        search &&
+                                        search.querySelector(
+                                            ".catalog-shelf",
+                                        ) ===
+                                            event.currentTarget.closest(
+                                                ".catalog-shelf",
+                                            )
                                     ) {
                                         event.preventDefault();
                                         event.stopPropagation();
-                                        document
-                                            .getElementById(
-                                                "catalog-search-field",
+                                        search
+                                            .querySelector<HTMLElement>(
+                                                ".search-types [aria-pressed='true'], .catalog-recent button",
                                             )
                                             ?.focus();
+                                        if (
+                                            document.activeElement ===
+                                            event.currentTarget
+                                        )
+                                            document
+                                                .getElementById(
+                                                    "catalog-search-field",
+                                                )
+                                                ?.focus();
                                     }
                                 }}
                                 onFocus={() => {
@@ -632,7 +682,7 @@ export function Cards({
                                 }}
                             >
                                 <span
-                                    className={`catalog-art ${item.Type === "Person" ? "catalog-face" : item.Type === "Episode" ? "catalog-wide" : view ? "catalog-library-art" : ""}`}
+                                    className={`catalog-art ${item.Type === "Person" ? "catalog-face" : wide || item.Type === "Episode" ? "catalog-wide" : view ? "catalog-library-art" : ""}`}
                                 >
                                     {item.Type === "Playlist" ? (
                                         <PlaylistArt
@@ -965,6 +1015,16 @@ function sameAction(a: PendingAction, b: PendingAction) {
         (!("desired" in a) || ("desired" in b && a.desired === b.desired))
     );
 }
+/** The page already names the show: "S1 E3 · 11m". */
+const episodeCaptions = (episodes: CatalogItem[]) =>
+    Object.fromEntries(
+        episodes.map((episode) => [
+            episode.Id,
+            [episodeMarker(episode), runtimeLabel(episode.RunTimeTicks)]
+                .filter(Boolean)
+                .join(" · "),
+        ]),
+    );
 export function Detail({
     client,
     id,
@@ -986,6 +1046,7 @@ export function Detail({
     finished?: string;
 }) {
     useCompletionPresentation(client);
+    const clock = useClock();
     const cacheKey = `${accountKey(client)}:${id}`,
         initial = detailCache.get(cacheKey);
     const [data, setData] = useState<DetailData | undefined>(initial),
@@ -1454,7 +1515,11 @@ export function Detail({
                             action.kind === "restart"
                                 ? 0
                                 : resumeStartMs(
-                                      target.UserData?.PlaybackPositionTicks ??
+                                      (target.Id === current.item.Id
+                                          ? chosenTicks.current
+                                          : undefined) ??
+                                          target.UserData
+                                              ?.PlaybackPositionTicks ??
                                           0,
                                   ) / 1000,
                     });
@@ -1781,7 +1846,10 @@ export function Detail({
         shown = header ?? data?.item,
         // What the page shows: on a return from the player, the stop it just
         // reported stands over the data until the server's answer is in.
-        view = useMemo(() => data && presentReturn(data, hint), [data, hint]);
+        view = useMemo(() => data && presentReturn(data, hint), [data, hint]),
+        choice = usePlayChoice(client, view?.item, ready);
+    const chosenTicks = useRef<number>(undefined);
+    chosenTicks.current = choice?.ticks;
     if (!shown)
         return (
             <div
@@ -1901,18 +1969,38 @@ export function Detail({
                         kind: "player",
                         item,
                         start:
-                            (item.UserData?.PlaybackPositionTicks ?? 0) / 10000,
+                            (item.UserData?.PlaybackPositionTicks ?? 0) / 1e7,
                     })
                 }
             />
         );
     const current = projectCompletion(client, view?.item ?? shown),
-        target = view
+        opens = view
             ? ((shown.Type === "Season"
                   ? view.episodes.find((e) => e.Id === episodeId && playable(e))
                   : undefined) ?? detailPlay(view))
             : undefined,
+        // The chosen version goes on from a place of its own.
+        target =
+            opens && opens.Id === shown.Id && choice?.ticks !== undefined
+                ? {
+                      ...opens,
+                      UserData: {
+                          ...opens.UserData,
+                          PlaybackPositionTicks: choice.ticks,
+                          PlayedPercentage: undefined,
+                      },
+                  }
+                : opens,
         isContainer = ["Series", "Season"].includes(shown.Type),
+        // Past the specials, and anything the library doesn't have.
+        firstEpisode = view?.episodes
+            .filter((e) => (e.ParentIndexNumber ?? 0) > 0 && playable(e))
+            .sort(
+                (a, b) =>
+                    a.ParentIndexNumber! - b.ParentIndexNumber! ||
+                    (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0),
+            )[0],
         isLibrary = ["CollectionFolder", "Folder", "UserView"].includes(
             shown.Type,
         ),
@@ -1941,6 +2029,15 @@ export function Detail({
         remainingTime =
             known && target && !isContainer ? timeLeft(target) : undefined,
         headerItem = shown.Type === "Season" && target ? target : shown,
+        // From the freshest place in the title, as the Home hero counts it.
+        endsAt = heroFacts(
+            {
+                ...headerItem,
+                UserData: (target?.Id === headerItem.Id ? target : headerItem)
+                    .UserData,
+            },
+            clock,
+        ).endsAtEpochMillis,
         facts = mediaFacts(headerItem.MediaSources?.[0], navigator.language),
         credits = creditsChoices(shown.People ?? [])[0],
         slots = actionSlots({
@@ -2061,24 +2158,27 @@ export function Detail({
                             </h2>
                         )}
                         <p className="catalog-metadata">
-                            {[
-                                shown.Type === "Episode"
-                                    ? episodeMarker(shown)
-                                    : undefined,
-                                shown.Type === "Person"
-                                    ? personFacts(shown)
-                                    : seriesYears(headerItem),
-                                shown.Type === "Series"
-                                    ? seriesNetwork(shown)
-                                    : undefined,
-                                shown.OfficialRating,
-                                typeof shown.CommunityRating === "number"
-                                    ? `★ ${shown.CommunityRating.toFixed(1)}`
-                                    : undefined,
-                                runtimeLabel(headerItem.RunTimeTicks),
-                            ]
-                                .filter(Boolean)
-                                .join(" · ")}
+                            <Lengths>
+                                {[
+                                    shown.Type === "Episode"
+                                        ? episodeMarker(shown)
+                                        : undefined,
+                                    shown.Type === "Person"
+                                        ? personFacts(shown)
+                                        : seriesYears(headerItem),
+                                    shown.Type === "Series"
+                                        ? seriesNetwork(shown)
+                                        : undefined,
+                                    shown.OfficialRating,
+                                    typeof shown.CommunityRating === "number"
+                                        ? `★ ${shown.CommunityRating.toFixed(1)}`
+                                        : undefined,
+                                    runtimeLabel(headerItem.RunTimeTicks),
+                                    endsAt && endsAtLabel(endsAt),
+                                ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                            </Lengths>
                         </p>
                         {missing(shown) && <p>{missingLabel(shown)}</p>}
                         {finished && (
@@ -2130,7 +2230,9 @@ export function Detail({
                                                 <span>{primary}</span>
                                                 {remainingTime && (
                                                     <small id="detail-primary-time-left">
-                                                        {remainingTime}
+                                                        <Lengths>
+                                                            {remainingTime}
+                                                        </Lengths>
                                                     </small>
                                                 )}
                                                 {target &&
@@ -2413,6 +2515,41 @@ export function Detail({
                                         }}
                                     />
                                 )}
+                                {view &&
+                                    !missing(shown) &&
+                                    [
+                                        "Movie",
+                                        "Episode",
+                                        "Video",
+                                        "Series",
+                                    ].includes(shown.Type) && (
+                                        <TitleMenu
+                                            key={shown.Id}
+                                            client={client}
+                                            item={current}
+                                            source={
+                                                choice?.source ??
+                                                view.item.MediaSources?.[0]
+                                            }
+                                            playAll={
+                                                shown.Type === "Series" &&
+                                                firstEpisode &&
+                                                begun(target, firstEpisode)
+                                                    ? () =>
+                                                          navigate({
+                                                              kind: "player",
+                                                              item: firstEpisode,
+                                                              start: 0,
+                                                          })
+                                                    : undefined
+                                            }
+                                        />
+                                    )}
+                                {choice && (
+                                    <div className="play-choice-row">
+                                        <PlayChoiceLine choice={choice} />
+                                    </div>
+                                )}
                             </div>
                         )}
                         {empty && (
@@ -2437,7 +2574,8 @@ export function Detail({
                             {credits && (
                                 <p className="title-credits">{credits}</p>
                             )}
-                            {facts.spoken && (
+                            {/* The line under Play says what plays; the codecs are in File details. */}
+                            {facts.spoken && !choice && (
                                 <p
                                     className="title-formats"
                                     role="img"
@@ -2565,6 +2703,7 @@ export function Detail({
                             })(),
                             items: episodes,
                         }}
+                        captions={episodeCaptions(episodes)}
                         onCardFocus={
                             shown.Type === "Season"
                                 ? (ep) => {
@@ -2615,6 +2754,7 @@ export function Detail({
                             title: "Next up",
                             items: [view.next],
                         }}
+                        captions={episodeCaptions([view.next])}
                         client={client}
                         navigate={navigate}
                         onError={onError}
@@ -2631,6 +2771,7 @@ export function Detail({
                         Episode details
                     </button>
                 )}
+                {current && <ThemeMusic client={client} item={current} />}
                 {view && (
                     <Chapters
                         client={client}
@@ -2910,13 +3051,12 @@ function BrowseGrid({
     const { prefs, change } = useHomePreferences(client, onError),
         input = useLastInput();
     const saved = prefs.libraries[parent.Id];
-    const [list, setList] = useState(!!saved?.list);
-    const saveDisplay = (sortBy: string, descending: boolean, list: boolean) =>
+    const saveDisplay = (next: LibraryDisplay) =>
         change((prev) => ({
             ...prev,
             libraries: {
                 ...prev.libraries,
-                [parent.Id]: { sortBy, descending, list },
+                [parent.Id]: { ...prev.libraries[parent.Id], ...next },
             },
         }));
     const key =
@@ -2927,6 +3067,7 @@ function BrowseGrid({
         container = useRef<HTMLElement>(null),
         remembered = rememberedBrowse(key),
         library = !person && isLibraryView(parent),
+        look = library ? libraryLook(saved) : undefined,
         [sort, setSort] = useState(
             remembered?.sort ?? saved?.sortBy ?? "SortName",
         ),
@@ -3189,7 +3330,7 @@ function BrowseGrid({
     }
     const updateSort = (next: string, direction = defaultDescending(next)) => {
         restart(next, direction, filters);
-        if (library) saveDisplay(next, direction, list);
+        if (library) saveDisplay({ sortBy: next, descending: direction });
     };
     const updateFilters = (next: LibraryFilters) =>
         restart(sort, descending, normalizeFilters(next));
@@ -3330,10 +3471,12 @@ function BrowseGrid({
     return (
         <section
             className={
-                list && library
+                look === "list"
                     ? "catalog-browser catalog-list"
                     : "catalog-browser"
             }
+            data-look={look}
+            data-size={saved?.size}
             ref={container}
             onKeyDown={moveInGrid}
             onFocusCapture={() => {
@@ -3421,20 +3564,16 @@ function BrowseGrid({
                             </button>
                         )}
                         {library && (
-                            <button
-                                className="tool-button"
-                                aria-label="List view"
-                                title={
-                                    list ? "Show as posters" : "Show as a list"
+                            <LibraryViewButton
+                                view={saved}
+                                change={(next) =>
+                                    saveDisplay({
+                                        sortBy: sort,
+                                        descending,
+                                        ...next,
+                                    })
                                 }
-                                aria-pressed={list}
-                                onClick={() => {
-                                    setList(!list);
-                                    saveDisplay(sort, descending, !list);
-                                }}
-                            >
-                                <Icon name={list ? "grid" : "list"} />
-                            </button>
+                            />
                         )}
                     </div>
                     {library && (
@@ -3540,6 +3679,7 @@ function BrowseGrid({
                         items: state.items,
                     }}
                     grid
+                    wide={look === "wide"}
                     onCardFocus={(i) =>
                         setFocusedIndex(
                             state.items.findIndex((v) => v.Id === i.Id),
@@ -3655,7 +3795,7 @@ type SearchState = {
     rows: Row[];
     errors: string[];
 };
-const searchCache = new Map<string, SearchState>();
+const searchChoice = new Map<string, SearchType>();
 const searchTitles = new WeakMap<Account, Promise<string[]>>();
 
 function libraryTitles(client: Jellyfin) {
@@ -3715,30 +3855,22 @@ async function nameLibraries(client: Jellyfin, rows: Row[]) {
 }
 export function Search({ client, navigate, onError }: Props) {
     const key = accountKey(client),
-        saved = searchCache.get(key),
-        [text, setText] = useState(() => {
-            if (saved) return saved.query;
-            try {
-                return (
-                    sessionStorage.getItem(`pictureshow.search-draft:${key}`) ??
-                    ""
-                );
-            } catch {
-                return "";
-            }
-        }),
+        saved = searchResults.get(key) as SearchState | undefined,
+        [text, setText] = useState(() => saved?.query ?? readDraft(key)),
         [data, setData] = useState<SearchState | undefined>(saved),
+        [type, setType] = useState<SearchType>(
+            () => searchChoice.get(key) ?? "All",
+        ),
         [busy, setBusy] = useState(false),
         [attempt, setAttempt] = useState(0),
         [recents, setRecents] = useState<string[]>([]),
         [storageError, setStorageError] = useState("");
     const generation = useRef(0),
         field = useRef<HTMLInputElement>(null),
-        queryText = normalizeSearch(text),
-        recentKey = `pictureshow.search:${key}`;
+        queryText = normalizeSearch(text);
     useEffect(() => {
         try {
-            sessionStorage.setItem(`pictureshow.search-draft:${key}`, text);
+            saveDraft(key, text);
         } catch {
             setStorageError(
                 "The search query could not be restored after reload. Search still works.",
@@ -3747,28 +3879,17 @@ export function Search({ client, navigate, onError }: Props) {
     }, [key, text]);
     useEffect(() => {
         try {
-            const value = JSON.parse(localStorage.getItem(recentKey) ?? "[]");
-            setRecents(
-                Array.isArray(value)
-                    ? value.filter((x) => typeof x === "string").slice(0, 12)
-                    : [],
-            );
+            setRecents(readSearches(key));
         } catch {
             setStorageError(
                 "Recent searches could not be loaded. Search still works.",
             );
         }
-    }, [recentKey]);
+    }, [key]);
     function saveRecent(value: string) {
-        const term = normalizeSearch(value);
-        if (term.length < 2) return;
-        const next = [term, ...recents.filter((item) => item !== term)].slice(
-            0,
-            12,
-        );
-        setRecents(next);
+        if (normalizeSearch(value).length < 2) return;
         try {
-            localStorage.setItem(recentKey, JSON.stringify(next));
+            setRecents(recordSearch(key, value));
             setStorageError("");
         } catch {
             setStorageError(
@@ -3780,6 +3901,7 @@ export function Search({ client, navigate, onError }: Props) {
         const gen = ++generation.current;
         let live = true;
         if (queryText.length < 2) {
+            searchResults.delete(key);
             setData(undefined);
             setBusy(false);
             return;
@@ -3788,7 +3910,7 @@ export function Search({ client, navigate, onError }: Props) {
         const current = () => live && gen === generation.current;
         async function searchAll(term: string) {
             const results = await Promise.allSettled(
-                kinds.map(async (kind) => {
+                allKinds.map(async (kind) => {
                     const request = searchRequest(kind.kind, term);
                     const path = request.path + "?" + query(request.query);
                     return {
@@ -3808,7 +3930,7 @@ export function Search({ client, navigate, onError }: Props) {
                     if (result.value.items.length) rows.push(result.value);
                 } else {
                     errors.push(
-                        `${kinds[index].title}: ${errorText(result.reason)}`,
+                        `${allKinds[index].title}: ${errorText(result.reason)}`,
                     );
                     notifyExpired(client, result.reason, onError);
                 }
@@ -3816,17 +3938,20 @@ export function Search({ client, navigate, onError }: Props) {
             const order = searchGroupOrder(
                 term,
                 rows.map((r) => ({
-                    type: kinds.find((k) => "search:" + k.kind === r.key)!.type,
+                    type: allKinds.find((k) => "search:" + k.kind === r.key)!
+                        .type,
                     names: r.items.map((i) => i.Name),
                 })),
             );
             rows.sort(
                 (a, b) =>
                     order.indexOf(
-                        kinds.find((k) => "search:" + k.kind === a.key)!.type,
+                        allKinds.find((k) => "search:" + k.kind === a.key)!
+                            .type,
                     ) -
                     order.indexOf(
-                        kinds.find((k) => "search:" + k.kind === b.key)!.type,
+                        allKinds.find((k) => "search:" + k.kind === b.key)!
+                            .type,
                     ),
             );
             return { rows, errors };
@@ -3851,7 +3976,7 @@ export function Search({ client, navigate, onError }: Props) {
             await nameLibraries(client, answer.rows);
             if (!current()) return;
             const value = { query: queryText, showingFor, ...answer };
-            searchCache.set(key, value);
+            searchResults.set(key, value);
             setData(value);
             setBusy(false);
         }, 300);
@@ -3872,6 +3997,25 @@ export function Search({ client, navigate, onError }: Props) {
         pendingSubmit.current = null;
         setText(value);
     }
+    /** A remote or keyboard keeps its place in the field; a tap doesn't call the on-screen keyboard back up. */
+    function holdField() {
+        if (document.documentElement.dataset.input === "keyboard")
+            field.current?.focus();
+        else field.current?.blur();
+    }
+    /** A recent search, or words just spoken, are searched at once and lead to what they found. */
+    function searchFor(value: string) {
+        changeQuery(value);
+        pendingSubmit.current = normalizeSearch(value);
+        holdField();
+    }
+    const found = data?.query === queryText ? data.rows : [],
+        kinds = found.map((row) => row.key.slice("search:".length)),
+        types = searchTypes(kinds),
+        shown = narrowedType(kinds, type),
+        rows = found.filter((_, i) =>
+            narrowedSearch(kinds, type).includes(kinds[i]),
+        );
     useEffect(() => {
         const pending = pendingSubmit.current;
         if (busy || pending === null || data?.query !== pending) return;
@@ -3881,7 +4025,13 @@ export function Search({ client, navigate, onError }: Props) {
             const card = document.querySelector<HTMLElement>(
                 ".catalog-search .catalog-card",
             );
-            if (card && document.activeElement === field.current) card.focus();
+            const at = document.activeElement;
+            if (
+                card &&
+                (at === field.current || at === document.body) &&
+                document.documentElement.dataset.input !== "touch"
+            )
+                card.focus();
         });
         return () => cancelAnimationFrame(frame);
     }, [data, busy]);
@@ -3936,9 +4086,10 @@ export function Search({ client, navigate, onError }: Props) {
                                 event.stopPropagation();
                                 if (firstDown.current) {
                                     firstDown.current = false;
+                                    // What is right under the field: the recent searches, the types, or the cards.
                                     document
                                         .querySelector<HTMLElement>(
-                                            ".catalog-search .catalog-card, .catalog-search .catalog-recent button",
+                                            ".catalog-search :is(.catalog-recent button, .search-types [aria-pressed='true'], .catalog-card)",
                                         )
                                         ?.focus();
                                 }
@@ -3958,61 +4109,79 @@ export function Search({ client, navigate, onError }: Props) {
                             <Icon name="close" />
                         </button>
                     )}
-                    <SearchMicrophone
-                        onQuery={(v) => {
-                            changeQuery(v);
-                            field.current?.focus();
-                        }}
-                    />
+                    {!text && <SearchMicrophone onQuery={searchFor} />}
                 </div>
             </form>
             {storageError && <p role="alert">{storageError}</p>}
-            {!!recents.length && (
-                <section
-                    className="catalog-recent"
-                    aria-label="Recent searches"
-                >
-                    <h2>Recent searches</h2>
-                    <div className="catalog-season-chips">
-                        {recents.map((term) => (
-                            <button
-                                key={term}
-                                onClick={() => {
-                                    changeQuery(term);
-                                    field.current?.focus();
-                                }}
-                            >
-                                {term}
-                            </button>
-                        ))}
+            {!!types.length && (
+                <div className="search-types" role="group" aria-label="Show">
+                    {types.map((entry) => (
                         <button
+                            key={entry}
+                            type="button"
+                            data-focus={"search-type:" + entry}
+                            aria-pressed={entry === shown}
                             onClick={() => {
-                                try {
-                                    localStorage.removeItem(recentKey);
-                                    setRecents([]);
-                                    setStorageError("");
-                                } catch {
-                                    setStorageError(
-                                        "Recent searches could not be cleared. Try again.",
-                                    );
-                                }
+                                searchChoice.set(key, entry);
+                                setType(entry);
                             }}
                         >
-                            Clear recent searches
+                            {entry}
                         </button>
-                    </div>
-                </section>
+                    ))}
+                </div>
             )}
             {queryText.length < 2 ? (
                 <>
                     <p className="catalog-empty">
-                        Enter at least two characters to search your library.
+                        Search by title, artist or person. Enter at least 2
+                        characters.
                     </p>
-                    <SearchSuggestions
-                        client={client}
-                        navigate={navigate}
-                        onError={onError}
-                    />
+                    {!!recents.length && (
+                        <section
+                            className="catalog-recent"
+                            aria-label="Recent searches"
+                        >
+                            <h2>Recent searches</h2>
+                            <div className="catalog-season-chips">
+                                {recents.map((term) => (
+                                    <button
+                                        key={term}
+                                        data-focus={"recent:" + term}
+                                        onClick={() => searchFor(term)}
+                                    >
+                                        <Icon name="history" />
+                                        {term}
+                                    </button>
+                                ))}
+                                <button
+                                    className="recent-clear"
+                                    aria-label="Clear recent searches"
+                                    onClick={() => {
+                                        try {
+                                            clearSearches(key);
+                                            setRecents([]);
+                                            setStorageError("");
+                                            holdField();
+                                        } catch {
+                                            setStorageError(
+                                                "Recent searches could not be cleared. Try again.",
+                                            );
+                                        }
+                                    }}
+                                >
+                                    Clear
+                                </button>
+                            </div>
+                        </section>
+                    )}
+                    {!queryText && (
+                        <SearchSuggestions
+                            client={client}
+                            navigate={navigate}
+                            onError={onError}
+                        />
+                    )}
                 </>
             ) : (
                 <>
@@ -4024,7 +4193,7 @@ export function Search({ client, navigate, onError }: Props) {
                         </p>
                     )}
                     {data?.query === queryText &&
-                        data.rows.map((row) => (
+                        rows.map((row) => (
                             <Cards
                                 key={row.key}
                                 row={row}
@@ -4036,7 +4205,7 @@ export function Search({ client, navigate, onError }: Props) {
                                 }
                             />
                         ))}
-                    {!busy && data?.query === queryText && (
+                    {!busy && data?.query === queryText && shown === "All" && (
                         <MissingTitles
                             client={client}
                             query={queryText}
@@ -4054,7 +4223,7 @@ export function Search({ client, navigate, onError }: Props) {
                         )}
                     {data?.query === queryText && !!data.errors.length && (
                         <RetryNotice
-                            error={`${data.errors.length === kinds.length ? "Search could not finish." : "Some search groups could not load."} ${data.errors.join(" ")}`}
+                            error={`${data.errors.length === allKinds.length ? "Search could not finish." : "Some search groups could not load."} ${data.errors.join(" ")}`}
                             retry={() => setAttempt((value) => value + 1)}
                             busy={busy}
                         />

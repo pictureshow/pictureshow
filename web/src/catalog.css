@@ -62,7 +62,7 @@
     min-height: 48px;
 }
 .catalog-card:hover {
-    background: #242c3e;
+    background: var(--hover);
 }
 /* A pointer left lying on the page doesn't mark a second card while the keyboard moves. */
 html[data-input="keyboard"] .catalog-card:hover {
@@ -81,10 +81,10 @@ html[data-input="keyboard"] .catalog-card:hover {
     .catalog-card:is(:focus-visible, [data-ring]:focus)
     .catalog-art,
 html[data-input="keyboard"] .catalog-card:focus .catalog-art {
-    outline: 3px solid white;
+    outline: 3px solid rgb(var(--ink));
     outline-offset: 2px;
     /* A dark edge on both sides keeps the ring visible over a bright picture. */
-    box-shadow: 0 0 0 7px rgba(9, 10, 14, 0.6);
+    box-shadow: 0 0 0 7px rgb(var(--deep) / 60%);
 }
 .catalog-art {
     /* Keep the button as the press target when an image replaces its
@@ -131,7 +131,7 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     padding: 0.25rem 0.45rem;
     font-size: 1rem;
     border-radius: 50px;
-    background: #10131ce6;
+    background: var(--badge);
 }
 .catalog-card-title {
     font-weight: 600;
@@ -164,9 +164,9 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
 }
 .catalog-error {
     padding: 1rem;
-    border: 1px solid #ffb4ab;
+    border: 1px solid var(--danger);
     border-radius: 0.7rem;
-    background: #371f25;
+    background: var(--danger-wash);
     margin: 1.2rem 0;
     display: flex;
     align-items: center;
@@ -193,12 +193,12 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     margin: 1rem 0;
     border: 1px solid var(--color-app-accent);
     border-radius: 1rem;
-    background: #202635f0;
+    background: var(--floating);
     text-align: start;
 }
 .catalog-season-chips [aria-pressed="true"] {
     border-color: var(--color-app-accent);
-    background: #35425d;
+    background: var(--chosen);
 }
 .catalog-browse-heading {
     display: flex;
@@ -230,7 +230,7 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     gap: 4px;
     padding-inline: 1.1rem 6px;
     border-radius: 99px;
-    background: rgb(255 255 255 / 9%);
+    background: rgb(var(--ink) / 9%);
 }
 .catalog-search-entry > .icon {
     width: 22px;
@@ -525,7 +525,7 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
 /* BROWSE-01/05/06: library Filters, removable chips, letter rail, Play and Shuffle. */
 .catalog-filter-on {
     border-color: var(--color-app-accent);
-    background: #35425d;
+    background: var(--chosen);
 }
 .catalog-queue-actions {
     display: flex;
@@ -550,7 +550,7 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     min-height: 40px;
     padding: 0.45rem 0.9rem;
     border-color: var(--color-app-accent);
-    background: #35425d;
+    background: var(--chosen);
 }
 .catalog-filter-chips .catalog-filter-clear {
     border-color: var(--border);
@@ -576,7 +576,7 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
 }
 .catalog-letter-rail button[aria-current="true"] {
     border-color: var(--color-app-accent);
-    background: #35425d;
+    background: var(--chosen);
 }
 /* Filters: a panel at the side, or from the bottom on a phone, as every sheet. */
 dialog.library-filters {
@@ -589,7 +589,7 @@ dialog.library-filters {
     padding: 0 1.25rem;
     border: 0;
     border-radius: 24px 0 0 24px;
-    background: #1b1e2b;
+    background: var(--raised);
     box-shadow: -8px 0 40px rgb(0 0 0 / 45%);
     overscroll-behavior: contain;
 }
@@ -661,7 +661,7 @@ button.library-filter-row > span {
     padding: 0 0.9rem;
     border: 0;
     border-radius: 99px;
-    background-color: rgb(255 255 255 / 8%);
+    background-color: rgb(var(--ink) / 8%);
     field-sizing: content;
     font-size: 0.9375rem;
     text-overflow: ellipsis;
@@ -679,7 +679,7 @@ button.library-filter-row > span {
     padding: 0 1rem;
     border: 0;
     border-radius: 99px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-size: 0.9375rem;
 }
 .library-filter-people label {
@@ -716,7 +716,7 @@ button.library-filter-row > span {
     gap: 0.6rem;
     margin-top: auto;
     padding: 1rem 0 max(1rem, env(safe-area-inset-bottom));
-    background: #1b1e2b;
+    background: var(--raised);
 }
 .library-filter-actions button {
     flex: 1;
@@ -724,7 +724,7 @@ button.library-filter-row > span {
 .library-filter-actions button:not(.primary) {
     flex: 0 0 auto;
     border: 0;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
 }
 @media (max-width: 599px) {
     dialog.library-filters,
@@ -853,4 +853,96 @@ button.library-filter-row > span {
 }
 .catalog-list .catalog-card:focus-visible {
     background: var(--surface);
+}
+
+/* One row of types over the results (CAT-38), and the recent searches before typing (CAT-15). */
+.search-types,
+.catalog-search .catalog-season-chips {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin: 0.75rem calc(-1 * var(--main-inset, 0px)) 0;
+    padding: 8px var(--main-inset, 0px);
+    scroll-padding-inline: var(--main-inset, 0px);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.catalog-search .catalog-season-chips {
+    flex-wrap: wrap;
+    margin-top: 0;
+}
+.search-types button,
+.catalog-search .catalog-season-chips button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 0 1.1rem;
+    border: 0;
+    border-radius: 10px;
+    background: rgb(var(--ink) / 8%);
+    font-size: 0.9375rem;
+    font-weight: 500;
+}
+.catalog-search .catalog-season-chips .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+}
+.search-types [aria-pressed="true"],
+html:not([data-input="keyboard"]) .search-types [aria-pressed="true"]:hover {
+    background: var(--color-touch-secondaryContainer);
+    color: var(--color-touch-onSecondaryContainer);
+}
+.catalog-search .recent-clear.recent-clear {
+    background: transparent;
+    color: var(--accent);
+}
+.catalog-search .catalog-recent h2 {
+    margin-bottom: 0.4rem;
+}
+.catalog-search .catalog-resume-shelf .catalog-cards > li {
+    flex-basis: clamp(200px, 19vw, 280px);
+}
+@media (max-width: 599px) {
+    .catalog-search {
+        --main-inset: 20px;
+    }
+    .catalog-search .catalog-recent h2 {
+        font-size: 1.2rem;
+    }
+}
+@media (min-width: 1500px) {
+    .catalog-search .catalog-search-entry input[type="search"] {
+        min-height: 72px;
+        font-size: 28px;
+    }
+    .catalog-search-entry > .icon,
+    .catalog-search-entry button .icon {
+        width: 30px;
+        height: 30px;
+    }
+    .catalog-search .catalog-empty,
+    .search-types button,
+    .catalog-search .catalog-season-chips button {
+        font-size: 24px;
+    }
+    .search-types button,
+    .catalog-search .catalog-season-chips button {
+        min-height: 60px;
+        padding: 0 1.6rem;
+    }
+    .catalog-search .catalog-season-chips .icon {
+        width: 26px;
+        height: 26px;
+    }
+    .catalog-search .catalog-recent h2 {
+        font-size: 1.75rem;
+    }
+    .catalog-search .catalog-resume-shelf .catalog-cards > li {
+        flex-basis: 360px;
+    }
 }

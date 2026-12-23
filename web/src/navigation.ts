@@ -189,6 +189,22 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
     const r = active.getBoundingClientRect(),
         x = r.x + r.width / 2,
         y = r.y + r.height / 2;
+    // What Play will open is the row under every button of a title, however far along the row the key is pressed.
+    const actions = active.closest(".catalog-detail-actions"),
+        choice = actions && document.querySelector<HTMLElement>(".play-choice");
+    const below = (n: HTMLElement) =>
+        n.getBoundingClientRect().top >= r.bottom - 4;
+    if (
+        e.key === "ArrowDown" &&
+        choice &&
+        below(choice) &&
+        !nodes.some((n) => n !== choice && actions.contains(n) && below(n))
+    ) {
+        e.preventDefault();
+        choice.focus();
+        choice.scrollIntoView({ block: "nearest", inline: "nearest" });
+        return;
+    }
     const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight",
         sign = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
     const beside = (n: HTMLElement) => {

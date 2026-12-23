@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
 
 internal const val SUPPORTER_DESCRIPTION = "Pictureshow is free and open source. Supporters pay monthly to have their feature requests read and considered first."
 internal const val SUPPORTER_NO_GUARANTEE = "Requests are not guaranteed to be built or delivered by a particular date."
@@ -53,7 +54,7 @@ internal fun StoreSupporterPage(bridge: StoreKitBridge) {
     LaunchedEffect(model, focused) { if (focused || model.product == null) model.load() }
     LaunchedEffect(model) { model.observe() }
 
-    FormPage("Support Pictureshow", SUPPORTER_DESCRIPTION) {
+    InformationPage("Support Pictureshow", SUPPORTER_DESCRIPTION, width = 640.dp) {
         Text(SUPPORTER_NO_GUARANTEE, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val entitlement = model.entitlement
         val product = model.product
@@ -67,7 +68,7 @@ internal fun StoreSupporterPage(bridge: StoreKitBridge) {
             } else if (store == SupporterStore.APPLE) {
                 Text("Reopen this screen later.")
             }
-            OutlinedButton(
+            QuietButton(
                 onClick = { scope.launch { model.manage() } },
                 modifier = Modifier.controlFocus().probe("supporter:manage")
             ) { Text("Manage or cancel in the ${store.displayName}") }
@@ -94,7 +95,7 @@ internal fun StoreSupporterPage(bridge: StoreKitBridge) {
         (model.operation ?: model.notice?.takeUnless { it == pending && product != null })?.let {
             Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        OutlinedButton(
+        QuietButton(
             onClick = { scope.launch { model.restore() } },
             modifier = Modifier.controlFocus().probe("supporter:restore"),
             enabled = model.operation == null

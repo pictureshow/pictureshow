@@ -4,7 +4,7 @@
 import PictureshowCore
 import SwiftUI
 
-/// AUTH-15: Settings → Approve a TV sign-in. The viewer types the code a TV shows and approves it with this device's
+/// AUTH-15: Settings → Account → Approve a TV sign-in. The viewer types the code a TV shows and approves it with this device's
 /// own sign-in; the TV then signs in as them.
 struct QuickConnectApproveView: View {
     @EnvironmentObject private var app: AppModel
@@ -17,7 +17,7 @@ struct QuickConnectApproveView: View {
     var body: some View {
         Form {
             Section {
-                Text("On the TV, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as \(account.username) on \(account.server.name).")
+                Text("On the TV, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as \(account.username)\(account.server.displayName(among: app.servers).map { " on " + $0 } ?? "").")
                 TextField("Code", text: $code)
                     .font(.title2.monospaced().weight(.semibold))
                     .textInputAutocapitalization(.characters)

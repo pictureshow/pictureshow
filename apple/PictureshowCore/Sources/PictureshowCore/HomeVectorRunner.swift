@@ -129,6 +129,9 @@ public enum HomeVectorRunner {
             return HomeEditor.savePresentation(tv: bool("tv"), saving: bool("saving"), retryable: bool("retryable"), hasMessage: bool("hasMessage"))
         case "home-retry-on-open": return HomeEditor.retryOnOpen(ready: bool("ready"), retryable: bool("retryable"), saving: bool("saving"))
         case "library-filter-parameters": return try decode(LibraryFilters.self, i).parameters
+        case "library-filter-query": return try decode(LibraryFilters.self, i["filters"]!).parameters(shows: bool("shows"))
+        case "filter-languages":
+            return try object(LanguageFacet.languages(decode([LanguageFacet].self, i["facets"]!), label: PlaybackTrackLabels.language))
         case "library-filter-remove": return try object(decode(LibraryFilters.self, i["filters"]!).withoutConstraint(text("key")))
         case "filter-constraint-label": return try decode(LibraryFilters.self, i["filters"]!).constraintLabel(text("key"))
         case "filter-presentation":

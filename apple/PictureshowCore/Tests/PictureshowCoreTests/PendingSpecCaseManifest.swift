@@ -2,7 +2,7 @@
 // Copyright (c) Legitimate LLC.
 import Foundation
 
-/// Explicit Android-native exclusions. A new vector must be reviewed before the gate passes.
+/// Explicit exclusions: what only Android can measure, and what Apple's platforms leave no room for. A new vector must be reviewed before the gate passes.
 enum PendingSpecCaseManifest {
     struct Suite {
         let count: Int
@@ -99,6 +99,16 @@ enum PendingSpecCaseManifest {
         group-chip-next-episode-landscape-rtl|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
         group-chip-next-episode-portrait-large-font-rtl|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
         conversion-notice-reserved-action-band|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        viewer-settings.louder.off|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
+        viewer-settings.louder.plain-gain|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
+        viewer-settings.louder.never-clips|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
+        viewer-settings.louder.bends-before-full-scale|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
+        viewer-settings.discovered-server.named-keeps-its-address|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
+        viewer-settings.discovered-server.a-container-id-is-its-address|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
+        viewer-settings.discovered-server.an-ip-address-drops-the-port|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
+        viewer-settings.discovered-server.two-unnamed-at-one-host-keep-their-ports|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
+        viewer-settings.discovered-server.a-blank-name-is-its-address|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
+        viewer-settings.discovered-server.a-word-of-hex-letters-stays-a-name|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
         """
         return rows.split(separator: "\n").map { row in
             let fields = row.split(separator: "|", maxSplits: 2).map(String.init)

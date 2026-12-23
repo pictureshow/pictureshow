@@ -1,6 +1,8 @@
 /* Ports of AddressCandidatesTest, AuthorizationHeaderTest, RuntimeDisplayTest,
  * CatalogClientTest, DetailResumeHttpTest, PlayDecisionTest, PlaybackClientTest.
  * SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { spokenLength } from "./catalog-presentation";
+import { conversionChoices } from "./viewer-settings";
 import { describe, it, expect } from "vitest";
 import {
     canDecodeVideo,
@@ -19,7 +21,6 @@ import {
     resolve,
     redactUrl,
     resumeLabel,
-    runtimeLabel,
     progress,
     assembleHome,
     episodeLabel,
@@ -163,14 +164,25 @@ it("resolve retains configured server base path", () => {
         "https://evil.example/a",
     );
 });
-it("runtime, resume and progress match catalog formatting boundaries", () => {
+it("a written length is spoken in words, and only a length is", () => {
+    for (const [written, spoken] of [
+        ["2h 8m", "2 hours 8 minutes"],
+        ["1h 0m", "1 hour"],
+        ["1h 41m left", "1 hour 41 minutes left"],
+        ["1h left", "1 hour left"],
+        ["S1 E3 · 9m 30s", "S1 E3 · 9 minutes 30 seconds"],
+        ["Clip · 40 s", "Clip · 40 seconds"],
+        [
+            "2004 · R · 45m · Ends at 10:49 PM",
+            "2004 · R · 45 minutes · Ends at 10:49 PM",
+        ],
+        ["The 24h Race 90m dash", "The 24h Race 90m dash"],
+    ])
+        expect(spokenLength(written)).toBe(spoken);
+});
+it("resume and progress match catalog formatting boundaries", () => {
     expect(resumeLabel(0)).toBe("Resume from 0:00");
     expect(resumeLabel(3661e7)).toBe("Resume from 1:01:01");
-    expect(runtimeLabel(864e9 + 1)).toBe("");
-    expect(runtimeLabel(1)).toBe("1 min");
-    expect(runtimeLabel(9 * 6e8)).toBe("9 min");
-    expect(runtimeLabel(90 * 6e8)).toBe("1 hr 30 min");
-    expect(runtimeLabel(120 * 6e8)).toBe("2 hr");
     expect(progress(movie)).toBe(0.5);
     expect(progress({ ...movie, UserData: { PlayedPercentage: 200 } })).toBe(1);
     expect(
@@ -318,6 +330,43 @@ it("direct original stream is offered only after independent codec verification"
     expect(d.method).toBe("DirectPlay");
     expect(new URL(d.url).searchParams.get("static")).toBe("true");
     expect(JSON.parse(String(calls[0].init.body)).EnableDirectPlay).toBe(true);
+});
+
+it("a file converted only because Settings asked for it says so, so the browser isn't blamed", async () => {
+    const converted = {
+        MediaSources: [
+            {
+                ...source,
+                TranscodingUrl: "/Videos/movie/master.m3u8?VideoCodec=h264",
+            },
+        ],
+        PlaySessionId: "play",
+    };
+    const choices = conversionChoices({ playOriginals: false });
+    const prepare = async (plays: boolean) => {
+        const { client, calls } = fake([converted]);
+        const decision = await client.prepare(
+            { ...movie, MediaSources: [source] },
+            () => plays,
+            0,
+            undefined,
+            undefined,
+            false,
+            null,
+            undefined,
+            undefined,
+            choices,
+        );
+        expect(JSON.parse(String(calls[0].init.body)).EnableDirectPlay).toBe(
+            false,
+        );
+        return decision;
+    };
+    expect(await prepare(true)).toMatchObject({
+        method: "Transcode",
+        chosen: true,
+    });
+    expect((await prepare(false)).chosen).toBeUndefined();
 });
 
 it("MSE HLS retains byte ranges supplied in a Headers instance", () => {

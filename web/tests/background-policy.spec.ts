@@ -99,7 +99,7 @@ async function setup(page: Page, hls = false) {
         .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), {
             timeout: 20000,
         })
-        .toBeGreaterThan(10.05);
+        .toBeGreaterThan(10.8);
     return f;
 }
 test("background tab keeps playing and Media Session pause, play and seeks work without a stop latch", async ({

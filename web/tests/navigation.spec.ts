@@ -14,7 +14,15 @@ const lit = (page: Page) =>
 const heading = (page: Page, name: string) =>
     page.getByRole("heading", { level: 1, name, exact: true });
 // The shared fixture has no library item; serve the Films library itself.
-async function withLibrary(page: Page) {
+async function withLibrary(page: Page, opens = "All") {
+    await page.addInitScript(
+        (libraryOpens) =>
+            localStorage.setItem(
+                "pictureshow.preferences",
+                JSON.stringify({ libraryOpens }),
+            ),
+        opens,
+    );
     await fixture(page);
     const library = {
         Id: "library",
@@ -170,6 +178,36 @@ for (const zoom of [1, 2])
         await expect(page.getByRole("button", { name: "Back" })).toBeFocused();
         await context.close();
     });
+// Its rows answer in any order: the keys still start on the first, and Back returns to the card that was opened.
+test("a library opened on Recommended starts on its first row, however late that answers", async ({
+    page,
+}) => {
+    await withLibrary(page, "Recommended");
+    await signIn(page);
+    await page.route("https://jellyfin.example/UserItems/Resume**", (route) =>
+        setTimeout(() => void route.fallback(), 1200),
+    );
+    await page.locator('[data-focus="libraries:library"]').focus();
+    await page.keyboard.press("Enter");
+    await expect(heading(page, "Films")).toBeVisible();
+    const focused = page.locator(":focus");
+    await expect(focused).toHaveAttribute(
+        "data-focus",
+        /^lib:library:Continue watching:/,
+    );
+    await page.keyboard.press("ArrowDown");
+    await expect(focused).toHaveAttribute(
+        "data-focus",
+        /^lib:library:Recently added:/,
+    );
+    await page.keyboard.press("Enter");
+    await expect(heading(page, "The Test Picture")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(focused).toHaveAttribute(
+        "data-focus",
+        /^lib:library:Recently added:/,
+    );
+});
 // Down from a newly opened library reaches its posters; it never changes the sort.
 // Passes once the library page stops autofocusing the Sort select (catalog.tsx).
 test("Down from a newly opened library lands on a poster", async ({ page }) => {
@@ -222,4 +260,45 @@ test("a Home tile opens when its artwork arrives during the press", async ({
     } finally {
         release();
     }
+});
+
+test("a sort chosen here keeps the library's view as another device left it", async ({
+    page,
+}) => {
+    await withLibrary(page);
+    const saved: any[] = [];
+    await page.route("**/DisplayPreferences/usersettings?**", (route) => {
+        const headers = { "access-control-allow-origin": "*" };
+        if (route.request().method() === "POST") {
+            saved.push(
+                JSON.parse(
+                    route.request().postDataJSON().CustomPrefs[
+                        "pictureshow.home.v1"
+                    ],
+                ),
+            );
+            return route.fulfill({ status: 204, headers });
+        }
+        if (route.request().method() !== "GET") return route.fallback();
+        return route.fulfill({
+            headers,
+            json: {
+                Id: "usersettings",
+                CustomPrefs: {
+                    "pictureshow.home.v1": JSON.stringify({
+                        libraries: { library: { wide: true, size: "Large" } },
+                    }),
+                },
+            },
+        });
+    });
+    await signIn(page);
+    await page.locator('[data-focus="libraries:library"]').click();
+    await expect(
+        page.getByRole("button", { name: "View: Wide pictures" }),
+    ).toBeVisible();
+    await page.getByLabel("Sort by").selectOption("PremiereDate");
+    await expect
+        .poll(() => saved.at(-1)?.libraries.library)
+        .toMatchObject({ sortBy: "PremiereDate", wide: true, size: "Large" });
 });

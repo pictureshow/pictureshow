@@ -3,6 +3,8 @@
  */
 package app.pictureshow.desktop
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,7 +18,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -122,9 +127,11 @@ private fun Modifier.onEnter(action: () -> Unit): Modifier = onPreviewKeyEvent {
 internal fun DesktopWatchTogetherPage(c: DesktopController) {
     val t = c.together ?: return
     val state by t.sync.state.collectAsState()
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp).probe("together-page"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val inset = LocalPageInset.current
+    Column(Modifier.fillMaxSize()) {
+    PageHeader("Watch together")
+    LazyColumn(Modifier.weight(1f).widthIn(max = 860.dp).fillMaxWidth().probe("together-page"), contentPadding = PaddingValues(start = inset, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Text("Watch together", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
             Text("People on this server can see your group and members. No public invite link.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val notice = effectiveSyncNotice(state)
@@ -158,6 +165,7 @@ internal fun DesktopWatchTogetherPage(c: DesktopController) {
             }
         }
     }
+    }
 }
 
 @Composable
@@ -173,7 +181,7 @@ private fun DesktopTogetherChooser(t: DesktopTogether, state: SyncPlayPresentati
         state.accessNotice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-access")) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Groups on this server", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
-            OutlinedButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-refresh")) { Text("Refresh groups") }
+            QuietButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-refresh")) { Text("Refresh groups") }
         }
         when {
             state.groupsFailed -> Text("Couldn't reach the server, so groups can't be shown. Refresh to try again.", modifier = Modifier.probe("together-groups-failed"))
@@ -216,10 +224,10 @@ private fun DesktopTogetherGroup(t: DesktopTogether, state: SyncPlayPresentation
         Text("Changes here apply to everyone. Audio, subtitles and quality stay personal.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         val usable = state.queue.isNotEmpty() && state.phase !in setOf("Error", "Reconnecting")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { t.sync.action("previous", null) }, enabled = usable, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-previous")) { Text("Previous") }
+            QuietButton(onClick = { t.sync.action("previous", null) }, enabled = usable, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-previous")) { Text("Previous") }
             val playing = state.phase == "Playing"
             Button(onClick = { t.sync.action(if (playing) "pause" else "play", null) }, enabled = usable, modifier = Modifier.widthIn(min = 104.dp).controlFocus().heightIn(min = 48.dp).probe("together-toggle")) { Text(if (playing) "Pause" else "Play") }
-            OutlinedButton(onClick = { t.sync.action("next", null) }, enabled = usable, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-next")) { Text("Next") }
+            QuietButton(onClick = { t.sync.action("next", null) }, enabled = usable, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-next")) { Text("Next") }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Repeat")
@@ -249,7 +257,7 @@ private fun DesktopTogetherGroup(t: DesktopTogether, state: SyncPlayPresentation
             Switch(!state.ignoreWait, { wait -> t.sync.action("ignore-wait", (!wait).toString()) },
                 modifier = Modifier.controlFocus().probe("together-wait").semantics { contentDescription = "Wait for this device" })
         }
-        OutlinedButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-leave")) { Text("Leave group") }
+        QuietButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-leave")) { Text("Leave group") }
         Text("Leaving pauses this device.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -315,40 +323,32 @@ internal fun remoteNowLine(target: RemoteTarget): String {
     return if (now.paused) "$title, paused" else title
 }
 
-/** REM-01/03: "Play on" another device from a title page. Opening the menu lists devices; choosing one sends Play now. */
+/** REM-01/03: "Play on" another device from a title page. Opening the sheet lists devices; choosing one sends Play now. */
 @Composable
 internal fun DesktopPlayOnButton(c: DesktopController, item: MediaItem) {
     val t = c.together ?: return
     val ui by t.controller.state.collectAsState()
     var open by remember { mutableStateOf(false) }
     val opener = remember { FocusRequester() }
-    val first = remember { FocusRequester() }
     DisposableEffect(open) {
         t.controller.setPicker(open)
         onDispose { if (open) t.controller.setPicker(false) }
     }
     Box {
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.focusRequester(opener).controlFocus().heightIn(min = 48.dp).probe("play-on")) { Text("Play on…") }
-        DesktopDropdownMenu(open, { open = false }, opener, first) {
+        TitleAction(app.pictureshow.touchActionIcon("cast"), "Play on", "play-on", Modifier.focusRequester(opener)) { open = true }
+        DesktopSheet(open, "Play on", opener, { open = false }, width = 360.dp, tag = "play-on-sheet", page = "devices:${ui.targets.size}") {
             when {
-                ui.listing -> DropdownMenuItem({ Text("Looking for devices…") }, {}, enabled = false, modifier = Modifier.focusRequester(first).menuItemFocus())
-                ui.listFailed && ui.targets.isEmpty() -> DropdownMenuItem({ Text("Couldn't list devices. Try again.") }, {}, enabled = false, modifier = Modifier.focusRequester(first).menuItemFocus())
-                ui.targets.isEmpty() -> DropdownMenuItem({ Text("No other devices. Open a compatible app on another device and sign in to this server.") }, {}, enabled = false,
-                    modifier = Modifier.focusRequester(first).menuItemFocus().probe("play-on-none"))
+                ui.listing && ui.targets.isEmpty() -> SheetNote("Looking for devices…")
+                ui.listFailed && ui.targets.isEmpty() -> SheetNote("Couldn't list devices. Close this and try again.")
+                ui.targets.isEmpty() -> SheetNote("No other devices. Open Pictureshow or another Jellyfin app on one, signed in to this server.", Modifier.probe("play-on-none"))
                 else -> ui.targets.forEachIndexed { i, target ->
-                    DropdownMenuItem(
-                        { Column {
-                            Text(desktopRemoteName(target), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            target.viewerName?.takeIf { !target.sameViewer }?.let { Text("Signed in as $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        } },
-                        {
-                            open = false
-                            t.controller.attach(target)
-                            t.controller.playNow(listOf(item.id))
-                            c.remoteControl()
-                        },
-                        modifier = (if (i == 0) Modifier.focusRequester(first) else Modifier).menuItemFocus().probe("play-on:${target.session}")
-                    )
+                    SheetRow(desktopRemoteName(target), note = target.viewerName?.takeIf { !target.sameViewer }?.let { "Signed in as $it" }, icon = app.pictureshow.touchActionIcon("cast"), opens = false,
+                        entry = i == 0, tag = "play-on:${target.session}") {
+                        open = false
+                        t.controller.attach(target)
+                        t.controller.playNow(listOf(item.id))
+                        c.remoteControl()
+                    }
                 }
             }
         }
@@ -369,18 +369,24 @@ internal fun DesktopRemotePage(c: DesktopController) {
         t.controller.setPicker(target == null)
         onDispose { t.controller.setPicker(false) }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 24.dp).probe("remote-page"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Remote", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+    val inset = LocalPageInset.current
+    Column(Modifier.fillMaxSize()) {
+    PageHeader("Remote")
+    Column(Modifier.weight(1f).widthIn(max = 860.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = inset, end = 24.dp, bottom = 32.dp).probe("remote-page"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (target == null) {
             Text(remoteProblem(state?.phase) ?: "Control another device from this computer. Keep the other device signed in and its app open.")
             ui.targets.forEach { candidate ->
-                OutlinedButton(onClick = { t.controller.attach(candidate) }, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("remote-choose:${candidate.session}")) {
-                    Column {
-                        Text(desktopRemoteName(candidate))
+                val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 60.dp).controlFocus(shape, insetRing = true).probe("remote-choose:${candidate.session}").clip(shape).background(Color.White.copy(alpha = .05f))
+                    .clickable(role = Role.Button) { t.controller.attach(candidate) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Icon(app.pictureshow.touchActionIcon("cast"), null, Modifier.size(22.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(desktopRemoteName(candidate), style = MaterialTheme.typography.bodyLarge)
                         candidate.viewerName?.takeIf { !candidate.sameViewer }?.let {
                             Text("Signed in as $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (ui.targets.isEmpty() && !ui.listing) Text("No other devices are available right now.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("remote-none"))
@@ -398,16 +404,16 @@ internal fun DesktopRemotePage(c: DesktopController) {
         }
         val canSeek = usable && playing?.canSeek == true
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = t.controller::previous, enabled = usable && playing != null, modifier = Modifier.width(112.dp).controlFocus().heightIn(min = 48.dp).probe("remote-previous")) { Text("Previous") }
-            OutlinedButton(onClick = { t.controller.seekBy(-REMOTE_STEP_TICKS) }, enabled = canSeek, modifier = Modifier.width(96.dp).controlFocus().heightIn(min = 48.dp).probe("remote-back")) { Text("−30 s") }
+            QuietButton(onClick = t.controller::previous, enabled = usable && playing != null, modifier = Modifier.width(112.dp).controlFocus().heightIn(min = 48.dp).probe("remote-previous")) { Text("Previous") }
+            QuietButton(onClick = { t.controller.seekBy(-REMOTE_STEP_TICKS) }, enabled = canSeek, modifier = Modifier.width(96.dp).controlFocus().heightIn(min = 48.dp).probe("remote-back")) { Text("−30 s") }
             val paused = playing?.paused == true
             Button(onClick = { if (paused) t.controller.play() else t.controller.pause() }, enabled = usable && playing != null,
                 modifier = Modifier.width(104.dp).controlFocus().heightIn(min = 48.dp).probe("remote-toggle").semantics { stateDescription = if (paused) "Paused" else "Playing" }) { Text(if (paused) "Play" else "Pause") }
-            OutlinedButton(onClick = { t.controller.seekBy(REMOTE_STEP_TICKS) }, enabled = canSeek, modifier = Modifier.width(96.dp).controlFocus().heightIn(min = 48.dp).probe("remote-forward")) { Text("+30 s") }
-            OutlinedButton(onClick = t.controller::next, enabled = usable && playing != null, modifier = Modifier.width(112.dp).controlFocus().heightIn(min = 48.dp).probe("remote-next")) { Text("Next") }
+            QuietButton(onClick = { t.controller.seekBy(REMOTE_STEP_TICKS) }, enabled = canSeek, modifier = Modifier.width(96.dp).controlFocus().heightIn(min = 48.dp).probe("remote-forward")) { Text("+30 s") }
+            QuietButton(onClick = t.controller::next, enabled = usable && playing != null, modifier = Modifier.width(112.dp).controlFocus().heightIn(min = 48.dp).probe("remote-next")) { Text("Next") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = t.controller::stop, enabled = usable && playing != null, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("remote-stop")) { Text("Stop") }
+            QuietButton(onClick = t.controller::stop, enabled = usable && playing != null, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("remote-stop")) { Text("Stop") }
             TextButton(onClick = t.controller::detach, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("remote-disconnect")) { Text("Disconnect") }
         }
         Text("Disconnect leaves playback running. Stop ends it.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -428,6 +434,7 @@ internal fun DesktopRemotePage(c: DesktopController) {
                 }
             }
         }
+    }
     }
 }
 
@@ -476,6 +483,6 @@ private fun formatTicks(ticks: Long): String {
 /** The sidebar's Watch together and Remote entries. */
 @Composable
 internal fun DesktopTogetherNav(root: String?, watchTogether: () -> Unit, remoteControl: () -> Unit) {
-    SidebarItem("Watch together", root == DESKTOP_ROOT_TOGETHER, "nav:together", watchTogether)
-    SidebarItem("Remote", root == DESKTOP_ROOT_REMOTE, "nav:remote", remoteControl)
+    SidebarItem("Watch together", root == DESKTOP_ROOT_TOGETHER, "nav:together", app.pictureshow.playerActionIcon("syncplay"), watchTogether)
+    SidebarItem("Remote", root == DESKTOP_ROOT_REMOTE, "nav:remote", app.pictureshow.touchActionIcon("cast"), remoteControl)
 }

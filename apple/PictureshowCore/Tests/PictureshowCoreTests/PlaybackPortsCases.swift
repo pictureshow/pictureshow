@@ -208,6 +208,27 @@ extension SharedPorts {
         playback-settings.subtitle.appearance-roundtrip|playback-settings/subtitle-style
         playback-settings.subtitle.defaults|playback-settings/subtitle-style
         playback-settings.subtitle.invalid-values|playback-settings/subtitle-style
+        playback-start.a-lost-connection-is-not-the-end|playback-start/broke-off
+        playback-start.a-lost-connection-of-unknown-length-is-not-the-end|playback-start/broke-off
+        playback-start.an-end-with-the-connection-whole-is-the-end|playback-start/broke-off
+        playback-start.a-last-piece-that-never-came-is-the-end|playback-start/broke-off
+        playback-start.a-lost-connection-in-a-short-clip-is-not-the-end|playback-start/broke-off
+        playback-start.end-after-it-played-is-the-end|playback-start/ended-early
+        playback-start.ready-and-paused-has-not-played|playback-start/played
+        playback-start.a-moving-clock-has-played|playback-start/played
+        playback-start.a-playing-clock-that-stands-still-has-not-played|playback-start/played
+        playback-start.a-seek-while-paused-has-not-played|playback-start/played
+        playback-start.a-seek-while-playing-is-not-movement|playback-start/played
+        playback-start.a-pause-between-two-looks-starts-over|playback-start/played
+        playback-start.slow-playback-adds-up|playback-start/played
+        playback-start.end-before-anything-played-is-not-the-end|playback-start/ended-early
+        playback-start.end-before-anything-played-of-unknown-length-is-not-the-end|playback-start/ended-early
+        playback-start.end-from-the-start-is-the-end|playback-start/ended-early
+        playback-start.end-of-a-resume-at-the-very-end-is-the-end|playback-start/ended-early
+        playback-start.stop-after-it-played-is-reported|playback-start/stop-report
+        playback-start.stop-before-anything-played-is-not-reported|playback-start/stop-report
+        playback-start.stop-of-a-channel-still-opening-is-reported|playback-start/stop-report
+        playback-start.stop-of-one-that-never-opened-is-reported-as-failed|playback-start/stop-report
         playback-start.cast-clock|playback-start/start-position
         playback-start.from-start|playback-start/start-position
         playback-start.play-again-starts-at-zero|playback-start/press-resumes

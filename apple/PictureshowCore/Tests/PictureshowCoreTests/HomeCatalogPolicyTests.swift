@@ -17,6 +17,24 @@ final class HomeCatalogPolicyTests: XCTestCase {
         if case .object(let custom) = after["CustomPrefs"] { XCTAssertEqual(custom["other-client"], .string("keep")) }
         else { XCTFail("Lost custom preferences") }
     }
+    /// The Home document is shared with every device of the viewer. An edit here must not undo what another app wrote in it.
+    func testAnEditOfHomeKeepsWhatOtherAppsWrote() throws {
+        let saved = #"{"order":["libraries"],"libraries":{"films":{"sortBy":"Runtime","wide":true,"size":"Large"}},"nextUp":{"days":30,"rewatches":true},"later":7}"#
+        let before: [String: JSONValue] = ["CustomPrefs": .object(["pictureshow.home.v1": .string(saved)])]
+        func layout(_ edit: (inout HomePreferences) -> Void) throws -> [String: JSONValue] {
+            var home = try XCTUnwrap(Catalog.readHomePreferences(document: before))
+            edit(&home)
+            guard case .object(let custom) = try Catalog.homePreferencesDocument(before: before, preferences: home)["CustomPrefs"],
+                  let text = custom["pictureshow.home.v1"]?.string else { throw ClientError.invalidResponse }
+            return try JSONDecoder().decode([String: JSONValue].self, from: Data(text.utf8))
+        }
+        let merged = try layout { $0.mergeWatching = false }
+        XCTAssertEqual(merged["later"], .integer(7))
+        XCTAssertEqual(merged["nextUp"], .object(["days": .integer(30), "rewatches": .bool(true)]))
+        guard case .object(let libraries) = merged["libraries"], case .object(let films) = libraries["films"] else { return XCTFail("Lost the libraries") }
+        XCTAssertEqual(films["wide"], .bool(true)); XCTAssertEqual(films["size"], .string("Large")); XCTAssertEqual(films["sortBy"], .string("Runtime"))
+        XCTAssertEqual(try layout { $0.nextUp = NextUpRule() }["nextUp"], .object(["days": .null, "rewatches": .bool(false)]), "Never replaces a number")
+    }
     func testMissingDatesAndCaseInsensitiveVirtualValues() {
         var missing = MediaItem(id: "virtual", type: "Episode"); missing.locationType = "vIrTuAl"
         for date in [nil, "2027-00-15", "2027-13-01", "2027-01-00", "2027-01-32", "bad"] {

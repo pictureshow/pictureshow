@@ -103,6 +103,15 @@ def selected_app_output(text: str, *private_values: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def native_crash(text: str, crash_log: str = "") -> dict:
+    """What ended the process: signal names, and the library and function of each native frame. No paths, no messages."""
+    reasons = re.findall(r"^#\s+(SIG[A-Z]+) ", crash_log or text, re.M)
+    reasons += re.findall(r"^.*\*\*\* Terminating app due to uncaught exception '([A-Za-z0-9_.]+)'", text, re.M)
+    frames = [f"{library} {function.strip()}" for library, function in
+              re.findall(r"^C\s+\[([A-Za-z0-9_.+-]+?)\+0x[0-9a-f]+\][ \t]*([^\n/\\]*)$", crash_log, re.M)]
+    return {"reasons": list(dict.fromkeys(reasons)), "nativeFrames": frames[:12]}
+
+
 def uncaught_app_exceptions(text: str) -> list:
     """Retain JVM exception identity and code locations, never raw messages."""
     result, current = [], None
@@ -974,6 +983,12 @@ def run_app(args, viewer: API, password: str, ids: dict, evidence: Path):
             if process.poll() is None:
                 raise RuntimeError("Desktop app E2E exceeded its finite smoke timeout")
             if process.returncode != 0:
+                crash_log = Path(f"hs_err_pid{process.pid}.log")
+                crash = native_crash(raw_log.read_text(encoding="utf-8", errors="replace"),
+                                     crash_log.read_text(encoding="utf-8", errors="replace") if crash_log.exists() else "")
+                if crash["reasons"] or crash["nativeFrames"]:
+                    write_json(evidence / "native-crash.json", crash)
+                    print("Native crash: " + json.dumps(crash), file=sys.stderr)
                 raise RuntimeError(f"Desktop app E2E exited {process.returncode}; inspect sanitized app-output.txt")
         finally:
             observer.stop()

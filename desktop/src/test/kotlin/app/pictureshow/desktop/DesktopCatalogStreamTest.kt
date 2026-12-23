@@ -24,8 +24,9 @@ class DesktopCatalogStreamTest {
     private class Engine : DesktopPlaybackEngine {
         @Volatile var opened = 0; @Volatile var ended = false
         override fun attach(window: java.awt.Window) {}
-        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { opened++; ended = false }
-        override fun snapshot() = EngineSnapshot(1.0, 120.0, false, opened > 0, ended = ended)
+        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { clock.open(); opened++; ended = false }
+        private val clock = TestClock()
+        override fun snapshot() = EngineSnapshot(clock.at(1.0, opened > 0), 120.0, false, opened > 0, ended = ended)
         override fun mute(muted: Boolean) {}
         override fun togglePause() {}
         override fun seek(seconds: Double) {}
@@ -48,6 +49,9 @@ class DesktopCatalogStreamTest {
         val children = ConcurrentHashMap<String, List<String>>()
         val views = CopyOnWriteArrayList<String>()
         @Volatile var displayPreferences: JsonObject = buildJsonObject { put("Id", "usersettings"); put("CustomPrefs", buildJsonObject {}) }
+        /** Saves of the above wait for this; [saves] counts the ones that got through. */
+        @Volatile var saveGate = CountDownLatch(0)
+        val saves = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var configuration: JsonObject = buildJsonObject {}
         val failing: MutableSet<String> = ConcurrentHashMap.newKeySet()
         val special = ConcurrentHashMap<String, String>()
@@ -98,7 +102,7 @@ class DesktopCatalogStreamTest {
                     path == "/Users/AuthenticateByName" -> """{"ServerId":"server","User":{"Id":"viewer","Name":"Viewer"},"AccessToken":"test-token"}"""
                     path == "/Users/Me" -> """{"Id":"viewer","Name":"Viewer"}"""
                     path == "/Users/viewer" -> buildJsonObject { put("Id", "viewer"); put("Configuration", configuration) }.toString()
-                    path == "/DisplayPreferences/usersettings" && e.requestMethod == "POST" -> { displayPreferences = Json.parseToJsonElement(body).jsonObject; "" }
+                    path == "/DisplayPreferences/usersettings" && e.requestMethod == "POST" -> { saveGate.await(15, TimeUnit.SECONDS); displayPreferences = Json.parseToJsonElement(body).jsonObject; saves.incrementAndGet(); "" }
                     path == "/DisplayPreferences/usersettings" -> displayPreferences.toString()
                     path == "/UserViews" -> ok(views)
                     path == "/UserItems/Resume" -> ok(resume)
@@ -184,7 +188,21 @@ class DesktopCatalogStreamTest {
                 c.login(s)
                 c.browse(movies, "DateCreated", true)
                 c.await { it.route == DesktopRoute.Library && !it.busy && it.sortBy == "DateCreated" }
-                c.setLibraryListView(true)
+                c.setLibraryLook(LibraryDisplay(wide = true, size = PosterSize.Large))
+                withTimeout(10000) { while (readHomePreferences(s.displayPreferences)?.libraries?.get("movies")?.wide != true) delay(20) }
+                c.browse(movies, "PremiereDate", true)
+                withTimeout(10000) { while (readHomePreferences(s.displayPreferences)?.libraries?.get("movies")?.sortBy != "PremiereDate") delay(20) }
+                assertEquals(LibraryDisplay("PremiereDate", true, wide = true, size = PosterSize.Large), readHomePreferences(s.displayPreferences)?.libraries?.get("movies"), "a new order keeps the look")
+                // To another order and straight back, before the first save has returned: the last choice is the one that stays.
+                c.await { !it.catalog.saving && it.catalog.preferences?.libraries?.get("movies")?.sortBy == "PremiereDate" }
+                val saved = s.saves.get(); s.saveGate = CountDownLatch(1)
+                c.browse(movies, "Runtime", true); c.await { it.sortBy == "Runtime" }
+                c.browse(movies, "PremiereDate", true); c.await { it.sortBy == "PremiereDate" }
+                s.saveGate.countDown()
+                withTimeout(10000) { while (s.saves.get() < saved + 2) delay(20) }
+                assertEquals("PremiereDate", readHomePreferences(s.displayPreferences)?.libraries?.get("movies")?.sortBy)
+                c.browse(movies, "DateCreated", true)
+                c.setLibraryLook(c.state.value.catalog.look.copy(list = true))
                 withTimeout(10000) { while (readHomePreferences(s.displayPreferences)?.libraries?.get("movies")?.list != true) delay(20) }
             }
             // A fresh app on another device reads the same viewer's choice from the server.
@@ -193,6 +211,7 @@ class DesktopCatalogStreamTest {
                 c.browse(movies)
                 val state = c.await { it.route == DesktopRoute.Library && !it.busy && it.items.isNotEmpty() }
                 assertEquals("DateCreated", state.sortBy); assertTrue(state.descending); assertTrue(state.catalog.listView)
+                assertEquals(PosterSize.Large, state.catalog.posterSize)
             }
         }
     }

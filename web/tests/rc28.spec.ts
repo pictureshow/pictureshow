@@ -296,7 +296,7 @@ async function playing(page: Page) {
         .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), {
             timeout: 20000,
         })
-        .toBeGreaterThan(10.05);
+        .toBeGreaterThan(10.8);
 }
 async function visible(page: Page, foreground: boolean) {
     await page.evaluate((f) => {
@@ -538,20 +538,19 @@ test("rc28 freeze during first preparation stays paused, denies hidden Play, and
             timeout: 20000,
         })
         .toBeGreaterThanOrEqual(2);
-    await expect
-        .poll(() => f.reports.some((r) => r.path === "/Sessions/Playing"))
-        .toBe(true);
-    expect(
-        f.reports.find((r) => r.path === "/Sessions/Playing")!.body.IsPaused,
-    ).toBe(true);
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await page.waitForTimeout(350);
     expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
     await visible(page, true);
     await page.waitForTimeout(350);
     expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+    // Ready isn't played: the server hears of it once it moves.
+    expect(f.reports).toEqual([]);
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await playing(page);
+    await expect
+        .poll(() => f.reports.some((r) => r.path === "/Sessions/Playing"))
+        .toBe(true);
     expect(f.reports.filter((r) => r.path.endsWith("/Stopped"))).toHaveLength(
         0,
     );
@@ -972,50 +971,45 @@ test("rc28 stopped hidden HLS resume beyond media end reaches a paused bounded R
     await expect
         .poll(
             () =>
-                f.reports.filter((r) => r.path === "/Sessions/Playing").length,
+                video.evaluate((v: HTMLVideoElement) => ({
+                    paused: v.paused,
+                    atEnd: Math.abs(v.currentTime - v.duration) < 0.5,
+                    buffered: Array.from(
+                        { length: v.buffered.length },
+                        (_, i) => [v.buffered.start(i), v.buffered.end(i)],
+                    ).some(
+                        ([start, end]) =>
+                            v.currentTime >= start && v.currentTime < end,
+                    ),
+                    seeking: v.seeking,
+                    ready: v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
+                })),
             { timeout: 20000 },
         )
-        .toBe(1);
-    const start = f.reports.find((r) => r.path === "/Sessions/Playing")!.body;
+        .toEqual({
+            paused: true,
+            atEnd: true,
+            buffered: true,
+            seeking: false,
+            ready: true,
+        });
     expect(f.negotiations[0].StartTimeTicks).toBe(45e7);
-    expect(start.IsPaused).toBe(true);
-    expect(start.PositionTicks).toBe(40e7);
-    expect(
-        await video.evaluate((v: HTMLVideoElement) => ({
-            paused: v.paused,
-            atEnd: Math.abs(v.currentTime - v.duration) < 0.5,
-            buffered: Array.from({ length: v.buffered.length }, (_, i) => [
-                v.buffered.start(i),
-                v.buffered.end(i),
-            ]).some(
-                ([start, end]) => v.currentTime >= start && v.currentTime < end,
-            ),
-            seeking: v.seeking,
-            ready: v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
-        })),
-    ).toEqual({
-        paused: true,
-        atEnd: true,
-        buffered: true,
-        seeking: false,
-        ready: true,
-    });
     await expect(page.locator(".playback-feedback")).toHaveText("");
-    expect(f.reports.filter((r) => r.path.endsWith("/Stopped"))).toHaveLength(
-        0,
-    );
+    // Nothing played yet, so the server hears neither a start nor a stop.
+    expect(f.reports.filter((r) => !r.path.endsWith("/Ping"))).toEqual([]);
     await visible(page, true);
     await expect(
         page.getByRole("button", { name: "Play", exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await expect(page.locator("video")).toHaveCount(0);
+    // The title page has the player's Stop in hand, so it can come just after.
+    await expect
+        .poll(() => f.reports.filter((r) => r.path.endsWith("/Stopped")).length)
+        .toBe(1);
     expect(
         f.reports.filter((r) => r.path === "/Sessions/Playing"),
     ).toHaveLength(1);
-    expect(f.reports.filter((r) => r.path.endsWith("/Stopped"))).toHaveLength(
-        1,
-    );
     expect(
         f.reports.find((r) => r.path.endsWith("/Stopped"))!.body.PositionTicks,
     ).toBe(40e7);

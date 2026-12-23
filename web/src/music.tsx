@@ -6,7 +6,13 @@ import React, {
     useState,
     useRef,
 } from "react";
-import { encode, Jellyfin, lyricLineAt, type Lyrics } from "@pictureshow/core";
+import {
+    clockLabel,
+    encode,
+    Jellyfin,
+    lyricLineAt,
+    type Lyrics,
+} from "@pictureshow/core";
 import {
     MUSIC_PAGE,
     MUSIC_SECTION_TITLES,
@@ -30,6 +36,7 @@ import {
     type MusicSort,
 } from "../core/src/music-browse";
 import {
+    musicForYou,
     musicPage,
     musicTracks,
     musicMix,
@@ -41,19 +48,18 @@ import {
     movePlaylist,
     removePlaylist,
     playlistCanEdit,
+    type MusicForYou,
     type PlaylistTrack,
 } from "./music-data";
 import { musicCardKey, useMusicEngine, type MusicEngine } from "./music-engine";
 import { PrivateImage, type CatalogDestination } from "./catalog";
 import { Sheet } from "./sheet";
 import { Icon } from "./icons";
-import { ActionFace } from "./title-parts";
+import { ActionFace, Lengths } from "./title-parts";
 import { spatialKey } from "./navigation";
 import { useLastInput } from "./last-input";
 import "./music.css";
 
-const clock = (s: number) =>
-    Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 const artist = (s: Song) =>
     trackArtistLine(s, s.AlbumArtist) ?? albumArtistLine(s);
 const playTime = (songs: Song[]) => {
@@ -61,8 +67,8 @@ const playTime = (songs: Song[]) => {
         songs.reduce((sum, s) => sum + (s.RunTimeTicks ?? 0), 0) / 6e8,
     );
     return minutes < 60
-        ? `${Math.max(1, minutes)} min`
-        : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
+        ? `${Math.max(1, minutes)}m`
+        : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
 type Music = {
     client: Jellyfin;
@@ -70,6 +76,9 @@ type Music = {
     putAway: () => void;
     expand: () => void;
     options: (song: Song) => void;
+    /** Opens the album or the artist a song belongs to. */
+    visit: (id: string, artist?: boolean) => void;
+    here?: string;
 };
 const context = createContext<Music>(null!);
 function Art({ song, lazy = true }: { song: Song; lazy?: boolean }) {
@@ -249,7 +258,7 @@ function Queue({ close }: { close: () => void }) {
                             <small>{artist(s)}</small>
                         </button>
                         <span className="queue-time">
-                            {clock((s.RunTimeTicks ?? 0) / 1e7)}
+                            {clockLabel((s.RunTimeTicks ?? 0) / 1e7)}
                         </span>
                         <button
                             disabled={!i}
@@ -391,7 +400,7 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                 <input
                     type="range"
                     aria-label="Song position"
-                    aria-valuetext={`${clock(at)} of ${clock(m.duration)}`}
+                    aria-valuetext={`${clockLabel(at)} of ${clockLabel(m.duration)}`}
                     max={length}
                     value={at}
                     step=".1"
@@ -403,9 +412,11 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                     onChange={(e) => m.seek(+e.target.value)}
                 />
                 <div className="music-times">
-                    <span>{clock(m.position)}</span>
+                    <span>{clockLabel(m.position)}</span>
                     <span>{m.output?.label}</span>
-                    <span>-{clock(Math.max(0, m.duration - m.position))}</span>
+                    <span>
+                        -{clockLabel(Math.max(0, m.duration - m.position))}
+                    </span>
                 </div>
                 <div className="music-transport">
                     <span className="music-side">
@@ -502,7 +513,9 @@ function Now({ song, close }: { song: Song; close: () => void }) {
     );
 }
 function SongMenu({ song, close }: { song: Song; close: () => void }) {
-    const { m, client, expand } = useContext(context),
+    const { m, client, expand, visit, here } = useContext(context),
+        album = song.AlbumId?.trim(),
+        singer = song.ArtistItems?.[0]?.Id?.trim(),
         [name, N] = useState(""),
         [lists, L] = useState<Song[]>(),
         [message, M] = useState("");
@@ -562,6 +575,19 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                 Add to playlist
                 <Icon name="chevron-right" />
             </button>
+            {album && album !== here && (
+                <button className="ps-choice" onClick={() => visit(album)}>
+                    Go to album
+                </button>
+            )}
+            {singer && singer !== here && (
+                <button
+                    className="ps-choice"
+                    onClick={() => visit(singer, true)}
+                >
+                    Go to artist
+                </button>
+            )}
             {lists && (
                 <>
                     <input
@@ -604,6 +630,8 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
     );
 }
 // A TV has a keyboard-reachable card instead of a floating bar on Home.
+/** Whether music the viewer started is playing now. */
+export const useMusicPlaying = () => !!useContext(context)?.m.playing;
 const listening = createContext(false);
 export const useListeningCard = () => useContext(listening);
 export function ListeningHero() {
@@ -616,7 +644,8 @@ export function ListeningHero() {
                 <h2 className="home-title">{m.track.Name}</h2>
                 <div className="home-episode">{artist(m.track)}</div>
                 <p className="home-facts">
-                    {m.playing ? "Playing" : "Paused"} at {clock(m.position)}
+                    {m.playing ? "Playing" : "Paused"} at{" "}
+                    {clockLabel(m.position)}
                     {m.track.Album && " on " + m.track.Album}
                 </p>
                 <p className="home-summary">Hold OK to put away</p>
@@ -743,9 +772,14 @@ export function MusicHost({
     onError,
     client,
     video,
+    navigate,
+    here,
     children,
 }: {
     client: Jellyfin;
+    navigate: (r: CatalogDestination) => void;
+    /** The title whose page is open. */
+    here?: string;
     video: boolean;
     onError: (e: unknown) => void;
     children: React.ReactNode;
@@ -797,6 +831,25 @@ export function MusicHost({
                     F(true);
                 },
                 options,
+                // Now playing covers the page, so its menu offers that page too.
+                here: full ? undefined : here,
+                visit: (id, artist) => {
+                    if (!scopes.has(client)) scopes.set(client, new Map());
+                    const known = scopes.get(client)!;
+                    known.set(id, {
+                        // The library it was opened from, itself or a page within it.
+                        library:
+                            (here &&
+                                (memo.get(client)?.has(here)
+                                    ? here
+                                    : known.get(here)?.library)) ||
+                            "",
+                        section: artist ? "ARTISTS" : undefined,
+                    });
+                    options(undefined);
+                    F(false);
+                    navigate({ kind: "detail", id });
+                },
                 putAway,
             }}
         >
@@ -884,14 +937,141 @@ function Covers({ items, open }: { items: Song[]; open: Open }) {
                 >
                     <Art song={s} />
                     <strong>{s.Name}</strong>
-                    <small>{albumArtistLine(s) || s.ProductionYear}</small>
+                    {s.Type !== "MusicArtist" && (
+                        <small>{albumArtistLine(s) || s.ProductionYear}</small>
+                    )}
                 </button>
             ))}
         </div>
     );
 }
+const forYou = new WeakMap<Jellyfin, Map<string, MusicForYou>>();
+/** Shelves of what was played, added and released, and a mix made from it. */
+function ForYou({ library, open }: { library: Song; open: Open }) {
+    const { m, client, expand, options } = useContext(context);
+    // Coming back finds the page as it was left, while it is read again.
+    const [page, P] = useState(() => forYou.get(client)?.get(library.Id)),
+        [error, E] = useState(false),
+        [attempt, again] = useState(0);
+    useEffect(() => {
+        let live = true;
+        E(false);
+        musicForYou(client, library.Id, (next, whole) => {
+            if (!forYou.has(client)) forYou.set(client, new Map());
+            const kept = forYou.get(client)!;
+            if (!live || (!whole && kept.has(library.Id))) return;
+            kept.set(library.Id, next);
+            P(next);
+        }).catch(() => {
+            if (live) E(true);
+        });
+        return () => {
+            live = false;
+        };
+    }, [client, library.Id, attempt]);
+    const shelf = (title: string, items: Song[] = []) =>
+        items.length > 0 && (
+            <section
+                className="music-shelf"
+                aria-label={title}
+                onKeyDown={(e) => {
+                    // A row ends where it ends, as every other row does.
+                    const button = e.target as HTMLElement;
+                    if (
+                        (e.key === "ArrowRight" &&
+                            !button.nextElementSibling) ||
+                        (e.key === "ArrowLeft" &&
+                            !button.previousElementSibling)
+                    ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }
+                }}
+            >
+                <h2>{title}</h2>
+                <Covers items={items} open={open} />
+            </section>
+        );
+    const mix = page?.mix ?? [];
+    const play = (index = 0) => {
+        m.play(mix, index);
+        expand();
+    };
+    if (!page)
+        return error ? (
+            <button className="music-status" onClick={() => again(attempt + 1)}>
+                Could not load music. Retry
+            </button>
+        ) : (
+            <p role="status" className="music-status">
+                Loading music…
+            </p>
+        );
+    if (
+        ![page.played, page.added, mix, page.artists, page.albums].some(
+            (items) => items.length,
+        ) &&
+        !page.released.length
+    )
+        return (
+            <p className="music-status">
+                Play some music and it will show up here.
+            </p>
+        );
+    return (
+        <div className="music-for-you">
+            {shelf("Recently played", page.played)}
+            {shelf("Recently added", page.added)}
+            {mix.length > 0 && (
+                <section className="music-shelf" aria-label={page.mixTitle}>
+                    <div className="music-shelf-head">
+                        <h2>{page.mixTitle}</h2>
+                        <button
+                            className="tool-button"
+                            aria-label={`Play ${page.mixTitle}`}
+                            title="Play"
+                            onClick={() => play()}
+                        >
+                            <Icon name="play" />
+                        </button>
+                    </div>
+                    <div className="music-mix">
+                        {mix.slice(0, 6).map((s, i) => (
+                            <div className="music-track" key={s.Id}>
+                                <button
+                                    aria-current={m.track?.Id === s.Id}
+                                    onClick={() => play(i)}
+                                >
+                                    <Art song={s} />
+                                    <strong>
+                                        {s.Name}
+                                        <small>{artist(s)}</small>
+                                    </strong>
+                                    <span>
+                                        {clockLabel(
+                                            (s.RunTimeTicks ?? 0) / 1e7,
+                                        )}
+                                    </span>
+                                </button>
+                                <button
+                                    aria-label={"Options for " + s.Name}
+                                    onClick={() => options(s)}
+                                >
+                                    <Icon name="more" />
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            )}
+            {shelf("Most played artists", page.artists)}
+            {shelf("Most played albums", page.albums)}
+            {shelf("New releases", page.released)}
+        </div>
+    );
+}
 type Browse = {
-    section: MusicSection;
+    section: MusicSection | "FOR_YOU";
     sort: MusicSort;
     filter: MusicFilter;
     term: string;
@@ -900,6 +1080,7 @@ type Browse = {
     count: number;
 };
 const memo = new WeakMap<Jellyfin, Map<string, Browse>>();
+const MUSIC_TABS = { FOR_YOU: "For you", ...MUSIC_SECTION_TITLES };
 function Library({ item, open }: { item: Song; open: Open }) {
     const { m, client, expand } = useContext(context);
     const [state, S] = useState<Browse>(
@@ -913,7 +1094,9 @@ function Library({ item, open }: { item: Song; open: Open }) {
                 count: MUSIC_PAGE,
             },
     );
-    const { section, sort, filter, term, offset, count } = state;
+    const { sort, filter, term, offset, count } = state,
+        personal = state.section === "FOR_YOU",
+        section = state.section === "FOR_YOU" ? "ALBUMS" : state.section;
     const input = useLastInput();
     const [items, I] = useState<Song[]>([]),
         [total, T] = useState(0),
@@ -928,6 +1111,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
     useEffect(() => {
         if (!memo.has(client)) memo.set(client, new Map());
         memo.get(client)!.set(item.Id, state);
+        if (personal) return;
         let live = true;
         // The same list, longer: keep the covers and add the next ones after them.
         const list = JSON.stringify([section, sort, filter, term, offset]),
@@ -1018,30 +1202,33 @@ function Library({ item, open }: { item: Song; open: Open }) {
             <div className="music-library-head">
                 <h1>{item.Name}</h1>
                 <div className="catalog-tabs" aria-label="Library views">
-                    {(Object.keys(MUSIC_SECTION_TITLES) as MusicSection[]).map(
+                    {(Object.keys(MUSIC_TABS) as Browse["section"][]).map(
                         (s) => (
                             <button
                                 key={s}
-                                aria-pressed={section === s}
+                                aria-pressed={state.section === s}
                                 onClick={() =>
                                     patch({
                                         section: s,
                                         sort: "TITLE",
                                         filter: {},
-                                        term: "",
+                                        // A search goes along to the next list.
+                                        term: s === "FOR_YOU" ? "" : term,
                                     })
                                 }
                             >
-                                {MUSIC_SECTION_TITLES[s]}
+                                {MUSIC_TABS[s]}
                             </button>
                         ),
                     )}
                 </div>
             </div>
             <div className="catalog-browse-heading">
-                <p className="catalog-count">
-                    {total > 0 && `${total.toLocaleString()} ${words}`}
-                </p>
+                {!personal && (
+                    <p className="catalog-count">
+                        {total > 0 && `${total.toLocaleString()} ${words}`}
+                    </p>
+                )}
                 <span className="sort-field music-search">
                     <Icon name="search" />
                     <input
@@ -1049,53 +1236,57 @@ function Library({ item, open }: { item: Song; open: Open }) {
                         aria-label="Search music"
                         placeholder="Search music"
                         value={term}
-                        onChange={(e) => patch({ term: e.target.value })}
+                        onChange={(e) =>
+                            patch({ section, term: e.target.value })
+                        }
                     />
                 </span>
-                <div className="catalog-sort">
-                    <span className="sort-field">
-                        <Icon name="sort" />
-                        <select
-                            aria-label="Sort music"
-                            title="Sort music"
-                            value={sort}
-                            onChange={(e) =>
-                                patch({ sort: e.target.value as MusicSort })
+                {!personal && (
+                    <div className="catalog-sort">
+                        <span className="sort-field">
+                            <Icon name="sort" />
+                            <select
+                                aria-label="Sort music"
+                                title="Sort music"
+                                value={sort}
+                                onChange={(e) =>
+                                    patch({ sort: e.target.value as MusicSort })
+                                }
+                            >
+                                {musicSorts(section).map((s) => (
+                                    <option key={s} value={s}>
+                                        {MUSIC_SORT_META[s].title}
+                                    </option>
+                                ))}
+                            </select>
+                        </span>
+                        <button
+                            className={`tool-button${musicFilterCount(filter) ? " catalog-filter-on" : ""}`}
+                            title="Filter"
+                            aria-label={
+                                "Filter" +
+                                (musicFilterCount(filter)
+                                    ? ", " + musicFilterCount(filter) + " on"
+                                    : "")
                             }
+                            onClick={() => {
+                                F(true);
+                                musicPage(
+                                    client,
+                                    musicSectionRequest("GENRES", item.Id),
+                                ).then(
+                                    (p) => G(p.Items),
+                                    () => E("Could not load genres."),
+                                );
+                            }}
                         >
-                            {musicSorts(section).map((s) => (
-                                <option key={s} value={s}>
-                                    {MUSIC_SORT_META[s].title}
-                                </option>
-                            ))}
-                        </select>
-                    </span>
-                    <button
-                        className={`tool-button${musicFilterCount(filter) ? " catalog-filter-on" : ""}`}
-                        title="Filter"
-                        aria-label={
-                            "Filter" +
-                            (musicFilterCount(filter)
-                                ? ", " + musicFilterCount(filter) + " on"
-                                : "")
-                        }
-                        onClick={() => {
-                            F(true);
-                            musicPage(
-                                client,
-                                musicSectionRequest("GENRES", item.Id),
-                            ).then(
-                                (p) => G(p.Items),
-                                () => E("Could not load genres."),
-                            );
-                        }}
-                    >
-                        <Icon name="filter" />
-                        {musicFilterCount(filter) > 0 && (
-                            <span>{musicFilterCount(filter)}</span>
-                        )}
-                    </button>
-                </div>
+                            <Icon name="filter" />
+                            {musicFilterCount(filter) > 0 && (
+                                <span>{musicFilterCount(filter)}</span>
+                            )}
+                        </button>
+                    </div>
+                )}
                 <div className="catalog-queue-actions">
                     <button
                         onClick={() =>
@@ -1198,8 +1389,10 @@ function Library({ item, open }: { item: Song; open: Open }) {
                     Show earlier {words}
                 </button>
             )}
-            <Covers items={items} open={open} />
-            {busy ? (
+            {!personal && <Covers items={items} open={open} />}
+            {personal ? (
+                <ForYou library={item} open={open} />
+            ) : busy ? (
                 <p role="status" className="music-status">
                     Loading music…
                 </p>
@@ -1214,8 +1407,8 @@ function Library({ item, open }: { item: Song; open: Open }) {
                     </p>
                 )
             )}
-            {more && <div ref={end} aria-hidden="true" />}
-            {Object.keys(letters).length > 0 && (
+            {!personal && more && <div ref={end} aria-hidden="true" />}
+            {!personal && Object.keys(letters).length > 0 && (
                 <nav
                     className="catalog-letter-rail"
                     aria-label="Jump to letter"
@@ -1239,7 +1432,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
 
 const scopes = new WeakMap<
     Jellyfin,
-    Map<string, { library: string; section?: MusicSection }>
+    Map<string, { library: string; section?: Browse["section"] }>
 >();
 export function MusicPage({
     item,
@@ -1333,22 +1526,24 @@ export function MusicPage({
                         <h1>{name}</h1>
                         <span className="music-artist">{artist(item)}</span>
                         <small>
-                            {[
-                                item.ProductionYear,
-                                tracks?.length &&
-                                    tracks.length +
-                                        (tracks.length === 1
-                                            ? " song"
-                                            : " songs"),
-                                tracks?.length && playTime(tracks),
-                                albums.length > 0 &&
-                                    albums.length +
-                                        (albums.length === 1
-                                            ? " album"
-                                            : " albums"),
-                            ]
-                                .filter(Boolean)
-                                .join(" · ")}
+                            <Lengths>
+                                {[
+                                    item.ProductionYear,
+                                    tracks?.length &&
+                                        tracks.length +
+                                            (tracks.length === 1
+                                                ? " song"
+                                                : " songs"),
+                                    tracks?.length && playTime(tracks),
+                                    albums.length > 0 &&
+                                        albums.length +
+                                            (albums.length === 1
+                                                ? " album"
+                                                : " albums"),
+                                ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                            </Lengths>
                         </small>
                     </div>
                 </div>
@@ -1447,7 +1642,9 @@ export function MusicPage({
                                         <small>{artist(s)}</small>
                                     )}
                             </strong>
-                            <span>{clock((s.RunTimeTicks ?? 0) / 1e7)}</span>
+                            <span>
+                                {clockLabel((s.RunTimeTicks ?? 0) / 1e7)}
+                            </span>
                         </button>
                         {editable && s.PlaylistItemId && (
                             <>

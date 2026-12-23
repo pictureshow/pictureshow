@@ -519,16 +519,47 @@ html[data-input="keyboard"]
 .player-overlay .player-error {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    justify-content: center;
     gap: 8px;
 }
+/* An error takes the middle of the picture, where the round buttons were. */
+.player-overlay .player-messages[data-error] {
+    inset: 0;
+    margin: auto;
+    width: min(480px, calc(100% - 2 * var(--edge)));
+    height: fit-content;
+    max-height: none;
+    box-sizing: border-box;
+    align-items: center;
+    gap: 20px;
+    padding: 24px;
+    border-radius: 28px;
+    background: rgb(28 27 34 / 92%);
+}
+.player-overlay .player-messages[data-error] .playback-feedback {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 1.0625rem;
+    text-align: center;
+    text-wrap: balance;
+}
+@media (max-height: 480px) {
+    .player-overlay .player-messages[data-error] {
+        bottom: calc(100% - min(var(--controls-top, 100%), 88%));
+        gap: 12px;
+        padding: 16px;
+    }
+}
 .player-overlay .player-error button,
-.player-overlay .report-retry,
 .player-overlay .skip-segment {
     flex-shrink: 0;
     padding: 0 22px;
     background: rgb(28 27 34 / 92%);
     font-weight: 500;
+}
+.player-overlay .player-error button {
+    background: rgb(255 255 255 / 12%);
 }
 .player-overlay .player-error button:first-child,
 .player-overlay .skip-segment {
@@ -562,15 +593,25 @@ html:not([data-input="keyboard"])
     font-weight: 500;
     line-height: 1.35;
 }
+.player-overlay .next-episode .next-facts,
 .player-overlay .next-episode .next-overview {
     color: var(--quiet);
     font-size: 0.875rem;
     font-weight: 400;
+}
+.player-overlay .next-episode .next-overview {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow: hidden;
+}
+/* An upright phone: the card stays below the Play button. */
+@media (max-width: 599px) {
+    .player-overlay .next-episode .next-overview {
+        -webkit-line-clamp: 1;
+        line-clamp: 1;
+    }
 }
 .player-overlay .next-episode progress {
     appearance: none;
@@ -893,7 +934,10 @@ html[data-input="keyboard"]
     font-size: 0.9375rem;
     font-weight: 500;
 }
-.player-overlay .player-panel .subtitle-delay button:disabled {
+.player-overlay
+    .player-panel
+    .subtitle-delay
+    button:is(:disabled, [aria-disabled="true"]) {
     color: var(--color-touch-onSurfaceVariant);
 }
 .player-overlay .subtitle-delay-help {
@@ -1264,6 +1308,41 @@ html[data-input="keyboard"]
         top: 38%;
     }
 }
+/* Up next where the card would reach the middle: the round buttons stand in the space beside it. */
+@media (min-width: 600px) and (max-width: 1499px),
+    (max-height: 480px),
+    (min-width: 1800px) {
+    .player.player-overlay {
+        --next-card: clamp(264px, 44vw, 440px);
+    }
+    .player-overlay .player-messages:has(.next-episode) {
+        width: var(--next-card);
+    }
+    .player-overlay:has(.next-episode) .player-controls > .transport {
+        left: calc((100% - var(--next-card) - var(--edge)) / 2);
+    }
+    .player-overlay:has(.next-episode)
+        .player-controls
+        > .transport:has(.next-button)::before {
+        display: none;
+    }
+}
+@media (min-width: 1800px) {
+    .player.player-overlay {
+        --next-card: 800px;
+    }
+}
+/* A phone on its side has room for the card and nothing under it. */
+@media (max-height: 480px) {
+    .player-overlay .player-messages:has(.next-episode) .playback-feedback {
+        display: none;
+    }
+}
+@media (max-height: 360px) {
+    .player-overlay .next-episode .next-facts {
+        display: none;
+    }
+}
 /* While a picture of the landing place is up on a small window, the round buttons make room for it. */
 @media (max-width: 650px), (max-height: 480px) {
     .player-overlay
@@ -1402,11 +1481,25 @@ html[data-input="keyboard"]
     .player-overlay .player-messages {
         width: 800px;
     }
+    .player-overlay .player-messages[data-error] {
+        width: 860px;
+        gap: 36px;
+        padding: 44px 48px;
+        border-radius: 40px;
+    }
+    .player-overlay .player-messages[data-error] .playback-feedback {
+        padding: 0;
+        font-size: 32px;
+    }
+    .player-overlay .player-error {
+        gap: 16px;
+    }
     .player-overlay .next-episode {
         padding: 32px 36px;
         border-radius: 28px;
     }
     .player-overlay .next-episode h2,
+    .player-overlay .next-episode .next-facts,
     .player-overlay .next-episode .next-overview {
         font-size: 28px;
     }
@@ -1419,8 +1512,7 @@ html[data-input="keyboard"]
     }
     .player-overlay .next-actions button,
     .player-overlay .skip-segment,
-    .player-overlay .player-error button,
-    .player-overlay .report-retry {
+    .player-overlay .player-error button {
         padding: 0 38px;
         border-radius: 40px;
         font-size: 32px;

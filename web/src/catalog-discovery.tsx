@@ -28,6 +28,8 @@ import {
     trailerThumbnail,
     missing,
 } from "../core/src/discovery";
+import { runtimeLabel } from "../core/src/catalog-presentation";
+import { Lengths } from "./title-parts";
 type Props = {
     client: Jellyfin;
     item: CatalogItem;
@@ -235,9 +237,17 @@ export function DiscoveryRows({
                                 {e.Name !== "Untitled"
                                     ? e.Name
                                     : extraLabel(e.ExtraType)}
-                                {e.Name !== "Untitled" && (
-                                    <small>{extraLabel(e.ExtraType)}</small>
-                                )}
+                                <small>
+                                    <Lengths>
+                                        {[
+                                            e.Name !== "Untitled" &&
+                                                extraLabel(e.ExtraType),
+                                            runtimeLabel(e.RunTimeTicks),
+                                        ]
+                                            .filter(Boolean)
+                                            .join(" · ")}
+                                    </Lengths>
+                                </small>
                             </button>
                         ))}
                     </div>

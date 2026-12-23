@@ -26,8 +26,7 @@ async function openMovie(page: Page) {
             async () =>
                 (await page
                     .locator("video")
-                    .evaluate((v: HTMLVideoElement) => v.currentTime)) >
-                    10.05 ||
+                    .evaluate((v: HTMLVideoElement) => v.currentTime)) > 10.8 ||
                 (await page
                     .getByRole("status")
                     .filter({ hasText: "Press Play" })
@@ -47,7 +46,7 @@ async function openMovie(page: Page) {
                     .evaluate((v: HTMLVideoElement) => v.currentTime),
             { timeout: 20000 },
         )
-        .toBeGreaterThan(10.05);
+        .toBeGreaterThan(10.8);
 }
 async function pause(page: Page) {
     await expect
@@ -58,7 +57,7 @@ async function pause(page: Page) {
                     .evaluate((v: HTMLVideoElement) => v.currentTime),
             { timeout: 20000 },
         )
-        .toBeGreaterThan(10.05);
+        .toBeGreaterThan(10.8);
     const button = page.getByRole("button", { name: "Pause", exact: true });
     if (await button.isVisible()) await button.click();
     await expect(
@@ -500,8 +499,7 @@ async function creditsEpisode(page: Page, automatic: boolean) {
             async () =>
                 (await page
                     .locator("video")
-                    .evaluate((v: HTMLVideoElement) => v.currentTime)) >
-                    10.05 ||
+                    .evaluate((v: HTMLVideoElement) => v.currentTime)) > 10.8 ||
                 (await page
                     .getByRole("status")
                     .filter({ hasText: "Press Play" })
@@ -521,7 +519,7 @@ async function creditsEpisode(page: Page, automatic: boolean) {
                     .evaluate((v: HTMLVideoElement) => v.currentTime),
             { timeout: 20000 },
         )
-        .toBeGreaterThan(10.05);
+        .toBeGreaterThan(10.8);
     await expect(
         page.getByRole("button", { name: "Play now", exact: true }),
     ).toBeVisible();
@@ -635,6 +633,89 @@ test("unready HLS reaches bounded failure and Back remains usable", async ({
     }
 });
 
+for (const outcome of ["answers late", "never answers", "sends no picture"])
+    test(`an original from a server that ${outcome}`, async ({ page }) => {
+        await page.clock.install();
+        const f = await fixture(page);
+        let release!: () => void, entered!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve)),
+            asked = new Promise<void>((resolve) => (entered = resolve));
+        await page.route(
+            /jellyfin\.example\/Videos\/movie\/stream/,
+            async (route) => {
+                entered();
+                await gate;
+                await route.fallback().catch(() => {});
+            },
+        );
+        try {
+            await signIn(page);
+            await page.locator('[data-focus="resume:movie"]').click();
+            await page
+                .getByRole("button", { name: "Resume from 0:10", exact: true })
+                .click();
+            await asked;
+            if (outcome === "sends no picture") {
+                // Data arrives, and nothing can be shown from it: the file's own fault.
+                await page.clock.runFor(15000);
+                expect(f.negotiations).toHaveLength(1);
+                await page
+                    .locator("video")
+                    .evaluate((v) => v.dispatchEvent(new Event("progress")));
+                await page.clock.runFor(12000);
+                await expect.poll(() => f.negotiations.length).toBe(2);
+                await expect
+                    .poll(() =>
+                        f.reports.some((r) => r.path === "/Sessions/Playing"),
+                    )
+                    .toBe(true);
+                await page.mouse.move(300, 300);
+                await page.mouse.move(320, 320);
+                await page
+                    .getByRole("button", { name: "Options", exact: true })
+                    .click();
+                await page
+                    .getByRole("button", { name: "Playback info" })
+                    .click();
+                await expect(
+                    page.getByText("The original didn't start in time"),
+                ).toBeVisible();
+                return;
+            }
+            await page.clock.runFor(20000);
+            await expect(
+                page.getByText("Waiting for the server to send this title."),
+            ).toBeVisible();
+            if (outcome === "never answers") {
+                await page.clock.runFor(27000);
+                await expect(
+                    page.getByText("The server hasn't sent any of this title."),
+                ).toBeVisible();
+                await expect(
+                    page.getByRole("button", { name: "Retry playback" }),
+                ).toBeVisible();
+            } else {
+                release();
+                await expect
+                    .poll(
+                        () =>
+                            f.reports.filter(
+                                (r) => r.path === "/Sessions/Playing",
+                            ).length,
+                        { timeout: 15000 },
+                    )
+                    .toBe(1);
+                await expect(
+                    page.getByText("Waiting for the server"),
+                ).toHaveCount(0);
+            }
+            // Sleeping disks are no reason to convert the picture.
+            expect(f.negotiations).toHaveLength(1);
+        } finally {
+            release();
+        }
+    });
+
 test("failed completion Stop retries its frozen report then advances once", async ({
     page,
 }) => {
@@ -644,7 +725,8 @@ test("failed completion Stop retries its frozen report then advances once", asyn
         "https://jellyfin.example/Sessions/Playing/Stopped",
         async (route) => {
             bodies.push(route.request().postDataJSON());
-            if (bodies.length === 1)
+            // Both of the player's own attempts.
+            if (bodies.length <= 2)
                 return route.fulfill({
                     status: 503,
                     headers: jsonHeaders,
@@ -665,8 +747,9 @@ test("failed completion Stop retries its frozen report then advances once", asyn
     await expect(
         page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
-    expect(bodies).toHaveLength(2);
+    expect(bodies).toHaveLength(3);
     expect(bodies[1]).toEqual(bodies[0]);
+    expect(bodies[2]).toEqual(bodies[0]);
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
@@ -688,6 +771,10 @@ test("accepted Stop is not resent when only encoding cleanup fails", async ({
             { timeout: 20000 },
         )
         .toBeGreaterThanOrEqual(2);
+    // Only a viewing that has played is stopped on the server.
+    await expect
+        .poll(() => f.reports.some((r) => r.path === "/Sessions/Playing"))
+        .toBe(true);
     let deletes = 0;
     await page.route(
         "https://jellyfin.example/Videos/ActiveEncodings?**",
@@ -823,7 +910,7 @@ test("Chromium that claims native HLS still plays segmented streams through hls.
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
-test("a playback failure mid-stream leaves the action reading Play", async ({
+test("a playback failure mid-stream has its own two buttons in the middle, and none that can't do anything", async ({
     page,
 }) => {
     const f = await fixture(page);
@@ -845,14 +932,19 @@ test("a playback failure mid-stream leaves the action reading Play", async ({
     await expect(
         page.getByRole("button", { name: "Retry playback", exact: true }),
     ).toBeVisible();
-    // The decoder's own pause event after the failure must not relabel it Pause.
+    // The decoder's own pause event after the failure must not bring them back.
     await page.waitForTimeout(1000);
+    const round = page.getByRole("button", {
+        name: /^(Play|Pause|Back \d+ seconds|Forward \d+ seconds)$/,
+    });
+    await expect(round).toHaveCount(0);
+    const retry = page.getByRole("button", { name: "Retry playback" });
+    await expect(retry).toBeFocused();
     await expect(
-        page.getByRole("button", { name: "Pause", exact: true }),
-    ).toHaveCount(0);
-    await expect(
-        page.getByRole("button", { name: "Play", exact: true }),
+        page.getByRole("button", { name: "Back to details" }),
     ).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(round).toHaveCount(3);
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
@@ -1032,7 +1124,7 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
             .getAttribute("aria-checked")) === "true"
     ) {
         await expect(
-            subtitles.getByRole("button", { name: "Earlier" }),
+            subtitles.getByRole("region", { name: "Subtitle timing" }),
         ).toHaveCount(0);
         await subtitles
             .getByRole("radio", { name: /English captions/ })
@@ -1070,11 +1162,11 @@ test("a narrow desktop window, as at 200% zoom, has no orientation toggle", asyn
 test("PLAY-29: controls that hide on their own tell a keyboard viewer how to bring them back (web-kofi F3)", async ({
     page,
 }) => {
-    // Controls hide on their own only with "Ask before playing the next episode" off.
+    // As shipped, and for someone who asked to be asked before the next episode: that is another choice.
     await page.addInitScript(() =>
         localStorage.setItem(
             "pictureshow.preferences",
-            JSON.stringify({ screenReader: false }),
+            JSON.stringify({ screenReader: true }),
         ),
     );
     await fixture(page);
@@ -1443,9 +1535,9 @@ test("rc26 selected external text retries independently, caches Off on, and keep
         .getByRole("button", { name: "Audio & subtitles", exact: true })
         .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
-    await expect(page.getByRole("status")).toContainText(
-        "Playback can continue",
-    );
+    // One miss that is made good a second later is nobody's business.
+    await expect.poll(() => attempts).toBe(1);
+    await expect(page.locator(".playback-feedback")).toHaveText("");
     const before = await page
         .locator("video")
         .evaluate((v: HTMLVideoElement) => v.currentTime);
@@ -1547,7 +1639,7 @@ test("rc26 malformed selected captions retry and Off cancels optional loading wi
         .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
     await expect(page.getByRole("status")).toContainText(
-        "Playback can continue",
+        "These subtitles didn't arrive from the server.",
     );
     await expect.poll(() => attempts).toBe(2);
     await page

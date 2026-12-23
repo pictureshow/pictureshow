@@ -85,8 +85,7 @@ async function play(page: Page) {
             async () =>
                 (await page
                     .locator("video")
-                    .evaluate((v: HTMLVideoElement) => v.currentTime)) >
-                    10.05 ||
+                    .evaluate((v: HTMLVideoElement) => v.currentTime)) > 10.8 ||
                 (await page
                     .getByRole("status")
                     .filter({ hasText: "Press Play" })
@@ -112,7 +111,10 @@ async function watchAnnouncements(page: Page) {
             const list = (window as any).announced as string[];
             // Each change to a non-empty text is one announcement, even a repeat
             // after the region was cleared.
-            if (text && (window as any).lastAnnounced !== text) list.push(text);
+            if (text && (window as any).lastAnnounced !== text) {
+                (window as any).announcedAt ??= Date.now();
+                list.push(text);
+            }
             (window as any).lastAnnounced = text;
         }).observe(document, {
             subtree: true,
@@ -144,7 +146,9 @@ test("conversion notice appears once after ready, never takes focus, hides under
     await play(page);
     await expect(notice(page)).toBeVisible({ timeout: 10000 });
     await expect(notice(page)).toHaveText(TITLE + LINE);
-    const shownAt = Date.now();
+    const shownAt: number = await page.evaluate(
+        () => (window as any).announcedAt,
+    );
     // Focus stays with the viewer's control; the notice is not focusable.
     expect(
         await page.evaluate(() =>
@@ -886,6 +890,9 @@ test("the notice follows the current decision: a renegotiation that stops conver
         1,
     );
     await expect.poll(() => f.negotiations.length).toBeGreaterThan(before);
+    // The controls have hidden by now; a moving mouse brings them back.
+    await page.mouse.move(300, 300);
+    await page.mouse.move(340, 320);
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
@@ -1193,4 +1200,112 @@ test.describe("touch", () => {
         await expect(dialog).toBeHidden();
         await page.getByRole("button", { name: "Stop and go back" }).tap();
     });
+});
+
+test("audio delay holds the sound back by what it says, and Reset lets it go", async ({
+    page,
+    browserName,
+}) => {
+    // Measuring needs a running sound clock, which the other engines lack on a machine without speakers.
+    test.skip(browserName !== "chromium");
+    await page.addInitScript(() => {
+        const made = window as unknown as Record<string, AudioNode>;
+        for (const name of ["createMediaElementSource", "createDelay"]) {
+            const proto = AudioContext.prototype as any,
+                create = proto[name];
+            proto[name] = function (this: AudioContext, ...args: unknown[]) {
+                return (made[name] = create.apply(this, args));
+            };
+        }
+    });
+    await fixture(page);
+    await signIn(page);
+    await page.locator('[data-focus="resume:movie"]').click();
+    await page.getByRole("button", { name: "Resume from 0:10" }).click();
+    const video = page.locator("video");
+    await expect
+        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeGreaterThan(10.2);
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
+    const timing = page.getByRole("region", { name: "Audio delay" }),
+        press = (name: string) =>
+            timing.getByRole("button", { name: `Audio delay, ${name}` });
+    await expect(timing).toContainText("Audio delay: in sync");
+    await expect(press("earlier")).toBeDisabled();
+    // Quick presses, before the sound graph is there.
+    for (let n = 0; n < 5; n++) await press("later").click();
+    await expect(timing).toContainText("Audio delay: +500 ms (later)");
+    /** How long after the player's own sound the viewer hears it, in milliseconds. */
+    const heldBack = () =>
+        video.evaluate(async (v: HTMLVideoElement) => {
+            const made = window as unknown as Record<string, AudioNode>,
+                ears = ["createMediaElementSource", "createDelay"].map((n) => {
+                    const ear = made[n].context.createAnalyser();
+                    ear.fftSize = 256;
+                    made[n].connect(ear);
+                    return ear;
+                }),
+                heard = (ear: AnalyserNode) => {
+                    const wave = new Float32Array(ear.fftSize);
+                    ear.getFloatTimeDomainData(wave);
+                    return wave.some((x) => Math.abs(x) > 0.01);
+                },
+                wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+            // Silence, then sound: when does each ear hear it?
+            v.volume = 0;
+            await wait(1200);
+            v.volume = 1;
+            const at = [0, 0];
+            for (let n = 0; n < 600 && !at.every(Boolean); n++) {
+                ears.forEach((ear, i) => {
+                    if (!at[i] && heard(ear)) at[i] = performance.now();
+                });
+                await wait(5);
+            }
+            return at.every(Boolean) ? at[1] - at[0] : NaN;
+        });
+    const held = await heldBack();
+    expect(held).toBeGreaterThan(400);
+    expect(held).toBeLessThan(650);
+    await press("reset").click();
+    await expect(timing).toContainText("Audio delay: in sync");
+    expect(await heldBack()).toBeLessThan(100);
+});
+
+test("a converted video offers the sound tools only where the browser lets them work", async ({
+    page,
+    browserName,
+}) => {
+    await converting(page, "VideoCodecNotSupported");
+    await play(page);
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
+    await page.getByRole("button", { name: /^Dialogue boost/ }).click();
+    const boost = page.getByRole("radio", { name: "Clear dialogue" }),
+        // Safari keeps a converted stream's sound to itself.
+        works = browserName !== "webkit";
+    if (works) await expect(boost).toBeEnabled();
+    else {
+        await expect(boost).toBeDisabled();
+        await expect(
+            page.getByText(
+                "This browser can’t change the sound of this video.",
+            ),
+        ).toBeVisible();
+    }
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
+    await expect(page.getByRole("region", { name: "Audio delay" })).toHaveCount(
+        works ? 1 : 0,
+    );
 });

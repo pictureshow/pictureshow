@@ -27,6 +27,6 @@ protocol weston-test "$weston_source/protocol/weston-test.xml"
 c++ -std=c++17 -shared -fPIC -O2 -pthread -I"$out/generated" -I"$mpv_prefix/include" \
  "$source_root/src/native/linux_wayland.cpp" "$out"/generated/*-protocol.o \
  $(pkg-config --cflags --libs wayland-client wayland-egl egl gl) \
- -L"$mpv_prefix/lib" -L"$mpv_prefix/lib/x86_64-linux-gnu" -lmpv -o "$out/libpictureshow_wayland.so"
+ -L"$mpv_prefix/lib" -L"$mpv_prefix/lib/x86_64-linux-gnu" -lmpv -ldl -o "$out/libpictureshow_wayland.so"
 echo "Built $out/libpictureshow_wayland.so; set SPIKE_WAYLAND_BRIDGE to this file."
 echo 'The Weston capture and test-seat protocols are diagnostic-only; normal presentation needs neither.'

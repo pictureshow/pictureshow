@@ -16,21 +16,22 @@ import kotlin.test.*
 /** Compose checks for the leg 172 pilot fixes (hosted gate only: the remote container lacks Skiko). */
 @OptIn(ExperimentalTestApi::class)
 class DesktopPilotFixesUiTest {
-    /** D2: inside the clipping controls Surface, the frame still draws in its own popup layer above the band. */
-    @Test fun trickplayFrameDrawsInAPopupNotInsideTheClippedControlsBand() = runComposeUiTest {
+    /** D2: inside the clipping controls Surface, the frame still draws over the window, above the band and uncut. */
+    @Test fun seekPreviewDrawsOverTheWindowNotInsideTheClippedControlsBand() = runComposeUiTest {
         val info = TrickplayInfo(width = 320, height = 180, tileWidth = 10, tileHeight = 10, thumbnailCount = 100, interval = 10_000)
-        setContent { PictureshowTheme {
+        setContent { PictureshowTheme { DesktopHoverHost {
             Column(Modifier.size(800.dp, 600.dp)) {
                 Spacer(Modifier.weight(1f))
                 Surface(Modifier.fillMaxWidth().height(40.dp)) {
                     Box(Modifier.fillMaxWidth().height(20.dp)) {
-                        TrickplayFrame(ImageBitmap(3200, 1800), info, TrickplayTile(info, 0, 1, 2), "Preview at 0:33", 300f, 1000)
+                        SeekPreviewFrame(ImageBitmap(3200, 1800), info, TrickplayTile(info, 0, 1, 2), "0:33", 300f, 1000)
                     }
                 }
             }
-        } }
-        onNodeWithContentDescription("Preview at 0:33").assertExists()
-        assertEquals(2, onAllNodes(isRoot()).fetchSemanticsNodes().size, "the frame must be in a popup, outside the band's clip")
+        } } }
+        val frame = onNodeWithContentDescription("Preview at 0:33").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(frame.boundsInRoot.bottom < with(density) { 560.dp.toPx() } && frame.boundsInRoot.height == frame.size.height.toFloat(), "above the band, and whole: ${frame.boundsInRoot}")
+        assertEquals(1, onAllNodes(isRoot()).fetchSemanticsNodes().size, "a popup that goes away with the pointer closes the app")
     }
 
     private fun railState() = DesktopState(sortBy = "SortName",

@@ -141,7 +141,7 @@ test("a later accepted unwatch choice wins while the completion read remains hel
         .poll(
             async () =>
                 (await video.evaluate((v: HTMLVideoElement) => v.currentTime)) >
-                    10.05 ||
+                    10.8 ||
                 (await page
                     .getByRole("status")
                     .filter({ hasText: "Press Play" })
@@ -157,7 +157,7 @@ test("a later accepted unwatch choice wins while the completion read remains hel
         .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), {
             timeout: 20000,
         })
-        .toBeGreaterThan(10.05);
+        .toBeGreaterThan(10.8);
     finishing = true;
     await video.evaluate((v: HTMLVideoElement) => {
         (window as any).nativeEnds = 0;

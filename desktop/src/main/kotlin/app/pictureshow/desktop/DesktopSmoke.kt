@@ -180,7 +180,15 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         Thread.sleep(250)
     }
     fun ready(route:DesktopRoute) = waitFor(route.name) { c.state.value.route==route && !c.state.value.busy }
+    /** The player's controls leave the picture after a while; moving the mouse brings them back, as it does for a viewer. */
+    fun wakePlayer(tag:String) = waitFor("player control $tag after moving the mouse",10) {
+        robot.mouseMove(window.x+window.width/2+90,window.y+window.height/3);robot.mouseMove(window.x+window.width/2+60,window.y+window.height/3+12)
+        Thread.sleep(250)
+        DesktopUiProbe.bounds.containsKey(tag)
+    }
     fun click(tag:String) {
+        // Also when the control is there: it may be about to leave. An open sheet keeps the controls, and the mouse off them.
+        if(c.state.value.route==DesktopRoute.Player && (!DesktopUiProbe.reveal.containsKey(tag) || DesktopUiProbe.bounds.keys.none { it.endsWith("-sheet") || it.endsWith("-dialog") })) wakePlayer(tag)
         waitFor("composed control $tag") { DesktopUiProbe.reveal.containsKey(tag) }
         SwingUtilities.invokeAndWait { DesktopUiProbe.reveal[tag]?.invoke() }
         Thread.sleep(350)
@@ -289,7 +297,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
                 var receipt:String?=null
                 var firstSubmission:Long?=null
                 val initialPosition=c.state.value.playback?.positionSeconds ?: 0.0
-                waitFor("whole video clears header and controls") {
+                waitFor("the video fills the window") {
                     receipt=c.videoViewportReceipt()
                     receipt?.let {
                         val data=Json.parseToJsonElement(it).jsonObject
@@ -303,7 +311,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
                         val exactDimensions=dimensions.getValue("w").jsonPrimitive.double==(w*transform.scaleX) && height==(h*transform.scaleY)
                         exactDimensions && submitted>=firstSubmission!!+4 &&
                             (c.state.value.playback?.positionSeconds ?: 0.0)>initialPosition+0.25 &&
-                            top>0 && bottom>0 && height>0 && dimensions.getValue("mt").jsonPrimitive.double>=top*height-2 && dimensions.getValue("mb").jsonPrimitive.double>=bottom*height-2
+                            top==0.0 && bottom==0.0 && height>0
                     } ?: false
                 }
                 File(screens,"$name-${w}x${h}.viewport.json").writeText(requireNotNull(receipt)+"\n")
@@ -472,6 +480,15 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         val first=c.state.value.playback!!.positionSeconds
         waitFor("advancing playback",30){(c.state.value.playback?.positionSeconds?:0.0)>first+3};checks["progress"]=true
         screenshot("06-player");screenshot("06b-player-minimum",listOf(800 to 600));screenshot("06c-back-seek-tooltip",hoverTag="seek-back")
+        // Linux shows the film in a window of its own; this is that window as the compositor put it on screen.
+        fun filmWindow(name:String) {
+            if(!com.sun.jna.Platform.isLinux()) return
+            Thread.sleep(1200)
+            val raw=File(out,"$name.ppm")
+            if(!LinuxPlayer.capture(raw)) { System.err.println("SMOKE the compositor gave no picture of the film window");return }
+            portablePixmap(raw)?.let { javax.imageio.ImageIO.write(it,"jpg",File(screens,"$name.jpg")) };raw.delete();File(raw.path+".raw").delete()
+        }
+        filmWindow("06d-linux-film-window")
         fun trackReceipt(name:String): DesktopSelectedTracks? = c.nativeTrackSelection().also { selected ->
             selected?.let { File(out,"$name.json").writeText(buildJsonObject { put("audioId",it.audioId?.let(::JsonPrimitive) ?: JsonNull);put("subtitleId",it.subtitleId?.let(::JsonPrimitive) ?: JsonNull);put("subtitleText",it.subtitleText);put("subtitleVisible",it.subtitleVisible)
                 put("nativeVersion",it.nativeVersion?.let(::JsonPrimitive) ?: JsonNull)
@@ -484,9 +501,11 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
                 put("subtitleExternal",it.subtitleExternal?.let(::JsonPrimitive) ?: JsonNull)
             }.toString()+"\n") }
         }
+        fun closeTracks() { key(KeyEvent.VK_ESCAPE);waitFor("Escape closes the track sheet") { !DesktopUiProbe.bounds.containsKey("tracks-sheet") } }
         val audio = c.state.value.playback!!.audioTracks.last()
         click("tracks")
         click("audio:${audio.index}")
+        closeTracks()
         waitFor("audio choice") { c.state.value.playback?.audioIndex == audio.index }
         val nativeAudioId = c.state.value.playback!!.audioTracks.filterNot { it.isExternal }.indexOf(audio) + 1
         var switchedAt: Double? = null
@@ -502,7 +521,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         checks["audio"] = true
         screenshot("07-audio-selected")
         val sub=c.state.value.playback!!.subtitleTracks.first()
-        click("tracks");screenshot("08-subtitle-menu");screenshot("08b-subtitle-menu-minimum",listOf(800 to 600));click("subtitles:${sub.index}");waitFor("subtitle choice"){c.state.value.playback?.subtitleIndex==sub.index && c.state.value.playback?.ready==true && !c.state.value.busy}
+        click("tracks");screenshot("08-subtitle-menu");screenshot("08b-subtitle-menu-minimum",listOf(800 to 600));click("subtitles:${sub.index}");closeTracks();waitFor("subtitle choice"){c.state.value.playback?.subtitleIndex==sub.index && c.state.value.playback?.ready==true && !c.state.value.busy}
         val deliveredSub=c.state.value.playback!!.subtitleTracks.first { it.index==sub.index }
         val deliveryUrl=requireNotNull(deliveredSub.deliveryUrl) { "Fixture subtitle has no negotiated full-text delivery URL" }
         check(deliveredSub.deliveryMethod==app.pictureshow.core.playback.SubtitleDeliveryMethod.External) { "Fixture subtitle was not negotiated as external delivery" }
@@ -534,11 +553,11 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
                 it.positionSeconds?.let { position -> position>=deliveredCueStart && position<deliveredCueEnd }==true &&
                 it.initialSubtitleIndex in setOf(-1, sub.index) }==true }
         val firstSubtitleId=requireNotNull(trackReceipt("subtitle-selection")?.subtitleId)
-        screenshot("08c-subtitles-on");screenshot("08d-subtitles-on-minimum",listOf(800 to 600));click("tracks");click("subtitles:-1");waitFor("subtitle Off"){c.state.value.playback?.subtitleIndex== -1};waitFor("native subtitle Off") { trackReceipt("subtitle-off")?.let { it.subtitleId==null }==true }
-        click("tracks");click("subtitles:${sub.index}")
+        screenshot("08c-subtitles-on");screenshot("08d-subtitles-on-minimum",listOf(800 to 600));click("tracks");click("subtitles:-1");closeTracks();waitFor("subtitle Off"){c.state.value.playback?.subtitleIndex== -1};waitFor("native subtitle Off") { trackReceipt("subtitle-off")?.let { it.subtitleId==null }==true }
+        click("tracks");click("subtitles:${sub.index}");closeTracks()
         waitFor("cached subtitle reselect without duplicate native track") { trackReceipt("subtitle-reselected")?.let { it.subtitleId==firstSubtitleId && it.subtitleExternal==true && it.subtitleText.contains("Pictureshow original CC0 subtitle") }==true }
-        click("tracks");click("subtitles:-1");waitFor("native subtitle Off after reselect") { trackReceipt("subtitle-off-final")?.let { it.subtitleId==null }==true };checks["subtitles"]=true
-        click("pause");waitFor("paused"){c.state.value.playback?.paused==true};click("pause");waitFor("unpaused"){c.state.value.playback?.paused==false}
+        click("tracks");click("subtitles:-1");closeTracks();waitFor("native subtitle Off after reselect") { trackReceipt("subtitle-off-final")?.let { it.subtitleId==null }==true };checks["subtitles"]=true
+        click("pause");waitFor("paused"){c.state.value.playback?.paused==true};filmWindow("08e-linux-film-window");click("pause");waitFor("unpaused"){c.state.value.playback?.paused==false}
         click("stop");ready(DesktopRoute.Detail)
         click("nav:library:${library.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY")
         val archive=c.state.value.items.first{it.name=="Archive Signal"}
@@ -585,7 +604,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         if(DesktopUiProbe.bounds["play-start"]!=null) click("play-start") else click("play")
         ready(DesktopRoute.Player);waitFor("autoplay source ready",60){c.state.value.playback?.ready==true}
         waitFor("autoplay successor available"){c.state.value.playback?.nextEpisode!=null}
-        val slider=DesktopUiProbe.bounds.getValue("seek");val origin=window.locationOnScreen;val pixelScale=window.graphicsConfiguration.defaultTransform.scaleX
+        wakePlayer("seek");val slider=DesktopUiProbe.bounds.getValue("seek");val origin=window.locationOnScreen;val pixelScale=window.graphicsConfiguration.defaultTransform.scaleX
         val duration=c.state.value.playback!!.durationSeconds
         val ratio=((duration-12)/duration).coerceIn(0.0,1.0)
         robot.mouseMove(origin.x+((slider.left+slider.width*ratio)/pixelScale).roundToInt(),origin.y+(slider.center.y/pixelScale).roundToInt());robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
@@ -608,7 +627,8 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         key(KeyEvent.VK_ENTER);waitFor("account menu initially focuses Switch account") { DesktopUiProbe.focus["account-menu:switch"]==true }
         key(KeyEvent.VK_DOWN);waitFor("one Down focuses Settings, never Sign out") { DesktopUiProbe.focus["account-menu:settings"]==true }
         key(KeyEvent.VK_UP);key(KeyEvent.VK_ENTER);ready(DesktopRoute.Accounts)
-        check(c.state.value.accounts == savedBeforeSwitch) { "Switch account changed saved accounts" };screenshot("12-accounts")
+        check(c.state.value.accounts == savedBeforeSwitch) { "Switch account changed saved accounts" };screenshot("12-accounts");screenshot("12-accounts-minimum",listOf(800 to 600))
+        click("manage-profiles");waitFor("saved sign-ins to manage") { DesktopUiProbe.bounds.keys.any { it.startsWith("remove:") } };screenshot("12a-manage-profiles")
         val removeKey=c.state.value.accounts.first().key
         click("remove:$removeKey");waitFor("removal dialog initially focuses Cancel") { DesktopUiProbe.focus["remove-cancel"]==true };screenshot("12b-remove-confirmation");waitFor("Cancel remains focused after capture") { DesktopUiProbe.focus["remove-cancel"]==true }
         key(KeyEvent.VK_LEFT);key(KeyEvent.VK_DOWN)
@@ -637,18 +657,21 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         val code=c.state.value.quickCode!!
         val temp=File(out,"quick-connect-request.tmp");temp.writeText("{\"code\":\"$code\"}\n");java.nio.file.Files.move(temp.toPath(),File(out,"quick-connect-request.json").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         screenshot("13-quick-connect");ready(DesktopRoute.Home);checks["quickConnect"]=true
-        click("shortcuts");waitFor("keyboard help focuses Close") { DesktopUiProbe.focus["help-close"]==true }
+        click("nav:account");click("account-menu:shortcuts");waitFor("keyboard help focuses Close") { DesktopUiProbe.focus["help-close"]==true }
         key(KeyEvent.VK_LEFT);key(KeyEvent.VK_UP);key(KeyEvent.VK_RIGHT);key(KeyEvent.VK_DOWN)
         waitFor("arrows keep keyboard help focus in modal") { DesktopUiProbe.focus["help-close"]==true && DesktopUiProbe.bounds.containsKey("help-close") && c.state.value.route==DesktopRoute.Home }
         screenshot("14-keyboard-shortcuts");key(KeyEvent.VK_ESCAPE)
         waitFor("Escape dismisses keyboard help without navigating") { !DesktopUiProbe.bounds.containsKey("help-close") && c.state.value.route==DesktopRoute.Home }
         // Traverse real controls after the dialog restores its opener. A key
         // injection without observing focus is not keyboard-navigation evidence.
-        waitFor("help opener focus restored") { DesktopUiProbe.focus["shortcuts"]==true }
+        waitFor("help opener focus restored") { DesktopUiProbe.focus["nav:account"]==true }
         key(KeyEvent.VK_TAB)
-        waitFor("Tab reaches fullscreen") { DesktopUiProbe.focus["fullscreen"]==true }
+        waitFor("Tab reaches Home") { DesktopUiProbe.focus["nav:home"]==true }
         robot.keyPress(KeyEvent.VK_SHIFT);key(KeyEvent.VK_TAB);robot.keyRelease(KeyEvent.VK_SHIFT)
-        waitFor("Shift Tab restores shortcuts") { DesktopUiProbe.focus["shortcuts"]==true }
+        waitFor("Shift Tab restores the account button") { DesktopUiProbe.focus["nav:account"]==true }
+        key(KeyEvent.VK_ENTER);waitFor("Enter opens the account menu") { DesktopUiProbe.focus["account-menu:switch"]==true }
+        repeat(3) { key(KeyEvent.VK_DOWN) }
+        waitFor("arrows reach Keyboard shortcuts") { DesktopUiProbe.focus["account-menu:shortcuts"]==true }
         key(KeyEvent.VK_ENTER)
         waitFor("Enter opens keyboard help") { DesktopUiProbe.bounds.containsKey("help-close") }
         key(KeyEvent.VK_ESCAPE)
@@ -660,7 +683,9 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         screenshot("15-detail-selected-states")
         SwingUtilities.invokeAndWait { DesktopUiProbe.requestFocus["watched"]?.requestFocus() };waitFor("watched toggle keyboard focus"){DesktopUiProbe.focus["watched"]==true};screenshot("15c-watched-keyboard-focus",listOf(1280 to 800),focusTag="watched")
         SwingUtilities.invokeAndWait { DesktopUiProbe.requestFocus["favorite"]?.requestFocus() };waitFor("favorite toggle keyboard focus"){DesktopUiProbe.focus["favorite"]==true};screenshot("15d-favorite-keyboard-focus",listOf(1280 to 800),focusTag="favorite")
-        screenshot("15b-favorite-tooltip",hoverTag="favorite")
+        screenshot("15b-favorite-hover",hoverTag="favorite")
+        click("title-more");waitFor("the title's More sheet") { DesktopUiProbe.bounds.keys.any { it.startsWith("title-menu:") } };screenshot("15e-title-more");key(KeyEvent.VK_ESCAPE)
+        waitFor("Escape closes More") { DesktopUiProbe.bounds.keys.none { it.startsWith("title-menu:") } }
         click("watched");waitFor("unwatched server state") { c.state.value.detail?.isWatched==false }
         click("favorite");waitFor("unfavorite server state") { c.state.value.detail?.userData?.isFavorite==false }
         click("nav:home");ready(DesktopRoute.Home)
@@ -674,10 +699,11 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
             waitFor("native close source playing",60) { c.state.value.playback?.ready==true }
             Thread.sleep(1500)
             File(out,"native-close-request.json").writeText("{\"ready\":true}\n")
-            recordDesktopMacChrome(File(out,"native-close-chrome.json"),window)
+            // The window's own buttons hide with the player's controls and come back with the pointer.
+            wakePlayer("pause");recordDesktopMacChrome(File(out,"native-close-chrome.json"),window)
             nativeCloseRequested=true
             // The standard AppKit close button is anchored at (14,19), 14×14.
-            robot.mouseMove(window.x+21,window.y+26)
+            robot.mouseMove(window.x+24,window.y+30);Thread.sleep(500);robot.mouseMove(window.x+21,window.y+26);Thread.sleep(300)
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
             waitFor("native window close",15) { !window.isDisplayable }
         }
@@ -697,5 +723,21 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
     } finally {
         if(!nativeCloseRequested || !successful) SwingUtilities.invokeLater{close()}
         if(!successful) Thread {Thread.sleep(2500);kotlin.system.exitProcess(2)}.apply{isDaemon=true;start()}
+    }
+}
+
+/** A binary PPM, the form the native capture writes. */
+private fun portablePixmap(file: File): java.awt.image.BufferedImage? {
+    val bytes = file.readBytes()
+    var at = 0
+    fun word(): String { while (bytes[at].toInt().toChar().isWhitespace()) at++; val from = at; while (!bytes[at].toInt().toChar().isWhitespace()) at++; return String(bytes, from, at - from, Charsets.US_ASCII) }
+    if (word() != "P6") return null
+    val width = word().toInt(); val height = word().toInt(); word(); at++
+    if (bytes.size - at < width * height * 3) return null
+    return java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB).apply {
+        for (y in 0 until height) for (x in 0 until width) {
+            val p = at + (y * width + x) * 3
+            setRGB(x, y, (bytes[p].toInt() and 255 shl 16) or (bytes[p + 1].toInt() and 255 shl 8) or (bytes[p + 2].toInt() and 255))
+        }
     }
 }

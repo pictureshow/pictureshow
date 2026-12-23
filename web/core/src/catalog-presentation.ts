@@ -46,24 +46,7 @@ export function episodeMarker(item: PresentationItem) {
         year: "numeric",
     });
 }
-export function compactRuntime(ticks?: number) {
-    if (!ticks || ticks < 1 || ticks > 864e9) return null;
-    if (ticks < 6e9) {
-        const seconds = Math.max(1, Math.round(ticks / 1e7));
-        if (seconds < 60) return seconds + " s";
-        return (
-            Math.floor(seconds / 60) +
-            "m" +
-            (seconds % 60 ? " " + (seconds % 60) + "s" : "")
-        );
-    }
-    const minutes = Math.floor(ticks / 6e8);
-    return (
-        (minutes >= 60 ? Math.floor(minutes / 60) + "h " : "") +
-        (minutes % 60) +
-        "m"
-    );
-}
+export const compactRuntime = (ticks?: number) => runtimeLabel(ticks) || null;
 export function emptyContainer(item: PresentationItem) {
     return (
         !!(
@@ -271,7 +254,10 @@ export function libraryTabCount(
 export function runtimeLabel(ticks?: number | null): string {
     if (ticks == null || ticks < 1 || ticks > 864_000_000_000) return "";
     if (ticks < 6_000_000_000) {
-        const seconds = Math.max(1, Math.floor((ticks + 5_000_000) / 10_000_000));
+        const seconds = Math.max(
+            1,
+            Math.floor((ticks + 5_000_000) / 10_000_000),
+        );
         const minutes = Math.floor(seconds / 60);
         const remainder = seconds % 60;
         if (minutes === 0) return `${seconds} s`;
@@ -281,6 +267,24 @@ export function runtimeLabel(ticks?: number | null): string {
     const minutes = Math.floor(ticks / 600_000_000);
     const hours = Math.floor(minutes / 60);
     return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+/** "1h 41m left" for someone who hears it: "1 hour 41 minutes left". */
+export function spokenLength(text: string): string {
+    const count = (n: string, unit: string) =>
+        `${n} ${unit}${n === "1" ? "" : "s"}`;
+    return text.replace(
+        /(?<!\S)(?:(\d+)h(?: (\d+)m)?|(\d+)m(?: (\d+)s)?|(\d+) s)(?= left| ·|$)/g,
+        (_, h, hm, m, s, only) =>
+            [
+                h && count(h, "hour"),
+                hm && hm !== "0" && count(hm, "minute"),
+                m && count(m, "minute"),
+                (s ?? only) && count(s ?? only, "second"),
+            ]
+                .filter(Boolean)
+                .join(" "),
+    );
 }
 
 export function catalogPlaceholderKind(item: PresentationItem): string | null {

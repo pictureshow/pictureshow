@@ -877,49 +877,45 @@ struct SeerrConnectView: View {
 #if os(tvOS)
 /// SEERR on Apple TV: after Connect, focus goes to Settings' "Requests (Seerr)" row. Connecting adds the Requests tab,
 /// which rebuilds the top bar and can rebuild Settings, and the row may be off screen (not yet built), so the request
-/// lives here: Settings scrolls the row in, and the row takes focus once it exists.
+/// lives here: Settings opens the row's group, and the row takes focus once it exists.
 @MainActor final class SeerrRowFocus: ObservableObject {
     static let shared = SeerrRowFocus()
-    static let rowID = "settings:seerr-row"
     @Published var wanted = false
 }
 #endif
 
-struct SeerrSettingsSection: View {
+struct SeerrSettingsRow: View {
     @EnvironmentObject private var app: AppModel
     #if os(tvOS)
     @FocusState private var rowFocused: Bool
     @ObservedObject private var rowFocus = SeerrRowFocus.shared
     #endif
-    var body: some View {
-        Section {
-            #if os(tvOS)
-            NavigationLink { SeerrConnectView { rowFocus.wanted = true } } label: { row }
-                .focused($rowFocused)
-                .id(SeerrRowFocus.rowID)
-                .task(id: rowFocus.wanted) {
-                    guard rowFocus.wanted else { return }
-                    // The pop, the top bar's rebuild and Settings' scroll each run a system focus pass that can take focus
-                    // back, so ask again until the row holds it. A page torn down mid-way leaves the request to its successor.
-                    for _ in 0..<8 {
-                        try? await Task.sleep(for: .milliseconds(400))
-                        guard !Task.isCancelled else { return }
-                        if rowFocused { break }
-                        rowFocused = true
-                    }
-                    rowFocus.wanted = false
-                }
-            #else
-            NavigationLink { SeerrConnectView() } label: { row }
-            #endif
-        } footer: {
-            Text("Ask for movies and series that aren't in your library yet, with Jellyseerr or Overseerr.")
-        }
-    }
 
-    private var row: some View {
-        LabeledContent("Requests (Seerr)", value: app.seerr.config(app.account?.key).map { "Connected as \($0.user.name)" } ?? "Not connected")
-            .accessibilityIdentifier("settings:seerr")
+    var body: some View {
+        SettingsLink("Requests (Seerr)", value: app.seerr.config(app.account?.key).map { $0.user.name } ?? "Off",
+                     note: "Ask for movies and series that aren't in your library yet, with Jellyseerr or Overseerr.") {
+            #if os(tvOS)
+            SeerrConnectView { rowFocus.wanted = true }
+            #else
+            SeerrConnectView()
+            #endif
+        }
+        .accessibilityIdentifier("settings:seerr")
+        #if os(tvOS)
+        .focused($rowFocused)
+        .task(id: rowFocus.wanted) {
+            guard rowFocus.wanted else { return }
+            // The pop and the side bar's rebuild each run a system focus pass that can take focus back, so ask again
+            // until the row holds it. A page torn down mid-way leaves the request to its successor.
+            for _ in 0..<8 {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                if rowFocused { break }
+                rowFocused = true
+            }
+            rowFocus.wanted = false
+        }
+        #endif
     }
 }
 

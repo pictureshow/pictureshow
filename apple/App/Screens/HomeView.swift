@@ -112,7 +112,7 @@ struct HomeView: View {
         .pageBackground()
         #if os(iOS)
         .navigationTitle("Home")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
+        .toolbar { ToolbarItemGroup(placement: .topBarTrailing) { DevicesButton(remote: app.remote, sync: app.syncPlay); AccountMenu() } }
         #endif
         .task(id: app.catalogRevision) { await reload() }
         .onChange(of: focusedShelf) { _, id in
@@ -159,7 +159,7 @@ struct HomeView: View {
             let prior = home.value
             var content: HomeContent
             do {
-                content = try await client.homeContent(account: account, catalogRevision: app.catalogRevision, refresh: refresh, loadPreferences: {
+                content = try await client.homeContent(account: account, preferences: app.homeLayouts[account.key] ?? .init(), catalogRevision: app.catalogRevision, refresh: refresh, loadPreferences: {
                     await app.loadHomeLayout(account: account, client: client)
                     try Task.checkCancellation()
                     guard generation == request, app.account == account else { throw CancellationError() }
@@ -349,13 +349,23 @@ struct HomeHero: View {
     @EnvironmentObject private var app: AppModel
     let item: MediaItem
     @State private var full: MediaItem?
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var height
+    @Environment(\.horizontalSizeClass) private var width
+    /// A phone on its side: the title and its buttons fit above the tab bar.
+    private var low: Bool { height == .compact }
+    /// An iPad has the room to show the picture and not a strip of it.
+    private var tall: Bool { width == .regular && height == .regular }
+    #else
+    private let low = false, tall = false
+    #endif
 
     var body: some View {
         let shown = full?.id == item.id ? (full ?? item) : item
         ZStack(alignment: platformValue(tv: .bottomLeading, touch: .topLeading)) {
             ArtworkImage(url: backdropURL(shown), blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
                 .frame(maxWidth: .infinity)
-                .frame(height: platformValue(tv: 426, touch: 320))
+                .frame(height: platformValue(tv: 450, touch: low ? 230 : tall ? 460 : 320))
                 .overlay(
                     LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: Theme.background.opacity(0.7), location: 0.65), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom)
                 )
@@ -365,18 +375,15 @@ struct HomeHero: View {
                 )
                 #endif
                 .accessibilityHidden(true)
-                #if os(tvOS)
-                .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV safe area
-                #endif
+                .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV's safe area, or a phone's camera
             VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 10)) {
+                #if os(iOS)
+                // On a TV the row's own heading is right below and says it.
                 Text(eyebrow(shown)).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent).tracking(1.2)
-                    #if os(tvOS)
-                    // The native collapsed sidebar shows its Home button in the top leading corner.
-                    .padding(.leading, 92)
-                    #endif
-                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.name) : shown.name, televisionHeight: 126)
+                #endif
+                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.displayEpisodeTitle) : shown.displayEpisodeTitle, televisionHeight: 112, touchHeight: low ? 64 : 88)
                 if shown.type == "Episode" {
-                    Text([Format.episode(shown).nilIfBlank, shown.name].compactMap { $0 }.joined(separator: " · ")).font(.headline)
+                    Text([Format.episode(shown).nilIfBlank, shown.displayEpisodeTitle].compactMap { $0 }.joined(separator: " · ")).font(.headline)
                 }
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     let facts = shown.heroFacts(nowMillis: Int64(context.date.timeIntervalSince1970 * 1000))
@@ -386,7 +393,7 @@ struct HomeHero: View {
                         if !values.isEmpty { Text(values.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.muted) }
                     }
                 }
-                if let overview = shown.homeSummary {
+                if !low, let overview = shown.homeSummary {
                     Text(overview).font(platformValue(tv: .callout, touch: .subheadline)).foregroundStyle(Theme.muted).lineLimit(2).frame(maxWidth: platformValue(tv: 900, touch: 560), alignment: .leading)
                 }
                 #if os(iOS)
@@ -406,7 +413,7 @@ struct HomeHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             #if os(iOS)
             .heroScrim()
-            .padding(.top, 146)
+            .padding(.top, low ? 40 : tall ? 264 : 146)
             #endif
         }
         .task(id: item.id) {
@@ -417,11 +424,13 @@ struct HomeHero: View {
         }
     }
 
+    #if os(iOS)
     private func eyebrow(_ item: MediaItem) -> String {
         if item.userData.playbackPositionTicks > 0 { return Format.remaining(item).map { "Continue watching · \($0)" } ?? "Continue watching" }
         if item.type == "Episode" { return "Up next" }
         return "New"
     }
+    #endif
 
     private func backdropURL(_ item: MediaItem) -> URL? {
         guard let account = app.account, let client = app.client else { return nil }
@@ -436,11 +445,13 @@ struct TitleLogo: View {
     let item: MediaItem?
     let fallback: String
     var televisionHeight: CGFloat = 200
+    var touchHeight: CGFloat = 88
+    @AppStorage(LookSettings.logos) private var logos = true
     var body: some View {
-        if let item, let account = app.account, let url = app.client?.artworkURL(account: account, item: item, kind: .logo, width: 800) {
+        if logos, let item, let account = app.account, let url = app.client?.artworkURL(account: account, item: item, kind: .logo, width: 800) {
             ArtworkImage(url: url, contentMode: .fit, fallbackText: fallback)
                 .frame(maxWidth: platformValue(tv: 640, touch: 300), alignment: .leading)
-                .frame(height: platformValue(tv: televisionHeight, touch: 88), alignment: .leading)
+                .frame(height: platformValue(tv: televisionHeight, touch: touchHeight), alignment: .leading)
                 .shadow(color: .black.opacity(0.32), radius: 2, y: 1)
                 .accessibilityLabel(fallback)
         } else {
@@ -509,11 +520,13 @@ struct LibraryTile: View {
 
     private var tile: some View {
         tileBase
-            // One icon across the whole tile, like the Live TV tile's, until a picture fades in over it.
+            // One icon until a picture fades in over it: across the tile on a TV, in the corner like Downloads' beside a
+            // name that would run into it on a phone.
             .background(Theme.placeholder)
-            .overlay {
+            .overlay(alignment: platformValue(tv: .center, touch: .topTrailing)) {
                 if !hasArt {
-                    Image(systemName: library.symbol).font(.system(size: platformValue(tv: 64, touch: 40), weight: .light)).foregroundStyle(Theme.muted)
+                    Image(systemName: library.symbol).font(platformValue(tv: .system(size: 64, weight: .light), touch: .title2)).foregroundStyle(Theme.muted)
+                        .padding(platformValue(tv: 0, touch: 14))
                 }
             }
             .overlay {
@@ -595,37 +608,3 @@ struct AccountMenu: View {
         .confirmSignOut(account: $signOutAccount)
     }
 }
-
-#if os(tvOS)
-struct ViewerAccounts: View {
-    @EnvironmentObject private var app: AppModel
-    @State private var signOutAccount: Account?
-    let settings: () -> Void
-    var body: some View {
-        List {
-            Section("Switch viewer") {
-                ForEach(app.accounts, id: \.key) { viewer in
-                    Button { app.select(viewer) } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(viewer.username)
-                                if let title = viewer.server.displayName(among: app.servers) { Text(title).font(.caption).foregroundStyle(.secondary) }
-                            }
-                            if !viewer.isSignedIn { Text("Signed out").foregroundStyle(.secondary) }
-                            Spacer()
-                            if viewer.key == app.account?.key { Image(systemName: "checkmark") }
-                        }
-                    }
-                }
-                Button("Add account") { app.addingAccount = true }
-            }
-            Button("Settings", action: settings)
-            if let account = app.account {
-                Button("Sign out of " + account.username, role: .destructive) { signOutAccount = account }
-            }
-        }
-        .navigationTitle("Who's watching?")
-        .confirmSignOut(account: $signOutAccount)
-    }
-}
-#endif

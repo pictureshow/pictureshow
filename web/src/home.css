@@ -16,7 +16,7 @@
     height: clamp(320px, 47vh, 560px);
     padding: clamp(1.5rem, 4vh, 3rem) var(--home-inset) 7rem;
     overflow: hidden;
-    background: #13151c;
+    background: var(--color-app-window);
 }
 .home-backdrop,
 .home-backdrop > *,
@@ -36,14 +36,14 @@
     background:
         radial-gradient(
             ellipse 340px 180px at 100% 0%,
-            rgba(9, 10, 14, 0.68),
+            rgb(var(--deep) / 68%),
             transparent 72%
         ),
         linear-gradient(
             90deg,
-            rgba(9, 10, 14, 0.76),
-            rgba(9, 10, 14, 0.34) 38%,
-            rgba(9, 10, 14, 0.04) 72%
+            rgb(var(--deep) / var(--veil)),
+            rgb(var(--deep) / var(--veil-half)) var(--veil-mid),
+            rgb(var(--deep) / 4%) 72%
         ),
         linear-gradient(
             0deg,
@@ -58,7 +58,7 @@
     position: relative;
     z-index: 1;
     max-width: min(48rem, 68%);
-    text-shadow: 0 2px 16px rgba(0, 0, 0, 0.65);
+    text-shadow: 0 2px 16px rgb(var(--shade) / 65%);
 }
 .home-title,
 .home-episode,
@@ -114,7 +114,7 @@
 .home-summary {
     max-width: 44rem;
     margin: 0.55rem 0 0;
-    color: #f0f0f3;
+    color: rgb(var(--ink) / 94%);
     -webkit-line-clamp: 2;
 }
 .home-clock {
@@ -125,7 +125,7 @@
     font-size: clamp(1rem, 1.5vw, 1.4rem);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
-    text-shadow: 0 1px 8px #000;
+    text-shadow: 0 1px 8px rgb(var(--shade));
 }
 .home-page .catalog-shelf {
     position: relative;
@@ -326,9 +326,9 @@
         background:
             linear-gradient(
                 180deg,
-                rgba(9, 10, 14, 0.78) 0%,
-                rgba(9, 10, 14, 0.5) 52%,
-                transparent 82%
+                rgb(var(--deep) / 78%) 0%,
+                rgb(var(--deep) / var(--veil-low)) var(--veil-to),
+                transparent var(--veil-end)
             ),
             linear-gradient(
                 0deg,
@@ -402,7 +402,7 @@
 }
 .home-tools > button {
     font-size: 0.94rem;
-    background: #14131acc;
+    background: var(--glass-deep);
 }
 .home-tools > .devices-icon {
     display: grid;
@@ -440,8 +440,8 @@
 }
 .home-hero-copy {
     text-shadow:
-        0 1px 3px #000,
-        0 2px 14px #000;
+        0 1px 3px rgb(var(--shade)),
+        0 2px 14px rgb(var(--shade));
 }
 .home-clock {
     right: auto;

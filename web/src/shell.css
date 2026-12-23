@@ -172,9 +172,9 @@ fieldset {
     scroll-margin-top: 24px;
 }
 html[data-input="keyboard"] .settings-page .settings-heading:focus {
-    outline: 3px solid #eaddff;
+    outline: 3px solid var(--ring);
     outline-offset: 5px;
-    box-shadow: 0 0 0 8px #625071;
+    box-shadow: 0 0 0 8px var(--ring-halo);
 }
 /* SET-02 where the platform has no passthrough: a read-only line, not a switch. */
 .setting-list .setting-readonly {
@@ -280,7 +280,7 @@ dialog h2 {
 }
 :where(html[data-input="keyboard"]) a:focus-visible,
 :where(html[data-input="keyboard"]) [tabindex]:focus-visible {
-    outline: 3px solid #eaddff;
+    outline: 3px solid var(--ring);
     outline-offset: 4px;
 }
 /* A heading that takes focus (a page holding focus while it loads, a reader landing on it) wears the
@@ -290,9 +290,9 @@ dialog h2 {
     box-shadow: none;
 }
 html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
-    outline: 3px solid #eaddff;
+    outline: 3px solid var(--ring);
     outline-offset: 5px;
-    box-shadow: 0 0 0 8px #625071;
+    box-shadow: 0 0 0 8px var(--ring-halo);
     border-radius: 0.65rem;
 }
 @media (min-width: 1500px) {
@@ -739,7 +739,7 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         height: 100dvh;
         box-sizing: border-box;
         overflow: hidden;
-        background: #090a0d;
+        background: var(--bar);
         flex-direction: column;
         gap: 0.25rem;
         padding: 0.9rem 0.5rem;
@@ -752,7 +752,7 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
             :focus-within
         ) {
         width: var(--rail-expanded-width);
-        background: #080a10;
+        background: var(--bar);
         box-shadow: 12px 0 32px rgba(0, 0, 0, 0.35);
     }
     body:has(.root-navigation:focus-within)::after,
@@ -810,13 +810,11 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         width: 26px;
         height: 26px;
         border-radius: 50%;
-        background: #5b6aa8;
-        color: white;
         font-size: 0.75rem;
         font-weight: 700;
     }
     .root-navigation button[aria-current="page"] {
-        background: #292a30;
+        background: var(--bar-chosen);
     }
     .root-navigation .navigation-icon {
         flex: none;
@@ -898,7 +896,7 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         padding: max(14px, env(safe-area-inset-top)) 20px 14px;
         border-bottom: 0;
         background: transparent;
-        text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
+        text-shadow: 0 2px 12px rgb(var(--shade) / 75%);
     }
     .app-header.home-header .wordmark {
         font-size: 26px;
@@ -1053,7 +1051,7 @@ body:has(.root-navigation) .app-header:not(.home-header) {
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: rgb(20 19 26 / 62%);
+    background: var(--glass);
 }
 .back .icon {
     width: 24px;
@@ -1066,7 +1064,7 @@ dialog.ask {
     padding: 1.75rem;
     border: 0;
     border-radius: 28px;
-    background: #242838;
+    background: var(--floating);
 }
 .ask h2 {
     margin: 0 0 0.6rem;
@@ -1086,7 +1084,7 @@ dialog.ask {
 }
 .ask-actions button:not(.primary) {
     border: 0;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
 }
 
 /* ---- Settings: the groups at one side, the open one at the other; a phone opens one as a page. */
@@ -1141,7 +1139,7 @@ dialog.ask {
     height: 18px;
 }
 html:not([data-input="keyboard"]) .settings-groups button:hover {
-    background: rgb(255 255 255 / 7%);
+    background: rgb(var(--ink) / 7%);
 }
 .settings-groups button[aria-current],
 html:not([data-input="keyboard"]) .settings-groups button[aria-current]:hover {
@@ -1185,6 +1183,10 @@ html:not([data-input="keyboard"]) .settings-groups button[aria-current]:hover {
     padding-inline: 1rem;
     font-size: 0.875rem;
 }
+/* A question asked from a row lines up with its own title. */
+.setting-list dialog:not(.ps-sheet) p {
+    padding-inline: 0;
+}
 .setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
 .setting-list .setting-readonly {
     display: flex;
@@ -1207,7 +1209,7 @@ html:not([data-input="keyboard"]) .settings-groups button[aria-current]:hover {
 html:not([data-input="keyboard"])
     .setting-list
     :is(.choice-row, .switch-row, .ps-line, .ps-choice):hover {
-    background: rgb(255 255 255 / 5%);
+    background: rgb(var(--ink) / 5%);
 }
 .setting-list :is(.switch-text, .setting-readonly .switch-text) {
     font-size: 1rem;
@@ -1233,6 +1235,13 @@ html:not([data-input="keyboard"])
     color: inherit;
     font-size: inherit;
 }
+/* The row under the keys turns light: everything it says turns dark with it. */
+html[data-input="keyboard"]
+    .setting-list
+    .ps-choice:focus-visible
+    :is(small, span) {
+    color: inherit;
+}
 /* What it is set to, quiet at the row's end; the whole control opens the list. */
 .setting-list :is(.choice-row, .ps-line) select {
     flex: 0 0 auto;
@@ -1245,14 +1254,14 @@ html:not([data-input="keyboard"])
     border-radius: 99px;
     /* As wide as what it is set to, not as its longest choice. */
     field-sizing: content;
-    background-color: rgb(255 255 255 / 7%);
+    background-color: rgb(var(--ink) / 7%);
     color: inherit;
     font-size: 0.9375rem;
     font-weight: 400;
     text-overflow: ellipsis;
 }
 .setting-list select option {
-    background: #1d1b22;
+    background: var(--raised);
 }
 .setting-list .caption-example {
     margin: 0.5rem 1rem 0.75rem;
@@ -1327,6 +1336,16 @@ html[data-motion="less"] *::backdrop {
     font-size: 1.2rem;
     font-weight: 600;
 }
+.person-face {
+    overflow: hidden;
+    color: white;
+}
+.person-face img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
 .account-page .account-list {
     display: flex;
     flex-wrap: wrap;
@@ -1343,7 +1362,7 @@ html[data-motion="less"] *::backdrop {
     padding: 1.1rem 0.75rem 0.9rem;
     border: 0;
     border-radius: 20px;
-    background: rgb(255 255 255 / 7%);
+    background: rgb(var(--ink) / 7%);
     color: inherit;
     font-size: 1rem;
     font-weight: 500;
@@ -1355,10 +1374,10 @@ html[data-motion="less"] *::backdrop {
     font-size: 1.9rem;
 }
 html:not([data-input="keyboard"]) .account-card:hover {
-    background: rgb(255 255 255 / 12%);
+    background: rgb(var(--ink) / 12%);
 }
 .account-add .account-face {
-    background: rgb(255 255 255 / 9%);
+    background: rgb(var(--ink) / 9%);
     color: inherit;
 }
 .account-card small {
@@ -1384,7 +1403,7 @@ html:not([data-input="keyboard"]) .account-card:hover {
 .account-page .actions button:not(.primary),
 .account-page .account-management button {
     border: 0;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
 }
 .account-management summary {
     color: var(--muted);

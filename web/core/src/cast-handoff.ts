@@ -37,6 +37,12 @@ export type CastState = {
     returnPaused: boolean | null;
     returnTicks: string | null;
     recovery: string | null;
+    /**
+     * Where the receiver really starts, when its own version of the title has
+     * another place than the one asked for. The intent keeps the place asked for
+     * until the receiver plays: a failed handoff goes back there.
+     */
+    startTicks: string | null;
     notice: string | null;
     emptyStatus: boolean;
     effect: string;
@@ -89,6 +95,7 @@ export function defaultCastState(raw: Partial<CastState>): CastState {
         returnPaused: raw.returnPaused ?? null,
         returnTicks: raw.returnTicks ?? null,
         recovery: raw.recovery ?? null,
+        startTicks: raw.startTicks ?? null,
         notice: raw.notice ?? null,
         emptyStatus: raw.emptyStatus ?? false,
         effect: raw.effect ?? "none",
@@ -163,6 +170,7 @@ function select(s: CastState, event: CastEvent): CastState {
             stopPurpose: null,
             returnPaused: null,
             returnTicks: null,
+            startTicks: null,
             recovery: null,
             notice: null,
             emptyStatus: false,
@@ -511,15 +519,23 @@ function awaitingReady(s: CastState, o: CastObservation): CastState {
         }));
     }
     if (o.playerState === "playing" || o.playerState === "paused") {
-        const intended = BigInt(s.owner.intent.ticks);
+        const start = s.startTicks ?? s.owner.intent.ticks;
+        const intended = BigInt(start);
         const oTicks = BigInt(o.ticks);
         const distance = oTicks > intended ? oTicks - intended : intended - oTicks;
         if (distance > CAST_READY_TOLERANCE_TICKS) {
             return { ...s, reason: "position-outside-tolerance" };
         }
         return viaOwner(
-            s,
-            { op: "ready", identity: candidate, ticks: s.owner.intent.ticks },
+            {
+                ...s,
+                owner: {
+                    ...s.owner,
+                    intent: { ...s.owner.intent, ticks: start },
+                },
+                startTicks: null,
+            },
+            { op: "ready", identity: candidate, ticks: start },
             (it) => ({
                 ...it,
                 commands: freshCommands(candidate, o),
@@ -539,9 +555,39 @@ const OBSERVING_PHASES = new Set([
     "active",
 ]);
 
+/** Still loading at zero: the receiver has no position yet, which is not a position of zero. */
+const unplayed = (o: CastObservation) =>
+    BigInt(o.ticks) <= 0n &&
+    !["playing", "paused", "idle"].includes(o.playerState);
+
+/**
+ * CAST-04b: a status as this viewing should hold it. While the receiver loads (another audio track, a rejoin) it says
+ * zero, and a Stop or a report then would save that: the last place on the same item stands until it plays. A seek to
+ * the start is meant.
+ */
+export function castHeldPlace(
+    s: CastState,
+    o: CastObservation,
+): CastObservation {
+    const on = s.observed?.entry ?? s.owner.intent.entry;
+    const place = s.observed?.ticks ?? s.startTicks ?? s.owner.intent.ticks;
+    if (
+        !unplayed(o) ||
+        BigInt(place) <= 0n ||
+        (o.entry !== null && o.entry !== on)
+    )
+        return o;
+    const pending = s.commands?.pending;
+    const seek = pending?.result === "sent" ? pending.ticks : null;
+    return seek !== null && seek !== undefined && BigInt(seek) <=
+            CAST_SEEK_TOLERANCE_TICKS
+        ? o
+        : { ...o, ticks: place };
+}
+
 function observe(state: CastState, event: CastEvent): CastState {
     if (!event.observation) return { ...state, reason: "invalid-observation" };
-    const o = normalizeObservation(event.observation);
+    const o = castHeldPlace(state, normalizeObservation(event.observation));
     const oSession = BigInt(o.mediaSession);
     const s: CastState = oSession < 0n ? state : { ...state, emptyStatus: false };
     const target = s.owner.candidate ?? s.owner.owner;
@@ -731,6 +777,12 @@ export function reduceCast(
                     };
                 },
             );
+        case "start-moved":
+            return s.owner.candidate === null ||
+                s.owner.phase !== "awaiting-ready" ||
+                event.ticks == null
+                ? { ...s, reason: "stale-start" }
+                : { ...s, startTicks: event.ticks };
         case "load-failed":
         case "load-timeout":
         case "cancel": {
@@ -852,6 +904,13 @@ export function reduceCast(
                 (s.link !== "connected" || s.observed === null)
             ) {
                 return { ...s, reason: "not-attached" };
+            }
+            if (
+                s.owner.owner.kind === "cast" &&
+                s.observed &&
+                unplayed(s.observed)
+            ) {
+                return { ...s, reason: "not-started" };
             }
             return viaOwner(
                 s,

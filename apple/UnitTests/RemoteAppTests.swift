@@ -95,6 +95,20 @@ final class RemoteAppTests: XCTestCase {
         XCTAssertEqual(app.remoteTarget.lastEffects, [])
     }
 
+    /// REM-03: what a phone adds comes after the title on its way, in the order added, ahead of the rest of the list.
+    func testWhatAPhoneQueuesFollowsTheTitleThatIsOpening() throws {
+        let app = try model()
+        func id(_ digit: String) -> String { String(repeating: digit, count: 32) }
+        func send(_ command: String, _ items: [String]) { app.socket.receiveForTesting(message("Play", from: viewer, ["PlayCommand": command, "ItemIds": items])) }
+        send("PlayNow", [id("a"), id("b")])
+        XCTAssertEqual(app.remoteTarget.upcoming, id("b"))
+        send("PlayNext", [id("c")])
+        send("PlayLast", [id("d")])
+        XCTAssertEqual(app.remoteTarget.upcoming, id("c"))
+        app.socket.receiveForTesting(message("Playstate", from: viewer, ["Command": "Stop"]))
+        XCTAssertNil(app.remoteTarget.upcoming)
+    }
+
     func testOnlyCommandsTheAppCarriesOutAreAdvertisedAndObeyed() throws {
         XCTAssertFalse(RemoteTarget.commands.contains("MoveUp"), "no D-pad relay on Apple yet (REM-PD03)")
         XCTAssertFalse(RemoteTarget.commands.contains("SendString"))

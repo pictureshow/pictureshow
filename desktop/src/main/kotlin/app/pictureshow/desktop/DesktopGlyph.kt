@@ -12,13 +12,20 @@ import androidx.compose.ui.unit.dp
 
 /** Small local Material-style glyphs for desktop actions; keeps desktop free of an icons dependency. */
 object DesktopGlyph {
-    val TransportBack by lazy { outlineGlyph("TransportBack") { moveTo(5f,12f); curveTo(5f,16.4f,8.6f,20f,13f,20f); curveTo(17.4f,20f,21f,16.4f,21f,12f); curveTo(21f,7.6f,17.4f,4f,13f,4f); curveTo(10f,4f,7.3f,5.6f,5.9f,8f); moveTo(6f,4f); lineTo(6f,8f); lineTo(10f,8f) } }
+    val Dice by lazy { outlineGlyph("Dice") { moveTo(6f, 4f); lineTo(18f, 4f); curveTo(19.1f, 4f, 20f, 4.9f, 20f, 6f); lineTo(20f, 18f); curveTo(20f, 19.1f, 19.1f, 20f, 18f, 20f); lineTo(6f, 20f); curveTo(4.9f, 20f, 4f, 19.1f, 4f, 18f); lineTo(4f, 6f); curveTo(4f, 4.9f, 4.9f, 4f, 6f, 4f); close(); moveTo(8.5f, 8.5f); lineTo(8.6f, 8.6f); moveTo(15.4f, 8.5f); lineTo(15.5f, 8.6f); moveTo(12f, 12f); lineTo(12.1f, 12.1f); moveTo(8.5f, 15.4f); lineTo(8.6f, 15.5f); moveTo(15.4f, 15.4f); lineTo(15.5f, 15.5f) } }
+    val Minus by lazy { outlineGlyph("Minus") { moveTo(5f, 12f); lineTo(19f, 12f) } }
+    val Plus by lazy { outlineGlyph("Plus") { moveTo(5f, 12f); lineTo(19f, 12f); moveTo(12f, 5f); lineTo(12f, 19f) } }
+    val VolumeOff by lazy { outlineGlyph("VolumeOff") { moveTo(4f, 9.5f); lineTo(7.5f, 9.5f); lineTo(11.5f, 6f); lineTo(11.5f, 18f); lineTo(7.5f, 14.5f); lineTo(4f, 14.5f); close(); moveTo(16f, 9.5f); lineTo(21f, 14.5f); moveTo(21f, 9.5f); lineTo(16f, 14.5f) } }
+    val ExitFullscreen by lazy { outlineGlyph("ExitFullscreen") { moveTo(9f, 4f); lineTo(9f, 9f); lineTo(4f, 9f); moveTo(15f, 4f); lineTo(15f, 9f); lineTo(20f, 9f); moveTo(9f, 20f); lineTo(9f, 15f); lineTo(4f, 15f); moveTo(15f, 20f); lineTo(15f, 15f); lineTo(20f, 15f) } }
+    val EnterFullscreen by lazy { outlineGlyph("EnterFullscreen") { moveTo(4f, 9f); lineTo(4f, 4f); lineTo(9f, 4f); moveTo(15f, 4f); lineTo(20f, 4f); lineTo(20f, 9f); moveTo(4f, 15f); lineTo(4f, 20f); lineTo(9f, 20f); moveTo(20f, 15f); lineTo(20f, 20f); lineTo(15f, 20f) } }
+    val Minimize by lazy { outlineGlyph("Minimize") { moveTo(6f, 12f); lineTo(18f, 12f) } }
+    val Maximize by lazy { outlineGlyph("Maximize") { moveTo(6f, 6f); lineTo(18f, 6f); lineTo(18f, 18f); lineTo(6f, 18f); close() } }
+    val Close by lazy { outlineGlyph("Close") { moveTo(6.5f, 6.5f); lineTo(17.5f, 17.5f); moveTo(17.5f, 6.5f); lineTo(6.5f, 17.5f) } }
     val Info by lazy { outlineGlyph("Info") { moveTo(12f,2f); arcTo(10f,10f,0f,true,true,11.9f,22f); arcTo(10f,10f,0f,false,true,12f,2f); close(); moveTo(12f,10f); lineTo(12f,17f); moveTo(12f,6f); lineTo(12f,7f) } }
     val Star by lazy { glyph("Star") { starPath() } }
     val StarOutline by lazy { outlineGlyph("StarOutline") { starPath() } }
     val Play by lazy { glyph("Play") { moveTo(7f,4f); lineTo(20f,12f); lineTo(7f,20f); close() } }
     val Pause by lazy { glyph("Pause") { moveTo(6f,4f); lineTo(10f,4f); lineTo(10f,20f); lineTo(6f,20f); close(); moveTo(14f,4f); lineTo(18f,4f); lineTo(18f,20f); lineTo(14f,20f); close() } }
-    val TransportForward by lazy { outlineGlyph("TransportForward") { moveTo(19f,12f); curveTo(19f,16.4f,15.4f,20f,11f,20f); curveTo(6.6f,20f,3f,16.4f,3f,12f); curveTo(3f,7.6f,6.6f,4f,11f,4f); curveTo(14f,4f,16.7f,5.6f,18.1f,8f); moveTo(18f,4f); lineTo(18f,8f); lineTo(14f,8f) } }
     val Audio by lazy { glyph("Audio") { moveTo(3f,9f); lineTo(7f,9f); lineTo(12f,5f); lineTo(12f,19f); lineTo(7f,15f); lineTo(3f,15f); close(); moveTo(15f,9f); curveTo(17f,11f,17f,13f,15f,15f); close(); moveTo(18f,6f); curveTo(22f,10f,22f,14f,18f,18f); lineTo(16f,16f); curveTo(19f,13f,19f,11f,16f,8f); close() } }
     val Subtitles by lazy { glyph("Subtitles") { moveTo(3f,5f); lineTo(21f,5f); lineTo(21f,19f); lineTo(3f,19f); close(); moveTo(6f,9f); lineTo(18f,9f); lineTo(18f,11f); lineTo(6f,11f); close(); moveTo(6f,14f); lineTo(13f,14f); lineTo(13f,16f); lineTo(6f,16f); close() } }
     val Stop by lazy { glyph("Stop") { moveTo(5f,5f); lineTo(19f,5f); lineTo(19f,19f); lineTo(5f,19f); close() } }

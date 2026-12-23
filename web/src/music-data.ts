@@ -9,7 +9,13 @@ import {
     musicIdBatches,
     musicInstantMixRequest,
     musicItemsByIdsRequest,
+    musicPlayedSongsRequest,
     musicPlaylistItemsRequest,
+    musicRecentlyAddedRequest,
+    musicRecentlyPlayedRequest,
+    musicRecentlyPlayedShelf,
+    musicRecentlyReleasedRequest,
+    musicSectionRequest,
     orderTracks,
     playableTracks,
     type ArtistRole,
@@ -24,6 +30,12 @@ import {
     type MusicFilter,
 } from "../core/src/music-browse";
 import { artistPhoto, musicPhotoArtists } from "../core/src/music-photo";
+import {
+    musicInstantMixSeed,
+    musicMostPlayedAlbumIds,
+    musicMostPlayedArtistIds,
+    type PersonalDiscoveryItem,
+} from "../core/src/personal-discovery";
 import {
     createPlaylistBody,
     renamePlaylistBody,
@@ -143,6 +155,87 @@ export async function musicMix(client: Jellyfin, id: string) {
         musicInstantMixRequest(encode(id)),
     );
     return playableTracks(Items.filter((i) => i.Type === "Audio"));
+}
+
+/** The For you page: what was played, added and released in this library, and a mix made from it. */
+export type MusicForYou = {
+    played: MusicItem[];
+    added: MusicItem[];
+    released: MusicItem[];
+    artists: MusicItem[];
+    albums: MusicItem[];
+    mix: MusicItem[];
+    mixTitle: string;
+};
+const MOST_PLAYED = 16,
+    MIX_TRACKS = 24;
+
+/** One row of the server's answer, as both the music and the personal rules read it. */
+type Listed = MusicItem & PersonalDiscoveryItem;
+/** Shows the plain shelves as soon as they are read; the counted ones and the mix follow, and then it is [whole]. */
+export async function musicForYou(
+    client: Jellyfin,
+    library: string,
+    show: (page: MusicForYou, whole: boolean) => void,
+): Promise<void> {
+    const items = (request: MusicRequest) =>
+            musicPage(client, request).then((p) => p.Items as Listed[]),
+        quiet = (request: MusicRequest) => items(request).catch(() => []);
+    const songsRead = quiet(musicPlayedSongsRequest(library)),
+        favoritesRead = quiet(
+            musicSectionRequest("FAVORITES", library, "SortName", false, 0, 20),
+        );
+    const reads = await Promise.allSettled([
+        items(musicRecentlyPlayedRequest(library)),
+        items(musicRecentlyAddedRequest(library)),
+        items(musicRecentlyReleasedRequest(library)),
+    ]);
+    const [played, added, released] = reads.map((r) =>
+        r.status === "fulfilled" ? r.value : [],
+    );
+    const page: MusicForYou = {
+        played: musicRecentlyPlayedShelf(played),
+        added,
+        released,
+        artists: [],
+        albums: [],
+        mix: [],
+        mixTitle: "Instant mix",
+    };
+    if (page.played.length || added.length || released.length)
+        show(page, false);
+    const songs = await songsRead,
+        seed = musicInstantMixSeed(songs, await favoritesRead, added);
+    const byIds = async (ids: string[]) => {
+        if (!ids.length) return [];
+        const found = await quiet(musicItemsByIdsRequest(ids));
+        return ids.flatMap((id) => found.find((i) => i.Id === id) ?? []);
+    };
+    const [albums, artists, mix] = await Promise.all([
+        byIds(musicMostPlayedAlbumIds(songs, MOST_PLAYED)),
+        byIds(musicMostPlayedArtistIds(songs, MOST_PLAYED)),
+        seed ? musicMix(client, seed.Id).catch(() => []) : [],
+    ]);
+    const full = {
+        ...page,
+        albums,
+        artists,
+        mix: mix
+            .filter((s, i) => mix.findIndex((x) => x.Id === s.Id) === i)
+            .slice(0, MIX_TRACKS),
+        mixTitle: seed?.Name?.trim()
+            ? `Instant mix · ${seed.Name}`
+            : "Instant mix",
+    };
+    const failed = reads.find((r) => r.status === "rejected");
+    if (
+        failed &&
+        ![full.played, added, released, albums, artists, full.mix].some(
+            (shelf) => shelf.length,
+        )
+    )
+        throw failed.reason;
+    show(full, true);
 }
 
 export async function musicPhoto(

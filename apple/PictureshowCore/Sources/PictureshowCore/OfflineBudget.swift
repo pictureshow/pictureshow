@@ -11,6 +11,17 @@ public func offlineDefaultCap(quotaBytes: Int64?) -> Int64? {
     return min(OFFLINE_DEFAULT_CAP_BYTES, quotaBytes / 5)
 }
 
+private let gibibyte: Int64 = 1024 * 1024 * 1024
+public let OFFLINE_CAP_STEPS: [Int64] = [2, 5, 10, 20, 50, 100].map { $0 * gibibyte }
+
+/// OFF-17: what downloads may use until the viewer says otherwise: the largest offered size that is at most a fifth of the
+/// storage, never above 50 GiB. Below the smallest size, the fifth itself.
+public func offlineStartingCap(storageBytes: Int64?) -> Int64? {
+    guard let storageBytes, storageBytes >= 0 else { return nil }
+    let fifth = storageBytes / 5
+    return OFFLINE_CAP_STEPS.last { $0 <= min(fifth, 50 * gibibyte) } ?? fifth
+}
+
 extension OfflineBudget {
     public func reserve(job: String, bytes: Int64, freeBytes: Int64?) throws -> OfflineBudgetResult {
         guard bytes >= 0 else { throw OfflineError.invalidArgument("Negative reservation") }

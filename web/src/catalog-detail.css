@@ -112,13 +112,85 @@
         grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 }
+/* BROWSE-11: wide pictures, and small or large ones: as many across as Android fits. */
+.catalog-library-page .catalog-browser[data-look="wide"] .catalog-grid {
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(calc(230px * var(--size, 1)), 1fr)
+    );
+}
+.catalog-library-page .catalog-browser[data-size="Small"] {
+    --size: 0.74;
+}
+.catalog-library-page .catalog-browser[data-size="Large"] {
+    --size: 1.45;
+}
+.catalog-library-page
+    .catalog-browser[data-look="posters"]:is(
+        [data-size="Small"],
+        [data-size="Large"]
+    )
+    .catalog-grid {
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(calc(155px * var(--size)), 1fr)
+    );
+}
+@media (max-width: 599px) {
+    .catalog-library-page .catalog-browser[data-look="wide"] .catalog-grid {
+        grid-template-columns: repeat(
+            auto-fill,
+            minmax(calc(152px * var(--size, 1)), 1fr)
+        );
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="posters"]:is(
+            [data-size="Small"],
+            [data-size="Large"]
+        )
+        .catalog-grid {
+        grid-template-columns: repeat(
+            auto-fill,
+            minmax(calc(98px * var(--size)), 1fr)
+        );
+    }
+}
+@media (min-width: 1200px) {
+    .catalog-library-page .catalog-browser[data-look="wide"] {
+        --across: 4;
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="wide"][data-size="Small"] {
+        --across: 5;
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="wide"][data-size="Large"] {
+        --across: 3;
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="posters"][data-size="Small"] {
+        --across: 8;
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="posters"][data-size="Large"] {
+        --across: 4;
+    }
+    .catalog-library-page
+        .catalog-browser:is(
+            [data-look="wide"],
+            [data-look="posters"]:is([data-size="Small"], [data-size="Large"])
+        )
+        .catalog-grid {
+        grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+    }
+}
 .grid-position {
     font-variant-numeric: tabular-nums;
     position: sticky;
     top: 0;
     z-index: 1;
     width: fit-content;
-    background: #161b22;
+    background: var(--raised);
     padding: 0.22rem 0.75rem;
     border-radius: 0.5rem;
 }
@@ -220,7 +292,7 @@
     margin-block: 0;
 }
 .title-pictured .catalog-detail-copy {
-    text-shadow: 0 1px 10px rgb(9 10 14 / 60%);
+    text-shadow: 0 1px 10px rgb(var(--deep) / 60%);
 }
 .title-logo {
     height: clamp(5rem, 15vh, 8.5rem);
@@ -252,7 +324,7 @@
     font-size: clamp(1.5rem, 2.3vw, 2.25rem);
     font-weight: 500;
 }
-.title-page .catalog-detail-copy h2 {
+.title-page .catalog-detail-copy h2:not(.sheet-top h2) {
     margin-top: 0.4rem;
     font-size: 1.2rem;
     font-weight: 500;
@@ -267,7 +339,7 @@
     margin: 0.6rem 0 0;
     font-size: 1rem;
     line-height: 1.45;
-    color: rgb(255 255 255 / 84%);
+    color: rgb(var(--ink) / 84%);
 }
 .catalog-metadata:empty {
     display: none;
@@ -306,8 +378,8 @@
 }
 .catalog-detail-actions .restart-button {
     margin-inline-end: 0.5rem;
-    background: rgb(29 27 34 / 55%);
-    border-color: rgb(255 255 255 / 26%);
+    background: var(--glass);
+    border-color: rgb(var(--ink) / 26%);
     font-weight: 500;
 }
 .catalog-detail-actions .primary small {
@@ -357,7 +429,7 @@
     text-align: center;
 }
 html:not([data-input="keyboard"]) .action-tile:hover {
-    background: rgb(255 255 255 / 10%);
+    background: rgb(var(--ink) / 10%);
 }
 .action-tile:disabled {
     opacity: 0.4;
@@ -509,7 +581,7 @@ html[data-input="keyboard"]
     padding: 0 1.1rem;
     border: 0;
     border-radius: 10px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-size: 0.9375rem;
     font-weight: 500;
 }
@@ -544,7 +616,7 @@ html[data-input="keyboard"]
     min-height: 60px;
     padding: 8px 16px;
     border-radius: 10px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
 }
 .title-page .chapter-strip :is(.chapter-art, a > img) {
     width: 100%;
@@ -612,8 +684,8 @@ html[data-input="keyboard"]
         font-size: 1.05rem;
     }
     .action-tile {
-        min-width: 7rem;
-        padding: 10px 8px;
+        min-width: 5.9rem;
+        padding: 10px 6px;
         font-size: 1rem;
     }
     .title-page section > h2,
@@ -787,7 +859,7 @@ html[data-input="keyboard"]
         font-size: 1.35rem;
     }
     .action-tile {
-        min-width: 8rem;
+        min-width: 6rem;
         font-size: 1.1rem;
     }
 }
@@ -811,9 +883,9 @@ html[data-input="keyboard"]
     .action-mark {
         width: var(--round);
         height: var(--round);
-        border: 1px solid rgb(255 255 255 / 26%);
+        border: 1px solid rgb(var(--ink) / 26%);
         border-radius: 50%;
-        background: rgb(20 19 26 / 72%);
+        background: var(--glass);
     }
     .action-mark .icon {
         width: 46%;
@@ -826,7 +898,7 @@ html[data-input="keyboard"]
         background: transparent;
     }
     html:not([data-input="keyboard"]) .action-tile:hover .action-mark {
-        background: rgb(74 68 88 / 92%);
+        background: var(--color-touch-secondaryContainer);
     }
     /* With keys the round button takes the light, not a box around it and its word. */
     html[data-input="keyboard"] .app-content .action-tile:focus-visible {
@@ -919,12 +991,12 @@ html[data-input="keyboard"]
     border: 0;
     border-radius: 99px;
     background: transparent;
-    color: rgb(255 255 255 / 80%);
+    color: rgb(var(--ink) / 80%);
     font-size: 0.9375rem;
     font-weight: 500;
 }
 html:not([data-input="keyboard"]) .catalog-tabs button:hover {
-    background: rgb(255 255 255 / 9%);
+    background: rgb(var(--ink) / 9%);
 }
 .catalog-tabs [aria-pressed="true"],
 html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
@@ -973,7 +1045,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     padding: 0 1rem 0 2.6rem;
     border: 0;
     border-radius: 99px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-size: 0.9375rem;
     font-weight: 500;
     text-overflow: ellipsis;
@@ -982,7 +1054,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     padding: 0 2.6rem 0 1rem;
 }
 .sort-field option {
-    background: #1d1b22;
+    background: var(--raised);
 }
 .tool-button {
     display: inline-flex;
@@ -995,7 +1067,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     padding: 0 11px;
     border: 0;
     border-radius: 99px;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-size: 0.875rem;
     font-weight: 600;
 }
@@ -1024,7 +1096,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
 }
 .catalog-queue-actions button:not(.primary) {
     border: 0;
-    background: rgb(255 255 255 / 8%);
+    background: rgb(var(--ink) / 8%);
     font-weight: 500;
 }
 .catalog-library-page .catalog-filter-chips {
@@ -1094,8 +1166,8 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
         .catalog-letter-rail
         button:not(:disabled):hover,
     .catalog-letter-rail button[aria-current="true"] {
-        background: rgb(255 255 255 / 12%);
-        color: #fff;
+        background: rgb(var(--ink) / 12%);
+        color: rgb(var(--ink));
     }
     .app-content:has(.catalog-letter-rail) {
         padding-inline-end: calc(var(--page-inset) - 6px);
@@ -1214,12 +1286,19 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     white-space: nowrap;
 }
 @media (max-width: 599px) {
+    /* Six small actions share one row of a phone. */
+    .catalog-detail-actions {
+        column-gap: 8px;
+    }
     .catalog-detail-actions .action-tile {
         flex: 1 1 auto;
-        min-width: 3.4rem;
+        min-width: 42px;
+        margin-inline: -3px;
+        padding-inline: 1px;
+        font-size: 0.7rem;
     }
     .catalog-detail-actions .watched-tile {
-        min-width: 5.2rem;
+        min-width: 4.5rem;
     }
     /* The sort's icon; its menu says the rest. */
     .catalog-sort .sort-field select {
@@ -1232,7 +1311,7 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
         inset-inline-start: 13px;
     }
     .sort-field option {
-        color: #fff;
+        color: rgb(var(--ink));
     }
 }
 /* The bar on a poster already says how far in you are; the line would push its row apart. */
@@ -1258,5 +1337,66 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     body:has(.root-navigation)
         .app-content:is(:has(.title-page), :has(.catalog-library-page)) {
         padding-inline: calc(96px + var(--page-inset)) var(--page-inset);
+    }
+}
+/* PLAY-65: what Play will open, quiet under it; the whole line opens the choices. */
+.play-choice-row {
+    order: 3;
+    flex: 0 0 100%;
+}
+.play-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    max-width: 100%;
+    min-height: 44px;
+    margin: 0 -0.85rem;
+    padding: 0.4rem 0.85rem;
+    border: 0;
+    background: transparent;
+    color: rgb(var(--ink) / 84%);
+    font-size: 0.95rem;
+    text-align: start;
+}
+@media (max-width: 999px) {
+    /* Straight under Play, as on Android's phone. */
+    .play-choice-row {
+        order: 1;
+    }
+}
+.play-choice .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+html:not([data-input="keyboard"]) .play-choice:hover {
+    background: rgb(var(--ink) / 8%);
+}
+.ps-sheet .ps-choice[aria-checked="true"] {
+    color: var(--accent);
+}
+.file-facts {
+    margin: 0;
+}
+.file-facts > div {
+    padding: 0.75rem 0.25rem;
+}
+.file-facts dt {
+    color: var(--muted);
+    font-size: 0.92em;
+}
+.file-facts dd {
+    margin: 0.2rem 0 0;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+@media (min-width: 1500px) {
+    .play-choice {
+        min-height: 60px;
+        font-size: 1.2rem;
+    }
+    .play-choice .icon {
+        width: 28px;
+        height: 28px;
     }
 }

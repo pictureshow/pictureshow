@@ -96,6 +96,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
       - name: Install the Linux build and smoke tools
         run: |
+          # The runners' own Ubuntu mirror can drop to a few KB/s without ever failing over to the next one.
+          if [ -f /etc/apt/apt-mirrors.txt ]; then sudo sed -i '/azure\.archive/d' /etc/apt/apt-mirrors.txt; fi
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=35 -o Acquire::https::Timeout=35 update
           sudo apt-get install -y --no-install-recommends build-essential meson ninja-build pkgconf curl xz-utils automake \
             libfontconfig1-dev libasound2-dev libpulse-dev libgnutls28-dev libgl-dev libegl-dev libwayland-dev \
@@ -171,6 +173,8 @@ jobs:
           path: desktop/build/linux-package
       - name: Install the compositor and fixture tools
         run: |
+          # The runners' own Ubuntu mirror can drop to a few KB/s without ever failing over to the next one.
+          if [ -f /etc/apt/apt-mirrors.txt ]; then sudo sed -i '/azure\.archive/d' /etc/apt/apt-mirrors.txt; fi
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=35 -o Acquire::https::Timeout=35 update
           sudo apt-get install -y --no-install-recommends build-essential meson ninja-build pkgconf curl xz-utils \
             libgl-dev libegl-dev libgles2-mesa-dev libgbm-dev libudev-dev libwayland-dev \

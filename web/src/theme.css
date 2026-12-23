@@ -1,0 +1,140 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+/* SET-28: the page's own colours, dark as shipped and light when chosen. tokens.css holds the shared palette. */
+:root {
+    /* Washes over the page and fades into it. */
+    --ink: 255 255 255;
+    --paper: 16 19 28;
+    --deep: 9 10 14;
+    --shade: 0 0 0;
+    /* Over a picture, behind words. */
+    --veil: 76%;
+    --veil-half: 34%;
+    --veil-mid: 38%;
+    --veil-low: 50%;
+    --veil-to: 52%;
+    --veil-end: 82%;
+    --badge: #10131ce6;
+    --glass-deep: rgb(20 19 26 / 80%);
+    --raised: #1b1e2b;
+    --floating: #242838;
+    --bar: #090a0d;
+    --bar-chosen: #292a30;
+    --glass: rgb(20 19 26 / 62%);
+    --hover: #36323e;
+    --chosen: #35425d;
+    --line: #37333d;
+    --on-accent: #29194b;
+    --text: #d5cfda;
+    --danger: #ffb4ab;
+    --danger-text: #ffdad6;
+    --danger-wash: #371f25;
+    --ring: #eaddff;
+    --ring-halo: #625071;
+    --art: linear-gradient(145deg, #494151, #272132);
+    --guide-cell: #2d3039;
+    --guide-now: #363e56;
+}
+:root[data-theme="light"] {
+    color-scheme: light;
+    --ink: 33 28 48;
+    --paper: 247 246 251;
+    --deep: 247 246 251;
+    --shade: 247 246 251;
+    --veil: 90%;
+    --veil-half: 82%;
+    --veil-mid: 52%;
+    /* Dark words need more than light ones do: a phone's wash holds until the summary has ended. */
+    --veil-low: 88%;
+    --veil-to: 76%;
+    --veil-end: 100%;
+    --badge: #ffffffe6;
+    --glass-deep: rgb(255 255 255 / 84%);
+    --raised: #ffffff;
+    --floating: #ffffff;
+    --bar: #eceaf3;
+    --bar-chosen: #dcd7ea;
+    --glass: rgb(255 255 255 / 78%);
+    --hover: #e6e3ee;
+    --chosen: #dcd3f5;
+    --line: #d5d1e0;
+    --on-accent: #ffffff;
+    --text: #3a364a;
+    --danger: #a3271f;
+    --danger-text: #7a1711;
+    --danger-wash: #fbe3e0;
+    --ring: #5b45a0;
+    --ring-halo: #d8cff2;
+    --art: linear-gradient(145deg, #dfdce9, #cbc6da);
+    --guide-cell: #e6e3ee;
+    --guide-now: #dcd3f5;
+    --color-app-accent: #5b45a0;
+    --color-app-artworkPlaceholder: #dfdce9;
+    --color-app-badge: #ffffffe6;
+    --color-app-catalogProgressTrack: #c9c4d8;
+    --color-app-field: #eceaf3;
+    --color-app-fieldOutline: #79748c;
+    --color-app-muted: #5a5668;
+    --color-app-warning: #8a3b16;
+    --color-app-window: #f7f6fb;
+    --color-touch-onSecondaryContainer: #2b2145;
+    --color-touch-onSurfaceVariant: #5a5668;
+    --color-touch-outline: #79748c;
+    --color-touch-outlineVariant: #cdc8da;
+    --color-touch-secondaryContainer: #dcd3f5;
+    --color-tv-border: #a9a4b8;
+    --color-tv-borderVariant: #c9c4d8;
+    --color-tv-buttonFocused: #2c2541;
+    --color-tv-buttonFocusedContent: #ffffff;
+    --color-tv-onSurface: #1c1a27;
+    --color-tv-primary: #5b45a0;
+    --focus-tv-fieldRingColor: #5b45a0;
+}
+/* Video, the music player and photos are dark in every theme. */
+:root[data-theme="light"]
+    :is(.player-overlay, .music-now, .photo-viewer, .live-playback) {
+    color-scheme: dark;
+    --ink: 255 255 255;
+    --paper: 16 19 28;
+    --deep: 9 10 14;
+    --shade: 0 0 0;
+    --badge: #10131ce6;
+    --glass-deep: rgb(20 19 26 / 80%);
+    --raised: #1b1e2b;
+    --floating: #242838;
+    --glass: rgb(20 19 26 / 62%);
+    --hover: #36323e;
+    --chosen: #35425d;
+    --line: #37333d;
+    --on-accent: #29194b;
+    --text: #d5cfda;
+    --danger: #ffb4ab;
+    --danger-text: #ffdad6;
+    --danger-wash: #371f25;
+    --ring: #eaddff;
+    --ring-halo: #625071;
+    --accent: #d0bcff;
+    --muted: #b9c1d6;
+    --surface: #202635;
+    --border: #9a95a1;
+    --color-app-accent: #b8c4ff;
+    --color-app-artworkPlaceholder: #262d3d;
+    --color-app-badge: #202635dd;
+    --color-app-field: #202635;
+    --color-app-fieldOutline: #747a8e;
+    --color-app-muted: #b9c1d6;
+    --color-app-warning: #ffccb8;
+    --color-app-window: #10131c;
+    --color-touch-onSecondaryContainer: #e8def8;
+    --color-touch-onSurfaceVariant: #cac4d0;
+    --color-touch-outline: #938f99;
+    --color-touch-outlineVariant: #49454f;
+    --color-touch-secondaryContainer: #4a4458;
+    --color-tv-border: #9a95a1;
+    --color-tv-borderVariant: #49454f;
+    --color-tv-buttonFocused: #e6e1e5;
+    --color-tv-buttonFocusedContent: #313033;
+    --color-tv-onSurface: #e6e1e5;
+    --color-tv-primary: #d0bcff;
+    --focus-tv-fieldRingColor: #b8c4ff;
+    color: var(--color-tv-onSurface);
+}

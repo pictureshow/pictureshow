@@ -46,36 +46,16 @@ class DesktopRoundThreeTest {
         }
     }
 
-    @Test fun trackMenusStartOnCurrentTrackRatherThanContainer() = runComposeUiTest {
-        var open by mutableStateOf(false)
-        var tag by mutableStateOf("audio")
-        setContent { MaterialTheme { TrackMenu("Tracks", tag, DesktopGlyph.Audio, listOf(1 to "One", 2 to "Two", 3 to "Three"), 2,
-            "Two", null, open, { open = true }, { open = false }, 500) {} } }
-        for (name in listOf("audio", "subtitles")) {
-            runOnIdle { tag = name }
-            onNodeWithTag(name).requestFocus().performKeyInput { pressKey(Key.Enter) }
-            onNodeWithTag("$name:2").assertIsFocused()
-            onNodeWithTag("$name:2").performKeyInput { pressKey(Key.DirectionDown) }
-            onNodeWithTag("$name:3").assertIsFocused().performKeyInput { pressKey(Key.Escape) }
-            onNodeWithTag(name).assertIsFocused()
-        }
-    }
-
-    @Test fun emptyAudioChoiceIsDisabledRatherThanOpeningWithoutAFocusTarget() = runComposeUiTest {
-        setContent { MaterialTheme { TrackMenu("Audio", "audio", DesktopGlyph.Audio, emptyList(), -1, "No audio", null, false, {}, {}, 500) {} } }
-        onNodeWithTag("audio").assertIsNotEnabled()
-    }
-
     @Test fun retentionMenuStartsOnSelectedValueAndDownSelectsNextItem() = runComposeUiTest {
         val original = app.pictureshow.core.livetv.LiveSchedule(kotlinx.serialization.json.buildJsonObject {
             put("Name", kotlinx.serialization.json.JsonPrimitive("Morning show"))
             put("KeepUntil", kotlinx.serialization.json.JsonPrimitive("UntilDeleted"))
         })
         setContent { MaterialTheme { DesktopLiveScheduleEditor(original, true, false, false, true, {}, {}) } }
-        onNodeWithTag("live:retention").performScrollTo().requestFocus().performKeyInput { pressKey(Key.Enter) }
-        onNodeWithTag("live:retention:UntilDeleted").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
-        onNodeWithTag("live:retention:UntilSpaceNeeded").assertIsFocused().performKeyInput { pressKey(Key.Escape) }
-        onNodeWithTag("live:retention").assertIsFocused()
+        onNodeWithTag("live:option:KeepUntil").performScrollTo().requestFocus().performKeyInput { pressKey(Key.Enter) }
+        onNodeWithTag("live:option:KeepUntil:UntilDeleted").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithTag("live:option:KeepUntil:UntilSpaceNeeded").assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        onNodeWithTag("live:option:KeepUntil").assertIsFocused()
     }
 
     @Test fun guideDayAndTimeMenusStartOnSelectedValues() = runComposeUiTest {
