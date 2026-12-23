@@ -142,9 +142,21 @@ struct SignInFlowView: View {
         }
     }
 
+    @ViewBuilder private var problem: some View {
+        if let error {
+            Label(error, systemImage: "exclamationmark.triangle.fill")
+                .font(.callout).foregroundStyle(Theme.warning)
+                .accessibilityAddTraits(.isStaticText)
+        }
+    }
+
     private var addressForm: some View {
         VStack(alignment: .leading, spacing: 14) {
             SectionHeader(title: app.servers.isEmpty ? "Server address" : "Another server")
+            #if os(iOS)
+            // Above the field: below it the keyboard covers the words.
+            problem
+            #endif
             TextField("jellyfin.example.com", text: $address)
                 .textContentType(.URL)
                 #if os(iOS)
@@ -164,11 +176,9 @@ struct SignInFlowView: View {
                     headers = []
                     value = ""
                 }
-            if let error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(Theme.warning)
-                    .accessibilityAddTraits(.isStaticText)
-            }
+            #if os(tvOS)
+            problem
+            #endif
             Button { Task { await connect() } } label: {
                 HStack(spacing: 10) {
                     if connecting { ProgressView().tint(Theme.onAccent) }
