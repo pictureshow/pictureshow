@@ -63,11 +63,11 @@ struct PlayerOverlays: View {
                            zoomShown: zoomShown, captionFrame: captionFrame)
             #endif
             if controller.isBuffering, controller.error == nil {
-                VStack(spacing: 18) {
+                VStack(spacing: platformValue(tv: 18, touch: 32)) {
                     ProgressView().controlSize(.large).tint(.white)
                     if let line = controller.waitingLine {
                         Text(line).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center)
-                            .frame(maxWidth: platformValue(tv: 760, touch: 320)).shadow(color: .black, radius: 6)
+                            .frame(maxWidth: platformValue(tv: 760, touch: 270)).shadow(color: .black, radius: 6) // clear of the notice, sideways
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
