@@ -414,7 +414,7 @@ struct QuickConnectView: View {
                 Text(platformValue(
                     tv: "Scan the QR code with your phone, or open Quick Connect in a signed-in Jellyfin app and enter:",
                     touch: "On another device signed in to this server, open Pictureshow → Settings → Account → Approve a TV sign-in, or Settings → Quick Connect in another Jellyfin app, and enter this code."))
-                    .font(.body).multilineTextAlignment(.center).frame(maxWidth: platformValue(tv: 1100, touch: 640))
+                    .font(.body).multilineTextAlignment(.center).frame(maxWidth: platformValue(tv: 1400, touch: 640))
                 HStack(spacing: 48) {
                     #if os(tvOS)
                     if let url = QuickConnectApproval.approvalURL(serverURL: server.url.absoluteString, code: code),
