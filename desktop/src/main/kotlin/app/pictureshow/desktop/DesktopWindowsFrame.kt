@@ -27,7 +27,6 @@ private interface User32 : StdCallLibrary {
     fun GetWindowRect(window: Pointer, rect: Memory): Boolean
     fun EnumChildWindows(window: Pointer, each: EachWindow, l: Pointer?): Boolean
     fun MonitorFromWindow(window: Pointer, otherwise: Int): Pointer?
-    fun MonitorFromRect(rect: Memory, otherwise: Int): Pointer?
     fun GetMonitorInfo(monitor: Pointer, info: Memory): Boolean
     fun GetWindow(window: Pointer, which: Int): Pointer?
     fun GetDpiForWindow(window: Pointer): Int
@@ -130,6 +129,15 @@ internal object DesktopWindowsFrame {
 
     private fun zoomed(window: Pointer) = Pointer.nativeValue(user.GetWindowLongPtr(window, STYLE)) and 0x01000000L != 0L
 
+    /** A caption belongs to the window while it isn't maximized. True when that has just changed. */
+    private fun captionFor(window: Pointer): Boolean {
+        val style = Pointer.nativeValue(user.GetWindowLongPtr(window, STYLE))
+        if (style and CAPTION_STYLES == 0L) return false
+        val right = if (style and 0x01000000L != 0L) style and DIALOG_FRAME.inv() else style or DIALOG_FRAME
+        if (right != style) user.SetWindowLongPtr(window, STYLE, Pointer(right))
+        return right != style
+    }
+
     private fun part(window: Pointer, l: Pointer?): FramePart {
         val at = Pointer.nativeValue(l).toInt()
         val rect = Memory(16)
@@ -155,18 +163,21 @@ internal object DesktopWindowsFrame {
                 }
                 return answer
             }
-            // The same for a size that reaches us another way: over every edge of the screen's free part means maximized.
-            0x0046 -> {
+            // Windows makes a maximized window with a caption larger than it was told, by the width of a frame on every side.
+            0x0046 -> captionFor(window)
+            0x0047 -> {
                 val answer = pass()
-                val info = Memory(40).apply { setInt(0, 40) }
-                if (l != null && l.getInt(32) and 0x0003 == 0) {
-                    val at = Rectangle(l.getInt(16), l.getInt(20), l.getInt(24), l.getInt(28))
-                    val monitor = user.MonitorFromRect(Memory(16).apply { setInt(0, at.x); setInt(4, at.y); setInt(8, at.x + at.width); setInt(12, at.y + at.height) }, 2)
+                val rect = Memory(16)
+                val changed = captionFor(window)
+                if (zoomed(window) && user.GetWindowRect(window, rect)) {
+                    val at = Rectangle(rect.getInt(0), rect.getInt(4), rect.getInt(8) - rect.getInt(0), rect.getInt(12) - rect.getInt(4))
+                    val info = Memory(40).apply { setInt(0, 40) }
+                    val monitor = user.MonitorFromWindow(window, 2)
                     if (monitor != null && user.GetMonitorInfo(monitor, info)) {
                         val free = Rectangle(info.getInt(20), info.getInt(24), info.getInt(28) - info.getInt(20), info.getInt(32) - info.getInt(24))
-                        if (hangsOver(at, free)) { l.setInt(16, free.x); l.setInt(20, free.y); l.setInt(24, free.width); l.setInt(28, free.height) }
+                        if (hangsOver(at, free)) user.SetWindowPos(window, null, free.x, free.y, free.width, free.height, 0x0034)
                     }
-                }
+                } else if (changed) user.SetWindowPos(window, null, 0, 0, 0, 0, 0x0037)
                 return answer
             }
             NCHITTEST -> {
@@ -187,4 +198,7 @@ internal object DesktopWindowsFrame {
         return pass()
     }
     private const val NCHITTEST = 0x0084
+    private const val DIALOG_FRAME = 0x00400000L
+    /** The edge to pull and the two buttons, there once the frame is installed. */
+    private const val CAPTION_STYLES = 0x00070000L
 }

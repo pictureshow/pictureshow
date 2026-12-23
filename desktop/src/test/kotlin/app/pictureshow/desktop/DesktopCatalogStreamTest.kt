@@ -56,6 +56,9 @@ class DesktopCatalogStreamTest {
         val failing: MutableSet<String> = ConcurrentHashMap.newKeySet()
         val special = ConcurrentHashMap<String, String>()
         @Volatile var nextUp: List<String> = emptyList()
+        /** Playlists by id: each entry's own id and its title. As on a real server, only their own address says the entries. */
+        val entries = ConcurrentHashMap<String, List<Pair<String, String>>>()
+        @Volatile var refuseMoves = false
         @Volatile var resume: List<String> = emptyList()
 
         fun item(id: String, name: String, type: String, vararg extra: Pair<String, JsonElement>) {
@@ -115,6 +118,22 @@ class DesktopCatalogStreamTest {
                     }
                     path.startsWith("/UserPlayedItems/") -> buildJsonObject { put("Played", request.method == "POST") }.toString()
                     path == "/Shows/NextUp" -> ok(nextUp)
+                    path.startsWith("/Playlists/") && path.endsWith("/Users/viewer") -> """{"UserId":"viewer","CanEdit":true}"""
+                    path.startsWith("/Playlists/") -> {
+                        val list = path.split("/")[2]
+                        val now = entries.getValue(list)
+                        fun keep(next: List<Pair<String, String>>) { entries[list] = next; children[list] = next.map { it.second } }
+                        when {
+                            request.method == "GET" -> {
+                                val start = query["startIndex"]?.toInt() ?: 0
+                                val rows = now.drop(start).take(query["limit"]?.toInt() ?: 200).map { (entry, id) -> JsonObject(items.getValue(id) + ("PlaylistItemId" to JsonPrimitive(entry))) }
+                                buildJsonObject { put("Items", JsonArray(rows)); put("TotalRecordCount", now.size) }.toString()
+                            }
+                            refuseMoves -> { status = 403; "" }
+                            request.method == "DELETE" -> { keep(now.filter { it.first !in query.getValue("entryIds").split(",") }); "" }
+                            else -> { val moved = now.first { it.first == path.split("/")[4] }; keep((now - moved).toMutableList().apply { add(path.split("/")[6].toInt(), moved) }); "" }
+                        }
+                    }
                     path == "/Items/Filters" -> """{"Genres":["Drama","Comedy"],"Years":[2001],"OfficialRatings":["PG"]}"""
                     path.endsWith("/Ancestors") -> "[]"
                     path.endsWith("/LocalTrailers") -> special["trailers:" + path.split("/")[2]] ?: "[]"
@@ -292,6 +311,32 @@ class DesktopCatalogStreamTest {
         }
     }
 
+    @Test fun anOwnerMovesAndRemovesTheEntryItselfAndSeesWhatTheServerRefused(): Unit = runBlocking {
+        Server().use { s ->
+            s.item("list", "A playlist", "Playlist")
+            for (id in listOf("p1", "p2", "p3")) s.item(id, id, "Movie")
+            s.entries["list"] = listOf("e1" to "p2", "e2" to "p1", "e3" to "p2", "e4" to "p3")
+            s.children["list"] = s.entries.getValue("list").map { it.second }
+            DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
+                c.login(s)
+                c.open(Json.decodeFromJsonElement<MediaItem>(s.items.getValue("list")))
+                c.await { it.route == DesktopRoute.Library && !it.busy && it.items.size == 4 && it.catalog.listMine }
+                suspend fun kept(vararg entry: String) = withTimeout(10000) { while (s.entries.getValue("list").map { it.first } != entry.toList()) delay(20) }
+                // The same title stands in it twice: it is the second one that moves, and then the first that goes.
+                c.moveInPlaylist(2, 0)
+                assertEquals(listOf("p2", "p2", "p1", "p3"), c.state.value.items.map { it.id }, "shown at once")
+                kept("e3", "e1", "e2", "e4")
+                c.removeFromPlaylist(1)
+                kept("e3", "e2", "e4")
+                assertEquals(3, c.state.value.total)
+                s.refuseMoves = true
+                c.moveInPlaylist(0, 2)
+                val refused = c.await { it.error != null && !it.busy }
+                assertEquals(listOf("p2", "p1", "p3"), refused.items.map { it.id }, "back in the server's order")
+            }
+        }
+    }
+
     // ------------------------------------------------------------ HOME-31, HOME-32
 
     private fun watching(s: Server) {
@@ -331,11 +376,13 @@ class DesktopCatalogStreamTest {
             watching(s)
             val folder = directory()
             val homes = java.io.File(folder, "home")
+            // A file seen in the listing can be the one being swapped in, gone or renamed by the time it is read.
+            fun keptTexts() = homes.listFiles().orEmpty().mapNotNull { runCatching { java.nio.file.Files.readString(it.toPath()) }.getOrNull() }
             DesktopController(folder, playbackFactory = { Engine() }).use { c ->
                 c.login(s)
                 c.await { state -> !state.busy && state.homeRows.any { row -> row.items.any { it.id == "half" } } }
-                withTimeout(10000) { while (homes.listFiles().orEmpty().none { "half" in it.readText() }) delay(20) }
-                assertTrue(homes.listFiles()!!.none { "test-token" in it.readText() })
+                withTimeout(10000) { while (keptTexts().none { "half" in it }) delay(20) }
+                assertTrue(keptTexts().none { "test-token" in it })
             }
             val answer = CountDownLatch(1)
             s.beforeResponse = { if (it.path == "/Users/Me") answer.await(10, TimeUnit.SECONDS) }

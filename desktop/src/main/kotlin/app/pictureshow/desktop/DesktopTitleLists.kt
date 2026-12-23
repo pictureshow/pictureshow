@@ -20,10 +20,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import app.pictureshow.core.*
+import app.pictureshow.core.music.musicPlaylistItemsRequest
 import app.pictureshow.touchActionIcon
 import app.pictureshow.tvIcon
 import app.pictureshow.ui.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /** A playlist or collection of videos has a page of its own; music keeps the music pages. */
 internal fun isTitleList(item: MediaItem?): Boolean = item != null && item.type in setOf("Playlist", "BoxSet") && !item.isDesktopMusic()
@@ -65,7 +67,8 @@ private fun DesktopController.readTitleList(list: MediaItem, sortBy: String, des
     val a = mutable.value.account ?: return@page
     catalogSession.railJob?.cancel()
     publish(g) { it.copy(library = list, sortBy = sortBy, descending = descending, items = emptyList(), total = 0,
-        catalog = it.catalog.copy(filters = LibraryFilters(), railIds = null, railNames = emptyList(), jumpTarget = null, queueMessage = null, listAt = null)) }
+        catalog = it.catalog.copy(filters = LibraryFilters(), railIds = null, railNames = emptyList(), jumpTarget = null, queueMessage = null, listAt = null, listMine = false)) }
+    if (list.type == "Playlist") scope.launch { if (client.playlistCanEdit(a, list.id)) publish(g) { it.copy(catalog = it.catalog.copy(listMine = true)) } }
     scope.launch { (client.item(a, list.id) as? ClientResult.Success)?.let { r -> publish(g) { it.copy(library = r.value) } } }
     loadTitleList(g, a, list, sortBy, descending)
 }
@@ -86,6 +89,35 @@ internal suspend fun DesktopController.loadTitleList(g: Long, a: Account, list: 
         if (!more) return
     }
 }
+
+/** A title's new place in the viewer's own playlist, shown at once; what the server didn't take is read again. */
+internal fun DesktopController.moveInPlaylist(from: Int, to: Int) = changePlaylist(from, { titles, title -> titles.add(to, title) }) { a, list, entry -> client.movePlaylistEntry(a, list, entry, to) }
+
+/** Out of the playlist; the title itself stays in its library. */
+internal fun DesktopController.removeFromPlaylist(at: Int) = changePlaylist(at, { _, _ -> }) { a, list, entry -> client.removeFromPlaylist(a, list, listOf(entry)) }
+
+private fun DesktopController.changePlaylist(at: Int, put: (MutableList<MediaItem>, MediaItem) -> Unit, write: suspend (Account, String, String) -> app.pictureshow.core.music.PlaylistWrite) {
+    val s = mutable.value
+    val a = s.account ?: return
+    val list = s.library?.takeIf { it.type == "Playlist" && s.catalog.listMine && s.sortBy.isBlank() && !s.busy } ?: return
+    val title = s.items.getOrNull(at) ?: return
+    updateState { now -> now.items.toMutableList().let { titles -> put(titles, titles.removeAt(at)); now.copy(items = titles, total = (now.total + titles.size - now.items.size).coerceAtLeast(0)) } }
+    val g = generation.get()
+    scope.launch {
+        val done = playlistChanges.withLock {
+            // A title can stand in a playlist twice, so a change names its entry; the server gives those only here.
+            val entry = (client.music(a, musicPlaylistItemsRequest(list.id, at, 1)) as? ClientResult.Success)?.value?.items?.firstOrNull()?.takeIf { it.id == title.id }?.playlistItemId
+            entry != null && write(a, list.id, entry).outcome == "ok"
+        }
+        if (done || generation.get() != g) return@launch
+        readTitleList(list, "", false, remember = false)
+        pageJobNow()?.join()
+        updateState { it.copy(error = "Couldn’t change the playlist. Try again.", errorKind = ErrorKind.SERVER) }
+    }
+}
+
+/** One change after the other: the next one counts its places from the last one's. */
+private val playlistChanges = kotlinx.coroutines.sync.Mutex()
 
 /** The list from [from] on, as the page shows it, or all of it shuffled. */
 internal fun DesktopController.playTitleList(from: Int = 0, shuffle: Boolean = false) {
@@ -205,6 +237,9 @@ private fun PlaylistPage(state: DesktopState, list: MediaItem, account: Account,
     val beside = maxWidth >= 980.dp
     val rows = rememberLazyListState()
     val lead = if (beside) 0 else 1
+    // Its own order is the viewer's to change; a sorted view of it isn't.
+    val mine = state.catalog.listMine && state.sortBy.isBlank() && !state.busy
+    val order = rememberDragOrder(rows, remember(state.items) { state.items.mapIndexed { i, it -> "$i:${it.id}" } }) { from, to -> c.moveInPlaylist(from, to) }
     LaunchedEffect(state.catalog.listAt, state.items.size, state.busy) {
         val at = state.catalog.listAt ?: return@LaunchedEffect
         if (state.busy || at !in state.items.indices) return@LaunchedEffect
@@ -229,8 +264,12 @@ private fun PlaylistPage(state: DesktopState, list: MediaItem, account: Account,
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 LazyColumn(Modifier.fillMaxSize().probe("title-list"), state = rows, contentPadding = PaddingValues(start = if (beside) 28.dp else inset - 8.dp, end = 24.dp, top = HEADER_HEIGHT + 4.dp, bottom = 32.dp)) {
                     if (!beside) item(key = "head") { head(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 16.dp), 132.dp) }
-                    itemsIndexed(state.items, key = { index, it -> "$index:${it.id}" }) { index, title -> ListRow(index, title, account, c) }
-                    if (state.items.isEmpty() && !state.busy && state.error == null) item(key = "empty") { Text("This playlist is empty.", Modifier.padding(8.dp).probe("library-empty"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    itemsIndexed(state.items, key = { index, it -> "$index:${it.id}" }) { index, title ->
+                        CompositionLocalProvider(LocalCardExtra provides if (mine) CardMenuExtra("Remove from playlist") { c.removeFromPlaylist(index) } else null) {
+                            Box(Modifier.dragRow(order, index, mine).then(if (order.held == index) Modifier.background(SheetColor, RoundedCornerShape(12.dp)) else Modifier)) { ListRow(index, title, account, c, mine) }
+                        }
+                    }
+                    if (state.items.isEmpty() && !state.busy && state.error == null) item(key = "empty") { EmptyPage(tvIcon("playlist"), "This playlist is empty", "Open a movie or a show and choose Add to playlist.", Modifier.fillMaxWidth().fillParentMaxHeight(if (beside) .8f else .5f).probe("library-empty")) }
                 }
                 VerticalScrollbar(rememberScrollbarAdapter(rows), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = HEADER_HEIGHT, bottom = 4.dp))
             }
@@ -240,7 +279,7 @@ private fun PlaylistPage(state: DesktopState, list: MediaItem, account: Account,
 
 /** One title: a click plays the list from it, the button at its end opens its page, the right button its short menu. */
 @Composable
-private fun ListRow(index: Int, item: MediaItem, account: Account, c: DesktopController) {
+private fun ListRow(index: Int, item: MediaItem, account: Account, c: DesktopController, mine: Boolean = false) {
     val shape = RoundedCornerShape(10.dp)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -266,6 +305,7 @@ private fun ListRow(index: Int, item: MediaItem, account: Account, c: DesktopCon
             DesktopWatchedMark(item)
             Text(resumeProgress(item)?.remaining ?: runtimeLabel(item.runTimeTicks), Modifier.widthIn(min = 64.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1)
         }
+        if (mine) DragGrip(hovered)
         DesktopTooltip("Open $name") {
             IconButton({ c.open(item) }, Modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe("list-open:$index")) { Icon(tvIcon("info"), "Open $name", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -314,7 +354,7 @@ private fun CollectionPage(state: DesktopState, list: MediaItem, account: Accoun
                     }
                 }
             }
-            if (state.items.isEmpty() && !state.busy && state.error == null) item(key = "empty") { Text("This collection is empty.", Modifier.padding(horizontal = inset).probe("library-empty"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (state.items.isEmpty() && !state.busy && state.error == null) item(key = "empty") { EmptyPage(tvIcon("movies"), "This collection is empty", "Open a movie or a show and choose Add to collection.", Modifier.fillMaxWidth().fillParentMaxHeight(.5f).probe("library-empty")) }
         }
     }
     VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = HEADER_HEIGHT, bottom = 4.dp, end = 2.dp))

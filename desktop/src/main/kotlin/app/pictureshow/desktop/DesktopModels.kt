@@ -79,7 +79,9 @@ data class DesktopPlaybackState(
     /** What the viewer is told while the title still hasn't opened, once that takes longer than usual. */
     val waiting: String? = null,
     /** Something the title plays on through, said once over the picture. */
-    val note: DesktopPlayerNote? = null
+    val note: DesktopPlayerNote? = null,
+    /** The name of a subtitle file the viewer dropped on the picture, while it shows. */
+    val ownSubtitles: String? = null
 )
 
 /** Two notes with the same words are still two notes. */

@@ -62,6 +62,8 @@ fun desktopMain(args: Array<String>) {
         val viewer by controller.state.collectAsState()
         var restore by remember { mutableStateOf<java.awt.Rectangle?>(null) }
         var restoreMaximized by remember { mutableStateOf(false) }
+        /** The window as it was before it was made as large as the screen. */
+        var floating by remember { mutableStateOf(opened) }
         fun close(source: String = "window") {
             if(closing) return
             closing=true
@@ -143,7 +145,6 @@ fun desktopMain(args: Array<String>) {
             // The next start opens where this one was left, not in full screen and not as the small window.
             LaunchedEffect(Unit) {
                 if (smoke) return@LaunchedEffect
-                var floating = opened
                 snapshotFlow { if (full || miniRestore != null || state.isMinimized) null else Triple(state.placement, state.position, state.size) }.collectLatest { now ->
                     delay(400)
                     val (placement, position, size) = now ?: return@collectLatest
@@ -162,7 +163,12 @@ fun desktopMain(args: Array<String>) {
                 } else restore ?: window.bounds
                 full = !full
                 DesktopWindowsFrame.fullscreen(full)
-                if (!full && restoreMaximized) state.placement = WindowPlacement.Maximized
+                if (!full && restoreMaximized) {
+                    // Full screen was a size of its own: without this, leaving Maximized would go back to that one.
+                    floating?.let { window.setBounds(it.x, it.y, it.width, it.height) }
+                    window.extendedState = java.awt.Frame.MAXIMIZED_BOTH
+                    state.placement = WindowPlacement.Maximized
+                }
                 else {
                     state.placement = WindowPlacement.Floating
                     state.position = WindowPosition.Absolute(bounds.x.dp, bounds.y.dp)

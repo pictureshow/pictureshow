@@ -85,6 +85,7 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
     var confirmReset by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<HomePinKind?>(null) }
     val list = rememberLazyListState()
+    val order = rememberDragOrder(list, keys.map { "row:$it" }) { from, to -> c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, keys[from], to - from)) } }
     val inset = LocalPageInset.current
     Column(Modifier.fillMaxSize()) {
     PageHeader("Edit Home")
@@ -107,8 +108,9 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
         itemsIndexed(keys, key = { _, k -> "row:$k" }) { index, key ->
             val shown = isHomeRowVisible(key, prefs)
             val label = homeEditorLabel(key, state)
-            Row(Modifier.fillMaxWidth().background(veil(.05f), RoundedCornerShape(12.dp)).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().dragRow(order, index, !state.catalog.saving).background(if (order.held == index) SheetColor else veil(.05f), RoundedCornerShape(12.dp)).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DragGrip()
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(label, style = MaterialTheme.typography.bodyLarge, color = if (shown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }

@@ -187,7 +187,7 @@ private fun TitleWords(state: DesktopState, c: DesktopController, item: MediaIte
             FlowRow(Modifier.artShade(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { TitleActions(state, c, item, opens) }
         }
         Column(words, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TitleTracks(item, opens, onChoose)
+            TitleTracks(item, opens, rememberTrackOrder(c), onChoose)
             detailTagline(item)?.let { Text(it, style = body.copy(fontWeight = FontWeight.Medium)) }
             item.overview?.let { TitleStory(it, item.id) }
             val credits = listOfNotNull(item.genres.joinToString(" · ").takeIf(String::isNotBlank), detailCreditsLine(item.people))
@@ -300,7 +300,7 @@ private fun versionFacts(version: MediaSourceInfo, name: String, language: Strin
  * line is a button, and its sheet has a row for each with what is chosen at the right.
  */
 @Composable
-internal fun TitleTracks(item: MediaItem, opens: PlayChoice?, choose: (PlayChoice) -> Unit) {
+internal fun TitleTracks(item: MediaItem, opens: PlayChoice?, order: DesktopTrackOrder = DesktopTrackOrder(), choose: (PlayChoice) -> Unit) {
     val source = item.source(opens)
     val quiet = MaterialTheme.typography.bodyMedium.copy(shadow = OverArt)
     if (source == null) {
@@ -308,8 +308,8 @@ internal fun TitleTracks(item: MediaItem, opens: PlayChoice?, choose: (PlayChoic
         return
     }
     val language = Locale.getDefault().language
-    val audio = source.mediaStreams.filter { it.type == MediaStreamType.Audio }
-    val subs = source.mediaStreams.filter { it.type == MediaStreamType.Subtitle }
+    val audio = order.audio(source.mediaStreams.filter { it.type == MediaStreamType.Audio })
+    val subs = order.subtitles(source.mediaStreams.filter { it.type == MediaStreamType.Subtitle })
     val versions = PlayChoices.choosable(item.mediaSources)
     val current = opens ?: desktopUsual(source)
     val ai = current.audioIndex

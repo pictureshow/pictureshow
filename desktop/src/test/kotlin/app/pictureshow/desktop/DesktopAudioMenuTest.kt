@@ -18,3 +18,15 @@ class DesktopAudioMenuTest {
         assertEquals(-1, StreamDefaults.choose(streams, MediaStreamType.Subtitle, -1, "en"))
     }
 }
+
+class DesktopTrackOrderTest {
+    private fun track(index: Int, type: app.pictureshow.core.playback.MediaStreamType, language: String?, default: Boolean = false) =
+        MediaStream(index = index, type = type, language = language, isDefault = default)
+
+    @Test fun theViewersLanguagesLeadBothLists() {
+        val order = DesktopTrackOrder(audioLanguage = "fra", subtitleLanguage = "spa", computer = "en")
+        val sound = app.pictureshow.core.playback.MediaStreamType.Audio; val words = app.pictureshow.core.playback.MediaStreamType.Subtitle
+        assertEquals(listOf(3, 2, 1, 4), order.audio(listOf(track(1, sound, "jpn", default = true), track(2, sound, "eng"), track(3, sound, "fre"), track(4, sound, "ger"))).map { it.index })
+        assertEquals(listOf(8, 7, 6, 5), order.subtitles(listOf(track(5, words, null), track(6, words, "eng"), track(7, words, "fre"), track(8, words, "spa"))).map { it.index })
+    }
+}

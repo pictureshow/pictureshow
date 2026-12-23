@@ -31,11 +31,13 @@ class DesktopSearchTest {
         override suspend fun write(value: String) { text = value }
     }
     private class Fixture : AutoCloseable {
-        val executor = Executors.newFixedThreadPool(4)
+        val executor = Executors.newFixedThreadPool(12)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val searches = CopyOnWriteArrayList<String>()
         val titleReads = AtomicInteger()
         @Volatile var failTitles = false
+        /** Music answers wait for this one. */
+        @Volatile var music: java.util.concurrent.CountDownLatch? = null
         lateinit var store: AccountStore
         @Volatile var failAll = false
         @Volatile var failShows = false
@@ -56,6 +58,7 @@ class DesktopSearchTest {
                     term != null -> {
                         searches += term
                         if (term == "slow") Thread.sleep(600)
+                        if (q["includeItemTypes"] == "Audio" || path == "/Artists") music?.await(8, java.util.concurrent.TimeUnit.SECONDS)
                         if (unauthorized) { status = 401; "{}" }
                         else if (failAll || failShows && q["includeItemTypes"] == "Series") { status = 503; "{}" }
                         else if (term != "Cloud" && term != "slow") """{"Items":[],"TotalRecordCount":0}"""
@@ -94,6 +97,18 @@ class DesktopSearchTest {
         override fun close() { server.stop(0); executor.shutdownNow() }
     }
     private suspend fun DesktopController.completed() = withTimeout(8000) { state.first { it.route == DesktopRoute.Search && it.search.completed && !it.busy } }
+
+    @Test fun filmsShowBeforeTheMusicAnswersAreIn(): Unit = runBlocking {
+        Fixture().use { f -> f.controller().use { c ->
+            val waiting = java.util.concurrent.CountDownLatch(1)
+            f.music = waiting
+            c.searchQuery("Cloud", immediate = true)
+            val early = withTimeout(5000) { c.state.first { it.search.rows.isNotEmpty() } }.search
+            assertFalse(early.completed); assertTrue(early.loading)
+            waiting.countDown()
+            assertEquals(early.rows, c.completed().search.rows)
+        } }
+    }
 
     @Test fun emptySearchRetriesWithCachedTitlesAndRemembersTheCorrection(): Unit = runBlocking {
         Fixture().use { f -> f.controller().use { c ->

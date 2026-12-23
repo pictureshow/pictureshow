@@ -55,7 +55,11 @@ private val CARD_MENU_TYPES = setOf("Movie", "Episode", "Video", "Series", "Seas
 private val CARD_PLAY_TYPES = CARD_MENU_TYPES - "Season"
 
 /** A card's menu, asked for at [at] (window pixels): the pointer, the card's own button, or its middle from the keyboard. */
-internal class DesktopCardMenuRequest(val item: MediaItem, val inWatching: Boolean, val at: Offset, val opener: FocusRequester)
+internal class DesktopCardMenuRequest(val item: MediaItem, val inWatching: Boolean, val at: Offset, val opener: FocusRequester, val extra: CardMenuExtra? = null)
+
+/** One more line, for the place a card stands in: "Remove from playlist". */
+internal class CardMenuExtra(val title: String, val act: () -> Unit)
+internal val LocalCardExtra = compositionLocalOf<CardMenuExtra?> { null }
 
 /** Where cards ask for their menu, and for Play. Null where nobody is signed in or a card stands alone. */
 internal class DesktopCardMenus(val play: (MediaItem) -> Unit) {
@@ -70,19 +74,20 @@ private fun MediaItem.playsFromCard() = type in CARD_PLAY_TYPES && !isMissing &&
 /** CAT-40: right click, the Menu key and Shift+F10 open the card's menu. */
 internal fun Modifier.cardMenu(item: MediaItem, inWatching: Boolean, opener: FocusRequester): Modifier = composed {
     val menus = LocalCardMenus.current?.takeIf { hasCardMenu(item) } ?: return@composed Modifier
+    val extra = LocalCardExtra.current
     var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
     focusRequester(opener).onGloballyPositioned { place = it }
         .onPointerEvent(PointerEventType.Press) { e ->
             if (e.button != PointerButton.Secondary) return@onPointerEvent
             val at = place?.takeIf { it.isAttached }?.positionInWindow() ?: return@onPointerEvent
             e.changes.forEach { it.consume() }
-            menus.open = DesktopCardMenuRequest(item, inWatching, at + e.changes.first().position, opener)
+            menus.open = DesktopCardMenuRequest(item, inWatching, at + e.changes.first().position, opener, extra)
         }
         .onKeyEvent { e ->
             val code = (e.nativeKeyEvent as? java.awt.event.KeyEvent)?.keyCode ?: (e.key.nativeKeyCode)
             val asked = code == java.awt.event.KeyEvent.VK_CONTEXT_MENU || code == java.awt.event.KeyEvent.VK_F10 && e.isShiftPressed
             if (!asked || e.type != KeyEventType.KeyDown) return@onKeyEvent false
-            place?.takeIf { it.isAttached }?.boundsInWindow()?.let { menus.open = DesktopCardMenuRequest(item, inWatching, it.center, opener) }
+            place?.takeIf { it.isAttached }?.boundsInWindow()?.let { menus.open = DesktopCardMenuRequest(item, inWatching, it.center, opener, extra) }
             true
         }
 }
@@ -174,6 +179,7 @@ internal fun DesktopCardMenuHost(menus: DesktopCardMenus, account: Account?, c: 
                                 item = it; takenOut = !takenOut; moved = true; note = if (takenOut) removedNote(it) else null
                             }
                         }
+                        asked.extra?.let { extra -> MenuLine(extra.title, "extra", touchActionIcon("close")) { close(); extra.act() } }
                         note?.let { SheetNote(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                     }
                 }

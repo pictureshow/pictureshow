@@ -27,23 +27,26 @@ internal fun delayWords(ms: Int): String = if (SubtitleTiming.normalize(ms) == 0
 @Composable
 internal fun BoxScope.TracksSheet(open: Boolean, p: DesktopPlaybackState, c: DesktopController, opener: FocusRequester, wide: Dp, close: () -> Unit, download: () -> Unit) {
     val beside = wide / LocalDensity.current.fontScale >= 720.dp && p.audioTracks.isNotEmpty() && (p.subtitleTracks.isNotEmpty() || subtitleDownloadOffered(p))
+    val order = rememberTrackOrder(c)
     // The look is a page of this sheet, narrow and to the side, so the film's own subtitles show each change.
     var look by remember(open) { mutableStateOf<String?>(null) }
     if (look != null) { SubtitleLookSheet(open, look.orEmpty(), { look = it }, c, opener, close); return }
     DesktopSheet(open, "Audio & subtitles", opener, close, width = if (beside) 680.dp else 420.dp, tag = "tracks-sheet") {
         val audio: @Composable ColumnScope.() -> Unit = {
             SheetHeading("Audio")
-            desktopAudioChoices(p.audioTracks).forEach { (index, label) -> SheetChoice(label, index == p.audioIndex, "audio:$index") { c.selectAudio(index) } }
+            desktopAudioChoices(order.audio(p.audioTracks)).forEach { (index, label) -> SheetChoice(label, index == p.audioIndex, "audio:$index") { c.selectAudio(index) } }
             val delay = p.extras.audioDelayMs
             if (!p.isLiveChannel) SheetStepper("Audio delay", delayWords(delay), "audio-delay", "Play the sound earlier", "Play the sound later",
                 SubtitleTiming.canStep(delay, -1), SubtitleTiming.canStep(delay, 1), delay != 0, c::stepAudioDelay)
         }
         val subtitles: @Composable ColumnScope.() -> Unit = {
             SheetHeading("Subtitles")
-            val labels = trackLabels(p.subtitleTracks)
-            (listOf(-1 to "Off") + p.subtitleTracks.mapIndexed { i, track -> track.index to labels[i] }).forEach { (index, label) ->
-                SheetChoice(label, index == p.subtitleIndex, "subtitles:$index", entry = p.audioTracks.isEmpty() && index == p.subtitleIndex) { c.selectSubtitle(index) }
+            val tracks = order.subtitles(p.subtitleTracks)
+            val labels = trackLabels(tracks)
+            (listOf(-1 to "Off") + tracks.mapIndexed { i, track -> track.index to labels[i] }).forEach { (index, label) ->
+                SheetChoice(label, index == p.subtitleIndex && p.ownSubtitles == null, "subtitles:$index", entry = p.audioTracks.isEmpty() && index == p.subtitleIndex) { c.selectSubtitle(index) }
             }
+            p.ownSubtitles?.let { name -> SheetChoice(name, true, "subtitles:own") {} }
             SubtitleMenuFooter(p, c, { look = "look" }, download)
         }
         if (beside) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Column(Modifier.weight(1f), content = audio); Column(Modifier.weight(1f), content = subtitles) }

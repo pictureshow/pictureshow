@@ -266,7 +266,7 @@ fun PlayerPage(
 
     CompositionLocalProvider(LocalModalOpen provides (LocalModalOpen.current || menu == "subtitle-download"), LocalContentColor provides Color.White) {
         BoxWithConstraints(
-            Modifier.fillMaxSize().background(if (opened && overFilm) TouchableGlass else Color.Black)
+            Modifier.fillMaxSize().subtitleDrop(c).background(if (opened && overFilm) TouchableGlass else Color.Black)
                 .then(if (chrome.visible || !opened) Modifier else Modifier.pointerHoverIcon(NoCursor, overrideDescendants = true))
                 .pointerInput(Unit) {
                     var last: Offset? = null

@@ -122,6 +122,23 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
 }
 }
 
+/** HOME-15: shows like the two this viewer last watched, liked or has next, for a Shows library. */
+private suspend fun becauseOfShows(c: DesktopController, account: Account, library: String, resumed: List<MediaItem>, next: List<MediaItem>): List<HomeRow> = coroutineScope {
+    val played = async { c.client.historyItems(account, parentId = library, includeItemTypes = "Episode", limit = 20).success()?.items.orEmpty() }
+    val liked = async { c.client.historyItems(account, parentId = library, includeItemTypes = "Series", filters = "IsFavorite", sortBy = "DateCreated", limit = 6).success()?.items.orEmpty() }
+    fun show(episode: MediaItem): MediaItem? {
+        val id = episode.seriesId?.takeIf(String::isNotBlank) ?: return null
+        val name = episode.seriesName?.takeIf(String::isNotBlank) ?: return null
+        return MediaItem(id, name, "Series")
+    }
+    val seeds = ((played.await() + resumed).mapNotNull(::show).map { it to false } + liked.await().map { it to true } + next.mapNotNull(::show).map { it to false }).distinctBy { it.first.id }.take(2)
+    val like = seeds.map { (seed, _) -> async { c.client.similar(account, seed.id).success()?.items.orEmpty().filter { it.type == "Series" } } }.awaitAll()
+    val seen = mutableSetOf<String>()
+    seeds.mapIndexedNotNull { i, (seed, isLiked) ->
+        becauseYouWatchedRow("because:$i", seed, like[i].filter { it.id !in seen }, isLiked)?.also { row -> seen += row.items.map { it.id } }
+    }
+}
+
 /** The first of [titles] with a wide picture that isn't [shown] already; else one that has a wide picture, else any. */
 internal fun genreStill(titles: List<MediaItem>, shown: Set<String>): MediaItem? {
     val wide = titles.filter { heroBackdrop(it) != null }
@@ -136,7 +153,7 @@ private fun ColumnScope.Recommendations(state: DesktopState, account: Account, l
         val tv = library.collectionType == "tvshows"
         val resume = async { c.client.libraryResume(account, library.id).success()?.items.orEmpty() }
         val next = async { if (tv) c.client.nextUpRow(account, state.catalog.preferences?.nextUp ?: NextUpRule(), library.id).success()?.items.orEmpty() else emptyList() }
-        val personal = async { if (tv) emptyList() else movieRecommendationRows(c.client.movieRecommendations(account, library.id).success().orEmpty()) }
+        val personal = async { if (tv) becauseOfShows(c, account, library.id, resume.await(), next.await()) else movieRecommendationRows(c.client.movieRecommendations(account, library.id).success().orEmpty()) }
         val titles = listOf("DateCreated" to "Recently added", "PremiereDate" to "Recently released", "CommunityRating" to "Top rated")
             .map { (sort, title) -> async {
                 val result = c.client.items(account, libraryQuery(library, sort, true, LibraryFilters(), limit = 16))

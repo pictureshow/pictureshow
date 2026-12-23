@@ -48,6 +48,8 @@ interface DesktopPlaybackEngine : AutoCloseable {
     fun selectedTracks(): DesktopSelectedTracks? = null
     fun selectAudio(index: Int): Boolean = false
     fun selectSubtitle(index: Int): Boolean = false
+    /** Shows a subtitle file from this computer. False when the picture has none of its own times to match, or the file is no subtitle. */
+    fun subtitleFile(file: File): Boolean = false
     /** Stream A: subtitle look and audio output for the next [open] (SET-02..04, 15, 19). */
     fun preferences(prefs: PlaybackPreferences) {}
     /** The subtitle look and the sound's shaping, changed while the title plays. */
@@ -516,6 +518,10 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         } else player.set("aid", (ordinal + 1).toString())
         selectedAudioIndex = index
         return true
+    }
+    @Synchronized override fun subtitleFile(file: File): Boolean {
+        val player = mpv?.takeIf { !stopped.get() && offset == 0.0 } ?: return false
+        return runCatching { player.command("sub-add", file.absolutePath, "select", file.name) }.isSuccess.also { if (it) selectedSubtitleIndex = -1 }
     }
     @Synchronized override fun selectSubtitle(index: Int): Boolean {
         val d = sourceDecision ?: return false

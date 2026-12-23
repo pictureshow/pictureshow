@@ -393,7 +393,10 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
                 }
             }
             val listState = musicListState(s.loading, s.tracks.size + s.albums.size, s.error)
-            if (listState != MusicListState.READY) item { MusicListNotice(listState, if (s.isPlaylist) "This playlist is empty." else "No songs here.", model::reload) }
+            if (listState == MusicListState.EMPTY) item {
+                EmptyPage(app.pictureshow.tvIcon("music"), if (s.isPlaylist) "This playlist is empty" else "No songs here",
+                    if (s.isPlaylist) "Open an album or a song and choose Add to playlist." else "Songs show here once the server has them.", Modifier.fillMaxWidth().fillParentMaxHeight(if (wide) .8f else .45f))
+            } else if (listState != MusicListState.READY) item { MusicListNotice(listState, "", model::reload) }
             if (s.tracks.isNotEmpty() && (s.isArtist || s.isGenre)) item { Text("Songs", Modifier.padding(start = 12.dp, top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
             if (s.isAlbum && s.discs.size > 1) {
                 val byId = s.tracks.associateBy(MediaItem::id)

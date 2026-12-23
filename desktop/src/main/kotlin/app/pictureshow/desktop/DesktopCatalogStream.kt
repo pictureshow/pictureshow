@@ -44,6 +44,8 @@ data class DesktopCatalogState(
     val listView: Boolean = false,
     /** The place in a playlist a viewing was started from, and after it the place it had got to. */
     val listAt: Int? = null,
+    /** The viewer may change the playlist that is open. */
+    val listMine: Boolean = false,
     /** BROWSE-11: wide pictures instead of posters, and how large. */
     val wideView: Boolean = false,
     val posterSize: PosterSize = PosterSize.Medium,

@@ -5,6 +5,15 @@
 
 package app.pictureshow.desktop
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -107,8 +116,9 @@ internal fun DesktopTile(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val steps = remember { MouseSteps() }
     Column(
-        modifier.testTag(tag).clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+        modifier.mouseSteps(steps).testTag(tag).clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = announcement },
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -116,11 +126,38 @@ internal fun DesktopTile(
             art()
             if (hovered) {
                 Box(Modifier.matchParentSize().background(Color.White.copy(alpha = .10f)))
-                over?.invoke(this)
+                if (over != null) {
+                    val seen by animateFloatAsState(if (steps.moving) 1f else 0f, tween(120))
+                    if (steps.moving) Box(Modifier.matchParentSize().graphicsLayer { alpha = seen }) { over() }
+                }
             }
         }
         Column(Modifier.fillMaxWidth().clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp), content = words)
     }
+}
+
+/**
+ * Whether the mouse is moving about on a card, and didn't just come to stand on it: a page that opens or scrolls under a
+ * still mouse, or one quick move and click, reaches the card itself and not a button that has only just appeared there.
+ */
+@Stable
+internal class MouseSteps {
+    private var count by mutableIntStateOf(0)
+    private var last: Offset? = null
+    val moving get() = count >= 2
+    /** [at] is a place in the window, so a list that scrolls by isn't a movement. */
+    fun seen(at: Offset) { if (at != last) { last = at; count++ } }
+    fun left() { last = null; count = 0 }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+internal fun Modifier.mouseSteps(steps: MouseSteps): Modifier = composed {
+    var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    fun note(e: PointerEvent) { place?.takeIf { it.isAttached }?.let { steps.seen(it.localToWindow(e.changes.first().position)) } }
+    onGloballyPositioned { place = it }
+        .onPointerEvent(PointerEventType.Enter, PointerEventPass.Initial) { note(it) }
+        .onPointerEvent(PointerEventType.Move, PointerEventPass.Initial) { note(it) }
+        .onPointerEvent(PointerEventType.Exit) { steps.left() }
 }
 
 /** The keyboard's ring, three dp clear of the picture so it reads on any artwork. */

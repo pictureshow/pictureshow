@@ -467,7 +467,11 @@ class DesktopController(
             if (term.length < 2) return@page
             if (!immediate) delay(300)
             val a = mutable.value.account ?: return@page
-            var results = searchAll(a, term)
+            // Music always stands below the rest, so films, shows and people needn't wait for it.
+            var results = searchAll(a, term) { first ->
+                val rows = searchRows(first, term)
+                if (rows.isNotEmpty() && first.values.all { it is ClientResult.Success }) publish(g) { it.copy(search = it.search.copy(rows = rows, showingFor = null)) }
+            }
             if (searchSessionEnded(g, a, results.values)) return@page
             var rows = searchRows(results, term)
             var showingFor: String? = null
@@ -501,8 +505,12 @@ class DesktopController(
             }
         }
     }
-    private suspend fun searchAll(account: Account, term: String) = coroutineScope {
-        SearchKind.entries.map { kind -> async { kind to client.search(account, term, kind) } }.awaitAll().toMap()
+    private suspend fun searchAll(account: Account, term: String, first: (Map<SearchKind, ClientResult<ItemPage>>) -> Unit = {}) = coroutineScope {
+        val asked = SearchKind.entries.associateWith { kind -> async { client.search(account, term, kind) } }
+        val music = setOf(SearchKind.ALBUMS, SearchKind.ARTISTS, SearchKind.SONGS, SearchKind.PLAYLISTS)
+        val leading = asked.filterKeys { it !in music }.mapValues { it.value.await() }
+        if (asked.any { (kind, read) -> kind in music && !read.isCompleted }) first(leading)
+        asked.mapValues { it.value.await() }
     }
 
     private suspend fun corrected(account: Account, term: String): String? {
@@ -1584,6 +1592,12 @@ class DesktopController(
     }
     fun selectAudio(index: Int) = changeTrack(index, null)
     fun selectSubtitle(index: Int) = changeTrack(null, index)
+    /** A subtitle file dropped on the running picture shows at once, for this viewing. */
+    fun showSubtitleFile(file: File) {
+        val p = mutable.value.playback?.takeIf { it.ready && it.end == null } ?: return
+        if (engine?.subtitleFile(file) == true) updateState { it.copy(playback = it.playback?.copy(ownSubtitles = file.name, note = DesktopPlayerNote("Subtitles: ${file.name}"))) }
+        else say(if (p.decision.method == PlayMethod.Transcode) "These subtitles can't be shown while the server converts the video." else "Couldn’t read these subtitles.")
+    }
     private fun changeTrack(audio: Int?, subtitle: Int?) {
         val p = mutable.value.playback ?: return; val a = mutable.value.account ?: return
         if (audio != null && p.audioTracks.none { it.index == audio }) return
@@ -1591,7 +1605,7 @@ class DesktopController(
         val current = viewing ?: return
         if (current.closing || current.stopped) return
         // The row that plays already is a choice too: it is told to the server, and nothing is switched or opened again.
-        val same = if (audio != null) audio == p.audioIndex else subtitle == p.subtitleIndex
+        val same = if (audio != null) audio == p.audioIndex else subtitle == p.subtitleIndex && p.ownSubtitles == null
         val pick = TrackPick(p.positionSeconds, audio != null || current.pick?.audio == true,
             current.pick?.subtitleBefore ?: (p.subtitleIndex to current.subtitleChosen).takeIf { subtitle != null })
         // PLAY-66: while the server is away the pick waits with the place, and is asked for with it.
@@ -1599,7 +1613,7 @@ class DesktopController(
         if (applied) {
             if (audio != null) current.audioChosen = true else current.subtitleChosen = true
             current.pick = pick
-            updateState { it.copy(playback = it.playback?.copy(audioIndex = audio ?: p.audioIndex, subtitleIndex = subtitle ?: p.subtitleIndex)) }
+            updateState { it.copy(playback = it.playback?.copy(audioIndex = audio ?: p.audioIndex, subtitleIndex = subtitle ?: p.subtitleIndex, ownSubtitles = it.playback.ownSubtitles.takeIf { subtitle == null })) }
             // PLAY-63: a subtitle switched in place can change whether the picture may zoom.
             if (subtitle != null) updateZoom(current) { it.copy(zoomable = desktopPictureZoomable(current.decision, subtitle)) }
             scope.launch { if (viewing === current) sendProgress(current) }
