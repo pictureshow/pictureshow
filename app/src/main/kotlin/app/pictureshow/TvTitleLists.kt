@@ -47,6 +47,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -100,6 +103,12 @@ internal fun listFacts(state: TitleListState): String? {
 
 /** How many titles a collection's row holds before its last card opens the whole row as a page. */
 internal const val KIND_ROW_MOST = 20
+
+/** A key pressed on a title: the viewer is there now, no longer at the button they started from. */
+private fun Modifier.onPressed(then: () -> Unit) = onPreviewKeyEvent {
+    if (it.type == KeyEventType.KeyDown) then()
+    false
+}
 
 /** Focus goes back where the viewer left it once the page is drawn again: a row they played, a card they opened. */
 @Composable
@@ -161,7 +170,8 @@ internal fun TvPlaylistPage(
         horizontalArrangement = Arrangement.spacedBy(36.dp)
     ) {
         Column(
-            Modifier.padding(start = 48.dp, top = 40.dp).width(276.dp).fillMaxHeight().focusRestorer(play).focusGroup(),
+            Modifier.padding(start = 48.dp, top = 40.dp).width(276.dp).fillMaxHeight()
+                .focusRestorer(if (backToShuffle) shuffle else play).focusGroup(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Box(Modifier.width(PlaylistPicture).aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
@@ -231,7 +241,7 @@ internal fun TvPlaylistPage(
         LazyColumn(
             state = list,
             // Asking for a row by name passes through here too, so the row to return to has to be the way in.
-            modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(titles)
+            modifier = Modifier.weight(1f).fillMaxHeight().onPressed { started = "" }.focusRequester(titles)
                 .focusRestorer(if (returning != null) left else firstRow).testTag("playlist:titles"),
             contentPadding = PaddingValues(top = 36.dp, bottom = 36.dp, end = 48.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -246,10 +256,7 @@ internal fun TvPlaylistPage(
                     modifier = (if (index == returning) Modifier.focusRequester(left) else Modifier)
                         .then(if (index == 0) Modifier.focusRequester(firstRow) else Modifier).focusProperties { this.left = play }
                         .testTag("playlist:row:$index"),
-                    onFocused = {
-                        place = index
-                        started = ""
-                    }
+                    onFocused = { place = index }
                 )
             }
             if (state.error != null || state.empty) {
@@ -392,6 +399,7 @@ internal fun TvCollectionPage(
     val shuffle = remember { FocusRequester() }
     val backToShuffle = remember { started == "shuffle" && !state.empty }
     val returning = remember {
+        if (started.isNotEmpty()) return@remember null
         val keys = rows.flatMap { row -> row.shown().map { "${row.key}:${it.id}" } + row.allKey }
         place?.takeIf { it in keys }
     }
@@ -399,12 +407,8 @@ internal fun TvCollectionPage(
     RestoreListFocus(returning, returning != null, state.empty, left, if (backToShuffle) shuffle else play)
     val scope = rememberCoroutineScope()
 
-    fun Modifier.card(key: String) = (if (key == returning) focusRequester(left) else this).onFocusChanged {
-        if (it.isFocused) {
-            place = key
-            started = ""
-        }
-    }
+    fun Modifier.card(key: String) = (if (key == returning) focusRequester(left) else this)
+        .onFocusChanged { if (it.isFocused) place = key }.onPressed { started = "" }
     Box(Modifier.fillMaxSize().background(CatalogBackground).testTag("collection")) {
         // Without a picture of its own (or one the server only guessed), its first film with one stands in.
         val picture = state.parent.takeIf { heroBackdrop(it) != null } ?: state.items.firstOrNull { heroBackdrop(it) != null }
@@ -453,7 +457,7 @@ internal fun TvCollectionPage(
                             TvLongText(it, state.parent.name, maxLines = 3, modifier = Modifier.testTag("collection:text"))
                         }
                         Row(
-                            Modifier.padding(top = 6.dp).focusRestorer(play).focusGroup(),
+                            Modifier.padding(top = 6.dp).focusRestorer(if (backToShuffle) shuffle else play).focusGroup(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             if (!state.empty) {
