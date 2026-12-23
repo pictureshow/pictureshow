@@ -488,7 +488,9 @@ struct SystemPlayer: UIViewControllerRepresentable {
         coordinator.zoomView.isHidden = zoom.band == nil
         coordinator.zoomView.update(videoSize: controller.videoSize, band: zoom.band, zoomed: zoom.zoomed)
         // The last picture stays while the player reconnects; there is nothing in it to skip through.
-        if vc.requiresLinearPlayback != controller.reconnecting { vc.requiresLinearPlayback = controller.reconnecting }
+        // A channel that can't go back can't be skipped through either (LIVE-05).
+        let linear = controller.isLive ? !controller.live.canTimeShift : controller.reconnecting
+        if vc.requiresLinearPlayback != linear { vc.requiresLinearPlayback = linear }
         vc.transportBarCustomMenuItems = menus()
         var actions: [UIAction] = []
         if let segment = controller.skippable {
@@ -520,8 +522,6 @@ struct SystemPlayer: UIViewControllerRepresentable {
             if controller.live.canGoLive {
                 actions.append(UIAction(title: "Go Live", image: UIImage(systemName: "dot.radiowaves.forward")) { [weak controller] _ in controller?.goLive() })
             }
-            let linear = !controller.live.canTimeShift
-            if vc.requiresLinearPlayback != linear { vc.requiresLinearPlayback = linear }
         }
         vc.contextualActions = actions
     }
