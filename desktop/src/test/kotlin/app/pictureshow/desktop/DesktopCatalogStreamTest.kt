@@ -337,6 +337,12 @@ class DesktopCatalogStreamTest {
         }
     }
 
+    @Test fun whatIsLikeAShowLeavesOutTheShowItselfInAnotherLibrary() {
+        fun show(id: String, name: String, year: Int? = null) = MediaItem(id, name, "Series", productionYear = year)
+        val like = likeWatched(listOf(show("twin", "The Harbor "), show("a", "Lighthouse", 2019), show("a4k", "Lighthouse", 2019), show("b", "Lighthouse", 1984)), listOf(show("seen", "The harbor")))
+        assertEquals(listOf("a", "b"), like.map { it.id })
+    }
+
     // ------------------------------------------------------------ HOME-31, HOME-32
 
     private fun watching(s: Server) {

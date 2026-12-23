@@ -60,6 +60,8 @@ class DesktopPlayerExtrasControllerTest {
 
     private class Fixture : AutoCloseable {
         val requests = CopyOnWriteArrayList<String>()
+        /** The answer to a stop waits for this. */
+        @Volatile var stopGate = java.util.concurrent.CountDownLatch(0)
         val starts = CopyOnWriteArrayList<String>(); val progress = CopyOnWriteArrayList<String>(); val stops = CopyOnWriteArrayList<String>()
         /** A stop reported as failed moves no place on the server. */
         val placedStops get() = stops.filterNot { "\"Failed\":true" in it }
@@ -79,7 +81,7 @@ class DesktopPlayerExtrasControllerTest {
                 val request = e.requestBody.bufferedReader().use { it.readText() }
                 requests.add(path)
                 if (path.endsWith("/PlaybackInfo")) asks += request
-                if (path == "/Sessions/Playing") starts += request else if (path == "/Sessions/Playing/Progress") progress += request else if (path == "/Sessions/Playing/Stopped") stops += request
+                if (path == "/Sessions/Playing") starts += request else if (path == "/Sessions/Playing/Progress") progress += request else if (path == "/Sessions/Playing/Stopped") { stops += request; stopGate.await(8, java.util.concurrent.TimeUnit.SECONDS) }
                 val query = e.requestURI.rawQuery.orEmpty().split("&")
                 var status = 200
                 val body = when {
@@ -175,7 +177,11 @@ class DesktopPlayerExtrasControllerTest {
                 c.await { it.playback?.ready == true && !it.busy }
                 c.setSpeed(1.5f)
                 players.first().position = 17.25
+                // The server may take its time over the stop; the viewer reads at once what the film stands still for.
+                val answer = java.util.concurrent.CountDownLatch(1); f.stopGate = answer
                 c.quality(4)
+                c.await { it.playback?.waiting == "Changing the quality…" && !it.playback.ready }
+                answer.countDown()
                 val p = c.await { it.playback?.ready == true && it.playback.extras.qualityMbps == 4 }.playback!!
                 assertEquals(2, p.subtitleIndex)
                 assertEquals(17.25, players.last().openedAt)

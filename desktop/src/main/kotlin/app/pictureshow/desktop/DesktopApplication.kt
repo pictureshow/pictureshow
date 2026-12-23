@@ -34,13 +34,14 @@ import kotlin.math.roundToInt
 fun desktopMain(args: Array<String>) {
     val smoke = args.firstOrNull() == "app-smoke"
     if(smoke) require(args.size == 5) { "Usage: app-smoke SERVER USER PASSWORD EVIDENCE" }
+    val mac = com.sun.jna.Platform.isMac()
+    val claim = if (smoke || mac) null else DesktopOneWindow.claim(desktopDataDirectory()) ?: return
     // Disposable smoke confines the real UDP discovery implementation to its
     // owned loopback responder. Installed viewers retain normal LAN broadcast.
     val discoveryPort=if(smoke) System.getenv("PICTURESHOW_SMOKE_DISCOVERY_PORT")?.toInt() else null
     val discovery=if(discoveryPort!=null) app.pictureshow.core.JvmServerDiscovery(port=discoveryPort,targets={setOf(java.net.InetAddress.getByName("127.0.0.1"))}) else app.pictureshow.core.JvmServerDiscovery()
     val controller = DesktopController(discovery=discovery)
     DesktopInputMode.keyboard = false
-    val mac = com.sun.jna.Platform.isMac()
     // macOS puts a window's menu bar in the screen menu bar, the platform's place for it.
     if(mac) System.setProperty("apple.laf.useScreenMenuBar", "true")
     application {
@@ -175,6 +176,18 @@ fun desktopMain(args: Array<String>) {
                     state.size = DpSize(bounds.width.dp, bounds.height.dp)
                 }
                 controller.fullscreen(full)
+            }
+            DisposableEffect(Unit) {
+                claim?.held?.show = {
+                    if (!closing) SwingUtilities.invokeLater {
+                        if (window.extendedState and java.awt.Frame.ICONIFIED != 0) window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
+                        // Windows may keep the front for whoever has it; above the others it is seen either way.
+                        val above = window.isAlwaysOnTop
+                        window.isAlwaysOnTop = true; window.toFront(); window.isAlwaysOnTop = above; window.requestFocus()
+                    }
+                    !closing
+                }
+                onDispose { claim?.held?.show = { false } }
             }
             LaunchedEffect(Unit) {
                 if(com.sun.jna.Platform.isMac()) java.awt.Desktop.getDesktop().requestForeground(true)

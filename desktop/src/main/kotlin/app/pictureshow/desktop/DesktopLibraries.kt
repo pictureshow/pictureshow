@@ -135,8 +135,15 @@ private suspend fun becauseOfShows(c: DesktopController, account: Account, libra
     val like = seeds.map { (seed, _) -> async { c.client.similar(account, seed.id).success()?.items.orEmpty().filter { it.type == "Series" } } }.awaitAll()
     val seen = mutableSetOf<String>()
     seeds.mapIndexedNotNull { i, (seed, isLiked) ->
-        becauseYouWatchedRow("because:$i", seed, like[i].filter { it.id !in seen }, isLiked)?.also { row -> seen += row.items.map { it.id } }
+        becauseYouWatchedRow("because:$i", seed, likeWatched(like[i], seeds.map { it.first }).filter { it.id !in seen }, isLiked)?.also { row -> seen += row.items.map { it.id } }
     }
+}
+
+/** What is like the shows [watched], without them: a show in two libraries is two items on the server, and each is "similar" to the other. */
+internal fun likeWatched(similar: List<MediaItem>, watched: List<MediaItem>): List<MediaItem> {
+    fun title(item: MediaItem) = item.name.trim().lowercase()
+    val seen = watched.map(::title).toSet()
+    return similar.filter { title(it) !in seen }.distinctBy { title(it) to it.productionYear }
 }
 
 /** The first of [titles] with a wide picture that isn't [shown] already; else one that has a wide picture, else any. */

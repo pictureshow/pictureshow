@@ -124,7 +124,8 @@ data class DesktopState(
     val signInUsername: String? = null,
     val quickCode: String? = null,
     /** Automatic quality is asking for a smaller stream: the picture is gone, so the wait says why. */
-    val loweringQuality: Boolean = false,
+    /** What the player says until the next picture is there, when it is more than opening a video. */
+    val opening: String? = null,
     val busy: Boolean = false,
     val error: String? = null,
     val errorKind: ErrorKind? = null,

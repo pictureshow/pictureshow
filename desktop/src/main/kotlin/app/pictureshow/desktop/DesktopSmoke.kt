@@ -197,7 +197,9 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         val origin=window.locationOnScreen
         val scale=window.graphicsConfiguration.defaultTransform.scaleX
         // Compose bounds are physical pixels; AWT Robot uses logical desktop coordinates.
-        val x=origin.x+(b.center.x/scale).roundToInt();val y=origin.y+(b.center.y/scale).roundToInt()
+        // The middle of a poster is its Play button once the mouse is there; the rest of it opens the title.
+        val spot=if(tag.startsWith("grid:")) androidx.compose.ui.geometry.Offset(b.left+b.width*.25f,b.top+b.height*.2f) else b.center
+        val x=origin.x+(spot.x/scale).roundToInt();val y=origin.y+(spot.y/scale).roundToInt()
         robot.mouseMove(x,y);robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
         Thread.sleep(220)
     }

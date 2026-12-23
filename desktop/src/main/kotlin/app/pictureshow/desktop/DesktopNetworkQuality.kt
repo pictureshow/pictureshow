@@ -5,6 +5,7 @@ package app.pictureshow.desktop
 
 import app.pictureshow.core.playback.*
 
+internal const val OPENING_VIDEO = "Opening video…"
 internal const val LOWERING_QUALITY = "The connection is slow. Lowering the quality…"
 
 /** What came in from the server for the title since the last look, and how long the reads for it waited. */

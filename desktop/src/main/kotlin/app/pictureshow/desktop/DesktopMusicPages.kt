@@ -131,13 +131,24 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
             if (s.section !in listOf(MusicSection.FAVORITES, MusicSection.GENRES, MusicSection.PLAYLISTS)) MusicFilterButton(model, s.section, section.filter) { model.browse(section.sort, it) }
             if (section.first > 0) TextButton({ model.browse(section.sort, section.filter, (section.first - MUSIC_PAGE).coerceAtLeast(0)) }, Modifier.controlFocus().probe("music:earlier")) { Text("Previous page") }
             Spacer(Modifier.weight(1f))
-            ToolButton(if (s.shuffling) "Shuffling…" else "Shuffle all", app.pictureshow.tvIcon("shuffle"), "music:shuffle-all", enabled = !s.shuffling) {
+            val noMusic = s.section in listOf(MusicSection.ALBUMS, MusicSection.SONGS) && section.filter.count == 0 && !section.loading && section.items.isEmpty()
+            if (!noMusic) ToolButton(if (s.shuffling) "Shuffling…" else "Shuffle all", app.pictureshow.tvIcon("shuffle"), "music:shuffle-all", enabled = !s.shuffling) {
                 model.shuffleAll { tracks -> account.desktopMusicPlay(tracks, null, "MusicLibrary:${libraryItem.id}", libraryItem.name, shuffle = true)?.let(c.music::request) }
             }
         }
         Box(Modifier.padding(horizontal = inset)) { MusicMessage(s.message, "music:library-message", model::dismissMessage) }
         val listState = musicListState(section.loading, section.items.size, section.error)
-        Box(Modifier.padding(horizontal = inset)) { MusicListNotice(listState, "Nothing here yet.", model::retry) }
+        if (listState == MusicListState.EMPTY) {
+            val filtered = section.filter.count > 0
+            EmptyPage(app.pictureshow.tvIcon("music"), if (filtered) "Nothing matches the filter" else "No ${s.section.title.lowercase()} here yet",
+                if (filtered) "Change or clear the filter to see more." else when (s.section) {
+                    MusicSection.FAVORITES -> "Choose the heart on an album, artist or song to keep it here."
+                    MusicSection.PLAYLISTS -> "Open an album or a song and choose Add to playlist."
+                    else -> "Music shows here once the server has scanned it."
+                }, Modifier.fillMaxSize())
+            return@Column
+        }
+        Box(Modifier.padding(horizontal = inset)) { MusicListNotice(listState, "", model::retry) }
         if (section.items.isEmpty()) return@Column
         val open: (MediaItem) -> Unit = { item ->
             val role = if (s.section == MusicSection.ARTISTS) ArtistRole.ARTIST else null

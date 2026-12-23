@@ -154,7 +154,7 @@ fun PlayerPage(
             val error = state.error
             if (error != null) PlayerProblem(error, c) else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" })
-                if (state.loweringQuality) Text(LOWERING_QUALITY, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                state.opening?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = Color.White, style = MaterialTheme.typography.bodyLarge) }
             }
             strip(true)
         }
@@ -297,7 +297,7 @@ fun PlayerPage(
                 Modifier.align(Alignment.Center).then(if (p.waiting != null) Modifier.background(Color.Black.copy(alpha = .56f), RoundedCornerShape(20.dp)).padding(horizontal = 28.dp, vertical = 22.dp) else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 CircularProgressIndicator(Modifier.size(56.dp), color = Color.White)
-                (p.waiting ?: (if (p.extras.lowered != null) LOWERING_QUALITY else "Opening video…").takeIf { !p.ready })?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 12f))) }
+                (p.waiting ?: (state.opening ?: OPENING_VIDEO).takeIf { !p.ready })?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 12f))) }
             }
             var barHeight by remember { mutableStateOf(0) }
             LaunchedEffect(p.decision, p.ready, showControls, barHeight, constraints.maxHeight) {

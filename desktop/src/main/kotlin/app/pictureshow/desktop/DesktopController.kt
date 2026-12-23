@@ -965,7 +965,7 @@ class DesktopController(
     }
     private suspend fun prepareViewing(g: Long, a: Account, item: MediaItem, start: Double, audio: Int? = null, subtitle: Int? = null, sourceId: String? = null, audioChosen: Boolean = audio != null, subtitleChosen: Boolean = subtitle != null, subtitleCodec: String? = null, liveChannel: LiveChannel? = null, carry: DesktopViewingCarry? = null, local: DesktopLocalPlay? = null, saved: PlayChoice? = null, pick: TrackPick? = null, convert: Boolean = false) {
         music.beforeVideo() // MUS-04: a video start stops music, which resumes only by the viewer's Play.
-        publish(g) { it.copy(detail = item, playback = null, loweringQuality = carry?.lowered != null) }
+        publish(g) { it.copy(detail = item, playback = null, opening = if (carry?.lowered != null) LOWERING_QUALITY else it.playback?.waiting) }
         val player = try { playbackFactory(File(directory, "playback")) }
         catch (e: LinkageError) { recordDesktopPlayerFailure("factory", e); publish(g) { it.copy(error = "The desktop player is not installed correctly. Check libmpv and its native adapter.") }; return }
         val prefs = mutable.value.settings.preferences()
@@ -1540,7 +1540,7 @@ class DesktopController(
         events.log("playback quality item=${v.item.id} lowered to=${cap(lowered.estimate)} measured=${lowered.estimate} stream=${lowered.streamBitrate}")
         val again = p.extras.carry(p.zoom, v.pictureWatch).copy(lowered = lowered, muted = p.muted)
         page(DesktopRoute.Player) { g ->
-            finishViewing()
+            finishViewing(LOWERING_QUALITY)
             prepareViewing(g, v.account, p.item, snap.positionSeconds, p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex,
                 p.decision.mediaSourceId, v.audioChosen, v.subtitleChosen, carry = again, saved = v.saved, pick = v.pick)
         }
@@ -1559,7 +1559,7 @@ class DesktopController(
         val snapshot = v.engine.snapshot()
         val previous = p.extras.carry(p.zoom, v.pictureWatch).copy(qualityMbps = mbps, lowered = null, paused = snapshot.paused, muted = p.muted)
         page(DesktopRoute.Player) { g ->
-            finishViewing()
+            finishViewing("Changing the quality…")
             prepareViewing(g, v.account, p.item, snapshot.place(p.positionSeconds), p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex,
                 p.decision.mediaSourceId, v.audioChosen, v.subtitleChosen, carry = previous, saved = v.saved, pick = v.pick)
         }
@@ -1622,7 +1622,7 @@ class DesktopController(
         if (current.local != null) { say("That track can't be switched in this download."); return }
         val requestedSubtitleCodec = subtitle?.takeIf { it >= 0 }?.let { index -> p.subtitleTracks.firstOrNull { it.index == index }?.codec }
         page(DesktopRoute.Player) { g ->
-            finishViewing()
+            finishViewing(if (audio != null) "Changing the sound…" else "Changing the subtitles…")
             prepareViewing(g, a, p.item, if (p.isLiveChannel) 0.0 else p.positionSeconds, audio ?: p.audioIndex, subtitle ?: p.subtitleIndex, p.decision.mediaSourceId,
                 current.audioChosen || audio != null, current.subtitleChosen || subtitle != null, requestedSubtitleCodec, p.liveChannel, p.extras.carry(p.zoom, current.pictureWatch).copy(paused = p.paused, muted = p.muted), saved = current.saved, pick = pick)
         }
@@ -1749,7 +1749,7 @@ class DesktopController(
         val current = viewing ?: return
         if (current.closing || current.stopped || current.local != null) return
         page(DesktopRoute.Player) { g ->
-            finishViewing()
+            finishViewing("Changing the subtitles…")
             prepareViewing(g, a, p.item, p.positionSeconds, audioIndex.takeIf { it >= 0 } ?: p.audioIndex, subtitleIndex, p.decision.mediaSourceId,
                 current.audioChosen, true, null, null, p.extras.carry(p.zoom, current.pictureWatch).copy(paused = p.paused, muted = p.muted),
                 saved = current.saved, pick = TrackPick(p.positionSeconds, current.pick?.audio == true, -1 to false)) // the server renumbered the streams
@@ -1761,7 +1761,7 @@ class DesktopController(
         if (s.route != DesktopRoute.Player || s.busy) return
         if (v == null || p == null) { opened?.let { page(DesktopRoute.Player, block = it) }; return }
         page(DesktopRoute.Player) { g ->
-            finishViewing()
+            finishViewing(OPENING_VIDEO)
             prepareViewing(g, v.account, v.item, if (p.isLiveChannel) 0.0 else p.positionSeconds, p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex, v.decision.mediaSourceId, v.audioChosen, v.subtitleChosen,
                 liveChannel = p.liveChannel, carry = p.extras.carry(p.zoom, v.pictureWatch).copy(muted = p.muted), local = v.local, saved = v.saved, pick = v.pick)
         }
@@ -1772,7 +1772,7 @@ class DesktopController(
         if (mutable.value.playback == null || mutable.value.busy) return
         if (place != null) catalogSession.queueAt = place
         page(DesktopRoute.Player) { g ->
-            finishViewing()
+            finishViewing(OPENING_VIDEO)
             if (playLocalCopy(g, a, item, false)) return@page
             val fresh = attempt(g, a) { client.item(a, item.id) } ?: return@page
             val opens = opening(a, fresh, fresh.userData.playbackPositionTicks, resumes = true)
@@ -1914,11 +1914,14 @@ class DesktopController(
         }
         carriedReportError?.let { e -> updateState { it.copy(error = e) } }
     }
-    private suspend fun finishViewing() = withContext(NonCancellable) {
+    /** [next]: what the player says from now until what follows is there. The server's answer to the stop can take a while. */
+    private suspend fun finishViewing(next: String? = null) = withContext(NonCancellable) {
+        fun announce(v: Viewing) { if (next != null) updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(ready = false, waiting = next)) else s } }
         viewingMutex.withLock {
             val v = viewing ?: return@withLock
             if (v.stopped) return@withLock
             v.closing = true
+            announce(v)
             // PLAY-66: nothing opens in this player any more.
             runCatching { v.reconnecting?.cancelAndJoin(); v.progressing?.cancelAndJoin() }
             // PLAY-63: the sampling stops, and a frame copy in flight ends, before the player closes or a reopen
@@ -1936,6 +1939,7 @@ class DesktopController(
                 if (observed?.paused == false && observed?.ended != true) runCatching { v.engine.togglePause() }.onFailure { cleanupFailures += "pause" }
                 runCatching { reportJob?.join() }.onFailure { cleanupFailures += "report-loop" }
                 reportJob = null
+                announce(v) // the last sample may have come after the first one
                 runCatching { v.engine.snapshot() }.onSuccess { observed = it }.onFailure { cleanupFailures += "final-snapshot" }
                 runCatching { v.engine.close() }.onFailure { cleanupFailures += "close" }
                 if (engine === v.engine) engine = null
@@ -1989,6 +1993,8 @@ class DesktopController(
                 v.stopped = true
                 if (engine === v.engine) engine = null
                 if (viewing === v) viewing = null
+                // Whoever left for another page in the meantime takes no record of the film along.
+                updateState { if (it.route != DesktopRoute.Player && it.playback?.item?.id == v.item.id) it.copy(playback = null) else it }
                 if (cleanupFailures.isNotEmpty()) {
                     events.log("playback cleanup item=${v.item.id} failed=${cleanupFailures.joinToString(",")}")
                     // After a genuine end the viewer has nothing to do about it; otherwise keep the existing hint.
