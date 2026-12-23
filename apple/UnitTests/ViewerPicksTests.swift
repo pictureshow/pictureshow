@@ -18,6 +18,13 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var refusals = 0
     /// How long the server takes over a start report, and the reports it has answered, in order.
     nonisolated(unsafe) static var startDelay = 0.0
+    /// The account's own settings on the server.
+    nonisolated(unsafe) static var settings = "{}"
+    /// Nobody answers.
+    nonisolated(unsafe) static var away = false
+    /// The film plays as it is, at this rate; otherwise the server converts it.
+    nonisolated(unsafe) static var plain = false
+    nonisolated(unsafe) static var rate = 3_000_000
     /// How many reports get no answer.
     nonisolated(unsafe) static var lost = 0
     nonisolated(unsafe) private(set) static var answered: [String] = []
@@ -26,7 +33,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private(set) static var run = 0
     private static let lock = NSLock()
 
-    static func reset(item: String, version: String?) { lock.lock(); run += 1; self.item = item; self.version = version; refusals = 0; startDelay = 0; lost = 0; answered = []; seen = []; lock.unlock() }
+    static func reset(item: String, version: String?) { lock.lock(); run += 1; self.item = item; self.version = version; refusals = 0; startDelay = 0; lost = 0; away = false; plain = false; rate = 3_000_000; answered = []; seen = []; lock.unlock() }
     static func bodies(_ line: String) -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return seen.filter { $0.line == line }.map(\.body) }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -47,7 +54,9 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         let film = Self.item, version = Self.version
         let refused = line == "POST /Items/film/PlaybackInfo" && Self.refusals > 0
         if refused { Self.refusals -= 1 }
+        let away = Self.away
         Self.lock.unlock()
+        if away { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return }
         switch line {
         case "GET /Items/film": answer(200, film)
         case "GET /Items":
@@ -56,18 +65,26 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         case "GET /Items/second": answer(version == nil ? 500 : 200, version ?? "")
         case "POST /Items/film/PlaybackInfo" where refused: answer(500, "")
         case "POST /Items/film/PlaybackInfo":
-            let file = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["MediaSourceId"] as? String ?? "film"
-            answer(200, #"{"PlaySessionId":"play","MediaSources":[\#(ViewerPicksTests.file(file, ready: true))]}"#)
+            let asked = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let file = asked?["MediaSourceId"] as? String ?? "film"
+            let plays = Self.plain && asked?["EnableDirectPlay"] as? Bool != false
+            answer(200, #"{"PlaySessionId":"play","MediaSources":[\#(plays ? ViewerPicksTests.plainFile(file, rate: Self.rate) : ViewerPicksTests.file(file, ready: true))]}"#)
+        case "GET /DisplayPreferences/usersettings": answer(200, Self.settings)
+        case "POST /DisplayPreferences/usersettings":
+            Self.settings = String(decoding: data, as: UTF8.self)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { [self] in answer(204, "") }
         case "POST /Sessions/Playing": reported(line, after: Self.startDelay)
         case "POST /Sessions/Playing/Progress", "POST /Sessions/Playing/Stopped": reported(line, after: 0)
         default: line.hasPrefix("GET /MediaSegments/") ? answer(200, #"{"Items":[]}"#) : answer(204, "")
         }
     }
     private func reported(_ line: String, after delay: Double) {
+        let run = Self.run
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
             Self.lock.lock()
-            let gone = Self.lost > 0
-            if gone { Self.lost -= 1 } else { Self.answered.append(line) }
+            // The last test's late answers aren't this one's.
+            let gone = run == Self.run && Self.lost > 0
+            if gone { Self.lost -= 1 } else if run == Self.run { Self.answered.append(line) }
             Self.lock.unlock()
             if gone { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) } else { answer(204, "") }
         }
@@ -99,6 +116,9 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         let stream = ready ? #","SupportsDirectPlay":false,"SupportsDirectStream":false,"TranscodingUrl":"/videos/film/master.m3u8?PlaySessionId=play","TranscodingSubProtocol":"hls","TranscodingContainer":"ts""# : ""
         return #"{"Id":"\#(id)","Name":"\#(id)","DefaultAudioStreamIndex":1,"DefaultSubtitleStreamIndex":3\#(stream),"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264"},{"Index":1,"Type":"Audio","Codec":"aac","Language":"eng"},{"Index":2,"Type":"Audio","Codec":"aac","Language":"fre"},{"Index":3,"Type":"Subtitle","Codec":"subrip","Language":"eng","IsExternal":true,"IsTextSubtitleStream":true}]}"#
     }
+    nonisolated static func plainFile(_ id: String, rate: Int) -> String {
+        #"{"Id":"\#(id)","Name":"\#(id)","Container":"mp4","Bitrate":\#(rate),"SupportsDirectPlay":true,"SupportsDirectStream":true,"DefaultAudioStreamIndex":1,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264"},{"Index":1,"Type":"Audio","Codec":"aac","Language":"eng"}]}"#
+    }
     private static func film(place: Int64, watched: String, files: [String]) -> String {
         #"{"Id":"film","Name":"A Film","Type":"Movie","RunTimeTicks":72000000000,"UserData":{"PlaybackPositionTicks":\#(place),"LastPlayedDate":"\#(watched)"},"MediaSources":[\#(files.joined(separator: ","))]}"#
     }
@@ -127,11 +147,17 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     private func play(_ controller: PlaybackController, from seconds: Double = 0) {
         for step in 0...3 { controller.looked(at: seconds + Double(step) * 0.1, playing: true) }
     }
+    /// The player says the stream broke off, as it does for a converted film.
+    private func lose(_ controller: PlaybackController, _ problem: Error? = nil) {
+        guard let stream = controller.player.currentItem else { return XCTFail("nothing plays") }
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: stream,
+                                        userInfo: problem.map { [AVPlayerItemFailedToPlayToEndTimeErrorKey: $0] })
+    }
     private func wait(_ ready: () -> Bool) async { for _ in 0..<300 where !ready() { try? await Task.sleep(for: .milliseconds(10)) } }
 
     /// Subtitle files are asked for outside the app's own client; the fake server has none.
     override func setUp() async throws { PlayChoiceStore.save(account, "film", nil); URLProtocol.registerClass(FilmServer.self) }
-    override func tearDown() async throws { PlayChoiceStore.save(account, "film", nil); URLProtocol.unregisterClass(FilmServer.self) }
+    override func tearDown() async throws { PlayChoiceStore.save(account, "film", nil); URLProtocol.unregisterClass(FilmServer.self); PlaybackController.reconnectSecond = 1 }
 
     /// PLAY-20: a track that came from a default is played, never reported as picked. Picking that same track is a choice.
     func testTheServerHearsOnlyOfTracksTheViewerChose() async throws {
@@ -363,7 +389,8 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
             controller.streamIs(lengths.last!)
             NotificationCenter.default.post(name: said, object: stream)
-            XCTAssertEqual(controller.error, "The video stopped loading. Try again, or go back.")
+            XCTAssertTrue(controller.reconnecting, "it is asked for again")
+            XCTAssertNil(controller.error)
             XCTAssertEqual(controller.duration, lengths[0], "a length that shrinks isn't believed")
             XCTAssertNil(controller.nextCountdown)
             controller.close()
@@ -374,20 +401,224 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         }
     }
 
-    /// Try again goes on from the same place, and it plays: it was the message that stopped the film, not the viewer.
-    func testTryAgainPlays() async throws {
+    /// PLAY-66: the server goes away while a film plays, plain or converted. It is asked for again as it was until the server is
+    /// back, from where the viewer is by then, and to the server it stays one viewing that nobody finished.
+    func testALostFilmComesBackByItself() async throws {
+        PlaybackController.reconnectSecond = 0.01
+        for plain in [true, false] {
+            FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [plain ? Self.plainFile("film", rate: 3_000_000) : Self.file("film")]), version: nil)
+            FilmServer.plain = plain
+            let controller = await open(try app(), page: 12 * Self.minute)
+            XCTAssertEqual(controller.decision?.method == .transcode, !plain)
+            play(controller, from: 720)
+            await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
+            FilmServer.away = true
+            let lost = controller.player.currentItem
+            lose(controller)
+            XCTAssertTrue(controller.player.currentItem === lost, "its last picture stays")
+            XCTAssertEqual(controller.waitMessage, "Lost the connection. Reconnecting…")
+            XCTAssertTrue(controller.isUnpaused && controller.isBuffering)
+            XCTAssertEqual(controller.place, 720)
+            await wait { FilmServer.bodies("GET /System/Info/Public").count > 3 }
+            controller.seek(to: 900)
+            XCTAssertEqual(controller.place, 900)
+            XCTAssertNil(controller.error)
+            XCTAssertEqual(FilmServer.bodies("POST /Items/film/PlaybackInfo").count, 1, "a server that isn't there isn't asked for a film")
+            FilmServer.away = false
+            await wait { controller.player.currentItem !== lost }
+            XCTAssertNotNil(controller.player.currentItem); XCTAssertFalse(controller.player.currentItem === lost)
+            let asked = FilmServer.bodies("POST /Items/film/PlaybackInfo")
+            XCTAssertEqual((asked.last?["StartTimeTicks"] as? NSNumber)?.int64Value, 15 * Self.minute)
+            XCTAssertEqual(asked.last?["EnableDirectPlay"] as? Bool, asked.first?["EnableDirectPlay"] as? Bool, "never a conversion for it")
+            XCTAssertEqual(controller.decision?.method == .transcode, !plain)
+            XCTAssertTrue(controller.isUnpaused)
+            XCTAssertEqual(controller.waitMessage, "Lost the connection. Reconnecting…", "until its picture is back")
+            play(controller, from: 900)
+            XCTAssertNil(controller.waitMessage)
+            controller.close()
+            await wait { !FilmServer.bodies("POST /Sessions/Playing/Stopped").isEmpty }
+            XCTAssertEqual(FilmServer.bodies("POST /Sessions/Playing").count, 1, "one play")
+            XCTAssertEqual(FilmServer.bodies("POST /Sessions/Playing/Stopped").map { $0["Failed"] as? Bool ?? false }, [false])
+            XCTAssertTrue(FilmServer.bodies("POST /UserPlayedItems/film").isEmpty)
+        }
+    }
+
+    /// PLAY-66: a server that stays away is given up after thirty asks, five minutes. Then the error, its place and Try again.
+    func testAServerThatStaysAwayIsGivenUp() async throws {
+        PlaybackController.reconnectSecond = 0.001
         FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
         let controller = await open(try app(), page: 12 * Self.minute)
         defer { controller.close() }
         play(controller, from: 720)
-        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: try XCTUnwrap(controller.player.currentItem))
-        XCTAssertNotNil(controller.error)
-        XCTAssertFalse(controller.isUnpaused)
-        controller.retry()
-        await wait { controller.isUnpaused }
-        XCTAssertTrue(controller.isUnpaused)
-        XCTAssertNil(controller.error)
+        await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
+        FilmServer.away = true
+        lose(controller)
+        controller.userPause()
+        await wait { controller.error != nil }
+        XCTAssertEqual(controller.error, "Couldn't reach your server. Check your connection and try again.")
+        XCTAssertEqual(FilmServer.bodies("GET /System/Info/Public").count, 30)
+        XCTAssertNil(controller.waitMessage)
         XCTAssertEqual(controller.place, 720)
+        await wait { !FilmServer.bodies("POST /Sessions/Playing/Stopped").isEmpty }
+        XCTAssertTrue(FilmServer.bodies("POST /Sessions/Playing/Stopped").allSatisfy { $0["Failed"] as? Bool == true })
+        FilmServer.away = false
+        controller.retry()
+        await wait { controller.player.currentItem != nil }
+        XCTAssertNil(controller.error)
+        XCTAssertTrue(controller.isUnpaused, "Try again plays")
+        XCTAssertEqual(controller.place, 720)
+    }
+
+    /// PLAY-66: a stream that breaks off again and again while the server answers is a file that doesn't play. A plain one is
+    /// converted once, and a conversion ends in the error.
+    func testAFileThatKeepsBreakingOffIsTheFilesFault() async throws {
+        PlaybackController.reconnectSecond = 0.001
+        for plain in [true, false] {
+            FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [plain ? Self.plainFile("film", rate: 3_000_000) : Self.file("film")]), version: nil)
+            FilmServer.plain = plain
+            let controller = await open(try app(), page: 12 * Self.minute)
+            play(controller, from: 720)
+            for opened in 2...4 {
+                let lost = controller.player.currentItem
+                lose(controller)
+                XCTAssertNil(controller.error)
+                await wait { FilmServer.bodies("POST /Items/film/PlaybackInfo").count == opened && controller.player.currentItem !== lost }
+                XCTAssertEqual(controller.decision?.method == .transcode, !plain)
+            }
+            lose(controller)
+            if plain {
+                await wait { controller.decision?.method == .transcode }
+                XCTAssertEqual(controller.decision?.method, .transcode)
+                lose(controller)
+            }
+            XCTAssertEqual(controller.error, "The video stopped loading. Try again, or go back.")
+            controller.close()
+        }
+    }
+
+    /// PLAY-02: no answer before the first picture isn't a file that can't play.
+    func testAServerThatIsSlowToAnswerIsNotAskedToConvert() async throws {
+        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.plainFile("film", rate: 3_000_000)]), version: nil)
+        FilmServer.plain = true
+        let controller = await open(try app(), page: 12 * Self.minute)
+        defer { controller.close() }
+        lose(controller, NSError(domain: AVFoundationErrorDomain, code: -11800, userInfo: [NSUnderlyingErrorKey: URLError(.timedOut) as NSError]))
+        XCTAssertEqual(controller.error, "The server hasn't sent any of this title. Try again, or go back.")
+        XCTAssertEqual(FilmServer.bodies("POST /Items/film/PlaybackInfo").count, 1)
+        XCTAssertEqual(controller.place, 720)
+    }
+
+    /// PLAY-26: a conversion that arrives slower than it plays is asked for again smaller, and the wait says so. One that is well
+    /// ahead isn't, however slow a single piece came.
+    func testAConvertedFilmIsLoweredOnlyWhenItFallsBehind() async throws {
+        // The last one stands still with twenty seconds loaded, and AVPlayer doesn't go on.
+        for (ahead, waiting, lowered) in [(3_000, false, true), (30_000, false, false), (20_000, true, true)] {
+            FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+            let controller = await open(try app())
+            defer { controller.close() }
+            play(controller)
+            // 14.4 Mbps of film in every second, fetched at 5 Mbps, and a little less than plays.
+            for second in 0...30 where !controller.loweringQuality {
+                let film = second * 900
+                controller.arrived(bytes: 200_000 + film * 1_800, estimate: 5_000_000, bufferedMs: ahead + film, positionMs: waiting ? 0 : second * 1_000, nowMs: second * 1_000, waiting: waiting)
+            }
+            XCTAssertEqual(controller.waitMessage, lowered ? "The connection is slow. Lowering the quality…" : nil)
+            await wait { FilmServer.bodies("POST /Items/film/PlaybackInfo").count == (lowered ? 2 : 1) }
+            let asked = FilmServer.bodies("POST /Items/film/PlaybackInfo").compactMap { ($0["MaxStreamingBitrate"] as? NSNumber)?.intValue }
+            XCTAssertEqual(asked, lowered ? [20_000_000, 4_000_000] : [20_000_000])
+        }
+    }
+
+    /// A step under 4 Mbps is asked for as it is: picked in the player, set for mobile data, or lowered to by itself.
+    func testStepsUnderFourAreAskedForAsTheyAre() async throws {
+        UserDefaults.standard.set(2, forKey: "meteredBitrateMbps")
+        defer { UserDefaults.standard.removeObject(forKey: "meteredBitrateMbps") }
+        func asked() -> [Int] { FilmServer.bodies("POST /Items/film/PlaybackInfo").compactMap { ($0["MaxStreamingBitrate"] as? NSNumber)?.intValue } }
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app())
+        defer { controller.close() }
+        play(controller)
+        controller.networkIs(.metered)
+        await wait { asked().count == 2 }
+        controller.setQuality(1)
+        await wait { asked().count == 3 }
+        XCTAssertEqual(asked(), [20_000_000, 2_000_000, 1_000_000])
+
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let slow = await open(try app())
+        defer { slow.close() }
+        play(slow)
+        for second in 0...30 where !slow.loweringQuality {
+            let film = second * 900
+            slow.arrived(bytes: 200_000 + film * 1_800, estimate: 2_600_000, bufferedMs: 3_000 + film, positionMs: second * 1_000, nowMs: second * 1_000)
+        }
+        await wait { asked().count == 2 }
+        XCTAssertEqual(asked(), [20_000_000, 2_000_000])
+    }
+
+    /// PLAY-26: nine short seconds, a skip and nine more aren't a connection that is too slow; ten without a break are.
+    func testASkipStartsTheMeasuringOver() async throws {
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app())
+        defer { controller.close() }
+        play(controller)
+        func look(_ second: Int) {
+            let film = second * 900
+            controller.arrived(bytes: 200_000 + film * 1_800, estimate: 5_000_000, bufferedMs: 3_000 + film, positionMs: second * 1_000, nowMs: second * 1_000)
+        }
+        for second in 0...9 { look(second) }
+        controller.seek(to: 300)
+        for second in 10...18 { look(second) }
+        XCTAssertFalse(controller.loweringQuality)
+        for second in 19...30 where !controller.loweringQuality { look(second) }
+        XCTAssertTrue(controller.loweringQuality)
+    }
+
+    /// PLAY-26: on the way out of the house a film that plays as it is and fits the new limit goes on without a word; one that
+    /// is too heavy, and any conversion, is asked for again under it.
+    func testAnotherNetworkLeavesAFilmThatFitsAlone() async throws {
+        for (plain, rate, asks) in [(true, 3_900_000, 1), (true, 8_000_000, 2), (false, 3_000_000, 2)] {
+            FilmServer.reset(item: Self.film(place: 0, watched: "", files: [plain ? Self.plainFile("film", rate: 3_000_000) : Self.file("film")]), version: nil)
+            FilmServer.plain = plain; FilmServer.rate = rate
+            let controller = await open(try app())
+            defer { controller.close() }
+            play(controller)
+            controller.networkIs(.metered)
+            controller.networkIs(.metered)
+            await wait { FilmServer.bodies("POST /Items/film/PlaybackInfo").count >= 2 }
+            let asked = FilmServer.bodies("POST /Items/film/PlaybackInfo")
+            XCTAssertEqual(asked.count, asks, "plain=\(plain) \(rate)")
+            if asks == 2 { XCTAssertEqual((asked.last?["MaxStreamingBitrate"] as? NSNumber)?.intValue, 4_000_000) }
+        }
+    }
+
+    /// The account keeps how a library is sorted. Another device's order is used, one made while something else is being saved
+    /// isn't lost, and what this version doesn't know about the library stays.
+    func testAnAccountKeepsHowALibraryIsSorted() async throws {
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let kept = #"{"libraries":{"films":{"sortBy":"DateCreated","descending":true,"size":"Large"},"shows":{"sortBy":"CommunityRating"}},"later":1}"#
+        FilmServer.settings = String(decoding: try JSONSerialization.data(withJSONObject: ["Id": "x", "CustomPrefs": ["pictureshow.home.v1": kept, "other": "y"]]), as: UTF8.self)
+        let app = try app()
+        let library = MediaItem(id: "films", name: "Films", type: "CollectionFolder")
+        let model = LibraryGridModel(library: library)
+        await model.reset(app: app)
+        XCTAssertEqual(model.query.sort, .dateAdded); XCTAssertTrue(model.query.descending)
+        XCTAssertTrue(FilmServer.bodies("POST /DisplayPreferences/usersettings").isEmpty, "opening a library changes nothing")
+
+        async let other: Void = app.setSeparateNextUp(true)
+        await wait { app.homeLayoutSaving }
+        model.query.sort = .runtime
+        await model.reset(app: app)
+        await other
+        await wait { !app.homeLayoutSaving && app.homeLayoutPending.isEmpty }
+        let document = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(FilmServer.settings.utf8)) as? [String: Any])
+        let custom = try XCTUnwrap(document["CustomPrefs"] as? [String: String])
+        let layout = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(try XCTUnwrap(custom["pictureshow.home.v1"]).utf8)) as? [String: Any])
+        let libraries = try XCTUnwrap(layout["libraries"] as? [String: [String: Any]])
+        XCTAssertEqual(libraries["films"]?["sortBy"] as? String, "Runtime"); XCTAssertEqual(libraries["films"]?["size"] as? String, "Large")
+        XCTAssertEqual(libraries["shows"]?["sortBy"] as? String, "CommunityRating")
+        XCTAssertEqual(layout["mergeWatching"] as? Bool, false); XCTAssertEqual(layout["later"] as? Int, 1); XCTAssertEqual(custom["other"], "y")
+        XCTAssertEqual(LibraryGridModel.saved(library, in: app.homeLayout).sort, .runtime)
     }
 
     /// One that really reaches its end is over.

@@ -35,6 +35,8 @@ enum PlaybackPorts {
                 return PlaybackStops.endedEarly(played: flag("played"), requestedTicks: (input["requestedTicks"] as! NSNumber).int64Value, runtimeTicks: (input["runtimeTicks"] as? NSNumber)?.int64Value)
             case "broke-off":
                 return PlaybackStops.brokeOff(cut: flag("cut"), playedToTicks: (input["playedToTicks"] as! NSNumber).int64Value, runtimeTicks: (input["runtimeTicks"] as? NSNumber)?.int64Value)
+            case "reconnect-wait": return nullable(PlaybackReconnect.waitMs(tries: int("tries"), played: flag("played"), live: flag("live")))
+            case "unanswered": return PlaybackReconnect.unanswered(network: flag("network"), status: input["status"] as? Int)
             case "press-start": return PlaybackTuning.pressStart(fromStart: text("action") == "from-start", cardTicks: int("cardTicks"), freshTicks: input["freshTicks"] as? Int)
             case "press-resumes": return PlaybackTuning.pressResumes(playsAgain: flag("playsAgain"), played: flag("played"), cardTicks: int("cardTicks"))
             case "quality-cap": return try tuning.bitrate(homeMbps: input["homeMbps"] as? Int, network: network(), estimate: quality.estimatedBandwidth, overrideMbps: quality.overrideMbps)
@@ -86,6 +88,10 @@ enum PlaybackPorts {
             if op == "stream-bitrate" {
                 let source = try decode(MediaSource.self, input["source"])
                 return nullable(PlaybackQuality.streamBitrate(method: text("method"), url: text("url"), source: source))
+            }
+            if op == "measured-bitrate" { return nullable(PlaybackNetwork.measuredBitrate(bytes: int("bytes"), mediaMs: int("mediaMs"))) }
+            if op == "network-keeps-stream" {
+                return PlaybackNetwork.keepsStream(original: flag("original"), streamBitrate: input["streamBitrate"] as? Int, cap: int("cap"))
             }
             let decision = PlaybackQuality.adjustment(ceiling: int("ceiling"), estimate: int("estimate"), stream: input["streamBitrate"] as? Int)
             return ["cap": decision.cap, "reroute": decision.reroute, "notice": nullable(decision.notice)] as Object

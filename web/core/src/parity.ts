@@ -64,7 +64,7 @@ export function searchDuplicateLabels(
         .map((i) => i.id);
 }
 
-export const BITRATES = [null, 120, 80, 40, 20, 10, 4] as const;
+export const BITRATES = [null, 120, 80, 40, 20, 10, 4, 3, 2, 1] as const;
 export const SEGMENT_TYPES = [
     "Intro",
     "Outro",

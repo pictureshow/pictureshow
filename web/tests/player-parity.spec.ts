@@ -659,10 +659,14 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
                 // Data arrives, and nothing can be shown from it: the file's own fault.
                 await page.clock.runFor(15000);
                 expect(f.negotiations).toHaveLength(1);
-                await page
-                    .locator("video")
-                    .evaluate((v) => v.dispatchEvent(new Event("progress")));
-                await page.clock.runFor(12000);
+                for (let second = 0; second < 12; second++) {
+                    await page
+                        .locator("video")
+                        .evaluate((v) =>
+                            v.dispatchEvent(new Event("progress")),
+                        );
+                    await page.clock.runFor(1000);
+                }
                 await expect.poll(() => f.negotiations.length).toBe(2);
                 await expect
                     .poll(() =>
@@ -971,9 +975,8 @@ test("paused HLS seek to physical playlist end waits for explicit Play", async (
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.negotiations.at(-1)?.AudioStreamIndex).toBe(2);
     await expect.poll(() => f.mediaRequests.includes("manifest")).toBe(true);
-    await expect(page.getByRole("status", { includeHidden: true })).toHaveText(
-        "",
-    );
+    await expect(page.locator(".player-wait")).toHaveText("");
+    await expect(page.locator(".playback-feedback")).toHaveText("");
     await expect
         .poll(
             () =>
@@ -1590,9 +1593,8 @@ test("rc26 selected external text retries independently, caches Off on, and keep
         .click();
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.negotiations.at(-1)?.AudioStreamIndex).toBe(2);
-    await expect(page.getByRole("status", { includeHidden: true })).toHaveText(
-        "",
-    );
+    await expect(page.locator(".player-wait")).toHaveText("");
+    await expect(page.locator(".playback-feedback")).toHaveText("");
     await expect
         .poll(() =>
             page
@@ -1812,9 +1814,8 @@ test("rc26 relative steps retain target after negotiation until replacement READ
         .click();
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.negotiations.at(-1)?.AudioStreamIndex).toBe(2);
-    await expect(page.getByRole("status", { includeHidden: true })).toHaveText(
-        "",
-    );
+    await expect(page.locator(".player-wait")).toHaveText("");
+    await expect(page.locator(".playback-feedback")).toHaveText("");
     await expect
         .poll(() =>
             page
@@ -1864,9 +1865,8 @@ test("rc26 relative steps retain target after negotiation until replacement READ
             .poll(() => near(final)(f.negotiations.at(-1)?.StartTimeTicks))
             .toBe(final);
         try {
-            await expect(
-                page.getByRole("status", { includeHidden: true }),
-            ).toHaveText("");
+            await expect(page.locator(".player-wait")).toHaveText("");
+            await expect(page.locator(".playback-feedback")).toHaveText("");
         } catch (error) {
             console.log(
                 "Native endpoint READY state",
@@ -2028,9 +2028,8 @@ test("rc26 text-codec Encode transitions renegotiate and the chosen audio remain
     await page.getByRole("radio", { name: /English captions/ }).click();
     await expect.poll(() => f.negotiations.length).toBe(before + 1);
     expect(f.negotiations.at(-1).EnableDirectPlay).toBe(false);
-    await expect(page.getByRole("status", { includeHidden: true })).toHaveText(
-        "",
-    );
+    await expect(page.locator(".player-wait")).toHaveText("");
+    await expect(page.locator(".playback-feedback")).toHaveText("");
     await expect.poll(() => f.reports.at(-1)?.body.AudioStreamIndex).toBe(2);
     expect(
         await page.locator("video").evaluate((v: HTMLVideoElement) => v.muted),
@@ -2041,9 +2040,8 @@ test("rc26 text-codec Encode transitions renegotiate and the chosen audio remain
         .click();
     await page.getByRole("radio", { name: "Off", exact: true }).click();
     await expect.poll(() => f.negotiations.length).toBe(before + 2);
-    await expect(page.getByRole("status", { includeHidden: true })).toHaveText(
-        "",
-    );
+    await expect(page.locator(".player-wait")).toHaveText("");
+    await expect(page.locator(".playback-feedback")).toHaveText("");
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 

@@ -476,7 +476,7 @@ struct MusicRowBody: View {
             .opacity(enabled ? 1 : 0.55)
             .background(RoundedRectangle(cornerRadius: Theme.corner).fill(focused ? Color.white : (configuration.isPressed ? Theme.surface : .clear)))
             .scaleEffect(focused ? 1.02 : 1)
-            .animation(.easeOut(duration: 0.12), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
     }
 }
 

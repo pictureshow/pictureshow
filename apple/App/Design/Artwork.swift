@@ -167,6 +167,6 @@ struct ArtworkImage: View {
         guard !Task.isCancelled, presentedKey == request else { return }
         let result = await ArtworkLoader.shared.image(url, account: account, client: client)
         guard !Task.isCancelled, presentedKey == request, app.account == account else { return }
-        withAnimation(.easeOut(duration: 0.2)) { image = result; loaded?.wrappedValue = result != nil }
+        withAnimation(LookSettings.motion(.easeOut(duration: 0.2))) { image = result; loaded?.wrappedValue = result != nil }
     }
 }

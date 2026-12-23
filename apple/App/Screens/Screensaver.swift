@@ -110,7 +110,7 @@ private struct ScreensaverView: View {
         while art.count > 1, !Task.isCancelled {
             try? await Task.sleep(for: .seconds(12))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 2)) { index = (index + 1) % art.count }
+            withAnimation(LookSettings.motion(.easeInOut(duration: 2))) { index = (index + 1) % art.count }
         }
     }
 }

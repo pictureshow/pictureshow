@@ -43,7 +43,7 @@ extension AppModel {
     }
 
     func editHomeLayout(_ edit: (inout HomePreferences) -> Void) async {
-        guard let account, !homeLayoutSaving else { return }
+        guard let account else { return }
         let original = homeLayout
         var updated = original
         edit(&updated)
@@ -60,8 +60,18 @@ extension AppModel {
         await retryHomeLayout()
     }
 
+    /// One change at a time. A change made while another is on its way is saved right after it.
     func retryHomeLayout() async {
-        guard let account, let client, !homeLayoutSaving else { return }
+        guard let account, client != nil, !homeLayoutSaving else { return }
+        var saved: Int?
+        repeat {
+            saved = homeLayoutGenerations[account.key, default: 0] + 1
+            await saveHomeLayout()
+        } while self.account == account && homeLayoutPending.contains(account.key) && homeLayoutGenerations[account.key] != saved
+    }
+
+    private func saveHomeLayout() async {
+        guard let account, let client else { return }
         guard homeLayoutPending.contains(account.key) else {
             await loadHomeLayout(account: account, client: client)
             return
@@ -87,6 +97,7 @@ extension AppModel {
                 if base.landing != desired.landing { updated.landing = desired.landing }
                 if base.hiddenSeries != desired.hiddenSeries { updated.hiddenSeries = desired.hiddenSeries }
                 if base.nextUp != desired.nextUp { updated.nextUp = desired.nextUp }
+                for (library, display) in desired.libraries where base.libraries[library] != display { updated.libraries[library] = display }
             }
             let document = try Catalog.homePreferencesDocument(before: before, preferences: updated)
             try await client.saveHomePreferencesDocument(account: account, document: document)
@@ -97,7 +108,10 @@ extension AppModel {
             HomeLayoutCache.save(homeLayoutBase, key: "home-layouts.base.v1")
             HomeLayoutCache.save(homeLayouts)
             HomeLayoutCache.savePending(homeLayoutPending)
-            catalogChanged()
+            // How a library is sorted changes nothing on another page.
+            var elsewhere = desired
+            elsewhere.libraries = base?.libraries ?? [:]
+            if elsewhere != base { catalogChanged() }
         } catch ClientError.invalidCredentials { expire(account) }
         catch { if self.account == account { layoutErrors[account.key] = error.localizedDescription } }
     }

@@ -216,6 +216,19 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(reports["/base/Sessions/Playing/Stopped"]?["PlaySessionId"] as? String, "play-session")
         XCTAssertEqual(reports["/base/Sessions/Playing/Stopped"]?["PositionTicks"] as? Int, 430_000_000)
     }
+    /// Every step reaches the server as itself, in the request and in the profile. One that isn't known would ask for 200 Mbps.
+    func testEveryQualityStepIsAskedForAsItself() async throws {
+        for step in PlaybackQuality.rates {
+            StubProtocol.handler = { request in
+                let body = try self.body(request)
+                XCTAssertEqual(body["MaxStreamingBitrate"] as? Int, step * 1_000_000)
+                XCTAssertEqual((body["DeviceProfile"] as? [String: Any])?["MaxStreamingBitrate"] as? Int, step * 1_000_000)
+                return (200, self.json(#"{"MediaSources":[{"Id":"source","TranscodingUrl":"/Videos/movie/master.m3u8?VideoCodec=h264"}],"PlaySessionId":"s"}"#))
+            }
+            _ = try await client.prepare(account: account, itemID: "movie", mediaSourceID: "source", preferences: PlaybackPreferences(bitrateMbps: step))
+        }
+        XCTAssertEqual(PlaybackQuality.rates.suffix(3), [3, 2, 1])
+    }
     func testAudioTrackHLSKeepsVideoCopyAndAppliesUserBitrate() async throws {
         StubProtocol.handler = { request in
             let body = try self.body(request)

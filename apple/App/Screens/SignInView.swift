@@ -219,6 +219,7 @@ struct UserPickerView: View {
     @State private var credentialsUser: String?
     @State private var showCredentials = false
     @State private var deviceID = DeviceIdentity.make()
+    @FocusState private var onQuickConnect: Bool
 
     var body: some View {
         ScrollView {
@@ -233,6 +234,7 @@ struct UserPickerView: View {
                             Label("Use Quick Connect", systemImage: "qrcode").frame(maxWidth: platformValue(tv: 520, touch: .infinity))
                         }
                         .primaryAction()
+                        .focused($onQuickConnect)
                     }
                     Button { credentialsUser = nil; showCredentials = true } label: {
                         Label("Sign in with username", systemImage: "person.badge.key").frame(maxWidth: platformValue(tv: 520, touch: .infinity))
@@ -273,6 +275,13 @@ struct UserPickerView: View {
             self.users = await users ?? []
             self.quickConnect = await qc ?? false
             loaded = true
+            #if os(tvOS)
+            // AUTH-04: a code approved on a phone beats typing a password with a remote. Before the server had answered there
+            // was only the other button to stand on. The new one takes the focus once it is on the page.
+            guard quickConnect, !showCredentials else { return }
+            try? await Task.sleep(for: .milliseconds(100))
+            onQuickConnect = true
+            #endif
         }
     }
 }
@@ -394,12 +403,18 @@ struct QuickConnectView: View {
     let deviceID: String
     var pending: SignInHeaders? = nil
     @State private var code: String?
+    @State private var renewed = false
     @State private var error: String?
 
     var body: some View {
         VStack(spacing: 28) {
             Text("Quick Connect").font(.largeTitle.weight(.bold))
             if let code {
+                // AUTH-05: one sentence, before the code, says where it goes. On a TV the picture beside it does most of that.
+                Text(platformValue(
+                    tv: "Scan the QR code with your phone, or open Quick Connect in a signed-in Jellyfin app and enter:",
+                    touch: "On another device signed in to this server, open Pictureshow → Settings → Account → Approve a TV sign-in, or Settings → Quick Connect in another Jellyfin app, and enter this code."))
+                    .font(.body).multilineTextAlignment(.center).frame(maxWidth: platformValue(tv: 1400, touch: 640))
                 HStack(spacing: 48) {
                     #if os(tvOS)
                     if let url = QuickConnectApproval.approvalURL(serverURL: server.url.absoluteString, code: code),
@@ -417,13 +432,8 @@ struct QuickConnectView: View {
                     .textSelection(.enabled)
                     #endif
                 }
-                // AUTH-05: name where the code goes, in Pictureshow first and then in any other Jellyfin app.
-                Text(platformValue(
-                    tv: "On a phone signed in to this server, open Pictureshow → Settings → Account → Approve a TV sign-in. Or in another Jellyfin app, open Settings → Quick Connect. Then enter this code.",
-                    touch: "On another device signed in to this server, open Pictureshow → Settings → Account → Approve a TV sign-in, or Settings → Quick Connect in another Jellyfin app, and enter this code."))
-                    .font(.body).foregroundStyle(Theme.muted).multilineTextAlignment(.center).frame(maxWidth: 640)
                 ProgressView().padding(.top, 8)
-                Text("Waiting for approval…").font(.callout).foregroundStyle(Theme.muted)
+                Text(renewed ? "The last code expired. This is a new one." : "Waiting for approval…").font(.callout).foregroundStyle(Theme.muted)
             } else if let error {
                 MessageView(symbol: "exclamationmark.triangle", title: "Quick Connect isn't available", message: error)
             } else {
@@ -448,11 +458,20 @@ struct QuickConnectView: View {
     private func run() async {
         let client = AppModel.makeClient(deviceID: deviceID, pending: pending)
         do {
-            let state = try await client.initiateQuickConnect(server: server)
+            var state = try await client.initiateQuickConnect(server: server)
             code = state.code
             while !Task.isCancelled {
                 try await Task.sleep(for: .seconds(3))
-                let status = try await client.quickConnectStatus(server: server, secret: state.secret)
+                let status: QuickConnectState
+                do { status = try await client.quickConnectStatus(server: server, secret: state.secret) }
+                catch where PlaybackReconnect.unanswered(error) { continue } // the code holds; the server is asked again
+                catch ClientError.server(404) {
+                    // The server forgets a code after some minutes.
+                    state = try await client.initiateQuickConnect(server: server)
+                    code = state.code; renewed = true
+                    AccessibilityNotification.Announcement("The last code expired. The new code is \(state.code.map(String.init).joined(separator: " "))").post()
+                    continue
+                }
                 if status.authenticated {
                     let account = try await client.authenticateQuickConnect(server: server, secret: state.secret)
                     try HeaderStore.save(pending, server: account.server)
@@ -468,6 +487,7 @@ struct QuickConnectView: View {
 }
 
 /// Picks a value per platform without scattering `#if` through layout code.
+let isTelevision = platformValue(tv: true, touch: false)
 func platformValue<T>(tv: T, touch: T) -> T {
     #if os(tvOS)
     return tv

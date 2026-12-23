@@ -17,6 +17,7 @@ public struct LibraryDisplay: Codable, Equatable, Sendable {
     public var sortBy = "SortName"
     public var descending = false
     public var list = false
+    public init() {}
     enum CodingKeys: String, CodingKey { case sortBy, descending, list }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)

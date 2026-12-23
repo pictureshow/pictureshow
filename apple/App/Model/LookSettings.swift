@@ -2,11 +2,28 @@
 // Copyright (c) Legitimate LLC.
 import Foundation
 import PictureshowCore
+import SwiftUI
+
+/// SET-28: "Less motion" ends the app's own animations at once, and the system's inside it: pages sliding in, a card growing.
+/// Off leaves it to the device's own Reduce Motion.
+struct ViewerMotion: ViewModifier {
+    @AppStorage(LookSettings.lessMotion) private var less = false
+    func body(content: Content) -> some View {
+        content
+            .transaction { if less { $0.animation = nil; $0.disablesAnimations = true } }
+            .onChange(of: less, initial: true) { _, less in UIView.setAnimationsEnabled(!less) }
+    }
+}
 
 /// How Pictureshow looks and moves on this device. Kept on the device, read with `@AppStorage` under these names.
 enum LookSettings {
     static let logos = "look.logos"
     static let ticks = "look.ticks"
+    static let backdrops = "look.backdrops"
+    static let lessMotion = "look.lessMotion"
+    /// An animation of the app's own, or none with "Less motion" on. The one switch at the window (`ViewerMotion`) doesn't
+    /// reach pages inside a navigation stack.
+    static func motion(_ animation: Animation) -> Animation? { UserDefaults.standard.bool(forKey: lessMotion) ? nil : animation }
     static let themeMusic = "look.themeMusic"
     static let libraryOpens = "look.libraryOpens"
     static let speed = "play.usualSpeed"

@@ -267,7 +267,7 @@ private struct LiveTabBody: View {
                 if selected && !focused { Capsule().fill(Theme.accent).frame(width: 28, height: 3).offset(y: 2) }
             }
             .scaleEffect(focused ? 1.06 : 1)
-            .animation(.easeOut(duration: 0.12), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

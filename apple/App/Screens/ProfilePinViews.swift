@@ -109,7 +109,7 @@ private struct PinKeyBody: View {
                 .fill(focused ? Color.white : (primary ? Theme.accent : Color.white.opacity(0.12))))
             .scaleEffect(configuration.isPressed ? 0.96 : (focused ? 1.08 : 1))
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 16, y: 10)
-            .animation(.easeOut(duration: 0.12), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
     }
 }
 #endif

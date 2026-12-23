@@ -122,6 +122,7 @@ struct DetailPage: View {
     /// so scrolled text never runs under the status bar unprotected.
     @State private var pastHeader = false
     @State private var findingSubtitles = false
+    @AppStorage(LookSettings.backdrops) private var backdrops = true
 
     var body: some View {
         ScrollView {
@@ -136,8 +137,8 @@ struct DetailPage: View {
                 } else if !content.children.isEmpty {
                     if item.type == "BoxSet" {
                         HStack(spacing: 14) {
-                            ShuffleButton(library: item, query: LibraryGridModel(library: item).query, shuffles: false).primaryAction()
-                            ShuffleButton(library: item, query: LibraryGridModel(library: item).query).secondaryAction()
+                            ShuffleButton(library: item, query: LibraryGridModel.saved(item, in: app.homeLayout), shuffles: false).primaryAction()
+                            ShuffleButton(library: item, query: LibraryGridModel.saved(item, in: app.homeLayout)).secondaryAction()
                         }
                         .padding(.horizontal, Theme.gutter)
                     }
@@ -152,10 +153,10 @@ struct DetailPage: View {
             .padding(.bottom, 60)
         }
         // The picture runs to the top edge, under the clock and the back button.
-        .ignoresSafeArea(edges: .top)
+        .ignoresSafeArea(edges: backdrops || isTelevision ? .top : [])
         #if os(iOS)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 300 } action: { _, past in
-            withAnimation(.easeInOut(duration: 0.2)) { pastHeader = past }
+            withAnimation(LookSettings.motion(.easeInOut(duration: 0.2))) { pastHeader = past }
         }
         .navigationTitle(pastHeader ? item.displayEpisodeTitle : "")
         .toolbarBackgroundVisibility(pastHeader ? .visible : .hidden, for: .navigationBar)
@@ -220,7 +221,7 @@ struct DetailPage: View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 12) {
             // Cap the height without constraining the artwork to a narrower 16:9 box on iPad.
-            Color.clear
+            if backdrops { Color.clear
                 .aspectRatio(width == .regular ? 16 / 9 : 5 / 4, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: height == .compact ? 190 : 560)
                 .overlay { ArtworkImage(url: backdrop, placeholderSymbol: item.symbol) }
@@ -229,6 +230,7 @@ struct DetailPage: View {
                 .overlay(alignment: .top) { LinearGradient(colors: [Theme.background.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: 110) }
                 .accessibilityHidden(true)
                 .ignoresSafeArea(edges: .horizontal) // to both edges beside the camera, too
+            }
             VStack(alignment: .leading, spacing: 12) {
                 if let show = content.children.first, item.type == "Episode" {
                     NavigationLink(value: show.route) { TitleLogo(item: item, fallback: show.name) }.buttonStyle(.plain)
@@ -250,7 +252,7 @@ struct DetailPage: View {
                 }
             }
             .padding(.horizontal, Theme.gutter)
-            .padding(.top, -76)
+            .padding(.top, backdrops ? -76 : 12)
         }
         #else
         televisionHeader
@@ -270,7 +272,8 @@ struct DetailPage: View {
     #if os(tvOS)
     private var televisionHeader: some View {
         ZStack(alignment: .bottomLeading) {
-            ArtworkImage(url: backdrop, placeholderSymbol: item.symbol)
+            ArtworkImage(url: backdrops ? backdrop : nil, placeholderSymbol: item.symbol)
+                .opacity(backdrops ? 1 : 0)
                 .frame(maxWidth: .infinity)
                 .frame(height: platformValue(tv: 820, touch: 360))
                 .overlay(LinearGradient(stops: [.init(color: .clear, location: 0.2), .init(color: Theme.background.opacity(0.75), location: 0.62), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom))

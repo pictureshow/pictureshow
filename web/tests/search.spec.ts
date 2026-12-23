@@ -93,14 +93,20 @@ test("one person's searches never show for another, and leave with them", async 
 }) => {
     await open(page);
     await search(page);
+    // The empty box says what it is for; a letter alone finds nothing.
+    await expect(page.getByText("Enter at least 2 characters.")).toHaveCount(0);
+    await page.getByRole("searchbox").fill("d");
+    await expect(
+        page.getByText("Enter at least 2 characters.", { exact: true }),
+    ).toBeVisible();
     await look(page, "Dune");
     await look(page, "dune part");
     await look(page, "dune");
     // The newest first, each once however it was typed.
     await expect(recents(page).getByRole("button")).toHaveText([
+        "Clear",
         "dune",
         "dune part",
-        "Clear",
     ]);
 
     await switchTo(page, "Bo");

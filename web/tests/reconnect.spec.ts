@@ -9,7 +9,22 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const clock = (page: Page) =>
     page.locator("video").evaluate((v: HTMLVideoElement) => v.currentTime);
-const feedback = (page: Page) => page.locator(".playback-feedback");
+/** Where the film that is loaded without a gap ends. */
+const loadedTo = (page: Page) =>
+    page.locator("video").evaluate((v: HTMLVideoElement) => {
+        for (let n = 0; n < v.buffered.length; n++)
+            if (
+                v.buffered.start(n) <= v.currentTime + 0.05 &&
+                v.buffered.end(n) >= v.currentTime
+            )
+                return v.buffered.end(n);
+        return v.currentTime;
+    });
+const feedback = (page: Page) => page.locator(".player-wait");
+const middle = async (page: Page, what: string) => {
+    const box = (await page.locator(what).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+};
 const stops = (f: Fixture) =>
     f.reports.filter((r) => r.path.endsWith("/Stopped"));
 async function open(page: Page, converted: boolean) {
@@ -57,16 +72,27 @@ for (const converted of [false, true])
     for (const how of ["gone", "silent"] as const)
         test(`a ${converted ? "converted film" : "file"} whose server is ${how} plays on when it is back`, async ({
             page,
+            browserName,
         }) => {
             test.slow();
             const { f, server, watched } = await open(page, converted),
                 asked = f.negotiations.length,
-                cutAt = await clock(page);
+                cutAt = await clock(page),
+                loaded = await loadedTo(page);
             server.lose(how);
             await expect(feedback(page)).toHaveText(LOST, { timeout: 60000 });
             const at = await clock(page);
-            // What was loaded played on first.
+            // What was loaded played on first, also in Firefox, which reports the loss at once.
             expect(at).toBeGreaterThan(cutAt);
+            // Linux WebKit can stand still well before the end of what it calls loaded.
+            if (browserName !== "webkit")
+                expect(at).toBeGreaterThan(loaded - 1);
+            // One ring, in the middle of the picture, where the round buttons made room for it.
+            await expect(page.locator(".wait-ring")).toHaveCount(1);
+            const ring = await middle(page, ".wait-ring"),
+                picture = await middle(page, ".player-overlay");
+            expect(Math.abs(ring.x - picture.x)).toBeLessThan(2);
+            expect(Math.abs(ring.y - picture.y)).toBeLessThan(2);
             await page.waitForTimeout(4000);
             await expect(feedback(page)).toHaveText(LOST);
             await expect(page.locator(".player-error")).toHaveCount(0);
@@ -102,6 +128,45 @@ for (const converted of [false, true])
             server.close();
         });
 
+test("time the server takes to answer doesn't cost the original its ten seconds", async ({
+    page,
+    browserName,
+}) => {
+    test.slow();
+    const f = await fixture(page),
+        film = { ...movie, UserData: { PlaybackPositionTicks: 30e7 } };
+    await page.route(
+        (url) =>
+            url.pathname === "/Items/movie" ||
+            (url.pathname === "/Items" &&
+                url.searchParams.get("ids") === "movie"),
+        (route) =>
+            route.fulfill({
+                headers,
+                json: route.request().url().includes("ids=")
+                    ? { Items: [film] }
+                    : film,
+            }),
+    );
+    const server = await cutServer(page);
+    server.slow(14_000);
+    await signIn(page);
+    await page.locator('[data-focus="resume:movie"]').click();
+    await page.getByRole("button", { name: "Resume from 0:30" }).click();
+    // Linux WebKit says it is idle while it waits, so there the page can't tell; it doesn't convert either.
+    if (browserName !== "webkit")
+        await expect(feedback(page)).toHaveText(
+            "Waiting for the server to send this title. You can go back and try again.",
+            { timeout: 14000 },
+        );
+    await expect
+        .poll(() => clock(page), { timeout: 60000 })
+        .toBeGreaterThan(31);
+    // Never asked for as a conversion.
+    expect(f.negotiations.map((n) => n.EnableDirectPlay)).toEqual([true]);
+    server.close();
+});
+
 test("a skip while it reconnects moves the place, and Back keeps it", async ({
     page,
 }) => {
@@ -121,7 +186,11 @@ test("a skip while it reconnects moves the place, and Back keeps it", async ({
         })
         .toBeLessThan(at - 5);
     await expect(feedback(page)).toHaveText("", { timeout: 20000 });
+    // It really plays on before the server goes again.
     const place = await clock(page);
+    await expect
+        .poll(() => clock(page), { timeout: 20000 })
+        .toBeGreaterThan(place);
     server.lose();
     await expect(feedback(page)).toHaveText(LOST, { timeout: 60000 });
     const stood = await clock(page);
@@ -223,6 +292,18 @@ test("a converted film the line can't carry is lowered once and plays on; one th
         };
     });
     const f = await fixture(page);
+    // Everything a wait said, however short.
+    await page.addInitScript(() => {
+        const said = ((window as any).said = [] as string[]);
+        new MutationObserver(() => {
+            const text = document.querySelector(".player-wait")?.textContent;
+            if (text && said.at(-1) !== text) said.push(text);
+        }).observe(document, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+        });
+    });
     await page.route(/\/Items\/movie\/PlaybackInfo/, (route) => {
         const body = route.request().postDataJSON();
         f.negotiations.push(body);
@@ -242,7 +323,7 @@ test("a converted film the line can't carry is lowered once and plays on; one th
         });
     });
     await page.route(/master\.m3u8/, async (route) => {
-        const low = route.request().url().includes("cap=4000000");
+        const low = route.request().url().includes("cap=3000000");
         await route.fulfill({
             headers,
             contentType: "application/vnd.apple.mpegurl",
@@ -271,11 +352,14 @@ test("a converted film the line can't carry is lowered once and plays on; one th
     await page.mouse.move(300, 300);
     await page.mouse.move(320, 320);
     await page.getByRole("button", { name: "Stop and go back" }).click();
-    // Six of the eight: every two seconds of film take nearly three.
-    await page.evaluate(() => ((window as any).line.bits = 6e6));
+    // Little more than half of the eight: every two seconds of film take three and a half.
+    await page.evaluate(() => ((window as any).line.bits = 4.6e6));
     await begin();
     await expect.poll(() => f.negotiations.length, { timeout: 60000 }).toBe(3);
-    expect(f.negotiations[2].MaxStreamingBitrate).toBe(4e6);
+    expect(f.negotiations[2].MaxStreamingBitrate).toBe(3e6);
+    await expect
+        .poll(() => page.evaluate(() => (window as any).said))
+        .toContain("The connection is slow. Lowering the quality…");
     const from = await clock(page);
     await expect
         .poll(() => clock(page), { timeout: 30000 })

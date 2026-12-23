@@ -4133,27 +4133,19 @@ export function Search({ client, navigate, onError }: Props) {
             )}
             {queryText.length < 2 ? (
                 <>
-                    <p className="catalog-empty">
-                        Search by title, artist or person. Enter at least 2
-                        characters.
-                    </p>
+                    {/* The empty box already says what it is for. */}
+                    {!!queryText && (
+                        <p className="catalog-empty">
+                            Enter at least 2 characters.
+                        </p>
+                    )}
                     {!!recents.length && (
                         <section
                             className="catalog-recent"
                             aria-label="Recent searches"
                         >
-                            <h2>Recent searches</h2>
-                            <div className="catalog-season-chips">
-                                {recents.map((term) => (
-                                    <button
-                                        key={term}
-                                        data-focus={"recent:" + term}
-                                        onClick={() => searchFor(term)}
-                                    >
-                                        <Icon name="history" />
-                                        {term}
-                                    </button>
-                                ))}
+                            <div className="recent-heading">
+                                <h2>Recent searches</h2>
                                 <button
                                     className="recent-clear"
                                     aria-label="Clear recent searches"
@@ -4172,6 +4164,18 @@ export function Search({ client, navigate, onError }: Props) {
                                 >
                                     Clear
                                 </button>
+                            </div>
+                            <div className="catalog-season-chips">
+                                {recents.map((term) => (
+                                    <button
+                                        key={term}
+                                        data-focus={"recent:" + term}
+                                        onClick={() => searchFor(term)}
+                                    >
+                                        <Icon name="history" />
+                                        {term}
+                                    </button>
+                                ))}
                             </div>
                         </section>
                     )}
