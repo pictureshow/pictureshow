@@ -128,8 +128,8 @@ struct PlayerCaptions: View {
                     .position(x: rect.midX, y: rect.midY)
                 }
                 .allowsHitTesting(false)
-                .animation(.easeOut(duration: 0.2), value: controlsVisible)
-                .animation(.easeInOut(duration: pictureZoomSeconds), value: zoom.zoomed && zoomShown)
+                .animation(LookSettings.motion(.easeOut(duration: 0.2)), value: controlsVisible)
+                .animation(LookSettings.motion(.easeInOut(duration: pictureZoomSeconds)), value: zoom.zoomed && zoomShown)
             }
         }
     }
@@ -757,7 +757,7 @@ struct PlayerContent: View {
             }
         }
         .background(Color.black)
-        .animation(.easeInOut(duration: 0.2), value: controlsVisible)
+        .animation(LookSettings.motion(.easeInOut(duration: 0.2)), value: controlsVisible)
         // TOUCH-11: Escape on a keyboard and the VoiceOver escape gesture leave the player whether or not the controls
         // show; an open sheet or menu takes Escape first, because it is presented above this view.
         .accessibilityAction(.escape) { controller.close() }

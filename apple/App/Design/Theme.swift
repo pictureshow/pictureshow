@@ -270,7 +270,7 @@ private struct TVCaptionedIconBody: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .animation(.easeOut(duration: 0.15), value: focused)
+        .animation(LookSettings.motion(.easeOut(duration: 0.15)), value: focused)
     }
 }
 
@@ -303,7 +303,7 @@ private struct TVPlayBody: View {
             .clipShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.98 : (focused ? 1.05 : 1))
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 12)
-            .animation(.easeOut(duration: 0.15), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.15)), value: focused)
     }
 }
 
@@ -328,7 +328,7 @@ private struct TVActionBody: View {
             .background(Capsule().fill(focused ? Color.white : (prominent ? Theme.accent : Color.white.opacity(0.16))))
             .scaleEffect(configuration.isPressed ? 0.97 : (focused ? 1.08 : 1))
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 12)
-            .animation(.easeOut(duration: 0.15), value: focused)
+            .animation(LookSettings.motion(.easeOut(duration: 0.15)), value: focused)
     }
 }
 #endif

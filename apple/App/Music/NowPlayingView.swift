@@ -87,12 +87,12 @@ struct MusicChrome: ViewModifier {
                         .accessibilityIdentifier("music:message")
                         .task(id: message) {
                             try? await Task.sleep(for: .seconds(4))
-                            if music.message == message { withAnimation { music.message = nil } }
+                            if music.message == message { withAnimation(LookSettings.motion(.default)) { music.message = nil } }
                         }
                         .onAppear { UIAccessibility.post(notification: .announcement, argument: message) }
                 }
             }
-            .animation(.easeOut(duration: 0.2), value: music.message)
+            .animation(LookSettings.motion(.easeOut(duration: 0.2)), value: music.message)
     }
 }
 
@@ -226,7 +226,7 @@ struct NowPlayingView: View {
                 }
             }.onChange(of: current, initial: true) {
                 guard current >= 0 else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { reader.scrollTo(current, anchor: .center) }
+                withAnimation(reduceMotion ? nil : LookSettings.motion(.easeOut(duration: 0.25))) { reader.scrollTo(current, anchor: .center) }
             }
         }
     }

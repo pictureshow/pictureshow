@@ -154,7 +154,7 @@ struct PhotoViewer: View {
 
     private func step(forward: Bool) {
         guard let next = Discovery.photoStep(index: index, count: photos.count, forward: forward, slideshow: false) else { return }
-        withAnimation(.easeInOut(duration: 0.3)) { index = next }
+        withAnimation(LookSettings.motion(.easeInOut(duration: 0.3))) { index = next }
     }
 
     private func toggleSlideshow() {
@@ -171,13 +171,13 @@ struct PhotoViewer: View {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, slideshow else { return }
             if let next = Discovery.photoStep(index: index, count: photos.count, forward: true, slideshow: true) {
-                withAnimation(.easeInOut(duration: 0.8)) { index = next }
+                withAnimation(LookSettings.motion(.easeInOut(duration: 0.8))) { index = next }
             }
         }
     }
 
     private func showControls() {
-        withAnimation(.easeOut(duration: 0.2)) { controlsShown = true }
+        withAnimation(LookSettings.motion(.easeOut(duration: 0.2))) { controlsShown = true }
         #if os(tvOS)
         // The remote lands on Start slideshow, so OK starts it; Menu hides the controls again.
         if photos.count > 1 { Task { @MainActor in slideshowFocused = true } }
@@ -193,7 +193,7 @@ struct PhotoViewer: View {
 
     private func hideControls() {
         fadeTask?.cancel()
-        withAnimation(.easeIn(duration: 0.3)) { controlsShown = false }
+        withAnimation(LookSettings.motion(.easeIn(duration: 0.3))) { controlsShown = false }
         #if os(tvOS)
         photoFocused = true
         #endif

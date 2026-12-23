@@ -21,6 +21,9 @@ enum LookSettings {
     static let ticks = "look.ticks"
     static let backdrops = "look.backdrops"
     static let lessMotion = "look.lessMotion"
+    /// An animation of the app's own, or none with "Less motion" on. The one switch at the window (`ViewerMotion`) doesn't
+    /// reach pages inside a navigation stack.
+    static func motion(_ animation: Animation) -> Animation? { UserDefaults.standard.bool(forKey: lessMotion) ? nil : animation }
     static let themeMusic = "look.themeMusic"
     static let libraryOpens = "look.libraryOpens"
     static let speed = "play.usualSpeed"

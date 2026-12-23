@@ -156,7 +156,7 @@ struct DetailPage: View {
         .ignoresSafeArea(edges: backdrops || isTelevision ? .top : [])
         #if os(iOS)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 300 } action: { _, past in
-            withAnimation(.easeInOut(duration: 0.2)) { pastHeader = past }
+            withAnimation(LookSettings.motion(.easeInOut(duration: 0.2))) { pastHeader = past }
         }
         .navigationTitle(pastHeader ? item.displayEpisodeTitle : "")
         .toolbarBackgroundVisibility(pastHeader ? .visible : .hidden, for: .navigationBar)
