@@ -104,6 +104,10 @@ html:not([data-input="keyboard"]) .player-overlay input:focus {
     pointer-events: none;
     direction: ltr;
 }
+/* The exact middle, where the wait's ring takes Play's place. */
+.player.player-overlay > .player-controls > .transport {
+    margin: 0;
+}
 /* Next stands to the right of the three; an equal space on the left keeps Play in the middle. */
 .player-overlay .player-controls .transport:has(.next-button)::before {
     content: "";

@@ -332,8 +332,8 @@ test("a converted film the line can't carry is lowered once and plays on; one th
     await page.mouse.move(300, 300);
     await page.mouse.move(320, 320);
     await page.getByRole("button", { name: "Stop and go back" }).click();
-    // Half of the eight: every two seconds of film take four.
-    await page.evaluate(() => ((window as any).line.bits = 4e6));
+    // Little more than half of the eight: every two seconds of film take three and a half.
+    await page.evaluate(() => ((window as any).line.bits = 4.6e6));
     await begin();
     await expect.poll(() => f.negotiations.length, { timeout: 60000 }).toBe(3);
     expect(f.negotiations[2].MaxStreamingBitrate).toBe(3e6);
