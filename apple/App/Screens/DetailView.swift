@@ -172,6 +172,8 @@ struct DetailPage: View {
             #endif
         }
         .task(id: content.readRevision) { await choice.load(app: app, item: content.item) }
+        // Back from the player, the line has the track picked there at once; the server's answer follows.
+        .onChange(of: app.player == nil) { _, closed in if closed { choice.showSaved() } }
         .modifier(ThemeMusic(item: item))
         #if os(tvOS)
         .fullScreenCover(isPresented: $showingMore) { more }

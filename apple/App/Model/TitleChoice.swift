@@ -48,9 +48,9 @@ enum PlayChoiceStore {
     /// file's first version, the server's tracks, then what this viewer last chose for the series.
     func load(app: AppModel, item: MediaItem) async {
         guard let account = app.account, let client = app.client, ["Movie", "Episode", "Video"].contains(item.type), !item.isMissing,
-              app.downloads.local(account, itemID: item.id) == nil else { current = nil; return }
+              app.downloads.local(account, itemID: item.id) == nil else { current = nil; usual = nil; return }
         let listed = PlayChoices.choosable(item.mediaSources)
-        guard PlayChoices.offered(listed), let first = listed.first else { current = nil; return }
+        guard PlayChoices.offered(listed), let first = listed.first else { current = nil; usual = nil; return }
         self.account = account; self.item = item; sources = listed
         settings = try? await client.configuration(account: account)
         let own = PlayChoices.usual(first, preferredLanguage: Self.language)
@@ -59,6 +59,13 @@ enum PlayChoiceStore {
             .resolve(target: first, audio: own.audio ?? -1, subtitle: subtitle)
         guard !Task.isCancelled else { return }
         usual = PlayChoices.of(first, audio: carried?.audioIndex ?? own.audio, subtitle: carried?.subtitleIndex ?? subtitle)
+        showSaved()
+        await readVersion(client)
+    }
+
+    /// What this viewer picked for the title, here or in the player, or the usual tracks.
+    func showSaved() {
+        guard let account, let item, usual != nil else { return }
         if let saved = PlayChoiceStore.read(account, item.id).flatMap({ PlayChoices.resolve($0, sources) }),
            let source = sources.first(where: { $0.id == saved.source }) {
             // A kind of track the file no longer has goes back to that file's own.
@@ -66,7 +73,6 @@ enum PlayChoiceStore {
             current = PlayChoices.of(source, audio: saved.audio ?? rest.audio, subtitle: saved.subtitle ?? rest.subtitle,
                                      versionPicked: saved.versionPicked, audioPicked: saved.audioPicked, subtitlePicked: saved.subtitlePicked)
         } else { current = usual }
-        await readVersion(client)
     }
 
     private func readVersion(_ client: JellyfinClient) async {
