@@ -1102,7 +1102,8 @@ internal fun CatalogHome(
                 railEntries,
                 onExit = ::leaveRail,
                 modifier = Modifier.align(Alignment.CenterStart),
-                openOnBack = !pendingReturn && !belowTop && !alongTop && homeLifecycle == Lifecycle.State.RESUMED
+                openOnBack = !pendingReturn && !belowTop && !alongTop && homeLifecycle == Lifecycle.State.RESUMED,
+                waiting = rows.isEmpty() && state.loading
             )
         }
     }

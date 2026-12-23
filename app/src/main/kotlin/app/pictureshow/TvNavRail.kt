@@ -120,9 +120,13 @@ internal fun TvNavRail(
      * Home has nothing left for Back to do (the first card of the first row): Back opens the rail on Home, and a Back
      * there leaves the app, as a TV navigation drawer does. A first Back never closes the app from a card (rc66 #13).
      */
-    openOnBack: Boolean = false
+    openOnBack: Boolean = false,
+    /** The page has nothing to focus yet, so focus lands here by itself: the rail stays closed until a key is pressed in it. */
+    waiting: Boolean = false
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    var used by remember { mutableStateOf(false) }
+    val expanded = focused && (used || !waiting)
     var openedByBack by remember { mutableStateOf(false) }
     val homeEntry = remember { FocusRequester() }
     LaunchedEffect(expanded) { if (!expanded) openedByBack = false }
@@ -133,6 +137,7 @@ internal fun TvNavRail(
     BackHandler(enabled = expanded && !openedByBack) { onExit() }
     BackHandler(enabled = !expanded && openOnBack) {
         openedByBack = true
+        used = true
         homeEntry.requestFocus()
     }
     val pinned = entries.takeWhile { it.avatar != null }
@@ -165,12 +170,16 @@ internal fun TvNavRail(
             Column(
                 Modifier.fillMaxHeight().width(RailExpandedWidth)
                     .padding(start = 12.dp, end = 16.dp, top = 28.dp, bottom = 20.dp)
-                    .onFocusChanged { expanded = it.hasFocus }
+                    .onFocusChanged {
+                        focused = it.hasFocus
+                        if (!it.hasFocus) used = false
+                    }
                     .onPreviewKeyEvent {
                         if (it.type == KeyEventType.KeyDown && it.key == forward) {
                             onExit()
                             true
                         } else {
+                            if (it.type == KeyEventType.KeyDown && it.key != Key.Back) used = true
                             false
                         }
                     }.focusGroup(),

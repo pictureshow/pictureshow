@@ -14,14 +14,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,5 +102,25 @@ class TvNavRailTest {
         compose.onNodeWithTag("rail:account").assertIsFocused()
         compose.onNodeWithTag("rail:search").assertIsDisplayed()
         compose.onNodeWithTag("rail:home").assertIsDisplayed()
+    }
+
+    /** rc74: after the first sign-in Home had nothing to focus yet, and the rail stood open over an empty page. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun aRailThatOnlyHoldsFocusWhileHomeLoadsStaysClosedUntilItIsUsed() {
+        var waiting by mutableStateOf(true)
+        compose.setContent { PictureshowTheme { TvNavRail(railEntries(libraries = 2, live = false), onExit = {}, waiting = waiting) } }
+        compose.onNodeWithTag("rail:search").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("rail:search").assertIsFocused()
+        val closed = compose.onNodeWithTag("home:rail").fetchSemanticsNode().size.width
+        compose.onNodeWithTag("rail:search").performKeyInput { pressKey(Key.DirectionDown) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        val open = compose.onNodeWithTag("home:rail").fetchSemanticsNode().size.width
+        assertTrue(open > closed * 2, "A key in the rail opens it: $closed to $open")
+        compose.onNodeWithTag("rail:home").assertIsFocused()
+        waiting = false
+        compose.waitForIdle()
+        assertEquals(open, compose.onNodeWithTag("home:rail").fetchSemanticsNode().size.width)
     }
 }
