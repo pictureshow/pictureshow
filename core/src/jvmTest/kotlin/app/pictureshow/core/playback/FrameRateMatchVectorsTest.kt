@@ -78,6 +78,17 @@ class FrameRateMatchVectorsTest {
                             input.getValue("runtimeTicks").takeUnless { it == JsonNull }?.jsonPrimitive?.long
                         )
                     )
+                    "reconnect-wait" -> PlaybackReconnect.waitMs(
+                        input.getValue("tries").jsonPrimitive.int,
+                        input.getValue("played").jsonPrimitive.boolean,
+                        input.getValue("live").jsonPrimitive.boolean
+                    )?.let(::JsonPrimitive) ?: JsonNull
+                    "unanswered" -> JsonPrimitive(
+                        PlaybackReconnect.unanswered(
+                            input.getValue("network").jsonPrimitive.boolean,
+                            input.getValue("status").takeUnless { it == JsonNull }?.jsonPrimitive?.int
+                        )
+                    )
                     "played" -> JsonPrimitive(
                         input.getValue("clock").jsonArray.map { it.jsonObject }.fold(PlayedClock()) { clock, look ->
                             clock.next(

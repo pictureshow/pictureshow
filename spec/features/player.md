@@ -169,9 +169,18 @@ moved on. A title has played once its picture or sound has
 really moved, for a stream and a download alike; being ready is not enough, as a title opened paused by a group, or behind
 another app, is ready too. The start report waits for the same moment, so until then nobody else sees it as being watched,
 and a conversion is only kept alive (`Sessions/Playing/Ping`). A connection lost partway is a failure too, though some
-players report it as the end of the file (mpv does): the viewer reads "The video stopped loading. Go back and try again."
-(or, where there is a button for it, "Try again, or go back."), the place is the last one that really played, and nothing
+players report it as the end of the file (mpv does): the viewer reads "The video stopped loading. Try again, or go back.", the place is the last one that really played, and nothing
 is marked watched or follows by itself. `stop-report`, `ended-early`, `broke-off` and `played` in `playback-start.json`. On Cast, a receiver still loading says zero; the last place stands until it plays (CAST-04b).
+
+**PLAY-66 (a lost connection comes back, Android; owed on the other platforms).** A title that was playing when the server
+stopped answering isn't over. The player says "Lost the connection. Reconnecting…" and asks for the same file, version and
+tracks again at the place it stopped: after 1, 2 and 4 seconds, then every 5, after a minute every 15, for about five
+minutes. A proxy's 502, 503 or 504 counts as no answer. A seek meanwhile moves the place it will start at; Back leaves as
+ever and keeps the place. It never becomes a conversion for that: only a stream that breaks off three times in a row while
+the server answers is the file's fault, and goes the way of any file that fails. A channel, and a title that hadn't played
+yet, fail at once. Every failure but a channel's has Try again (first, and focused on TV) beside Back to details: the
+original file, from the same place. Losing the network is itself no reason to ask for the title again: what is already
+loaded plays on. `reconnect-wait` and `unanswered` in `playback-start.json`.
 
 **PLAY-65 (what Play will open, Android).** A film's, episode's or video's page says in one quiet line under Play what
 will play ("4K · English · Subtitles off"), only when there is more than one version, audio track or any subtitles to

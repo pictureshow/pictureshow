@@ -13,14 +13,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Wi-Fi does not imply home: a public/reverse-proxy server remains remote on Wi-Fi. */
-internal suspend fun playbackNetwork(context: Context, serverUrl: String): PlaybackNetwork = withContext(Dispatchers.IO) {
+internal suspend fun playbackNetwork(context: Context, serverUrl: String): PlaybackNetwork =
+    reachedNetwork(context, serverUrl) ?: classifyPlaybackNetwork(false, false)
+
+/**
+ * The kind of network the server is reached over, or null when that can't be told: no network just now, or no address for its
+ * name. A title that plays has nothing to change to then; asking for it again would end it (PLAY-66).
+ */
+internal suspend fun reachedNetwork(context: Context, serverUrl: String): PlaybackNetwork? = withContext(Dispatchers.IO) {
     val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    if (connectivity != null && connectivity.activeNetwork == null) return@withContext null
     if (connectivity?.isActiveNetworkMetered == true) return@withContext PlaybackNetwork.Metered
     val addresses = runCatching { InetAddress.getAllByName(URI(serverUrl).host).toList() }.getOrDefault(emptyList())
+    if (addresses.isEmpty()) return@withContext null
     classifyPlaybackNetwork(
         false,
-        addresses.isNotEmpty() &&
-            addresses.all {
+        addresses.all {
                 it.isLoopbackAddress ||
                     it.isLinkLocalAddress ||
                     it.isSiteLocalAddress ||

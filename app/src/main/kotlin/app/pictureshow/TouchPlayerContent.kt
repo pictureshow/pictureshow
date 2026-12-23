@@ -1192,6 +1192,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             host.findingNext && !host.exitRequested -> "Finding next episode…"
             host.error != null -> host.error
             host.state.bufferingSlow -> slowPlaybackMessage(host.state)
+            host.state.reconnecting -> PLAYBACK_RECONNECTING
             host.state.preparing -> "Preparing playback…"
             else -> null
         }
@@ -1199,8 +1200,13 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             Surface(Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 480.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(16.dp)) {
                     Text(message)
-                    if (host.error != null) host.state.reportError?.let { Text("Could not save progress: $it") }
-                    if (host.error != null) Button(onClick = { host.finish(reason = "error-back") }) { Text("Back to details") }
+                    if (host.error != null) {
+                        playbackReportError(host.state)?.let { Text("Could not save progress: $it") }
+                        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (host.retries) Button(onClick = host::retry) { Text("Try again") }
+                            TextButton(onClick = { host.finish(reason = "error-back") }) { Text("Back to details") }
+                        }
+                    }
                 }
             }
         }

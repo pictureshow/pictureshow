@@ -453,6 +453,13 @@ internal class PlaybackHostState(
     val state get() = stateSource.value
     val player get() = playerSource.value
     val error get() = setupError ?: state.error
+
+    /** The failure's Try again (PLAY-66); a channel is tuned again from the channels. */
+    val retries get() = setupError == null && state.error != null && !isLive && !exitRequested
+
+    fun retry() {
+        if (retries) controller?.retry()
+    }
     val nextEpisode get() = remoteNext ?: (nextLookup?.result as? ClientResult.Success)?.value
     val findingNext get() = ended && (nextLookup == null || nextLookup?.result is ClientResult.Failure)
 
@@ -957,7 +964,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.onBuffering = { waiting, source -> session.buffering(waiting, source) }
                 output.onProgress = { session.progress(it) }
                 output.onFailure = { retry, source -> session.failed(retry, source) }
-                output.onConnectionLost = { source -> session.failed(false, source, CONNECTION_LOST) }
+                output.onConnectionLost = { retry, source -> session.failed(retry, source, CONNECTION_LOST) }
                 output.onEngineStalled = { action ->
                     if (action == app.pictureshow.core.playback.FirstFrameAction.Platform) engineFailed() else controller?.routeChanged()
                 }
@@ -1079,7 +1086,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             var frozenAtEnd = EndStall()
             while (true) {
                 val currentNetwork = if (networkCheck++ % 20 == 0 && controller != null) {
-                    playbackNetwork(context, account.server.url)
+                    reachedNetwork(context, account.server.url)
                 } else {
                     null
                 }
