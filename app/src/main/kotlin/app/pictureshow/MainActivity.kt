@@ -464,7 +464,7 @@ internal fun Pictureshow(
         }
     if (!state.loading) StartupProbe.first("accounts:loaded")
     if (state.loading) {
-        Page("Pictureshow") { Text("Loading saved accounts…") }
+        StartupMark()
         return
     }
     if (state.error != null) {

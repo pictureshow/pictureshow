@@ -473,7 +473,8 @@ internal fun profileLockGate(
     val saved = snapshot.accounts.map { it.key }.toSet()
     LaunchedEffect(ready, saved) { if (ready) store.retain(saved) }
     if (!ready) {
-        PinSurface(tv) {}
+        // Every start passes here, PIN or not: the start's own page, so nothing flashes between the mark and Home.
+        StartupMark()
         return true
     }
     if (tv) StartupProbe.first("lock:ready")
