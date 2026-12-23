@@ -220,12 +220,13 @@ struct DetailPage: View {
             // Cap the height without constraining the artwork to a narrower 16:9 box on iPad.
             Color.clear
                 .aspectRatio(width == .regular ? 16 / 9 : 5 / 4, contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: height == .compact ? 250 : 560)
+                .frame(maxWidth: .infinity, maxHeight: height == .compact ? 190 : 560)
                 .overlay { ArtworkImage(url: backdrop, placeholderSymbol: item.symbol) }
                 .clipped()
                 .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
                 .overlay(alignment: .top) { LinearGradient(colors: [Theme.background.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: 110) }
                 .accessibilityHidden(true)
+                .ignoresSafeArea(edges: .horizontal) // to both edges beside the camera, too
             VStack(alignment: .leading, spacing: 12) {
                 if let show = content.children.first, item.type == "Episode" {
                     NavigationLink(value: show.route) { TitleLogo(item: item, fallback: show.name) }.buttonStyle(.plain)

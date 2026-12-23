@@ -349,13 +349,20 @@ struct HomeHero: View {
     @EnvironmentObject private var app: AppModel
     let item: MediaItem
     @State private var full: MediaItem?
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var height
+    /// A phone on its side: the title and its buttons fit above the tab bar.
+    private var low: Bool { height == .compact }
+    #else
+    private let low = false
+    #endif
 
     var body: some View {
         let shown = full?.id == item.id ? (full ?? item) : item
         ZStack(alignment: platformValue(tv: .bottomLeading, touch: .topLeading)) {
             ArtworkImage(url: backdropURL(shown), blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
                 .frame(maxWidth: .infinity)
-                .frame(height: platformValue(tv: 450, touch: 320))
+                .frame(height: platformValue(tv: 450, touch: low ? 230 : 320))
                 .overlay(
                     LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: Theme.background.opacity(0.7), location: 0.65), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom)
                 )
@@ -365,15 +372,13 @@ struct HomeHero: View {
                 )
                 #endif
                 .accessibilityHidden(true)
-                #if os(tvOS)
-                .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV safe area
-                #endif
+                .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV's safe area, or a phone's camera
             VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 10)) {
                 #if os(iOS)
                 // On a TV the row's own heading is right below and says it.
                 Text(eyebrow(shown)).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent).tracking(1.2)
                 #endif
-                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.displayEpisodeTitle) : shown.displayEpisodeTitle, televisionHeight: 112)
+                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.displayEpisodeTitle) : shown.displayEpisodeTitle, televisionHeight: 112, touchHeight: low ? 64 : 88)
                 if shown.type == "Episode" {
                     Text([Format.episode(shown).nilIfBlank, shown.displayEpisodeTitle].compactMap { $0 }.joined(separator: " · ")).font(.headline)
                 }
@@ -385,7 +390,7 @@ struct HomeHero: View {
                         if !values.isEmpty { Text(values.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.muted) }
                     }
                 }
-                if let overview = shown.homeSummary {
+                if !low, let overview = shown.homeSummary {
                     Text(overview).font(platformValue(tv: .callout, touch: .subheadline)).foregroundStyle(Theme.muted).lineLimit(2).frame(maxWidth: platformValue(tv: 900, touch: 560), alignment: .leading)
                 }
                 #if os(iOS)
@@ -405,7 +410,7 @@ struct HomeHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             #if os(iOS)
             .heroScrim()
-            .padding(.top, 146)
+            .padding(.top, low ? 40 : 146)
             #endif
         }
         .task(id: item.id) {
@@ -437,12 +442,13 @@ struct TitleLogo: View {
     let item: MediaItem?
     let fallback: String
     var televisionHeight: CGFloat = 200
+    var touchHeight: CGFloat = 88
     @AppStorage(LookSettings.logos) private var logos = true
     var body: some View {
         if logos, let item, let account = app.account, let url = app.client?.artworkURL(account: account, item: item, kind: .logo, width: 800) {
             ArtworkImage(url: url, contentMode: .fit, fallbackText: fallback)
                 .frame(maxWidth: platformValue(tv: 640, touch: 300), alignment: .leading)
-                .frame(height: platformValue(tv: televisionHeight, touch: 88), alignment: .leading)
+                .frame(height: platformValue(tv: televisionHeight, touch: touchHeight), alignment: .leading)
                 .shadow(color: .black.opacity(0.32), radius: 2, y: 1)
                 .accessibilityLabel(fallback)
         } else {
@@ -511,11 +517,13 @@ struct LibraryTile: View {
 
     private var tile: some View {
         tileBase
-            // One icon across the whole tile, like the Live TV tile's, until a picture fades in over it.
+            // One icon until a picture fades in over it: across the tile on a TV, in the corner like Downloads' beside a
+            // name that would run into it on a phone.
             .background(Theme.placeholder)
-            .overlay {
+            .overlay(alignment: platformValue(tv: .center, touch: .topTrailing)) {
                 if !hasArt {
-                    Image(systemName: library.symbol).font(.system(size: platformValue(tv: 64, touch: 40), weight: .light)).foregroundStyle(Theme.muted)
+                    Image(systemName: library.symbol).font(platformValue(tv: .system(size: 64, weight: .light), touch: .title2)).foregroundStyle(Theme.muted)
+                        .padding(platformValue(tv: 0, touch: 14))
                 }
             }
             .overlay {
