@@ -587,6 +587,7 @@ for (const [how, breakOff] of Object.entries(breaks))
                     MediaSources: [
                         {
                             ...movie.MediaSources[0],
+                            RunTimeTicks: 40e7,
                             SupportsDirectPlay: false,
                             TranscodingUrl:
                                 "/Videos/movie/master.m3u8?ApiKey=server-token",

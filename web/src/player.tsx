@@ -2294,7 +2294,8 @@ export function Player({
         const brokeOffAt = (seconds: number) => {
             if (!current || current.method === "DirectPlay") return false;
             const whole = Math.max(
-                    current.source.RunTimeTicks ?? item.RunTimeTicks ?? 0,
+                    // The server lists the conversion from this length; the library's own can be out of date.
+                    current.source.RunTimeTicks ?? 0,
                     ticks(longest),
                 ),
                 at = ticks(seconds);
