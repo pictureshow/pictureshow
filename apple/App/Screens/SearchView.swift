@@ -25,6 +25,14 @@ struct SearchView: View {
     private var request: Request { Request(query: query, viewer: app.account?.key) }
     private var current: CatalogSearchResult? { answered == request ? result : nil }
 
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    /// On a phone the field would hide above the shelves until the page is pulled down.
+    private var placement: SearchFieldPlacement { width == .compact ? .navigationBarDrawer(displayMode: .always) : .automatic }
+    #else
+    private let placement = SearchFieldPlacement.automatic
+    #endif
+
     var body: some View {
         RoutedStack(onOpenRootResult: { remember(current) }) { page }
     }
@@ -74,7 +82,7 @@ struct SearchView: View {
         }
         .pageBackground()
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: "Movies, shows, people, music")
+        .searchable(text: $query, placement: placement, prompt: "Movies, shows, people, music")
         .onSubmit(of: .search) {
             if let current { remember(current) } else { submitted = request }
         }
