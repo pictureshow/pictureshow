@@ -155,7 +155,8 @@ class PlaybackQualityStateTest {
             assertNull(host.estimatedBandwidth)
             piece(3)
             assertEquals(10_000_000, host.effectiveSettings.maxStreamingBitrate)
-            assertEquals("Lowered to 10 Mbps because the connection slowed. Choose Quality → Auto to try again.", host.adaptiveQualityNotice)
+            val notice = "Lowered to 10 Mbps because the connection slowed. Choose Quality → Auto to try again."
+            assertEquals(notice, host.adaptiveQualityNotice)
         } finally {
             host.reportScope.cancel()
             host.output.release()
