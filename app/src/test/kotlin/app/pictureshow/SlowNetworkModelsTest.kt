@@ -15,6 +15,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -77,7 +78,7 @@ class SlowNetworkModelsTest {
             advanceTimeBy(30_000)
             runCurrent()
             assertFalse(vm.state.value.busy)
-            assertEquals(app.pictureshow.core.ADDRESS_UNREACHED, vm.state.value.error)
+            assertTrue(vm.state.value.error.orEmpty().contains("too long"))
             vm.signIn()
             advanceUntilIdle()
             assertTrue(vm.state.value.signedIn)
@@ -117,7 +118,7 @@ class SlowNetworkModelsTest {
             advanceTimeBy(30_000)
             runCurrent()
             assertFalse(vm.state.value.connecting)
-            assertTrue(vm.state.value.error.orEmpty().contains("too long"))
+            assertEquals(app.pictureshow.core.ADDRESS_UNREACHED, vm.state.value.error)
             vm.connect()
             advanceUntilIdle()
             assertNotNull(vm.state.value.connected)
