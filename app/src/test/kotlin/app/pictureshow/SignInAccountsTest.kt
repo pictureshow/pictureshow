@@ -298,7 +298,7 @@ class SignInAccountsTest {
         key(Key.DirectionDown)
         compose.onNodeWithText(refusal).onParent().assertIsFocused()
         key(Key.DirectionDown)
-        compose.onNodeWithText("Use Quick Connect").assertIsFocused()
+        compose.onNodeWithText("Back").assertIsFocused()
         key(Key.DirectionUp)
         compose.onNodeWithText(refusal).onParent().assertIsFocused()
         key(Key.DirectionUp)

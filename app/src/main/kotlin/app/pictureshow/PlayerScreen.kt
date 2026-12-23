@@ -1031,7 +1031,7 @@ internal fun PlayerItemScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (preparingSpinner) PlayerWaitIndicator()
-                    PlaybackStatus("Preparing playback…")
+                    PlaybackStatus(host.preparingMessage)
                 }
             }
             if (rebufferSpinner && !seekPaused) PlayerWaitIndicator(Modifier.align(Alignment.Center))
@@ -1044,12 +1044,21 @@ internal fun PlayerItemScreen(
             if (error != null) {
                 Column(Modifier.align(Alignment.Center).widthIn(max = 720.dp).background(Color(0xEE10131C)).padding(32.dp)) {
                     Text(error)
-                    state.reportError?.let { Text("Could not save progress: $it") }
-                    Button(
-                        scale = playerButtonScale(),
-                        onClick = { finish(reason = "error-back") },
-                        modifier = Modifier.focusRequester(errorFocus)
-                    ) { Text("Back to details") }
+                    playbackReportError(state)?.let { Text("Could not save progress: $it") }
+                    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (host.retries) {
+                            Button(
+                                scale = playerButtonScale(),
+                                onClick = host::retry,
+                                modifier = Modifier.focusRequester(errorFocus)
+                            ) { Text("Try again") }
+                        }
+                        Button(
+                            scale = playerButtonScale(),
+                            onClick = { finish(reason = "error-back") },
+                            modifier = if (host.retries) Modifier else Modifier.focusRequester(errorFocus)
+                        ) { Text("Back to details") }
+                    }
                 }
                 LaunchedEffect(error) { errorFocus.requestFocus() }
             }

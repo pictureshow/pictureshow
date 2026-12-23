@@ -1038,7 +1038,19 @@ internal fun Pictureshow(
                     it.user.name == entry.arguments?.getString("username")
             } == true
             BackHandler(enabled = nav.previousBackStackEntry == null) { leaveLogin(nav) }
-            Page("Sign in to ${state.snapshot.serverDisplayName(server) ?: "Jellyfin"}") {
+            // Approving on a phone beats typing a password with a remote, so a new viewer starts on Quick Connect (AUTH-04).
+            // It is only known once the server answers: a viewer who has pressed anything by then keeps their place.
+            var touched by rememberSaveable { mutableStateOf(false) }
+            val startOnQuick = quickFocus ||
+                (screen.quickConnect && !touched && screen.username.isBlank() && entry.arguments?.getString("username").isNullOrBlank())
+            Page(
+                "Sign in to ${state.snapshot.serverDisplayName(server) ?: "Jellyfin"}",
+                Modifier.onPreviewKeyEvent {
+                    // Not the release of the OK that opened this page.
+                    if (it.type == KeyEventType.KeyDown) touched = true
+                    false
+                }
+            ) {
                 // Sign in again after Sign out (AUTH-10): the saved name is filled, so Password is where the viewer starts.
                 val knownUser = state.snapshot.accounts.any {
                     it.signedOut &&
@@ -1046,11 +1058,20 @@ internal fun Pictureshow(
                         it.server.url == server.url &&
                         it.user.name == entry.arguments?.getString("username")
                 }
+                if (sessionEnded) StatusLine("Your session ended. Sign in again.")
+                if (screen.loading) StatusLine("Loading sign-in options…")
+                if (screen.quickConnect) {
+                    Action("Use Quick Connect", initial = startOnQuick, enabled = !screen.busy) {
+                        quickFocus = true
+                        nav.navigate(serverRoute("quick", server)) { launchSingleTop = true }
+                    }
+                    Text("Or use your name and password:")
+                }
                 RemoteField(
                     "Username",
                     screen.username,
                     vm::username,
-                    initial = !quickFocus && !knownUser,
+                    initial = !startOnQuick && !knownUser,
                     enabled = !screen.busy,
                     onDone = { focusManager.moveFocus(FocusDirection.Down) }
                 )
@@ -1059,7 +1080,7 @@ internal fun Pictureshow(
                     screen.password,
                     vm::password,
                     password = true,
-                    initial = !quickFocus && knownUser,
+                    initial = !startOnQuick && knownUser,
                     enabled = !screen.busy,
                     onDone = vm::signIn
                 )
@@ -1071,14 +1092,6 @@ internal fun Pictureshow(
                 Message(screen.error)
                 Message(screen.notice)
                 if (screen.retryHeaders) Action("Try again", enabled = !screen.busy, onClick = vm::loadOptions)
-                if (sessionEnded) StatusLine("Your session ended. Sign in again.")
-                if (screen.loading) StatusLine("Loading sign-in options…")
-                if (screen.quickConnect) {
-                    Action("Use Quick Connect", initial = quickFocus, enabled = !screen.busy) {
-                        quickFocus = true
-                        nav.navigate(serverRoute("quick", server)) { launchSingleTop = true }
-                    }
-                }
                 if (screen.users.isNotEmpty()) Text("Or choose a public user:")
                 screen.users.forEach { user -> Action(user.name, enabled = !screen.busy) { vm.username(user.name) } }
                 Action("Back", enabled = !screen.busy) { leaveLogin(nav) }
@@ -1121,10 +1134,9 @@ internal fun Pictureshow(
                         screen.code?.let { code ->
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    "Code",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color(0xFF9EA6B8),
-                                    modifier = Modifier.clearAndSetSemantics {}
+                                    androidx.compose.ui.res.stringResource(R.string.quick_connect_where_tv),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Color(0xFFC3C9D6)
                                 )
                                 QuickConnectCode(code)
                             }
@@ -1543,6 +1555,7 @@ internal fun Pictureshow(
                                 if (nav.currentBackStackEntry?.id == entry.id) exitHandoff?.prepare(entry.id)
                             },
                             onPendingControlsReady = { exitHandoff?.live(entry.id, it) },
+                            onControlsShown = { exitHandoff?.shown(entry.id) },
                             onPendingQueueExpired = { exitHandoff?.expired(entry.id) == true },
                             onPlayedRequest = vm::playedRequested,
                             origin = item,

@@ -33,6 +33,11 @@ internal class PlaybackLoadDiagnostics(
 
     /** Picture and sound only, from the network or a saved file: a subtitle file can arrive while the title is still silent. */
     val received: Long get() = mediaBytes.get()
+
+    /** The newest request for picture or sound has no answer yet. One that failed stays unanswered until the next one is. */
+    @Volatile
+    var unanswered = false
+        private set
     private val wireBytes = java.util.concurrent.atomic.AtomicLong()
     private val lastByte = java.util.concurrent.atomic.AtomicLong(-1)
     private var window = clock()
@@ -172,32 +177,34 @@ internal class PlaybackLoadDiagnostics(
         source: androidx.media3.datasource.DataSource,
         dataSpec: androidx.media3.datasource.DataSpec,
         isNetwork: Boolean
-    ) = if (traceEnabled) {
-        synchronized(traceLock) {
-            val now = clock()
-            val sourceState = sourceTrace(source)
-            val replacedActive = sourceState.transfer?.active == true
-            sourceState.attempt++
-            sourceState.transfer = TransferTrace(dataSpec.position, dataSpec.length, isNetwork, now, initialized = true)
-            traceTransfer("initializing", sourceState, now, "replacedActive=$replacedActive")
+    ) {
+        if (picturesOrSound(dataSpec)) unanswered = true
+        if (traceEnabled) {
+            synchronized(traceLock) {
+                val now = clock()
+                val sourceState = sourceTrace(source)
+                val replacedActive = sourceState.transfer?.active == true
+                sourceState.attempt++
+                sourceState.transfer = TransferTrace(dataSpec.position, dataSpec.length, isNetwork, now, initialized = true)
+                traceTransfer("initializing", sourceState, now, "replacedActive=$replacedActive")
+            }
         }
-    } else {
-        Unit
     }
     override fun onTransferStart(
         source: androidx.media3.datasource.DataSource,
         dataSpec: androidx.media3.datasource.DataSpec,
         isNetwork: Boolean
-    ) = if (traceEnabled) {
-        synchronized(traceLock) {
-            val now = clock()
-            val sourceState = sourceTrace(source)
-            val transfer = currentTransfer(sourceState, dataSpec, isNetwork, now, starting = true)
-            transfer.started = true
-            traceTransfer("start", sourceState, now)
+    ) {
+        if (picturesOrSound(dataSpec)) unanswered = false
+        if (traceEnabled) {
+            synchronized(traceLock) {
+                val now = clock()
+                val sourceState = sourceTrace(source)
+                val transfer = currentTransfer(sourceState, dataSpec, isNetwork, now, starting = true)
+                transfer.started = true
+                traceTransfer("start", sourceState, now)
+            }
         }
-    } else {
-        Unit
     }
     override fun onTransferEnd(
         source: androidx.media3.datasource.DataSource,
@@ -220,7 +227,7 @@ internal class PlaybackLoadDiagnostics(
         isNetwork: Boolean,
         bytesTransferred: Int
     ) {
-        if (dataSpec.uri.path?.contains("/Subtitles/", ignoreCase = true) != true) mediaBytes.addAndGet(bytesTransferred.toLong())
+        if (picturesOrSound(dataSpec)) mediaBytes.addAndGet(bytesTransferred.toLong())
         if (isNetwork) {
             wireBytes.addAndGet(bytesTransferred.toLong())
             lastByte.set(clock())
@@ -241,6 +248,8 @@ internal class PlaybackLoadDiagnostics(
             }
         }
     }
+
+    private fun picturesOrSound(spec: DataSpec) = spec.uri.path?.contains("/Subtitles/", ignoreCase = true) != true
 
     private fun sourceTrace(source: DataSource): SourceTrace {
         cleanSources()

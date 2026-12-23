@@ -69,6 +69,7 @@ import app.pictureshow.core.heroFacts
 import app.pictureshow.core.heroLogo
 import app.pictureshow.core.heroSummary
 import app.pictureshow.core.imageRefUrl
+import app.pictureshow.core.resumeProgress
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.asPainter
@@ -653,7 +654,8 @@ internal fun HeroTitleBlock(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        val line = heroFactsLine(facts)
+        // A title that was started says what is left of it, not how long it was from the beginning.
+        val line = heroFactsLine(resumeProgress(item)?.remaining?.let { facts.copy(runtime = it) } ?: facts)
         if (showFacts && (line.isNotEmpty() || facts.endsAtEpochMillis != null)) {
             Text(
                 listOfNotNull(line.takeIf(String::isNotEmpty), facts.endsAtEpochMillis?.let { endsAtLabel(it) }).joinToString(" · "),
