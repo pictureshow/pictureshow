@@ -80,12 +80,13 @@ struct AccountsPage: View {
                 ForEach(app.accounts, id: \.key) { row($0) }
                 SettingsButton("Add account") { app.addingAccount = true }
             }
-            SettingsBlock {
-                if let settings { SettingsButton("Settings", action: settings) }
-                if settings != nil, let account = app.account {
-                    SettingsButton("Sign out of \(account.username)", role: .destructive) { signOutAccount = account }
+            if let settings {
+                SettingsBlock {
+                    SettingsButton("Settings", action: settings)
+                    if let account = app.account {
+                        SettingsButton("Sign out of \(account.username)", role: .destructive) { signOutAccount = account }
+                    }
                 }
-                SettingsNote("Each user keeps their own watch history. Switching doesn't sign anyone out.")
             }
         }
         #if os(tvOS)
