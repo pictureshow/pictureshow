@@ -106,7 +106,10 @@ class PictureshowApplication :
                             java.io.File(noBackupFilesDir, "home"),
                             get(),
                             CoroutineScope(SupervisorJob() + Dispatchers.Default),
-                            playing = { withContext(Dispatchers.Main) { PlaybackMediaSession.open || get<MusicHost>().state.value.sounding } }
+                            playing = {
+                                withContext(Dispatchers.Main) { PlaybackMediaSession.open || get<MusicHost>().state.value.sounding }
+                            },
+                            opening = { account, home -> warmKeptHomePictures(this@PictureshowApplication, account, home) }
                         )
                     }
                     single { SeerrStore(get()) }

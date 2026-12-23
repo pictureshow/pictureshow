@@ -38,7 +38,9 @@ internal class HomeKeep(
     private val accounts: AccountStore,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    private val playing: suspend () -> Boolean = { false }
+    private val playing: suspend () -> Boolean = { false },
+    /** The current viewer's kept Home, as soon as a launch has read it. */
+    private val opening: (Account, KeptHome) -> Unit = { _, _ -> }
 ) {
     private val files = Mutex()
     private val held = ConcurrentHashMap<String, KeptHome>()
@@ -49,7 +51,9 @@ internal class HomeKeep(
     fun start() {
         scope.launch(io) {
             try {
-                accounts.load().currentAccount?.let { read(it) }
+                accounts.load().currentAccount?.let { account ->
+                    read(account)?.let { home -> runCatching { opening(account, home) } }
+                }
                 accounts.snapshots.map { snapshot -> snapshot.privateStateOwners.map(Account::key).toSet() }
                     .distinctUntilChanged()
                     .collect(::retain)
