@@ -29,12 +29,15 @@ struct PlayerOptionsSheet: View {
                                        options: PlaybackSpeeds.choices.map { ($0, $0 == 1 ? "Normal" : PlaybackSpeeds.label($0)) })
                     }
                     if !controller.isLive, controller.local == nil {
-                        SettingsChoice("Quality", selection: Binding(get: { controller.quality.overrideMbps }, set: controller.setQuality),
+                        SettingsChoice("Quality", note: controller.lowered, selection: Binding(get: { controller.quality.overrideMbps }, set: controller.setQuality),
                                        options: PlaybackQuality.choices.map { ($0, PlaybackQuality.choiceLabel($0)) })
                     }
                     if !controller.grouped {
                         SettingsChoice("Sleep timer", note: controller.timerCaption, selection: Binding(get: { controller.sleepTimer.choice }, set: controller.setTimer),
                                        options: controller.timerChoices.map { ($0, $0.label(movie: controller.item.type == "Movie")) })
+                    }
+                    if let strip = controller.strip, strip != .chapters {
+                        SettingsLink(strip.rawValue, value: controller.stripTitles.name) { PlayerTitles(controller: controller) { dismiss() } }
                     }
                     if !controller.chapters.isEmpty {
                         SettingsLink("Chapters", value: controller.chapter(at: controller.position)?.name) {
@@ -65,6 +68,37 @@ struct PlayerOptionsSheet: View {
         guard let decision = controller.decision, decision.method == .transcode else { return nil }
         return ConversionNotice.of(decision, subtitleIndex: decision.subtitleIndex ?? -1, device: DeviceIdentity.name)?.reason
             ?? "Your server is converting this video."
+    }
+}
+
+/// PLAY-67: the season's episodes, or the list's titles, opened on the one playing.
+private struct PlayerTitles: View {
+    @ObservedObject var controller: PlaybackController
+    let done: () -> Void
+
+    var body: some View {
+        let shown = controller.stripTitles
+        ScrollViewReader { scroll in
+            SettingsPage(title: shown.name) {
+                SettingsBlock {
+                    ForEach(Array(shown.titles.enumerated()), id: \.offset) { place, item in
+                        Button { controller.pick(place); done() } label: {
+                            HStack(spacing: 14) {
+                                StripPicture(item: item, width: 112).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                SettingsRowText(title: StripPicture.title(item), note: StripPicture.detail(item))
+                                Spacer(minLength: 0)
+                                if place == shown.now { Image(systemName: "speaker.wave.2.fill").font(.footnote).foregroundStyle(Theme.accent).accessibilityLabel("Playing now") }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .foregroundStyle(.primary).id(place)
+                    }
+                }
+            }
+            .onChange(of: shown.titles.count, initial: true) { if let now = shown.now { scroll.scrollTo(now, anchor: .center) } }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await controller.readStrip() }
     }
 }
 

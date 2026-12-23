@@ -78,6 +78,15 @@ struct PlayerOverlays: View {
                 .allowsHitTesting(false)
                 .onChange(of: controller.waitMessage, initial: true) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
             }
+            if controller.loweredShows, let line = controller.lowered, controller.error == nil {
+                Text(line).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(maxWidth: platformValue(tv: 1000, touch: 340))
+                    .frame(maxHeight: .infinity, alignment: .top).padding(.top, platformValue(tv: 60, touch: 72))
+                    .allowsHitTesting(false).transition(.opacity)
+                    .onAppear { AccessibilityNotification.Announcement(line).post() }
+            }
             if let line = controller.subtitleLine, controller.error == nil {
                 Text(line).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white)
                     .padding(.horizontal, 18).padding(.vertical, 10)
@@ -492,6 +501,19 @@ struct SystemPlayer: UIViewControllerRepresentable {
         let linear = controller.isLive ? !controller.live.canTimeShift : controller.reconnecting
         if vc.requiresLinearPlayback != linear { vc.requiresLinearPlayback = linear }
         vc.transportBarCustomMenuItems = menus()
+        // PLAY-67: beside the system's own Info and Chapters tabs.
+        let strip = controller.strip.flatMap { $0 == .chapters ? nil : controller.stripTitles }
+        if let strip {
+            let tab = coordinator.strip ?? {
+                let host = UIHostingController(rootView: TVPlayerStrip(controller: controller) {})
+                host.view.backgroundColor = .clear
+                host.preferredContentSize = CGSize(width: 0, height: TVPlayerStrip.height)
+                coordinator.strip = host
+                return host
+            }()
+            if tab.title != strip.name { tab.title = strip.name; vc.customInfoViewControllers = [tab] }
+            else if vc.customInfoViewControllers.isEmpty { vc.customInfoViewControllers = [tab] }
+        } else if !vc.customInfoViewControllers.isEmpty { vc.customInfoViewControllers = [] }
         var actions: [UIAction] = []
         if let segment = controller.skippable {
             actions.append(UIAction(title: segment.type == .outro ? "Skip Credits" : segment.type == .recap ? "Skip Recap" : "Skip Intro", image: UIImage(systemName: "forward.end")) { [weak controller] _ in controller?.skipSegment() })
@@ -537,7 +559,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
             }))
         }
         if !controller.isLive && controller.local == nil {
-            options.append(UIMenu(title: "Quality", options: .singleSelection, children: PlaybackQuality.choices.map { rate in
+            options.append(UIMenu(title: "Quality", subtitle: controller.lowered, options: .singleSelection, children: PlaybackQuality.choices.map { rate in
                 UIAction(title: PlaybackQuality.choiceLabel(rate),
                          state: controller.quality.overrideMbps == rate ? .on : .off) { [weak controller] _ in controller?.setQuality(rate) }
             }))
@@ -618,6 +640,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
         let controller: PlaybackController
         let zoomView = PictureZoomView()
         let captions: UIHostingController<TVCaptions>
+        var strip: UIHostingController<TVPlayerStrip>?
         init(controller: PlaybackController, zoom: PictureZoomModel) {
             self.controller = controller
             captions = UIHostingController(rootView: TVCaptions(controller: controller, zoom: zoom))
