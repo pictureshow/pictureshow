@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -71,10 +70,10 @@ import app.pictureshow.core.heroLogo
 import app.pictureshow.core.heroSummary
 import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.resumeProgress
+import app.pictureshow.ui.rememberPictureInMemory
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.asPainter
-import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -584,15 +583,6 @@ private class HeroScrimBrush(private val background: Color) : ShaderBrush() {
     override fun equals(other: Any?) = other is HeroScrimBrush && other.background == background
 
     override fun hashCode() = background.hashCode()
-}
-
-/** The picture at [url] if it is already decoded, so it can be drawn in the very first frame; AsyncImage needs a few. */
-@Composable
-internal fun rememberPictureInMemory(url: String?): Painter? {
-    val context = LocalContext.current
-    return remember(url) {
-        url?.let { SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(it))?.image?.asPainter(context) }
-    }
 }
 
 /**

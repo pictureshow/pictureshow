@@ -124,4 +124,14 @@ class KeptHomeFocusTest {
         compose.onNodeWithTag("home:watch-downloads").assertDoesNotExist()
         compose.onNodeWithTag("home:watching:w1").assertIsFocused()
     }
+
+    @Test fun backInReachWithTheRemoteOnRetryGoesToTheFirstShelf() {
+        home()
+        compose.runOnIdle { state = state.copy(error = "Could not reach the server.", unreachable = true) }
+        key(Key.DirectionUp)
+        compose.onNodeWithText("Retry").assertIsFocused()
+        compose.runOnIdle { state = fresh(watching, latest, shows) }
+        compose.onNodeWithTag("home:watching:w1").assertIsFocused()
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+    }
 }

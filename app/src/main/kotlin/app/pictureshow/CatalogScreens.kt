@@ -177,6 +177,7 @@ import app.pictureshow.core.jumpLetter
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.sortDirectionLabel
 import app.pictureshow.core.summaryWithoutLinks
+import app.pictureshow.ui.rememberPictureInMemory
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -582,7 +583,7 @@ internal fun CatalogHome(
     var firstCardFocused by remember { mutableStateOf(false) }
     var firstHeaderShown by remember { mutableStateOf<Boolean?>(null) }
     // What the first focus found stays, so nothing late pushes the shelves down; a server out of reach is said all the same.
-    val outOfReach = state.unreachable && shownError != null
+    val outOfReach = (state.unreachable || askingAgain) && shownError != null
     val headerShown = outOfReach || (firstHeaderShown ?: (state.loading || shownError != null || shownWatchDownloads != null))
     val headerItems = if (headerShown || rows.isEmpty()) 1 else 0
     val libraryRowIndex = rows.indexOfFirst { it.library }
@@ -1266,6 +1267,10 @@ internal fun CatalogHome(
     // The message comes in over the first shelf, which would otherwise keep its place and leave it out of sight.
     LaunchedEffect(outOfReach) {
         if (outOfReach && selectedRow == rows.firstOrNull()?.key) list.requestScrollToItem(0)
+    }
+    // Back in reach while the remote was on one of the message's buttons: it goes to the first shelf, then they leave.
+    LaunchedEffect(homeLifecycle, answered) {
+        if (answered && outOfReach && savedRow.isNotEmpty() && homeLifecycle == Lifecycle.State.RESUMED) focusRow(0)
     }
     // HOME-31: a shelf standing at its start shows what a fresh Home puts there, unless the remote is on that shelf.
     val shelfFirsts = remember { mutableMapOf<String, String>() }
