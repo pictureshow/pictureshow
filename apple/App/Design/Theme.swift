@@ -14,6 +14,8 @@ enum Theme {
     static let accent = dynamic(dark: DesignTokens.accent, light: Color(red: 0.357, green: 0.271, blue: 0.627))
     /// Text and glyphs drawn on the accent colour.
     static let onAccent = dynamic(dark: DesignTokens.onAccent, light: .white)
+    /// The open place in the iPad's side bar, where the system writes in white: deep enough to read it on.
+    static let sideBar = dynamic(dark: Color(red: 0.486, green: 0.388, blue: 0.839), light: Color(red: 0.357, green: 0.271, blue: 0.627))
     static let warning = dynamic(dark: DesignTokens.warning, light: Color(red: 0.62, green: 0.24, blue: 0.10))
     static let outline = DesignTokens.outline
     /// The chosen one of several places (a settings group, a tab): quieter than the accent, never mistaken for a button.

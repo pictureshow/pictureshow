@@ -133,7 +133,7 @@ private struct MainTabStyle: ViewModifier {
         if width == .regular && textSize.isAccessibilitySize {
             content.tabViewStyle(.tabBarOnly)
         } else {
-            content.tabViewStyle(.sidebarAdaptable)
+            content.tabViewStyle(.sidebarAdaptable).tint(width == .regular ? Theme.sideBar : Theme.accent)
         }
         #else
         content.tabViewStyle(.sidebarAdaptable)
@@ -266,7 +266,8 @@ struct RoutedStack<Root: View>: View {
     @State private var miniPlayerHeight: CGFloat = 0
 
     @ViewBuilder var body: some View {
-        if bars { stack.modifier(PlayingBars(height: $miniPlayerHeight)) } else { stack }
+        Group { if bars { stack.modifier(PlayingBars(height: $miniPlayerHeight)) } else { stack } }
+            .tint(Theme.accent)
     }
 
     private var stack: some View {
