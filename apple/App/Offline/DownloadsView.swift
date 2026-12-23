@@ -7,7 +7,8 @@ import PictureshowCore
 enum DownloadWords {
     static func bytes(_ value: Int64) -> String {
         let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
+        // The limit's steps are round in these units: 20 GB, not 21.47.
+        formatter.countStyle = .binary
         formatter.allowsNonnumericFormatting = false  // "0 KB", not "Zero KB"
         return formatter.string(fromByteCount: value)
     }

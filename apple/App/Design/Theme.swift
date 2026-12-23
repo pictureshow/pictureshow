@@ -217,14 +217,8 @@ enum Format {
     }
 
     /// "S1 · E3" style label for episodes, localized words left to the system where possible.
-    static func episode(_ item: MediaItem) -> String {
-        switch (item.parentIndexNumber, item.indexNumber) {
-        case (0?, let e?): return "Special \(e)"
-        case (let s?, let e?): return "S\(s), E\(e)"
-        case (nil, let e?): return "Episode \(e)"
-        default: return ""
-        }
-    }
+    /// "S1 E3", or the day it aired where the numbers are only a date (CAT-35).
+    static func episode(_ item: MediaItem) -> String { item.episodeMarker ?? "" }
 
     static func endsAt(remainingSeconds: Double) -> String {
         let end = Date().addingTimeInterval(max(0, remainingSeconds))
