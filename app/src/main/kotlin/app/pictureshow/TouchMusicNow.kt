@@ -551,6 +551,9 @@ private fun MusicNowControls(host: MusicHost, ui: MusicUi, short: Boolean) {
 /** How far the photo steps back behind the words: resting lines stay readable over a white one. */
 private const val LYRICS_DIM = 0.8f
 
+/** How long a removed song can be put back. */
+private const val MUSIC_UNDO_MILLIS = 10_000L
+
 /** The player's foot, naming the next song, and the same panel drawn up as the queue. */
 @Composable
 private fun BoxScope.MusicQueuePanel(
@@ -714,6 +717,24 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
                 Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        ui.removed?.let { removed ->
+            LaunchedEffect(removed) {
+                kotlinx.coroutines.delay(MUSIC_UNDO_MILLIS)
+                host.forgetRemoved()
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                        androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                    )
+                    .padding(start = 12.dp).testTag("music:queue:removed").semantics { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Removed ${removed.row.track.title}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(host::putBack, Modifier.heightIn(min = 48.dp).testTag("music:queue:undo")) { Text("Undo") }
+            }
         }
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(pull).testTag("music:queue"),

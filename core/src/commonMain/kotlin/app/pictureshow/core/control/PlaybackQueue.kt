@@ -74,7 +74,7 @@ private fun validQueue(q: QueueState): Boolean {
 /** Pure proposal. The commit reducer below persists it before any observer sees the edit. */
 fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
     val known = listOf(
-        "play-now", "play-next", "append", "remove", "move", "clear-upcoming", "clear-all", "repeat", "shuffle", "unshuffle",
+        "play-now", "play-next", "append", "remove", "put-back", "move", "clear-upcoming", "clear-all", "repeat", "shuffle", "unshuffle",
         "end", "next", "previous", "error", "retry", "play", "pause", "position", "jump"
     )
     if (event.op !in known) error("Unknown queue operation: ${event.op}")
@@ -181,6 +181,23 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                     completion = if (removedCurrent) q.completion + 1 else q.completion,
                     paused = if (current == null) true else q.paused,
                     failed = q.failed.filter { it != event.entry }
+                )
+            )
+        }
+        // Undoes a remove: the same entry where it stood. [QueueEvent.index] is its place in the playing order, never before
+        // what plays now; [QueueEvent.entry] is the one it followed in the list itself, which Shuffle keeps apart from the order.
+        "put-back" -> {
+            val back = (event.entries + event.automatic).singleOrNull()
+            if (back == null || back.id.isBlank() || back.media.isBlank() || back.id in ids) return invalid("invalid-entries")
+            val order = q.order.toMutableList().also { it.add(event.index.coerceIn(currentIndex + 1, it.size), back.id) }
+            val entries = q.entries.toMutableList()
+            val after = ids.indexOf(event.entry)
+            entries.add(if (after < 0 && event.entry != null) entries.size else after + 1, back)
+            changed(
+                q.copy(
+                    entries = if (q.shuffled) entries else order.map { id -> entries.first { it.id == id } },
+                    order = order,
+                    automatic = if (event.automatic.isEmpty()) q.automatic else order.filter { it in q.automatic || it == back.id }
                 )
             )
         }

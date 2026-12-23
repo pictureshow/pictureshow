@@ -305,6 +305,22 @@ class MusicScreensTest {
         waitFor(listOf("c", "d"))
     }
 
+    @Test fun tvQueuePutsARemovedSongBackWhereItWas() {
+        queueOf("a", "b", "c", "d")
+        openTvQueue()
+        val song = host.state.value.upNext[1].entry
+        val before = host.state.value.queue!!.order
+        compose.onNodeWithTag("music:queue:$song").requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:queue:remove:$song").requestFocus().performSemanticsAction(SemanticsActions.OnClick)
+        until { host.state.value.queue?.order == before - song }
+        compose.onNodeWithTag("music:queue:undo").requestFocus().performSemanticsAction(SemanticsActions.OnClick)
+        until { host.state.value.queue?.order == before }
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:queue:undo").assertDoesNotExist()
+        compose.onNodeWithTag("music:queue:$song").assertIsFocused()
+    }
+
     @Test fun tvQueueRowJumps() {
         queueOf("a", "b", "c")
         openTvQueue()

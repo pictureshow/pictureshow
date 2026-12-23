@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -728,6 +727,11 @@ private fun BoxScope.MusicNote(text: String?, modifier: Modifier) {
     }
 }
 
+private const val MUSIC_UNDO = "undo"
+
+/** The song at [place] in the panel, which holds one more row while Undo stands at [undoAt]. */
+private fun musicRow(place: Int, undoAt: Int?): Int = if (undoAt != null && place > undoAt) place - 1 else place
+
 /**
  * What plays next, over the player's right side. Only the song with focus shows Move and Remove. Move picks the song
  * up: Up and Down carry it, OK puts it down, Back puts it back. Back or Left closes the panel.
@@ -772,9 +776,25 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
             lift = null
         }
     }
+    // Undo stands where the song was. It goes with the panel, and while a song is carried.
+    val removed = ui.removed.takeIf { lift == null }
+    var back by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.DisposableEffect(host) { onDispose { host.forgetRemoved() } }
+    // A song put back takes the remote: it stands where the pressed Undo was.
+    LaunchedEffect(back, rows.any { it.entry == back }) {
+        val entry = back?.takeIf { wanted -> rows.any { it.entry == wanted } } ?: return@LaunchedEffect
+        repeat(12) {
+            withFrameNanos { }
+            if (focus[entry]?.requestIfAttached() == true) {
+                back = null
+                return@LaunchedEffect
+            }
+        }
+        back = null
+    }
     // The song with focus can start playing and leave the list: the remote goes to what's first now.
     LaunchedEffect(inside, rows.firstOrNull()?.entry) {
-        if (inside) return@LaunchedEffect
+        if (inside || back != null) return@LaunchedEffect
         repeat(12) {
             withFrameNanos { }
             val first = rows.getOrNull(list.firstVisibleItemIndex) ?: rows.firstOrNull()
@@ -851,7 +871,33 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
             contentPadding = PaddingValues(start = 16.dp, end = 24.dp, top = 6.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            itemsIndexed(rows, key = { _, it -> it.entry }) { index, upcoming ->
+            val undoAt = removed?.index?.coerceIn(0, rows.size)
+            items(
+                rows.size + (if (undoAt == null) 0 else 1),
+                key = { if (it == undoAt) MUSIC_UNDO else rows[musicRow(it, undoAt)].entry }
+            ) { place ->
+                if (place == undoAt && removed != null) {
+                    MusicSongRow(
+                        title = "Undo",
+                        tag = "music:queue:undo",
+                        below = "Removed ${removed.row.track.title}",
+                        belowAlways = true,
+                        label = "Undo. Puts ${removed.row.track.title} back.",
+                        onClick = {
+                            back = removed.row.entry
+                            spoken = "${removed.row.track.title} is back."
+                            host.putBack()
+                        },
+                        modifier = Modifier.onPreviewKeyEvent {
+                            if (it.key == Key.DirectionLeft && it.type == KeyEventType.KeyDown) onClose()
+                            it.key == Key.DirectionLeft
+                        },
+                        outer = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                    )
+                    return@items
+                }
+                val index = musicRow(place, undoAt)
+                val upcoming = rows[index]
                 val entry = upcoming.entry
                 val requester = remember { FocusRequester() }
                 androidx.compose.runtime.DisposableEffect(entry) {
@@ -860,6 +906,7 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
                 }
                 val lifted = lift?.entry == entry && lift?.dropped == false
                 val remove = {
+                    spoken = "Removed ${upcoming.track.title}. Undo is where it was."
                     leaveFor(entry)
                     host.remove(entry)
                 }

@@ -3058,6 +3058,300 @@
           }
         }
       ]
+    },
+    {
+      "id": "queue-edit.put-back-returns-a-removed-entry-to-its-place",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "b",
+          "d"
+        ],
+        "current": "a"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "c",
+                "media": "c",
+                "downloaded": true
+              }
+            ],
+            "entry": "b",
+            "index": 2
+          },
+          "expected": {
+            "queue": {
+              "entries": [
+                {
+                  "id": "a",
+                  "media": "a",
+                  "downloaded": true
+                },
+                {
+                  "id": "b",
+                  "media": "b",
+                  "downloaded": true
+                },
+                {
+                  "id": "c",
+                  "media": "c",
+                  "downloaded": true
+                },
+                {
+                  "id": "d",
+                  "media": "d",
+                  "downloaded": true
+                }
+              ],
+              "order": [
+                "a",
+                "b",
+                "c",
+                "d"
+              ],
+              "current": "a",
+              "positionTicks": "20000000",
+              "paused": false
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-never-lands-before-what-plays-now",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "c",
+          "d"
+        ],
+        "current": "c",
+        "history": [
+          "a"
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              }
+            ],
+            "entry": "a",
+            "index": 1
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "c",
+                "b",
+                "d"
+              ],
+              "current": "c",
+              "history": [
+                "a"
+              ],
+              "positionTicks": "20000000"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-keeps-the-shuffled-order-and-the-list-apart",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "d",
+          "c"
+        ],
+        "current": "a",
+        "shuffled": true
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              }
+            ],
+            "entry": "a",
+            "index": 2
+          },
+          "expected": {
+            "queue": {
+              "entries": [
+                {
+                  "id": "a",
+                  "media": "a",
+                  "downloaded": true
+                },
+                {
+                  "id": "b",
+                  "media": "b",
+                  "downloaded": true
+                },
+                {
+                  "id": "c",
+                  "media": "c",
+                  "downloaded": true
+                },
+                {
+                  "id": "d",
+                  "media": "d",
+                  "downloaded": true
+                }
+              ],
+              "order": [
+                "a",
+                "d",
+                "b",
+                "c"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-of-an-entry-still-there-is-refused",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "b"
+        ],
+        "current": "a"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              }
+            ],
+            "entry": "a",
+            "index": 1
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "b"
+              ],
+              "current": "a"
+            },
+            "outcome": "invalid-entries"
+          }
+        }
+      ]
     }
   ]
 }
