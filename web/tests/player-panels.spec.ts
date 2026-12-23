@@ -335,7 +335,7 @@ test("no conversion notice for a quality cap or audio-only reason", async ({
         "The server is converting this video to keep it under your 20 Mbps quality limit.",
     );
     await expect(details).toContainText(
-        "Raise Max streaming bitrate in Settings to try the original quality.",
+        "Raise the limit under Settings › Playback › Quality to play the original.",
     );
     await expect(details).toContainText(
         "Quality is capped at 20 Mbps in Settings. The server lowers the bitrate.",

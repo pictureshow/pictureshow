@@ -396,6 +396,10 @@ struct Preferences: Codable, Equatable {
 enum HeaderStore {
     private static let service = "app.pictureshow.server-headers"
     private static let keychain = SystemKeychain()
+    /// What a request to this address carries, for everything that doesn't go through the viewer's client: the system
+    /// player, downloads and subtitles. Empty for any other origin.
+    static func fields(for url: URL) -> [String: String] { ServerHeaders.fields(for: url, byOrigin: read()) }
+
     static func read() -> [String: [CustomHeader]] {
         guard let data = keychain.read(service: service).0 else { return [:] }
         return (try? JSONDecoder().decode([String: [CustomHeader]].self, from: data)) ?? [:]

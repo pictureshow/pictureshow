@@ -20,8 +20,9 @@ final class RemoteControl: ObservableObject {
     @Published private(set) var status: String?
     @Published var choosing = false
     @Published var showingRemote = false
-    /// A title to start on whichever TV the viewer picks next.
-    private(set) var pendingPlay: (item: MediaItem, ticks: Int64?)?
+    @Published var watchingTogether = false
+    /// The title the list was opened for, until it is opened again.
+    @Published private(set) var pendingPlay: MediaItem?
 
     private weak var appModel: AppModel?
     private var accountKey: String?
@@ -41,16 +42,20 @@ final class RemoteControl: ObservableObject {
 
     // MARK: Choosing a TV
 
-    func choose(playing item: MediaItem? = nil, ticks: Int64? = nil) {
-        pendingPlay = item.map { ($0, ticks) }
-        guard showingRemote else { choosing = true; return }
-        showingRemote = false
-        Task { try? await Task.sleep(nanoseconds: 450_000_000); choosing = true }
+    /// The list of everywhere this can play; `item` is a title waiting for the answer.
+    func choose(playing item: MediaItem? = nil) {
+        pendingPlay = item
+        change(\.showingRemote, to: \.choosing)
     }
 
-    /// Detail's Play on: straight to the attached TV, otherwise pick one first.
-    func playOn(_ item: MediaItem, ticks: Int64? = nil) {
-        if link == .attached { play(item, ticks: ticks); showingRemote = true } else { choose(playing: item, ticks: ticks) }
+    func open() { change(\.choosing, to: \.showingRemote) }
+    func watchTogether() { change(\.choosing, to: \.watchingTogether) }
+
+    /// The next sheet opens once this one is away; both at once and the system drops the second.
+    private func change(_ sheet: ReferenceWritableKeyPath<RemoteControl, Bool>, to next: ReferenceWritableKeyPath<RemoteControl, Bool>) {
+        guard self[keyPath: sheet] else { self[keyPath: next] = true; return }
+        self[keyPath: sheet] = false
+        Task { try? await Task.sleep(nanoseconds: 450_000_000); self[keyPath: next] = true }
     }
 
     func targets() async throws -> [RemotePlaybackTarget] {
@@ -58,8 +63,22 @@ final class RemoteControl: ObservableObject {
         return try await app.client(for: account).remotePlaybackTargets(account: account)
     }
 
-    func attach(_ chosen: RemotePlaybackTarget) {
-        guard let app = appModel, let account = app.account else { return }
+    /// `fromStart` is about the title waiting to play; without it the TV opens the title at the viewer's place.
+    func attach(_ chosen: RemotePlaybackTarget, fromStart: Bool = false) {
+        guard choosing, control(chosen) else { return }
+        if let item = pendingPlay { play(item, ticks: fromStart ? 0 : nil) }
+        open()
+    }
+
+    /// Puts a title behind what a TV is already playing: right after it, or at the end.
+    func queue(_ item: MediaItem, on chosen: RemotePlaybackTarget, next: Bool) {
+        guard choosing, control(chosen) else { return }
+        send(next ? "play-next" : "add-to-queue", itemID: item.id, sending: next ? "Playing \(item.displayEpisodeTitle) next…" : "Adding \(item.displayEpisodeTitle) to the queue…")
+        open()
+    }
+
+    private func control(_ chosen: RemotePlaybackTarget) -> Bool {
+        guard let app = appModel, let account = app.account else { return false }
         accountKey = account.key
         session = chosen.id
         device = chosen.reducerValue["device"] as? String
@@ -67,13 +86,8 @@ final class RemoteControl: ObservableObject {
         link = .attached
         status = nil
         awaiting = nil
-        choosing = false
         startPolling()
-        if let pending = pendingPlay {
-            pendingPlay = nil
-            play(pending.item, ticks: pending.ticks)
-        }
-        showingRemote = true
+        return true
     }
 
     /// Leaves the TV playing and stops controlling it (REM-06).
@@ -98,7 +112,7 @@ final class RemoteControl: ObservableObject {
     func play(_ item: MediaItem, ticks: Int64?) {
         let ticks = ticks ?? (item.userData.playbackPositionTicks > 0 ? item.userData.playbackPositionTicks : nil)
         awaiting = (RemoteTarget.compact(item.id), Date())
-        send("play-now", itemID: item.id, ticks: ticks, sending: "Starting \(item.name) on \(targetName)…")
+        send("play-now", itemID: item.id, ticks: ticks, sending: "Starting \(item.displayEpisodeTitle) on \(targetName)…")
     }
 
     func togglePause() { send(paused ? "play" : "pause") }

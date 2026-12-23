@@ -42,11 +42,14 @@ final class PlayerExtrasAppTests: XCTestCase {
         var item = PlayDecision(itemID: "episode", url: URL(fileURLWithPath: "/movie"),
                                 method: .directPlay, source: MediaSource(id: "source"),
                                 audioIndex: 8, subtitleIndex: 3)
-        let report = item.forReporting(computedSubtitle: true)
+        var picks = ViewerPicks()
+        picks.carried(audio: true, subtitle: false)
+        let report = picks.reported(item)
         XCTAssertEqual(report.audioIndex, 8)
         XCTAssertNil(report.subtitleIndex)
         XCTAssertEqual(item.subtitleIndex, 3)
         item.subtitleIndex = -1
-        XCTAssertEqual(item.forReporting(computedSubtitle: false).subtitleIndex, -1)
+        picks.pick(.subtitle, at: 0, reopens: false, current: 3)
+        XCTAssertEqual(picks.reported(item).subtitleIndex, -1)
     }
 }

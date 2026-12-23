@@ -21,8 +21,8 @@ final class CastVectorTests: XCTestCase {
                 cases += 1
             }
         }
-        XCTAssertEqual(cases,204)
-        XCTAssertEqual(steps,548)
+        XCTAssertEqual(cases,212)
+        XCTAssertEqual(steps,564)
     }
     func testAdapterKeepsReplacementIntentAndRejectsMalformedCommands() throws {
         let local:[String:Any] = ["server":"s","viewer":"v","device":"phone","session":"p","generation":"1","kind":"local"]

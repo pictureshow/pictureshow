@@ -550,7 +550,8 @@ struct MusicPrompt: Identifiable {
                     prepared[entry] = PreparedTrack(decision: offline, media: id, local: true)
                 } else {
                     do {
-                        let decision = try await gateway.prepare(active, media: id, ceiling: ceiling)
+                        var decision = try await gateway.prepare(active, media: id, ceiling: ceiling)
+                        decision.url = try await MediaRequests.settled(decision.url)
                         guard !Task.isCancelled else { return }
                         // A download that finished while the server was answering wins: it's the same track, from here.
                         prepared[entry] = local?.decision(active, media: id).map { PreparedTrack(decision: $0, media: id, local: true) }
@@ -650,7 +651,7 @@ struct MusicPrompt: Identifiable {
         let ready = Array(target.prefix { prepared[$0] != nil })
         guard !ready.isEmpty else { return }
         let plan = MusicQueue.plan(held: engine.held, playing: engine.playing, target: ready)
-        let items = { (ids: [String]) in ids.compactMap { id in self.prepared[id].map { MusicEngineItem(entry: id, url: $0.decision.url) } } }
+        let items = { (ids: [String]) in ids.compactMap { id in self.prepared[id].map { MusicEngineItem(entry: id, url: $0.decision.url, seconds: $0.decision.source.runTimeTicks.map(Ticks.seconds)) } } }
         if plan.replace {
             engine.replace(items(plan.add), at: Double(positionTicks) / 10_000_000)
             seconds = Double(positionTicks) / 10_000_000

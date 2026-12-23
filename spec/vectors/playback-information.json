@@ -1779,7 +1779,7 @@
         },
         "qualityMbps": 8
       },
-      "expected": "bitrate\nmethod: Transcode\nheading: Why the server converts\nThe server is converting this video to keep it under your 8 Mbps quality limit.\nRaise Max streaming bitrate in Settings to try the original quality."
+      "expected": "bitrate\nmethod: Transcode\nheading: Why the server converts\nThe server is converting this video to keep it under your 8 Mbps quality limit.\nRaise the limit under Settings › Playback › Quality to play the original."
     },
     {
       "id": "playback-information.conversion-explanation.direct-play",

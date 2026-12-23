@@ -34,7 +34,7 @@ class PlaybackLoadDiagnosticsTest {
     /** PLAY-02: the ten seconds a file gets stand still from a request to its answer. */
     @Test
     fun aRequestIsUnansweredUntilItsBodyOpensAndSubtitlesDontCount() {
-        val log = PlaybackLoadDiagnostics { }
+        val log = PlaybackLoadDiagnostics({}) { 0L }
         val source = androidx.media3.datasource.PlaceholderDataSource.INSTANCE
         val subtitle = DataSpec(Uri.parse("https://private.invalid/Videos/1/Subtitles/3/Stream.srt"))
         assertEquals(false, log.unanswered)

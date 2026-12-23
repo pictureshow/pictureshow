@@ -42,7 +42,7 @@ struct FinishedViewings: Equatable {
     /// The player calls this at a natural end with nothing to play next, before it closes.
     mutating func finished(_ item: MediaItem) {
         serial += 1
-        last = Viewing(serial: serial, relatedIDs: Set([item.id, item.seriesId, item.seasonId].compactMap { $0 }), title: item.name)
+        last = Viewing(serial: serial, relatedIDs: Set([item.id, item.seriesId, item.seasonId].compactMap { $0 }), title: item.displayEpisodeTitle)
     }
 
     /// The line belongs to that return only: leaving the page (its `detailID`) or starting another viewing (nil) ends it.

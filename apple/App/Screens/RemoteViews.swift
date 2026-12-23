@@ -4,66 +4,139 @@
 import SwiftUI
 import PictureshowCore
 
-/// "Play on": the viewer's TVs and other apps that this phone can control (REM-01).
+/// One list of everywhere this can play (CAST-24, REM-01): "Devices" from Home's header, "Play on" with a title waiting.
 struct PlayOnSheet: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject var remote: RemoteControl
+    @ObservedObject var sync: SyncPlaySession
     @State private var targets: [RemotePlaybackTarget] = []
     @State private var loading = true
-    @State private var failure: String?
+    @State private var failed = false
+    @State private var fromStart = false
+
+    private var waiting: MediaItem? { remote.pendingPlay }
+    private var attached: RemotePlaybackTarget? { remote.link == .attached ? remote.target : nil }
 
     var body: some View {
         NavigationStack {
-            List {
-                if let pending = remote.pendingPlay {
-                    Text(pending.item.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                }
-                if let failure {
-                    Text(failure).foregroundStyle(.secondary)
-                } else if targets.isEmpty && !loading {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("No TVs found").font(.headline)
-                        Text("Open Pictureshow on your TV, signed in to this server, and it shows up here.")
-                            .foregroundStyle(.secondary)
+            SettingsPage(title: waiting == nil ? "Devices" : RemotePickerPresentation(mediaRequestPresent: true).title) {
+                if let place = waiting?.userData.playbackPositionTicks, place > 0 {
+                    SettingsBlock {
+                        SettingsOptionRows(selection: $fromStart, options: [(false, Catalog.resumeLabel(place)), (true, "From the start")], closes: false)
                     }
-                    .padding(.vertical, 6)
                 }
-                ForEach(targets) { target in
-                    Button { remote.attach(target) } label: { row(target) }
-                        .accessibilityIdentifier("play-on-\(target.name)")
+                SettingsBlock {
+                    DeviceRow(symbol: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone", title: "This device",
+                              notes: [waiting != nil ? nil : attached == nil ? "Titles play here" : "Stop controlling the other device"]) { here() }
+                    if let attached, waiting == nil {
+                        DeviceRow(symbol: symbol(attached), title: name(attached), notes: ["Open the remote"]) { remote.open() }
+                    }
+                }
+                SettingsBlock("TVs and other devices") {
+                    // The one being controlled has its own row above.
+                    let others = targets.filter { waiting != nil || $0.id != attached?.id }
+                    if others.isEmpty {
+                        SettingsNote(loading ? "Looking for TVs…" : failed ? "Couldn't reach the server. Check your connection."
+                                     : attached == nil || waiting != nil ? "None found. Open Pictureshow on your TV and sign in." : "No others found.")
+                    }
+                    ForEach(others) { target in
+                        DeviceRow(symbol: symbol(target), title: name(target), notes: [
+                            target.sameViewer ? nil : target.viewerName.map { "Signed in as \($0)" }, otherApp(target),
+                            target.playingTitle.map { "Playing \($0)" } ?? (target.playing ? "In use" : "Ready"),
+                        ]) { remote.attach(target, fromStart: fromStart) }
+                            .accessibilityIdentifier("play-on-\(target.name)")
+                        // Only a TV that is playing something has a next and a queue; its row itself plays the title there now.
+                        if let waiting, target.playing {
+                            HStack(spacing: 24) {
+                                Button("Play next") { remote.queue(waiting, on: target, next: true) }
+                                Button("Add to queue") { remote.queue(waiting, on: target, next: false) }
+                                Spacer(minLength: 0)
+                            }
+                            .buttonStyle(.borderless).tint(Theme.accent).padding(.leading, DeviceRow.inset)
+                        }
+                    }
+                }
+                if waiting == nil {
+                    SettingsBlock {
+                        DeviceRow(symbol: "person.2", title: "Watch together", notes: [sync.groupName.map { "In \($0)" } ?? "Play in step with people elsewhere"]) { remote.watchTogether() }
+                    }
                 }
             }
-            .overlay { if loading && targets.isEmpty { ProgressView() } }
-            .refreshable { await load() }
-            .navigationTitle(RemotePickerPresentation(mediaRequestPresent: remote.pendingPlay != nil).title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { remote.choosing = false } } }
-        }
-        .task { await load() }
-    }
-
-    private func row(_ target: RemotePlaybackTarget) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: "tv").font(.title3).foregroundStyle(.secondary).frame(width: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(target.name).font(.body).foregroundStyle(.primary)
-                if let viewer = target.sameViewer ? nil : target.viewerName {
-                    Text("Signed in as \(viewer)").font(.footnote).foregroundStyle(.secondary)
-                }
-                if let title = target.playingTitle {
-                    Text("Playing \(title)").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                }
+            .toolbar {
+                if waiting == nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { remote.choosing = false } } }
+                else { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { remote.choosing = false } } }
             }
         }
-        .frame(minHeight: 48)
-        .contentShape(Rectangle())
+        .presentationDetents([.medium, .large])
+        // The list asks again by itself while it is open, so there is nothing to press.
+        .task {
+            while !Task.isCancelled {
+                do { targets = try await remote.targets(); failed = false }
+                catch { failed = true }
+                loading = false
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
     }
 
-    private func load() async {
-        loading = true
-        do { targets = try await remote.targets(); failure = nil }
-        catch { failure = "Couldn't ask the server for your TVs. \(error.localizedDescription)" }
-        loading = false
+    private func here() {
+        let item = waiting
+        remote.choosing = false
+        if let item { app.play(item, fromStart: fromStart) } else { remote.disconnect() }
+    }
+
+    /// Same-named devices stay tellable apart by the end of their id, never by an address.
+    private func name(_ target: RemotePlaybackTarget) -> String {
+        guard target.duplicateName, let device = target.reducerValue["device"] as? String else { return target.name }
+        return "\(target.name) (\(device.suffix(4)))"
+    }
+
+    /// Which app is open there, where it isn't Pictureshow and the device's name doesn't already say.
+    private func otherApp(_ target: RemotePlaybackTarget) -> String? {
+        let client = target.client
+        return client.isEmpty || client.hasPrefix("Pictureshow") || target.name.localizedCaseInsensitiveContains(client) ? nil : client
+    }
+
+    /// The server doesn't say what a device is, so its own name and its app's do.
+    private func symbol(_ target: RemotePlaybackTarget) -> String {
+        let words = "\(target.name) \(target.client)".lowercased()
+        if words.contains("tv") { return "tv" }
+        if ["web", "browser", "desktop", "mac", "windows", "linux"].contains(where: { words.contains($0) }) { return "desktopcomputer" }
+        return ["phone", "ipad", "tablet", "pixel", "galaxy"].contains(where: { words.contains($0) }) ? "iphone" : "tv"
+    }
+}
+
+/// A place: its picture, its name, and what is going on there in quieter words.
+private struct DeviceRow: View {
+    static let inset: CGFloat = 44
+    let symbol: String
+    let title: String
+    let notes: [String?]
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(Theme.muted).frame(width: 30).accessibilityHidden(true)
+                SettingsRowText(title: title, note: notes.compactMap { $0 }.joined(separator: "\n").nilIfBlank)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+    }
+}
+
+/// Home's way to the list; filled while a TV or a group is attached.
+struct DevicesButton: View {
+    @ObservedObject var remote: RemoteControl
+    @ObservedObject var sync: SyncPlaySession
+
+    var body: some View {
+        let on = remote.link == .attached || sync.participating
+        Button { remote.choose() } label: { Image(systemName: on ? "tv.fill" : "tv") }
+            .accessibilityLabel(on ? "Devices, connected" : "Devices")
     }
 }
 

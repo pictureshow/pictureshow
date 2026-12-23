@@ -36,6 +36,38 @@ final class ClientTests: XCTestCase {
         }
         return try JSONSerialization.jsonObject(with: data) as! [String:Any]
     }
+    /// BROWSE-08: a viewer who has only started a film still gets Continue watching and rows that start from it. The Apple
+    /// page once asked for neither, and nothing on it said a row was missing.
+    func testAFilmLibraryRecommendsFromAStartedFilm() async throws {
+        StubProtocol.handler = { request in
+            let parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+            func value(_ key: String) -> String? { parts.queryItems?.first { $0.name == key }?.value }
+            if parts.path.hasSuffix("/Similar") {
+                XCTAssertTrue(parts.path.hasSuffix("Items/started/Similar"), parts.path)
+                return (200, self.json(#"{"Items":[{"Id":"close","Name":"Close","Type":"Movie"},{"Id":"show","Name":"A show","Type":"Series"}]}"#))
+            }
+            XCTAssertEqual(value("parentId"), "films", parts.path)
+            if parts.path.hasSuffix("Movies/Recommendations") { return (200, self.json("[]")) }
+            if parts.path.hasSuffix("UserItems/Resume") {
+                return (200, self.json(#"{"Items":[{"Id":"started","Name":"Started","Type":"Movie","Genres":["Drama"]}]}"#))
+            }
+            switch (value("filters"), value("sortBy")) {
+            case ("IsPlayed", _), ("IsFavorite", _): return (200, self.json(#"{"Items":[]}"#))
+            case ("IsUnplayed", _): return (200, self.json(#"{"Items":[{"Id":"started","Name":"Started","Type":"Movie"},{"Id":"drama","Name":"Drama","Type":"Movie"}]}"#))
+            case (_, "DateCreated"): return (200, self.json(#"{"Items":[{"Id":"new","Name":"New","Type":"Movie"}]}"#))
+            case (_, "PremiereDate"): return (503, Data())
+            default: return (200, self.json(#"{"Items":[{"Id":"best","Name":"Best","Type":"Movie"}]}"#))
+            }
+        }
+        var films = MediaItem(id: "films", name: "Films", type: "CollectionFolder"), last: [HomeRow] = []
+        films.collectionType = "movies"
+        for await rows in client.libraryRows(account: account, library: films) {
+            XCTAssertEqual(rows.prefix(last.count).map(\.id), last.map(\.id), "a row never pushes down one already shown")
+            last = rows
+        }
+        XCTAssertEqual(last.map(\.title), ["Continue watching", "Because you watched Started", "Recently added", "Unwatched in Drama", "Top rated"])
+        XCTAssertEqual(last.map { $0.items.map(\.id) }, [["started"], ["close"], ["new"], ["drama"], ["best"]])
+    }
     func testEmptySearchRetriesWithTheLibraryTitleAndRemembersItsWords() async throws {
         var titleReads = 0
         var correctedRequests = 0

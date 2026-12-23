@@ -436,11 +436,13 @@ internal class PlaybackSession(
                     delay(BUFFER_STEP_MS)
                     if (source !== decision || generation != bufferingGeneration || closing) return@launch
                     waited += BUFFER_STEP_MS
-                    if (answered && !unanswered()) {
-                        arriving += BUFFER_STEP_MS
-                    } else {
+                    val first = !answered && !silent()
+                    if (first) answered = true
+                    if (!answered || unanswered()) {
                         silence += BUFFER_STEP_MS
-                        if (!answered) answered = !silent()
+                    } else {
+                        silence = 0
+                        if (!first) arriving += BUFFER_STEP_MS
                     }
                     if (waited >= SLOW_BUFFER_MS) {
                         mutable.value = mutable.value.copy(bufferingSlow = true, serverSilent = silent() || unanswered())

@@ -777,7 +777,7 @@ export function sharedRemedies(
             ];
         case "bitrate":
             return [
-                "Raise Max streaming bitrate in Settings to try the original quality.",
+                "Raise the limit under Settings › Playback › Quality to play the original.",
             ];
         case "audio":
             return playableAudioTracks >= 1

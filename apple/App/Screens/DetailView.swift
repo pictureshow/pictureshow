@@ -34,7 +34,7 @@ struct DetailView: View {
                 // A return from the player shows the stop it just reported until a read after the report replaces it.
                 DetailPage(content: app.returnStops.shown(value), finishedLine: arrival.flatMap { app.finishedViewings.line(detailID: seed.id, arrival: $0) })
             } else if case .failed(let message) = content.phase {
-                MessageView(symbol: "exclamationmark.triangle", title: "Couldn't open \(seed.name)", message: message, actionTitle: "Try again") { Task { await reload() } }
+                MessageView(symbol: "exclamationmark.triangle", title: "Couldn't open \(seed.displayEpisodeTitle)", message: message, actionTitle: "Try again") { Task { await reload() } }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -106,10 +106,18 @@ struct DetailPage: View {
     let content: DetailContent
     /// PLAY-17: "Finished. You watched {title} to the end." when a viewing that played to its end returned here.
     var finishedLine: String? = nil
-    private var item: MediaItem { content.item }
+    @StateObject private var choice = TitleChoice()
+    private var item: MediaItem { choice.applied(content.item) }
     #if os(tvOS)
     @FocusState private var playFocused: Bool
+    #else
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
     #endif
+    @State private var showingMore = false
+    @State private var watchingTogether = false
+    /// The season the viewer picked on a show's page.
+    @State private var season: String?
     /// True once the header has scrolled under the navigation bar: the bar then gets its material and the title,
     /// so scrolled text never runs under the status bar unprotected.
     @State private var pastHeader = false
@@ -121,14 +129,17 @@ struct DetailPage: View {
                 header
                 SyncStayBanner(sync: app.syncPlay)
                 if item.type == "Season" || item.type == "Series" {
-                    SeasonBrowser(series: item, seasons: content.seasons, initialSeasonID: item.type == "Season" ? item.id : (content.nextUp?.seasonId))
+                    SeasonBrowser(series: item, seasons: content.seasons, initialSeasonID: firstSeason, selected: $season)
                 }
                 if item.type == "Episode", let show = content.children.first {
-                    Shelf(title: seasonHeading, items: content.children, wide: true, captions: [show.id: "All episodes"])
+                    Shelf(title: seasonHeading, items: Array(content.children.dropFirst()) + [show], wide: true, compactTitle: true, captions: [show.id: "All episodes"])
                 } else if !content.children.isEmpty {
                     if item.type == "BoxSet" {
-                        LibraryPlayActions(library: item, query: LibraryGridModel(library: item).query)
-                            .padding(.horizontal, Theme.gutter)
+                        HStack(spacing: 14) {
+                            ShuffleButton(library: item, query: LibraryGridModel(library: item).query, shuffles: false).primaryAction()
+                            ShuffleButton(library: item, query: LibraryGridModel(library: item).query).secondaryAction()
+                        }
+                        .padding(.horizontal, Theme.gutter)
                     }
                     Shelf(title: "In this collection", items: content.children)
                 }
@@ -137,17 +148,16 @@ struct DetailPage: View {
                 if !content.extras.isEmpty { ExtrasShelf(extras: content.extras) }
                 if !item.people.isEmpty { CastShelf(people: item.people) }
                 if !content.similar.isEmpty { Shelf(title: "More like this", items: content.similar) }
-                if !item.mediaSources.isEmpty { MediaInfoSection(item: item) }
             }
             .padding(.bottom, 60)
         }
-        #if os(tvOS)
+        // The picture runs to the top edge, under the clock and the back button.
         .ignoresSafeArea(edges: .top)
-        #else
+        #if os(iOS)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 300 } action: { _, past in
             withAnimation(.easeInOut(duration: 0.2)) { pastHeader = past }
         }
-        .navigationTitle(pastHeader ? item.name : "")
+        .navigationTitle(pastHeader ? item.displayEpisodeTitle : "")
         .toolbarBackgroundVisibility(pastHeader ? .visible : .hidden, for: .navigationBar)
         #endif
         // PLAY-17: the return lands on Play; a screen reader hears the line (Android marks it a polite live region).
@@ -161,6 +171,16 @@ struct DetailPage: View {
             AccessibilityNotification.Announcement(finishedLine).post()
             #endif
         }
+        .task(id: content.readRevision) { await choice.load(app: app, item: content.item) }
+        // Back from the player, the line has the track picked there at once; the server's answer follows.
+        .onChange(of: app.player == nil) { _, closed in if closed { choice.showSaved() } }
+        .modifier(ThemeMusic(item: item))
+        #if os(tvOS)
+        .fullScreenCover(isPresented: $showingMore) { more }
+        #else
+        .sheet(isPresented: $showingMore) { more }
+        #endif
+        .sheet(isPresented: $watchingTogether) { WatchTogetherSheet(sync: app.syncPlay, item: playTarget).environmentObject(app) }
         .sheet(isPresented: $findingSubtitles) {
             if let account = app.account, let client = app.client {
                 // SUB-DL-01: from a title page the panel only adds the file; the player picks it up next time.
@@ -171,7 +191,17 @@ struct DetailPage: View {
         }
     }
 
+    private var more: some View {
+        // The next sheet opens once this one is away; both at once and the system drops the second.
+        TitleMore(item: item, target: playTarget, findSubtitles: { after { findingSubtitles = true } }, watchTogether: { after { watchingTogether = true } })
+            .environmentObject(app)
+    }
+    private func after(_ open: @escaping () -> Void) { Task { try? await Task.sleep(for: .milliseconds(450)); open() } }
+
     private var playable: Bool { CatalogPresentation.offersPlayback(item) }
+
+    /// Where a show opens: the season a viewer is in.
+    private var firstSeason: String? { item.type == "Season" ? item.id : content.nextUp?.seasonId }
 
     /// What the main button plays: the item itself, or for a series the next episode.
     private var playTarget: MediaItem? {
@@ -191,30 +221,36 @@ struct DetailPage: View {
         VStack(alignment: .leading, spacing: 12) {
             // Cap the height without constraining the artwork to a narrower 16:9 box on iPad.
             Color.clear
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: 520)
+                .aspectRatio(width == .regular ? 16 / 9 : 5 / 4, contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: height == .compact ? 190 : 560)
                 .overlay { ArtworkImage(url: backdrop, placeholderSymbol: item.symbol) }
                 .clipped()
                 .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
+                .overlay(alignment: .top) { LinearGradient(colors: [Theme.background.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: 110) }
                 .accessibilityHidden(true)
+                .ignoresSafeArea(edges: .horizontal) // to both edges beside the camera, too
             VStack(alignment: .leading, spacing: 12) {
                 if let show = content.children.first, item.type == "Episode" {
-                    NavigationLink(value: show.route) { Label(show.name, systemImage: "tv") }
+                    NavigationLink(value: show.route) { TitleLogo(item: item, fallback: show.name) }.buttonStyle(.plain)
+                        .accessibilityLabel(show.name).accessibilityHint("Opens the show")
+                    Text(item.displayEpisodeTitle).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                } else {
+                    TitleLogo(item: item, fallback: item.displayEpisodeTitle)
                 }
-                TitleLogo(item: item.type == "Episode" ? nil : item, fallback: item.displayEpisodeTitle)
                 metadataLine
+                if choice.line == nil { mediaFacts }
                 if let missing = CatalogPresentation.missingLabel(item) { Text(missing).foregroundStyle(Theme.muted) }
                 actions
                 finishedText
-                mediaFacts
                 if let tagline = CatalogRules.detailTagline(item.taglines) { Text(tagline).font(.headline) }
                 if let overview = item.overview?.nilIfBlank { Text(overview).font(.body) }
+                if let genres { Text(genres).font(.subheadline).foregroundStyle(Theme.muted) }
                 if let credits = CatalogRules.detailCreditsChoices(item.people).first {
                     Text(credits).font(.subheadline).foregroundStyle(Theme.muted)
                 }
             }
             .padding(.horizontal, Theme.gutter)
-            .padding(.top, -24)
+            .padding(.top, -76)
         }
         #else
         televisionHeader
@@ -244,12 +280,13 @@ struct DetailPage: View {
                 .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV safe area
                 #endif
             VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 12)) {
-                if item.type == "Episode", let series = item.seriesName {
-                    Text(series).font(.headline).foregroundStyle(Theme.accent)
+                TitleLogo(item: item, fallback: item.type == "Episode" ? (item.seriesName ?? item.displayEpisodeTitle) : item.name,
+                          televisionHeight: item.type == "Episode" ? 150 : 200)
+                if item.type == "Episode", item.seriesName != nil {
+                    Text(item.displayEpisodeTitle).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 }
-                TitleLogo(item: item.type == "Episode" ? nil : item, fallback: item.name)
                 metadataLine
-                mediaFacts
+                if choice.line == nil { mediaFacts }
                 if let credits = CatalogRules.detailCreditsChoices(item.people).last { Text(credits).font(.caption) }
                 if let overview = item.overview?.nilIfBlank {
                     Text(overview)
@@ -294,109 +331,69 @@ struct DetailPage: View {
             ?? client.artworkURL(account: account, item: item, kind: .wide, width: 1280)
     }
 
+    private var genres: String? { item.genres.prefix(3).joined(separator: " · ").nilIfBlank }
+
+    /// The same facts in the same order as Home's hero and Android's page (HOME-21), ending with when it would finish.
     private var metadataLine: some View {
-        let parts: [String] = [
-            item.type == "Episode" ? Format.episode(item).nilIfBlank : nil,
-            item.type == "Series" ? item.seriesYears : item.productionYear.map(String.init),
-            item.type == "Series" ? item.seriesNetwork : item.airDateLabel,
-            item.officialRating,
-            Format.runtime(item.runTimeTicks),
-            item.communityRating.map { String(format: "★ %.1f", $0) },
-            item.genres.prefix(3).joined(separator: ", ").nilIfBlank,
-        ].compactMap { $0 }
-        return HStack(spacing: 10) {
-            Text(parts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Theme.muted)
-            if item.isWatched { Label("Watched", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Theme.accent) }
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let facts = item.heroFacts(nowMillis: Int64(context.date.timeIntervalSince1970 * 1000))
+            let end = facts.endsAtEpochMillis.map {
+                "Ends at " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .omitted, time: .shortened)
+            }
+            let parts: [String] = [
+                facts.episodeCode,
+                item.type == "Series" ? item.seriesYears : item.isMissing ? item.airDateLabel : facts.year.map(String.init),
+                item.type == "Series" ? item.seriesNetwork : nil,
+                facts.runtime, facts.officialRating,
+                facts.communityRating.map { "★ " + $0.formatted(.number.precision(.fractionLength(1))) },
+                end, platformValue(tv: genres, touch: nil),
+            ].compactMap { $0 }
+            // A line may break between two facts, never inside one.
+            let line = parts.map { $0.replacingOccurrences(of: " ", with: "\u{00a0}") }.joined(separator: "\u{00a0}· ")
+            if !parts.isEmpty { Text(line).font(.subheadline).foregroundStyle(Theme.muted) }
         }
     }
 
     @ViewBuilder private var actions: some View {
         #if os(tvOS)
-        // Labels are never cut short: when the labelled row is wider than the screen, the secondary actions become
-        // round icon buttons with their name under them, as on Android TV.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { playButtons; secondaryButtons() }
-                .fixedSize(horizontal: true, vertical: false)
-            HStack(alignment: .top, spacing: 14) {
-                playButtons
-                HStack(alignment: .top, spacing: 18) { secondaryButtons(captioned: true) }
-                    .padding(.leading, 10)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-        }
-        .focusSection()
-        #else
-        if textSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 18) {
                 if let target = playTarget {
                     Button { play(target) } label: {
-                        Text(playLabel(target)).font(.headline).multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, minHeight: 48)
+                        Label(playLabel(target), systemImage: "play.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    .buttonStyle(TVPlayStyle(progress: resumeProgress(target)))
+                    .focused($playFocused)
                     if offersRestart {
-                        Button("From the beginning") { app.play(item, fromStart: true) }
-                            .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 16))
+                        Button { app.play(item, fromStart: true) } label: { Label("Play from start", systemImage: "backward.end.fill") }.secondaryAction()
                     }
                 }
-                WrappingRow(spacing: 8, lineSpacing: 10) { secondaryButtons() }
-                    .labelStyle(.iconOnly)
+                HStack(alignment: .top, spacing: 20) { iconActions }.padding(.leading, playTarget == nil ? 0 : 12)
             }
-        } else {
-            // One row when it fits; on a phone the play button takes its own full-width row (From the beginning beside it as
-            // an icon), and the secondary buttons drop their words, then wrap, rather than push the page wider than the
-            // screen (a fixed-width row there shifted the whole page left and cut its edge off).
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { playButtons; secondaryButtons() }
-                    .fixedSize(horizontal: true, vertical: false)
-                stackedActions(iconsOnly: false)
-                stackedActions(iconsOnly: true)
+            .focusSection()
+            PlayChoiceLine(choice: choice).focusSection()
+        }
+        #else
+        VStack(alignment: .leading, spacing: 6) {
+            if let target = playTarget {
+                // Side by side where both sets of words fit whole, one over the other where they don't.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { playButtons(target, beside: true) }
+                    VStack(spacing: 10) { playButtons(target, beside: false) }
+                }
+            }
+            PlayChoiceLine(choice: choice).frame(maxWidth: .infinity, alignment: width == .regular ? .leading : .center)
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 0) { iconActions }
+            } else {
+                HStack(alignment: .top, spacing: 0) { iconActions }
             }
         }
+        .frame(maxWidth: width == .regular ? 560 : .infinity, alignment: .leading)
         #endif
     }
 
-    #if !os(tvOS)
-    private func stackedActions(iconsOnly: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let target = playTarget {
-                HStack(spacing: 10) {
-                    Button { play(target) } label: {
-                        Label(playLabel(target), systemImage: "play.fill").labelStyle(.titleAndIcon).frame(maxWidth: .infinity)
-                    }
-                    .primaryAction()
-                    if offersRestart { restartButton.labelStyle(.iconOnly) }
-                }
-            }
-            if iconsOnly {
-                // The last choice always fits: the icons wrap to a second line where one is too narrow.
-                WrappingRow(spacing: 8, lineSpacing: 10) { secondaryButtons() }
-                    .labelStyle(.iconOnly)
-            } else {
-                HStack(spacing: 12) { secondaryButtons() }
-                    .labelStyle(.titleAndIcon)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-        }
-    }
-    #endif
-
-    @ViewBuilder private var playButtons: some View {
-        if let target = playTarget {
-            Button { play(target) } label: {
-                Label(playLabel(target), systemImage: "play.fill")
-            }
-            .primaryAction()
-            #if os(tvOS)
-            .focused($playFocused)
-            #endif
-            if offersRestart { restartButton }
-        }
-    }
-
-    /// PLAY-17: after a viewing played to its end, Play is "Play again" and From the beginning isn't offered.
+    /// PLAY-17: after a viewing played to its end, Play is "Play again" and Play from start isn't offered.
     private var playsAgain: Bool { finishedLine != nil && !["Series", "Season"].contains(item.type) }
     private var offersRestart: Bool { CatalogPresentation.offersRestart(item) && !playsAgain }
 
@@ -404,39 +401,74 @@ struct DetailPage: View {
         if playsAgain { app.play(target, fromStart: true) } else { app.play(target) }
     }
 
-    private var restartButton: some View {
-        Button { app.play(item, fromStart: true) } label: { Label("From the beginning", systemImage: "backward.end.fill") }
-            .secondaryAction()
+    /// The part watched already, drawn along the button that resumes it.
+    private func resumeProgress(_ target: MediaItem) -> Double? {
+        guard !playsAgain, target.isResumable, let total = target.runTimeTicks, total > 0 else { return nil }
+        return min(1, max(0, Double(target.userData.playbackPositionTicks) / Double(total)))
     }
 
-    /// `captioned` (Apple TV, when the labelled row doesn't fit): round icon buttons with their name under them.
-    @ViewBuilder private func secondaryButtons(captioned: Bool = false) -> some View {
-        #if os(iOS)
-        if playable { DownloadControl(item: item) }
-        if let target = playTarget { PlayOnButton(remote: app.remote, item: target) }
-        #endif
-        // SYN-11: live and infinite sources have no shared timeline to watch together.
-        if let target = playTarget, !["TvChannel", "Program"].contains(target.type) {
-            WatchTogetherButton(item: target, captioned: captioned)
+    #if os(iOS)
+    @ViewBuilder private func playButtons(_ target: MediaItem, beside: Bool) -> some View {
+        Button { play(target) } label: {
+            Label(playLabel(target), systemImage: "play.fill").frame(maxWidth: .infinity)
         }
+        .buttonStyle(PlayStyle(progress: resumeProgress(target)))
+        if offersRestart {
+            Button { app.play(item, fromStart: true) } label: { Text("Play from start").frame(maxWidth: beside ? nil : .infinity) }
+                .buttonStyle(OutlineActionStyle()).fixedSize(horizontal: beside, vertical: false)
+        }
+    }
+    #endif
+
+    /// The small icons after Play, in the same order as Android: on touch what a viewer does most, then More.
+    @ViewBuilder private var iconActions: some View {
+        #if os(tvOS)
+        favoriteButton
+        if ["Movie", "Series"].contains(item.type), let trailer = content.trailers.first {
+            TrailerButton(trailer: trailer).secondaryAction(captioned: true)
+        }
+        watchedButton
+        if offersMore {
+            Button { showingMore = true } label: { Label("More", systemImage: "ellipsis") }.secondaryAction(captioned: true)
+        }
+        #else
+        watchedButton
+        favoriteButton
+        if let target = playTarget { PlayOnButton(remote: app.remote, item: target) }
+        if playable { DownloadControl(item: item) }
+        else if ["Series", "Season"].contains(item.type), let shown = SeasonBrowser.shown(season, first: firstSeason, of: content.seasons) {
+            SeasonDownload(season: shown, series: item.type == "Series" ? item.id : (item.seriesId ?? item.id))
+        }
+        if offersMore {
+            Button { showingMore = true } label: { Label("More", systemImage: "ellipsis") }.titleIcon()
+        }
+        #endif
+    }
+
+    private var offersMore: Bool { !item.isMissing && ["Movie", "Episode", "Video", "Series"].contains(item.type) }
+
+    private var watchedButton: some View {
         Button { Task { await toggleWatched() } } label: {
             Label(item.isWatched ? "Watched" : "Mark watched", systemImage: item.isWatched ? "checkmark.circle.fill" : "checkmark.circle")
         }
-        .secondaryAction(captioned: captioned)
+        #if os(tvOS)
+        .secondaryAction(captioned: true)
+        #else
+        .titleIcon(on: item.isWatched)
+        #endif
         .accessibilityLabel(item.isWatched ? "Mark as unwatched" : "Mark as watched")
+    }
+
+    private var favoriteButton: some View {
         Button { Task { await toggleFavorite() } } label: {
-            if captioned {
-                Label(item.userData.isFavorite ? "Favorite" : "Add favorite", systemImage: item.userData.isFavorite ? "heart.fill" : "heart")
-            } else {
-                Image(systemName: item.userData.isFavorite ? "heart.fill" : "heart")
-            }
+            Label("Favorite", systemImage: item.userData.isFavorite ? "heart.fill" : "heart")
         }
-        .secondaryAction(captioned: captioned)
+        #if os(tvOS)
+        .secondaryAction(captioned: true)
+        #else
+        .titleIcon(on: item.userData.isFavorite)
+        #endif
         .accessibilityLabel(item.userData.isFavorite ? "Remove from favorites" : "Add to favorites")
-        if SubtitleDownloadOffer.offered(item) {
-            Button { findingSubtitles = true } label: { Label("Find subtitles", systemImage: "captions.bubble") }
-                .secondaryAction(captioned: captioned)
-        }
     }
 
     private func playLabel(_ target: MediaItem) -> String {
@@ -462,50 +494,44 @@ struct SeasonBrowser: View {
     let series: MediaItem
     let seasons: [MediaItem]
     let initialSeasonID: String?
-    @State private var selected: String?
+    @Binding var selected: String?
     @State private var read: [MediaItem] = []
     /// The season and catalog revision `read` came from: a stop report that lands after it doesn't apply its answer.
     @State private var readSeason: String?
     @State private var readRevision = 0
     @State private var loading = false
     @State private var loadError: String?
-    @FocusState private var focusedSeason: String?
 
     var body: some View {
         if seasons.isEmpty { EmptyView() } else {
             VStack(alignment: .leading, spacing: 16) {
                 if seasons.count > 1 || series.type == "Series" {
                     ScrollView(.horizontal, showsIndicators: false) {
+                        #if os(tvOS)
+                        // Going past a season doesn't open it (each one is read from the server); OK does.
+                        TVTabs(tabs: seasons.map { ($0.id, $0.name) }, open: current ?? "", menu: { id in
+                            AnyView(Group {
+                                if let season = seasons.first(where: { $0.id == id }) {
+                                    ItemActions(item: season)
+                                    NavigationLink(value: Route.item(season)) { Label("Details", systemImage: "info.circle") }
+                                }
+                            })
+                        }) { selected = $0 }
+                        .padding(.horizontal, Theme.gutter).padding(.vertical, 12)
+                        #else
                         HStack(spacing: 12) {
                             ForEach(seasons) { season in
-                                #if os(tvOS)
-                                NavigationLink(value: Route.item(season)) { Text(season.name).font(.callout.weight(.semibold)) }
-                                    .buttonStyle(.bordered)
-                                    .focused($focusedSeason, equals: season.id)
-                                    .tint(season.id == current ? Theme.accent : nil)
-                                    .onChange(of: focusedSeason) { _, id in if let id { selected = id } }
-                                #else
                                 Button { selected = season.id } label: {
                                     Text(season.name).font(.callout.weight(.semibold))
-                                        #if !os(tvOS)
                                         .padding(.horizontal, 16).padding(.vertical, 8)
                                         .background(Capsule().fill(season.id == current ? Theme.accent : Theme.surface))
                                         .foregroundStyle(season.id == current ? Theme.onAccent : .primary)
-                                        #endif
                                 }
-                                #if os(tvOS)
-                                .buttonStyle(.bordered)
-                                .tint(season.id == current ? Theme.accent : nil)
-                                #else
                                 .buttonStyle(.plain)
-                                #endif
                                 .accessibilityAddTraits(season.id == current ? .isSelected : [])
-                                #endif
                             }
                         }
                         .padding(.horizontal, Theme.gutter)
-                        #if os(tvOS)
-                        .padding(.vertical, 12)
                         #endif
                     }
                     .scrollClipDisabled()
@@ -547,7 +573,11 @@ struct SeasonBrowser: View {
     /// The rows as read, with the stop the player just reported while its report is on its way.
     private var episodes: [MediaItem] { app.returnStops.shown(read, readRevision: readRevision) }
 
-    private var current: String? { selected ?? initialSeasonID.flatMap { id in seasons.first { $0.id == id }?.id } ?? seasons.first?.id }
+    private var current: String? { Self.shown(selected, first: initialSeasonID, of: seasons)?.id }
+
+    static func shown(_ selected: String?, first: String?, of seasons: [MediaItem]) -> MediaItem? {
+        seasons.first { $0.id == selected } ?? seasons.first { $0.id == first } ?? seasons.first
+    }
 
     @ViewBuilder private var episodeList: some View {
         #if os(tvOS)
@@ -620,10 +650,10 @@ struct EpisodeRow: View {
             Group {
                 if CatalogPresentation.offersPlayback(episode) {
                     Button { app.play(episode) } label: { thumbnail }
-                        .accessibilityLabel("Play \(Format.episode(episode)) \(episode.name)")
+                        .accessibilityLabel("Play \(Format.episode(episode)) \(episode.displayEpisodeTitle)")
                 } else {
                     NavigationLink(value: Route.item(episode)) { thumbnail }
-                        .accessibilityLabel("Details for \(Format.episode(episode)) \(episode.name)")
+                        .accessibilityLabel("Details for \(Format.episode(episode)) \(episode.displayEpisodeTitle)")
                 }
             }
             .buttonStyle(.plain)
@@ -631,7 +661,7 @@ struct EpisodeRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(episode.indexNumber.map { "\($0). " } ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.muted)
-                        + Text(episode.name).font(.subheadline.weight(.semibold))
+                        + Text(episode.displayEpisodeTitle).font(.subheadline.weight(.semibold))
                         if episode.isWatched { Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(Theme.accent).accessibilityLabel("Watched") }
                     }
                     .lineLimit(2)
@@ -724,60 +754,7 @@ struct CastShelf: View {
     }
 }
 
-/// File, video, audio and subtitle facts: what a viewer checks when something won't play well.
-struct MediaInfoSection: View {
-    let item: MediaItem
-    @State private var showAllSubtitles = false
-    static let subtitlePreview = 4
-    var body: some View {
-        let source = item.mediaSources[0]
-        let video = source.mediaStreams.first { $0.type == "Video" }
-        let audio = source.mediaStreams.filter { $0.type == "Audio" }
-        let subtitles = source.mediaStreams.filter { $0.type == "Subtitle" }
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Media info")
-            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 6) {
-                row("File", [source.container?.uppercased(), source.bitrate.map { String(format: "%.1f Mbps", Double($0) / 1_000_000) }].compactMap { $0 }.joined(separator: " · "))
-                if let video { row("Video", video.label) }
-                if !audio.isEmpty { row("Audio", audio.map(\.label).joined(separator: "\n")) }
-                if !subtitles.isEmpty {
-                    // A file can carry dozens of subtitle tracks; list a few and offer the rest.
-                    let shown = showAllSubtitles ? subtitles : Array(subtitles.prefix(Self.subtitlePreview))
-                    row("Subtitles", shown.map(\.label).joined(separator: "\n"))
-                    if subtitles.count > Self.subtitlePreview {
-                        GridRow {
-                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                            #if os(tvOS)
-                            // The section takes focus as one block on TV, so name the rest instead of a button.
-                            Text("and \(subtitles.count - Self.subtitlePreview) more").foregroundStyle(Theme.muted)
-                            #else
-                            Button(showAllSubtitles ? "Show fewer" : "Show all \(subtitles.count) subtitle tracks") { showAllSubtitles.toggle() }
-                                .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
-                                .buttonStyle(.plain).frame(minHeight: 44)
-                            #endif
-                        }
-                    }
-                }
-            }
-            .font(.caption)
-        }
-        .padding(.horizontal, Theme.gutter)
-        #if os(tvOS)
-        .focusable()
-        #endif
-    }
-
-    @ViewBuilder private func row(_ title: String, _ value: String) -> some View {
-        if !value.isEmpty {
-            GridRow(alignment: .top) {
-                Text(title).foregroundStyle(Theme.muted)
-                Text(value)
-            }
-        }
-    }
-}
-
-/// Everything a person appears in.
+/// A title's chapters, each opening the film there.
 private struct ChapterShelf: View {
     @EnvironmentObject private var app: AppModel
     let item: MediaItem
@@ -789,35 +766,67 @@ private struct ChapterShelf: View {
                 SectionHeader(title: "Chapters").padding(.horizontal, Theme.gutter)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: Theme.cardSpacing) {
-                        ForEach(cards, id: \.index) { card in
-                            Button {
-                                app.play(item, startTicks: card.startTicks)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    if !item.chapterRowTimesOnly {
-                                        ChapterPicture(item: item, chapter: card, source: item.mediaSources.first?.id,
-                                                       seconds: Ticks.seconds(card.startTicks))
-                                            .frame(width: platformValue(tv: 340, touch: 178), height: platformValue(tv: 191, touch: 100)).clipped()
-                                            .background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 10))
-                                    }
-                                    Text(card.name).font(.headline).lineLimit(2)
-                                    Text(card.start).monospacedDigit().foregroundStyle(Theme.muted)
-                                }
-                                .frame(width: platformValue(tv: 340, touch: 178), alignment: .leading)
-                            }
-                            .disabled(app.syncPlay.participating)
-                            .accessibilityLabel("Play \(card.name) at \(card.start)")
-                            #if os(iOS)
-                            .buttonStyle(.plain)
-                            #endif
-                        }
-                    }.padding(.horizontal, Theme.gutter)
-                }.scrollClipDisabled()
+                        ForEach(cards, id: \.index) { card in chapter(card) }
+                    }
+                    .padding(.horizontal, Theme.gutter)
+                    #if os(tvOS)
+                    .padding(.vertical, 24)
+                    #endif
+                }
+                .scrollClipDisabled()
+                #if os(tvOS)
+                .focusSection()
+                #endif
             }
         }
     }
+
+    @ViewBuilder private func chapter(_ card: ChapterCard) -> some View {
+        #if os(tvOS)
+        // Like every other card: the picture lifts under the focus and its words stay below it.
+        if item.chapterRowTimesOnly {
+            play(card) { Text("\(card.name) · \(card.start)").monospacedDigit() }.buttonStyle(TVChipStyle())
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                play(card) { picture(card) }.buttonStyle(.card)
+                caption(card).accessibilityHidden(true)
+            }
+        }
+        #else
+        play(card) {
+            VStack(alignment: .leading, spacing: 6) {
+                if !item.chapterRowTimesOnly { picture(card).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                caption(card)
+            }
+        }
+        .buttonStyle(.plain)
+        #endif
+    }
+
+    private func play(_ card: ChapterCard, @ViewBuilder label: () -> some View) -> some View {
+        Button { app.play(item, startTicks: card.startTicks) } label: { label() }
+            .disabled(app.syncPlay.participating)
+            .accessibilityLabel("Play \(card.name) at \(card.start)")
+    }
+
+    private func picture(_ card: ChapterCard) -> some View {
+        ChapterPicture(item: item, chapter: card, source: item.mediaSources.first?.id, seconds: Ticks.seconds(card.startTicks))
+            .frame(width: Self.width, height: platformValue(tv: 191, touch: 100)).clipped().background(Theme.surface)
+    }
+
+    private func caption(_ card: ChapterCard) -> some View {
+        VStack(alignment: .leading, spacing: platformValue(tv: 2, touch: 6)) {
+            Text(card.name).font(platformValue(tv: .caption.weight(.semibold), touch: .headline)).lineLimit(2)
+            Text(card.start).font(platformValue(tv: .caption2, touch: .body)).monospacedDigit().foregroundStyle(Theme.muted)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(width: Self.width, alignment: .leading)
+    }
+
+    private static let width: CGFloat = platformValue(tv: 340, touch: 178)
 }
 
+/// Everything a person appears in.
 struct PersonView: View {
     @EnvironmentObject private var app: AppModel
     let personID: String
@@ -882,10 +891,8 @@ private struct PlayOnButton: View {
     @ObservedObject var remote: RemoteControl
     let item: MediaItem
     var body: some View {
-        Button { remote.playOn(item) } label: {
-            Label(remote.link == .attached ? "Play on \(remote.targetName)" : "Play on TV", systemImage: "tv")
-        }
-        .secondaryAction()
+        Button { remote.choose(playing: item) } label: { Label("Play on TV", systemImage: "tv") }
+        .titleIcon()
         .accessibilityIdentifier("play-on")
     }
 }

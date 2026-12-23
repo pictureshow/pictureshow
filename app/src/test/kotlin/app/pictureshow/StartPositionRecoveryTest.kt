@@ -410,6 +410,30 @@ class StartPositionRecoveryTest {
         runCurrent()
     }
 
+    /** A disk that needs most of a minute for the first byte may need a few seconds more for the next request. */
+    @Test
+    fun silenceIsCountedInARow() = runTest {
+        val gateway = Gateway()
+        val output = Output().apply { arrived = 0 }
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.buffering(true)
+        advanceTimeBy(43_000)
+        output.arrived = 3_414
+        advanceTimeBy(1_000)
+        output.asking = true
+        advanceTimeBy(5_000)
+        output.asking = false
+        output.arrived = 2_000_000
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertNull(session.state.value.error)
+        assertEquals(1, gateway.requests.size)
+        session.close()
+        runCurrent()
+    }
+
     @Test
     fun aServerThatNeverAnswersALaterRequestEndsWithoutConverting() = runTest {
         val gateway = Gateway()

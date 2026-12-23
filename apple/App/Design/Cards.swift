@@ -7,6 +7,8 @@ import PictureshowCore
 enum Route: Hashable {
     case item(MediaItem)
     case library(MediaItem)
+    /// One genre of a library, on a page of its own.
+    case genre(MediaItem, String)
     case person(id: String, name: String)
     /// PHOTO-01: a photo opens full screen among its folder's photos, in the grid's order.
     case photo(MediaItem, sortBy: String, descending: Bool)
@@ -71,8 +73,11 @@ extension MediaItem {
 /// Small overlay showing watched state or how many episodes are left.
 struct WatchBadge: View {
     let item: MediaItem
+    @AppStorage(LookSettings.ticks) private var ticks = true
     var body: some View {
-        if case .unplayed(let unplayed) = item.cardBadge, item.musicRoute == nil {
+        if !ticks {
+            EmptyView()
+        } else if case .unplayed(let unplayed) = item.cardBadge, item.musicRoute == nil {
             Text("\(unplayed)")
                 .font(.caption.weight(.bold)).monospacedDigit()
                 .padding(.horizontal, 7).padding(.vertical, 3)
@@ -108,7 +113,7 @@ struct PosterCard: View {
             artwork
             if showsText {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+                    Text(item.displayEpisodeTitle).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                     if let subtitle = isHome ? (homeSubtitle ?? item.cardCaption) : item.cardSubtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
                 }
                 .frame(width: width, alignment: .leading)
@@ -163,17 +168,17 @@ struct WideCard: View {
 
     private var title: String {
         if !isHome, item.type == "Episode", !compactTitle, let series = item.seriesName { return series }
-        return item.name
+        return item.displayEpisodeTitle
     }
 
     private var subtitle: String? {
         if isHome { return homeSubtitle ?? item.cardCaption }
         if item.type == "Episode" {
             let label = Format.episode(item)
-            let detail = compactTitle ? [label.nilIfBlank, Format.runtime(item.runTimeTicks)] : [label.nilIfBlank, item.name]
+            let detail = compactTitle ? [label.nilIfBlank, Format.runtime(item.runTimeTicks)] : [label.nilIfBlank, item.displayEpisodeTitle]
             return detail.compactMap { $0 }.joined(separator: " · ").nilIfBlank
         }
-        return Format.remaining(item) ?? item.productionYear.map(String.init)
+        return homeSubtitle ?? Format.remaining(item) ?? item.productionYear.map(String.init)
     }
 
     @ViewBuilder private var artwork: some View {
@@ -237,7 +242,7 @@ struct ItemCard: View {
 
     var body: some View {
         #if os(tvOS)
-        CardLink(route: route ?? item.route, spokenTitle: [item.name, homeSubtitle ?? item.cardSubtitle].compactMap { $0 }.joined(separator: ", ")) {
+        CardLink(route: route ?? item.route, spokenTitle: [item.displayEpisodeTitle, homeSubtitle ?? item.cardSubtitle].compactMap { $0 }.joined(separator: ", ")) {
             if item.type == "Person" {
                 PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: 1).clipShape(Circle())
             } else if wide { WideArtworkOnly(item: item, width: width ?? Theme.wideWidth) } else { PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: square ? 1 : 1.5) }
@@ -250,7 +255,7 @@ struct ItemCard: View {
             if item.type == "Person" {
                 VStack(alignment: .leading, spacing: 8) {
                     PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: 1).clipShape(Circle())
-                    Text(item.name).font(.headline).lineLimit(2)
+                    Text(item.displayEpisodeTitle).font(.headline).lineLimit(2)
                     if let homeSubtitle { Text(homeSubtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                 }.frame(width: width ?? Theme.posterWidth)
             } else if wide { WideCard(item: item, width: width ?? Theme.wideWidth, compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome) } else { PosterCard(item: item, width: width ?? Theme.posterWidth, homeSubtitle: homeSubtitle, isHome: isHome, aspect: square ? 1 : 1.5) }
@@ -301,14 +306,14 @@ struct CardCaption: View {
         }
         .frame(width: width, alignment: .leading)
     }
-    private var title: String { (wide && item.type == "Episode" && !compactTitle && !isHome) ? (item.seriesName ?? item.name) : item.name }
+    private var title: String { (wide && item.type == "Episode" && !compactTitle && !isHome) ? (item.seriesName ?? item.displayEpisodeTitle) : item.displayEpisodeTitle }
     private var subtitle: String? {
         if isHome { return homeSubtitle ?? item.cardCaption }
         if wide && item.type == "Episode" {
             let label = Format.episode(item)
-            return (compactTitle ? [label.nilIfBlank, Format.runtime(item.runTimeTicks)] : [label.nilIfBlank, item.name]).compactMap { $0 }.joined(separator: " · ").nilIfBlank
+            return (compactTitle ? [label.nilIfBlank, Format.runtime(item.runTimeTicks)] : [label.nilIfBlank, item.displayEpisodeTitle]).compactMap { $0 }.joined(separator: " · ").nilIfBlank
         }
-        return wide ? (Format.remaining(item) ?? item.cardSubtitle) : item.cardSubtitle
+        return wide ? (homeSubtitle ?? Format.remaining(item) ?? item.cardSubtitle) : item.cardSubtitle
     }
 }
 

@@ -81,6 +81,7 @@ extension MusicSection {
 /// A music library: albums, album artists, artists, songs, genres, playlists and favorites, with Shuffle all.
 struct MusicLibraryView: View {
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.verticalSizeClass) private var height
     @EnvironmentObject private var app: AppModel
     let route: MusicRoute
     @SceneStorage("music.section") private var sectionName = MusicSection.albums.rawValue
@@ -90,115 +91,165 @@ struct MusicLibraryView: View {
     @State private var genres: [MusicItem] = []
     @State private var starts: [String: Int] = [:]
     @State private var shuffling = false
+    @State private var filtering = false
+    @State private var sorting = false
+    #if os(tvOS)
+    @Namespace private var top
+    #endif
 
     private var section: MusicSection { MusicSection(rawValue: sectionName) ?? .albums }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: platformValue(tv: 36, touch: 16)) {
-                #if os(tvOS)
-                // tvOS pins a navigation title over scrolled content, so on TV the page carries its own title,
-                // as the video library grid does.
-                Text(route.name).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
-                #endif
-                sectionPicker
-                browseControls
-                Button { Task { await shuffleAll() } } label: { Label("Shuffle all", systemImage: "shuffle") }
-                    .primaryAction().disabled(shuffling)
-                    .accessibilityIdentifier("music:shuffle-all")
-                MusicListBody(list: list, section: section, library: route.id, request: request)
-            }
-            .padding(Theme.gutter)
-        }
-        .pageBackground()
-        #if os(iOS)
-        .navigationTitle(route.name)
-        #endif
-        .task {
-            guard let account = app.account, let client = app.client else { return }
-            genres = (try? await client.musicPage(account: account, request: MusicCatalog.section(.genres, library: route.id, limit: 200)).items) ?? []
-        }
-        .onChange(of: sectionName) { sort = .title; filter = .init() }
-        .task(id: request(0).parameters.merging(["section": sectionName], uniquingKeysWith: { _, new in new })) {
-            starts = [:]
-            list.reset()
-            await list.loadMore(app: app, request)
-            guard section.hasLetters(sort: sort), !list.items.isEmpty,
-                  let account = app.account, let client = app.client else { return }
-            var counts: [Int] = []
-            for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" {
-                guard !Task.isCancelled, let answer = try? await client.musicPage(account: account,
-                    request: MusicCatalog.letterRequest(String(letter), section: section, library: route.id, filter: filter)) else { return }
-                counts.append(answer.total)
-            }
-            guard !Task.isCancelled else { return }
-            starts = MusicCatalog.letterStarts(before: counts, total: list.total)
-        }
+    /// The alphabet down the side needs height: the largest text and a phone held sideways get it as a line instead.
+    private var lettersInALine: Bool { textSize.isAccessibilitySize || height == .compact }
+    private func jump(_ letter: String) {
+        list.reset(at: starts[letter] ?? 0)
+        Task { await list.loadMore(app: app, request) }
     }
 
-    private var browseControls: some View {
-        let layout = textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout())
-        return VStack(alignment: .leading) {
-            layout {
-                if section.sorts.count > 1 {
-                    Menu {
-                        Picker("Sort", selection: $sort) {
-                            ForEach(section.sorts, id: \.self) { Text($0.label).tag($0) }
-                        }
-                    } label: { Label(sort.label, systemImage: "arrow.up.arrow.down") }
-                }
-                Menu {
-                    Toggle("Favorites", isOn: $filter.favorites)
-                    if !genres.isEmpty {
-                        Picker("Genre", selection: $filter.genreID) {
-                            Text("Any genre").tag(nil as String?)
-                            ForEach(genres) { Text($0.name).tag(Optional($0.id)) }
-                        }.pickerStyle(.menu)
-                    }
-                    if section == .albums || section == .songs {
-                        Picker("Decade", selection: $filter.decade) {
-                            Text("Any decade").tag(nil as Int?)
-                            ForEach(Array(stride(from: Calendar.current.component(.year, from: Date()) / 10 * 10, through: 1900, by: -10)), id: \.self) {
-                                Text(String($0) + "s").tag(Optional($0))
-                            }
-                        }.pickerStyle(.menu)
-                    }
-                    if filter.count > 0 { Button("Clear filters") { filter = .init() } }
-                } label: { Label(filter.count == 0 ? "Filter" : "Filter (\(filter.count))", systemImage: "line.3.horizontal.decrease.circle") }
+    var body: some View {
+        page
+            .pageBackground()
+            .task {
+                guard let account = app.account, let client = app.client else { return }
+                genres = (try? await client.musicPage(account: account, request: MusicCatalog.section(.genres, library: route.id, limit: 200)).items) ?? []
             }
-            if starts.count > 1 {
-                LetterStrip(letters: starts.keys.sorted()) { letter in
-                    list.reset(at: starts[letter] ?? 0)
-                    Task { await list.loadMore(app: app, request) }
+            .onChange(of: sectionName) { sort = .title; filter = .init() }
+            .task(id: request(0).parameters.merging(["section": sectionName], uniquingKeysWith: { _, new in new })) {
+                starts = [:]
+                list.reset()
+                await list.loadMore(app: app, request)
+                guard section.hasLetters(sort: sort), !list.items.isEmpty,
+                      let account = app.account, let client = app.client else { return }
+                var counts: [Int] = []
+                for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" {
+                    guard !Task.isCancelled, let answer = try? await client.musicPage(account: account,
+                        request: MusicCatalog.letterRequest(String(letter), section: section, library: route.id, filter: filter)) else { return }
+                    counts.append(answer.total)
                 }
+                guard !Task.isCancelled else { return }
+                starts = MusicCatalog.letterStarts(before: counts, total: list.total)
+            }
+    }
+
+    #if os(tvOS)
+    private var page: some View {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            // tvOS pins a navigation title over scrolled content, so the page carries its own.
+                            Text(route.name).font(.title3.weight(.bold)).lineLimit(1).padding(.trailing, 18).accessibilityAddTraits(.isHeader)
+                            TVTabs(tabs: MusicSection.allCases.map { ($0, $0.title) }, open: section, page: top) { sectionName = $0.rawValue }
+                        }
+                        // The full width, so Up from the first button below finds the tabs beside the title.
+                        .frame(maxWidth: .infinity, alignment: .leading).focusSection()
+                        HStack(spacing: 10) {
+                            if section.sorts.count > 1 { Button { sorting = true } label: { Text(sort.label) }.accessibilityLabel("Sort: \(sort.label)") }
+                            Button { filtering = true } label: { Label(filter.count == 0 ? "Filter" : "Filter · \(filter.count)", systemImage: "line.3.horizontal.decrease") }
+                                .buttonStyle(TVChipStyle(selected: filter.count > 0))
+                            shuffleButton
+                        }
+                        .buttonStyle(TVChipStyle())
+                        .frame(maxWidth: .infinity, alignment: .leading).focusSection()
+                    }
+                    .padding(.horizontal, Theme.gutter)
+                    if !starts.isEmpty, lettersInALine { LetterStrip(letters: starts.keys.sorted(), jump: jump) }
+                    MusicListBody(list: list, section: section, library: route.id, request: request)
+                        .padding(EdgeInsets(top: 34, leading: Theme.gutter, bottom: 60, trailing: railShown ? 30 : Theme.gutter))
+                        .frame(maxWidth: .infinity, alignment: .leading).focusSection()
+                }
+            }
+            .scrollClipDisabled()
+            if railShown { LetterRail(letters: starts.keys.sorted(), jump: jump).padding(.trailing, 34).focusSection() }
+        }
+        .ignoresSafeArea(edges: .horizontal)
+        .focusScope(top)
+        .fullScreenCover(isPresented: $sorting) {
+            TVPanel("Sort") { TVOptionList(selection: $sort, options: section.sorts.map { ($0, $0.label) }) { sorting = false } }
+        }
+        .fullScreenCover(isPresented: $filtering) { TVPanel("Filter") { filterRows } }
+    }
+    #else
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(MusicSection.allCases, id: \.self) { choice in
+                            Button(choice.title) { sectionName = choice.rawValue }
+                                .buttonStyle(MusicChipStyle(selected: choice == section))
+                                .accessibilityAddTraits(choice == section ? .isSelected : [])
+                        }
+                    }
+                }
+                .scrollClipDisabled()
+                WrappingRow(spacing: 8, lineSpacing: 8) {
+                    if section.sorts.count > 1 {
+                        Menu {
+                            Picker("Sort by", selection: $sort) { ForEach(section.sorts, id: \.self) { Text($0.label).tag($0) } }
+                        } label: { LibraryChip(text: sort.label, symbol: nil, opens: true) }
+                            .accessibilityLabel("Sort: \(sort.label)")
+                    }
+                    Button { filtering = true } label: { LibraryChip(text: filter.count == 0 ? "Filter" : "Filter · \(filter.count)", symbol: "line.3.horizontal.decrease", leading: true, on: filter.count > 0) }
+                    shuffleButton
+                }
+                .buttonStyle(.plain)
+                if !starts.isEmpty, lettersInALine { LetterStrip(letters: starts.keys.sorted(), jump: jump).padding(.horizontal, -Theme.gutter) }
+                MusicListBody(list: list, section: section, library: route.id, request: request).padding(.top, 6)
+            }
+            .padding(.vertical, 8).padding(.leading, Theme.gutter).padding(.trailing, railShown ? 32 : Theme.gutter)
+        }
+        .overlay(alignment: .trailing) { if railShown { LetterRail(letters: starts.keys.sorted(), jump: jump) } }
+        .navigationTitle(route.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $filtering) {
+            NavigationStack {
+                SettingsPage(title: "Filter") { filterRows }
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        if filter.count > 0 { ToolbarItem(placement: .cancellationAction) { Button("Clear all") { filter = .init() } } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { filtering = false } }
+                    }
             }
         }
+    }
+    #endif
+
+    private var railShown: Bool { starts.count > 1 && !lettersInALine }
+
+    private var shuffleButton: some View {
+        Button { Task { await shuffleAll() } } label: {
+            #if os(tvOS)
+            Label("Shuffle all", systemImage: "shuffle")
+            #else
+            LibraryChip(text: "Shuffle all", symbol: "shuffle", leading: true)
+            #endif
+        }
+        .disabled(shuffling).accessibilityIdentifier("music:shuffle-all")
+    }
+
+    /// Each choice applies at once, as in a film library.
+    @ViewBuilder private var filterRows: some View {
+        SettingsBlock {
+            SettingsToggle("Favorites", isOn: $filter.favorites)
+            if !genres.isEmpty { SettingsChoice("Genre", selection: $filter.genreID, options: [(nil as String?, "Any")] + genres.map { (Optional($0.id), $0.name) }) }
+            if section == .albums || section == .songs {
+                SettingsChoice("Decade", selection: $filter.decade, options: [(nil as Int?, "Any")]
+                    + stride(from: Calendar.current.component(.year, from: Date()) / 10 * 10, through: 1900, by: -10).map { (Optional($0), "\($0)s") })
+            }
+        }
+        #if os(tvOS)
+        SettingsBlock {
+            Button { filtering = false } label: { TVRowLabel(title: "Show \(section.title.lowercased())") }.buttonStyle(TVRowStyle(selected: true))
+            if filter.count > 0 { SettingsButton("Clear all") { filter = .init() } }
+        }
+        .padding(.top, 20)
+        #endif
     }
 
     private func request(_ start: Int) -> MusicRequest {
         MusicCatalog.browse(section, library: route.id, sort: sort, filter: filter, start: start)
-    }
-
-    @ViewBuilder private var sectionPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: platformValue(tv: 20, touch: 8)) {
-                ForEach(MusicSection.allCases, id: \.self) { choice in
-                    Button(choice.title) { sectionName = choice.rawValue }
-                        #if os(tvOS)
-                        .buttonStyle(TVActionStyle(prominent: choice == section))
-                        #else
-                        .buttonStyle(MusicChipStyle(selected: choice == section))
-                        #endif
-                        .accessibilityAddTraits(choice == section ? .isSelected : [])
-                }
-            }
-            .padding(.vertical, platformValue(tv: 20, touch: 2))
-        }
-        #if os(tvOS)
-        .focusSection()
-        #endif
     }
 
     private func shuffleAll() async {

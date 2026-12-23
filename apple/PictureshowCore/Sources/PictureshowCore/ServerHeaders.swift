@@ -149,6 +149,11 @@ public enum ServerHeaders {
         return sanitized(byOrigin[key] ?? []).sendable
     }
 
+    /// The same rule for whatever fetches on its own with a set of fields: the system player, a background transfer.
+    public static func fields(for url: URL, byOrigin: [String: [CustomHeader]]) -> [String: String] {
+        Dictionary(forRequest(url.absoluteString, byOrigin: byOrigin).map { ($0.name, $0.value) }, uniquingKeysWith: { $1 })
+    }
+
     public static func retainedOrigins(_ saved: [String], serverURLs: [String]) -> [String] {
         let active = Set(serverURLs.compactMap(origin))
         var retained = Set<String>()
