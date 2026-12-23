@@ -1192,8 +1192,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             host.findingNext && !host.exitRequested -> "Finding next episode…"
             host.error != null -> host.error
             host.state.bufferingSlow -> slowPlaybackMessage(host.state)
-            host.state.reconnecting -> PLAYBACK_RECONNECTING
-            host.state.preparing -> "Preparing playback…"
+            host.state.preparing || host.state.reconnecting -> host.preparingMessage
             else -> null
         }
         if (message != null) {
