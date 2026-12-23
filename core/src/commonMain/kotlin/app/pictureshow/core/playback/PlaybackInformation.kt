@@ -302,7 +302,7 @@ object PlaybackInformation {
         val audioTracks = playableOtherAudioTracks(decision)
         val remedies = when (kind) {
             "burn-in" -> listOf("Turn subtitles off, or choose a text subtitle track, so they don't need to be burned in.")
-            "bitrate" -> listOf("Raise Max streaming bitrate in Settings to try the original quality.")
+            "bitrate" -> listOf("Raise the limit under Settings › Playback › Quality to play the original.")
             // A remedy that names another track needs one that plays without conversion.
             "audio" -> if (audioTracks >= 1) {
                 listOf("Choose another audio track in Audio; one that $device can play needs no conversion.")

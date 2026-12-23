@@ -70,7 +70,7 @@ public extension PlaybackInformation {
             kind = "bitrate"
             let limit = qualityMbps.flatMap { $0 > 0 ? "your \($0) Mbps quality limit" : nil } ?? "a bitrate limit"
             summary = "The server is converting this video to keep it under \(limit)."
-            remedies = ["Raise Max streaming bitrate in Settings to try the original quality."]
+            remedies = ["Raise the limit under Settings › Playback › Quality to play the original."]
         } else if !codes.isDisjoint(with: audioLimits) {
             kind = "audio"
             summary = "The server is converting this video's sound into a format \(device) can play."
