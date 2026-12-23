@@ -16,7 +16,7 @@ struct SharedPorts {
         })
     }
 
-    static let groups = [viewerPorts, catalogPorts, playbackPorts, servicePorts]
+    static let groups = [viewerPorts, catalogPorts, playbackPorts, servicePorts, viewerSettingsPorts, playChoicePorts]
     static let suites = Set(groups.flatMap { $0.contracts.values.map { String($0.prefix { $0 != "/" }) } })
     static func runner(_ id: String) -> Runner? {
         groups.first { $0.contracts[id] != nil }?.run

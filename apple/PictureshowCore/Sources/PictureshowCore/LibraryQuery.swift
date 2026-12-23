@@ -19,24 +19,11 @@ public struct LibraryQuery: Equatable, Sendable {
         /// The direction a viewer expects when first choosing this sort.
         public var defaultDescending: Bool { self != .name && self != .random }
     }
-    public enum Filter: String, CaseIterable, Sendable {
-        case unplayed = "IsUnplayed", played = "IsPlayed", resumable = "IsResumable", favorites = "IsFavorite"
-        public var title: String {
-            switch self {
-            case .unplayed: return "Unwatched"
-            case .played: return "Watched"
-            case .resumable: return "In progress"
-            case .favorites: return "Favorites"
-            }
-        }
-    }
 
     public var parentID: String
     public var collectionType: String?
     public var sort: Sort = .name
     public var descending = false
-    public var filters: Set<Filter> = []
-    public var genres: Set<String> = []
     public var facets = LibraryFilters()
 
     public init(parentID: String, collectionType: String?) {
@@ -68,9 +55,7 @@ public struct LibraryQuery: Equatable, Sendable {
             items.append(URLQueryItem(name: "recursive", value: "true"))
             items.append(URLQueryItem(name: "includeItemTypes", value: itemTypes))
         }
-        if !filters.isEmpty { items.append(URLQueryItem(name: "filters", value: Filter.allCases.filter(filters.contains).map(\.rawValue).joined(separator: ","))) }
-        if !genres.isEmpty { items.append(URLQueryItem(name: "genres", value: genres.sorted().joined(separator: "|"))) }
-        return items + facets.query
+        return items + facets.query(shows: collectionType == "tvshows")
     }
 }
 
@@ -78,7 +63,7 @@ extension JellyfinClient {
     public func libraryQueue(account: Account, library: MediaItem, query: LibraryQuery, shuffle: Bool) async throws -> [MediaItem] {
         guard let scope = Catalog.collectionPlayScope(type: library.type, collectionType: library.collectionType) else { return [] }
         var sort = query
-        if !scope.filtered { sort.filters = []; sort.facets = .init(); sort.genres = [] }
+        if !scope.filtered { sort.facets = .init() }
         if shuffle { sort.sort = .random }
         var params = sort.queryItems(startIndex: 0, limit: 1, fields: "UserData,MediaSources,PrimaryImageAspectRatio")
             .filter { !["limit", "includeItemTypes", "recursive"].contains($0.name) }

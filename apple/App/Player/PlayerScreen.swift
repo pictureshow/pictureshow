@@ -41,11 +41,16 @@ struct PlayerScreen: View {
     @Published var controller: PlaybackController?
 }
 
-/// Drawn on every platform over the video: subtitles, the conversion notice, skip and next-episode prompts.
+/// The room the system's controls take at the bottom of an Apple TV: the title, the time and the two tabs under it.
+let tvControlsHeight: CGFloat = 290
+
+/// Drawn on every platform over the video: what it waits for, a subtitle that did not arrive, an error; and off Apple TV the subtitles.
 struct PlayerOverlays: View {
     @ObservedObject var controller: PlaybackController
     @ObservedObject var zoom: PictureZoomModel
     var controlsVisible: Bool
+    /// The room the controls take at the bottom while they are up.
+    var controlsHeight: CGFloat = platformValue(tv: tvControlsHeight, touch: 176)
     /// False while the picture is in the picture-in-picture window, which always shows the whole frame.
     var zoomShown = true
     /// Where the caption on screen is, in global coordinates (so the controls can keep the notice off it).
@@ -53,10 +58,61 @@ struct PlayerOverlays: View {
 
     var body: some View {
         ZStack {
-            if let cue = controller.cue {
+            #if os(iOS)
+            PlayerCaptions(controller: controller, zoom: zoom, controlsVisible: controlsVisible, controlsHeight: controlsHeight,
+                           zoomShown: zoomShown, captionFrame: captionFrame)
+            #endif
+            if controller.isBuffering, controller.error == nil {
+                VStack(spacing: platformValue(tv: 18, touch: 32)) {
+                    ProgressView().controlSize(.large).tint(.white)
+                    if let line = controller.waitingLine {
+                        Text(line).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center)
+                            .frame(maxWidth: platformValue(tv: 760, touch: 270)).shadow(color: .black, radius: 6) // clear of the notice, sideways
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .onChange(of: controller.waitingLine) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
+            }
+            if let line = controller.subtitleLine, controller.error == nil {
+                Text(line).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(maxWidth: platformValue(tv: 900, touch: 340))
+                    // Where the subtitles would have been.
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, controlsVisible ? controlsHeight : platformValue(tv: 80, touch: 36))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .onAppear { AccessibilityNotification.Announcement(line).post() }
+            }
+            if let error = controller.error {
+                PlayerError(title: controller.viewingBegan ? nil : "This video didn't play", message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    #if os(tvOS)
+                    // The system's controls stay up under it, and hiding them takes the remote from these buttons.
+                    .background(.black)
+                    #endif
+            }
+        }
+    }
+}
+
+/// The subtitles. On Apple TV they lie between the picture and the system's controls, whose panels then cover them.
+struct PlayerCaptions: View {
+    @ObservedObject var controller: PlaybackController
+    @ObservedObject var zoom: PictureZoomModel
+    var controlsVisible: Bool
+    var controlsHeight: CGFloat
+    var zoomShown = true
+    var captionFrame: ((CGRect) -> Void)? = nil
+
+    var body: some View {
+        ZStack {
+            if let cue = controller.cue, controller.error == nil {
                 GeometryReader { geometry in
                     let rect = subtitleRect(geometry)
-                    let bottom: CGFloat = controlsVisible ? platformValue(tv: 220, touch: 130) : platformValue(tv: 80, touch: 36)
+                    let bottom: CGFloat = controlsVisible ? controlsHeight : platformValue(tv: 80, touch: 36)
                     VStack {
                         if controller.subtitleStyle.position != "Top" { Spacer() }
                         SubtitleText(style: controller.subtitleStyle, text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
@@ -74,13 +130,6 @@ struct PlayerOverlays: View {
                 .allowsHitTesting(false)
                 .animation(.easeOut(duration: 0.2), value: controlsVisible)
                 .animation(.easeInOut(duration: pictureZoomSeconds), value: zoom.zoomed && zoomShown)
-            }
-            if controller.isBuffering, controller.error == nil {
-                ProgressView().controlSize(.large).tint(.white)
-                    .allowsHitTesting(false)
-            }
-            if let error = controller.error {
-                PlayerError(message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
             }
         }
     }
@@ -142,19 +191,33 @@ struct SubtitleText: View {
 }
 
 struct PlayerError: View {
+    /// None for a film that was playing: the message says what happened.
+    var title: String?
     let message: String
     let retry: () -> Void
     let close: () -> Void
+    @FocusState private var ready: Bool
     var body: some View {
         VStack(spacing: 18) {
             Image(systemName: "exclamationmark.triangle").font(.system(size: 44)).foregroundStyle(.white)
-            Text("This video didn't play").font(.title2.weight(.bold)).foregroundStyle(.white)
-            Text(message).font(.callout).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center).frame(maxWidth: 640)
+            if let title { Text(title).font(.title2.weight(.bold)).foregroundStyle(.white) }
+            Text(message).font(title == nil ? .headline : .callout).foregroundStyle(.white.opacity(title == nil ? 1 : 0.8))
+                .multilineTextAlignment(.center).frame(maxWidth: 640)
             HStack(spacing: 16) {
-                Button("Try again", action: retry).primaryAction()
+                Button("Try again", action: retry).primaryAction().focused($ready)
                 Button("Close", action: close).secondaryAction()
             }
         }
+        #if os(tvOS)
+        .focusSection()
+        .defaultFocus($ready, true)
+        .task {
+            ready = true
+            // The player gives the remote up a moment after the message appears.
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { ready = true }
+        }
+        #endif
         .padding(40)
         .background(RoundedRectangle(cornerRadius: 24).fill(.black.opacity(0.75)))
     }
@@ -211,10 +274,10 @@ struct NextEpisodeCard: View {
                 if controller.askingStillWatching {
                     // PLAY-30: nothing plays until the viewer answers.
                     Text("Are you still watching?").font(.headline).foregroundStyle(.white)
-                    Text("Next: \(next.name)").font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
+                    Text("Next: \(next.displayEpisodeTitle)").font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
                 } else {
                     Text(countdownText).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent)
-                    Text(next.name).font(.headline).foregroundStyle(.white).lineLimit(2)
+                    Text(next.displayEpisodeTitle).font(.headline).foregroundStyle(.white).lineLimit(2)
                     Text(Format.episode(next)).font(.caption).foregroundStyle(.white.opacity(0.75))
                     // An importer's id in place of a summary (vid:…, a hash) is left out (core nextCardOverview).
                     if let overview = PlaybackExtras.nextCardOverview(next.overview) {
@@ -267,8 +330,10 @@ struct PlayerContent: View {
         ZStack(alignment: .bottomTrailing) {
             SystemPlayer(controller: controller, zoom: zoom, syncRevision: syncRevision,
                          showPreview: { seeking = true }, findSubtitles: { findingSubtitles = true })
-            PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: false)
-            if controller.transportVisible && !controller.adjustingSubtitleTiming {
+                // The remote goes to the message's buttons; the empty player would keep it.
+                .disabled(controller.error != nil)
+            PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controller.transportVisible)
+            if controller.transportVisible && !controller.adjustingSubtitleTiming && controller.error == nil {
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
                     VStack(alignment: .leading, spacing: 6) {
                         if let end = controller.endsAt { Text(end).bold() }
@@ -361,6 +426,15 @@ private struct TelevisionSeek: View {
     }
 }
 
+/// The subtitles inside the system player, under its controls; they move up while the time bar shows.
+struct TVCaptions: View {
+    @ObservedObject var controller: PlaybackController
+    let zoom: PictureZoomModel
+    var body: some View {
+        PlayerCaptions(controller: controller, zoom: zoom, controlsVisible: controller.transportVisible, controlsHeight: tvControlsHeight)
+    }
+}
+
 struct SystemPlayer: UIViewControllerRepresentable {
     @ObservedObject var controller: PlaybackController
     /// PLAY-63: the band and the viewer's choice.
@@ -388,6 +462,15 @@ struct SystemPlayer: UIViewControllerRepresentable {
             zoomView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             zoomView.isHidden = true
             overlay.addSubview(zoomView)
+            let captions = context.coordinator.captions
+            captions.safeAreaRegions = []
+            captions.view.backgroundColor = .clear
+            captions.view.isUserInteractionEnabled = false
+            captions.view.frame = overlay.bounds
+            captions.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            vc.addChild(captions)
+            overlay.addSubview(captions.view)
+            captions.didMove(toParent: vc)
         }
         update(vc, context.coordinator)
         return vc
@@ -395,7 +478,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
 
     func updateUIViewController(_ vc: AVPlayerViewController, context: Context) { update(vc, context.coordinator) }
 
-    func makeCoordinator() -> Coordinator { Coordinator(controller: controller) }
+    func makeCoordinator() -> Coordinator { Coordinator(controller: controller, zoom: zoom) }
 
     private func update(_ vc: AVPlayerViewController, _ coordinator: Coordinator) {
         coordinator.zoomView.isHidden = zoom.band == nil
@@ -440,20 +523,11 @@ struct SystemPlayer: UIViewControllerRepresentable {
     private func menus() -> [UIMenuElement] {
         var menus: [UIMenuElement] = []
         var options: [UIMenuElement] = []
-        if !controller.grouped {
-            if !controller.isLive {
-                if controller.duration > 0, !controller.chapters.isEmpty || !controller.item.trickplay.isEmpty {
-                    options.append(UIAction(title: "Seek with preview", image: UIImage(systemName: "film")) { _ in showPreview() })
+        if !controller.grouped, !controller.isLive {
+            options.append(UIMenu(title: "Speed", options: .singleSelection, children: PlaybackSpeeds.choices.map { rate in
+                UIAction(title: rate == 1 ? "Normal" : PlaybackSpeeds.label(rate), state: controller.speed == rate ? .on : .off) { [weak controller] _ in
+                    controller?.setSpeed(rate)
                 }
-                options.append(UIMenu(title: "Speed", options: .singleSelection, children: PlaybackSpeeds.choices.map { rate in
-                    UIAction(title: PlaybackSpeeds.label(rate), state: controller.speed == rate ? .on : .off) { [weak controller] _ in
-                        controller?.setSpeed(rate)
-                    }
-                }))
-            }
-            options.append(UIMenu(title: "Sleep timer", options: .singleSelection, children: controller.timerChoices.map { choice in
-                UIAction(title: choice.label(movie: controller.item.type == "Movie"),
-                         state: controller.sleepTimer.choice == choice ? .on : .off) { [weak controller] _ in controller?.setTimer(choice) }
             }))
         }
         if !controller.isLive && controller.local == nil {
@@ -461,6 +535,16 @@ struct SystemPlayer: UIViewControllerRepresentable {
                 UIAction(title: PlaybackQuality.choiceLabel(rate),
                          state: controller.quality.overrideMbps == rate ? .on : .off) { [weak controller] _ in controller?.setQuality(rate) }
             }))
+        }
+        if !controller.grouped {
+            options.append(UIMenu(title: "Sleep timer", options: .singleSelection, children: controller.timerChoices.map { choice in
+                UIAction(title: choice.label(movie: controller.item.type == "Movie"),
+                         state: controller.sleepTimer.choice == choice ? .on : .off) { [weak controller] _ in controller?.setTimer(choice) }
+            }))
+        }
+        if !controller.grouped, !controller.isLive, !controller.systemPreviews, controller.duration > 0, !controller.chapters.isEmpty || !controller.item.trickplay.isEmpty {
+            // Only for a file played as it is: the system's scrubber takes its pictures from a stream's playlist, and a file has none.
+            options.append(UIAction(title: "Seek with preview", image: UIImage(systemName: "film")) { _ in showPreview() })
         }
         if zoom.offered {
             // PLAY-63: Android TV's button, with the same words.
@@ -505,7 +589,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
             ]))
         }
         if target.playable {
-            subtitleItems.append(UIMenu(options: .displayInline, children: [UIAction(title: "Download subtitles", image: UIImage(systemName: "arrow.down.circle")) { _ in findSubtitles() }]))
+            subtitleItems.append(UIMenu(options: .displayInline, children: [UIAction(title: "Find subtitles", image: UIImage(systemName: "arrow.down.circle")) { _ in findSubtitles() }]))
         }
         if !subtitles.isEmpty || target.playable || controller.local != nil {
             menus.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: subtitleItems))
@@ -527,7 +611,11 @@ struct SystemPlayer: UIViewControllerRepresentable {
     final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
         let controller: PlaybackController
         let zoomView = PictureZoomView()
-        init(controller: PlaybackController) { self.controller = controller }
+        let captions: UIHostingController<TVCaptions>
+        init(controller: PlaybackController, zoom: PictureZoomModel) {
+            self.controller = controller
+            captions = UIHostingController(rootView: TVCaptions(controller: controller, zoom: zoom))
+        }
         nonisolated func playerViewController(_ playerViewController: AVPlayerViewController,
             willTransitionToVisibilityOfTransportBar visible: Bool,
             with coordinator: AVPlayerViewControllerAnimationCoordinator) {
@@ -554,11 +642,14 @@ enum WindowControls {
 }
 
 struct PlayerContent: View {
+    @Environment(\.horizontalSizeClass) private var room
     @ObservedObject var controller: PlaybackController
     @ObservedObject var zoom: PictureZoomModel
     @State private var controlsVisible = true
     /// The top bar's measured height, kept free in the layout of the centre buttons and scrubber.
     @State private var topBarHeight: CGFloat = 0
+    /// What the timeline and the buttons under it take, with a little air: captions and Skip sit right on top of it.
+    @State private var controlsHeight: CGFloat = 132
     /// Measured rectangles (global) the conversion notice must stay clear of.
     @State private var noticeFrame: CGRect = .zero
     @State private var centerFrame: CGRect = .zero
@@ -569,6 +660,7 @@ struct PlayerContent: View {
     @State private var scrubbing: Double?
     @State private var showingGroup = false
     @State private var findingSubtitles = false
+    @State private var sheet: PlayerSheet?
     @StateObject private var pip = PictureInPictureHost()
     @StateObject private var turn = PlayerTurn()
     /// Read so a rotation re-evaluates `topClearance`.
@@ -639,13 +731,14 @@ struct PlayerContent: View {
                 .accessibilityElement(children: .combine)
             }
             if !pip.active {
-                PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controlsVisible) { frame in
+                PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controlsVisible, controlsHeight: controlsHeight) { frame in
                     captionTallest = max(captionTallest, frame.height)
                     if controlsVisible { captionBottom = frame.maxY }
                 }
             }
-            if controlsVisible && !pip.active { controls.transition(.opacity) }
-            if !pip.active {
+            // An error stands alone in the picture: nothing behind it would work.
+            if controlsVisible && !pip.active && controller.error == nil { controls.transition(.opacity) }
+            if !pip.active, controller.error == nil {
             VStack(alignment: .trailing, spacing: 12) {
                 Spacer()
                 if let segment = controller.skippable {
@@ -659,7 +752,7 @@ struct PlayerContent: View {
                 }
             }
             .padding(.trailing, 24)
-            .padding(.bottom, controlsVisible ? 110 : 40)
+            .padding(.bottom, controlsVisible ? controlsHeight + 8 : 40)
             .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -677,6 +770,14 @@ struct PlayerContent: View {
         .sheet(isPresented: $findingSubtitles) {
             SubtitleDownloadView(client: controller.client, account: controller.account, target: controller.subtitleDownloadTarget) { adopted, streams in
                 controller.adoptDownloadedSubtitle(adopted, streams: streams)
+            }
+        }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .tracks: PlayerTracksSheet(controller: controller) { after { findingSubtitles = true } }
+            case .options:
+                PlayerOptionsSheet(controller: controller, zoom: zoom, pictureInPicture: pictureInPictureOffered ? { after(startPictureInPicture) } : nil,
+                                   watchTogether: controller.sync != nil && controller.app.syncPlay.participating ? { after { showingGroup = true } } : nil)
             }
         }
         // Presented from the whole screen, not the top bar, so hiding the controls can't take the sheet down with them.
@@ -698,6 +799,7 @@ struct PlayerContent: View {
         }
         .onChange(of: controller.isPlaying) { scheduleHide() }
         .onChange(of: showingGroup) { scheduleHide() }
+        .onChange(of: sheet) { scheduleHide() }
         // TOUCH-15: the window follows the gate: no error or loading card, no finished title, nothing on AirPlay.
         .onChange(of: PictureInPictureHost.settings(for: controller), initial: true) { _, settings in pip.update(settings) }
         .onChange(of: pip.active) { _, active in
@@ -707,6 +809,7 @@ struct PlayerContent: View {
                 // Sheets and menus close on entering the window; the controls come back with the full player.
                 findingSubtitles = false
                 showingGroup = false
+                sheet = nil
                 scrubbing = nil
                 hideTask?.cancel()
                 controlsVisible = false
@@ -717,7 +820,17 @@ struct PlayerContent: View {
         }
     }
 
-    /// TOUCH-15: More offers Picture in picture while the gate and AVKit allow it.
+    /// The next sheet, or the window, opens once this sheet is away.
+    private func after(_ open: @escaping () -> Void) { Task { try? await Task.sleep(for: .milliseconds(450)); open() } }
+
+    private func startPictureInPicture() {
+        #if DEBUG
+        if PictureInPictureHost.preview { pip.willStart(); return }
+        #endif
+        pip.start()
+    }
+
+    /// TOUCH-15: Options offers Picture in picture while the gate and AVKit allow it.
     private var pictureInPictureOffered: Bool {
         #if DEBUG
         // The iOS Simulator reports no picture-in-picture (OBSERVED on iOS 18 and 27 runtimes), so captures of the menu
@@ -725,55 +838,6 @@ struct PlayerContent: View {
         if PictureInPictureHost.preview { return PictureInPicture.allowed(controller.pictureInPictureState(tvInterface: false, deviceSupports: true)) }
         #endif
         return PictureInPictureHost.settings(for: controller).allowed && pip.possible
-    }
-
-    private var moreMenu: some View {
-        Menu {
-            if !controller.grouped {
-                if !controller.isLive {
-                    Picker("Speed", selection: Binding(get: { controller.speed }, set: controller.setSpeed)) {
-                        ForEach(PlaybackSpeeds.choices, id: \.self) { Text(PlaybackSpeeds.label($0)).tag($0) }
-                    }.pickerStyle(.menu)
-                }
-                Picker("Sleep timer", selection: Binding(get: { controller.sleepTimer.choice }, set: controller.setTimer)) {
-                    ForEach(controller.timerChoices, id: \.rawValue) { Text($0.label(movie: controller.item.type == "Movie")).tag($0) }
-                }.pickerStyle(.menu)
-            }
-            if !controller.isLive && controller.local == nil {
-                Picker("Quality", selection: Binding(get: { controller.quality.overrideMbps }, set: controller.setQuality)) {
-                    ForEach(PlaybackQuality.choices, id: \.self) { Text(PlaybackQuality.choiceLabel($0)).tag($0) }
-                }.pickerStyle(.menu)
-            }
-            if !controller.chapters.isEmpty {
-                Menu("Chapters") {
-                    ForEach(controller.chapters, id: \.index) { chapter in
-                        Button("\(chapter.start)  \(chapter.name)") { controller.seek(to: Ticks.seconds(chapter.startTicks)) }
-                    }
-                }
-            }
-            Text(controller.methodDescription)
-            if zoom.offered {
-                // PLAY-63: Android's More item, with the same words.
-                Button { zoom.toggle() } label: {
-                    Label(zoom.zoomed ? "Whole frame" : "Zoom to picture",
-                          systemImage: zoom.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityIdentifier("player-picture-zoom")
-            }
-            if pictureInPictureOffered {
-                Button {
-                    #if DEBUG
-                    if PictureInPictureHost.preview { pip.willStart(); return }
-                    #endif
-                    pip.start()
-                } label: { Label("Picture in picture", systemImage: "pip.enter") }
-                    .accessibilityIdentifier("player-pip")
-            }
-        } label: {
-            Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
-        }
-        .accessibilityLabel("Options")
-        .simultaneousGesture(TapGesture().onEnded { hideTask?.cancel() })
     }
 
     private var controls: some View {
@@ -792,11 +856,15 @@ struct PlayerContent: View {
                 centerButtons.opacity(scrubbing == nil ? 1 : 0)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { centerFrame = $0 }
                 Spacer()
-                if controller.isLive {
-                    LiveTimeline(controller: controller) { scheduleHide() }
-                } else {
-                    scrubber
+                VStack(spacing: 0) {
+                    if controller.isLive {
+                        LiveTimeline(controller: controller) { scheduleHide() }
+                    } else {
+                        scrubber
+                    }
+                    sheetButtons.padding(.top, 2).padding(.horizontal, -12)
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 + 20 }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -828,11 +896,11 @@ struct PlayerContent: View {
     }
 
     /// Whether the conversion notice clears the centre buttons and the room captions take above the controls: from the
-    /// lowest a caption sat with the controls up (else the usual 130 pt clearance), the tallest caption so far. A taller
+    /// lowest a caption sat with the controls up (else right above the timeline), the tallest caption so far. A taller
     /// caption later hides the notice again rather than sit under it.
     private func noticeFits(in geometry: GeometryProxy) -> Bool {
         guard noticeFrame.height > 0 else { return false }
-        let bottom = captionBottom ?? geometry.frame(in: .global).maxY - 130
+        let bottom = captionBottom ?? geometry.frame(in: .global).maxY - controlsHeight
         // Measured once a caption has shown; until then two lines at the viewer's size, if subtitles are on.
         let reserve = captionTallest > 0 ? captionTallest : controller.selectedSubtitle >= 0 ? 2 * 20 * controller.subtitleScale * 1.25 : 0
         let captionTop = bottom - reserve
@@ -863,8 +931,6 @@ struct PlayerContent: View {
             if controller.sync != nil, controller.app.syncPlay.participating {
                 SyncGroupChip(sync: controller.app.syncPlay) { showingGroup = true }
             }
-            trackMenu
-            moreMenu
             // SYN-10: AirPlay can't follow a group's timeline; the viewer is asked to leave the group first.
             if controller.sync != nil && controller.app.syncPlay.participating {
                 SyncAirPlayButton(sync: controller.app.syncPlay) { [weak controller] in controller?.airPlayAfterLeaving() }
@@ -875,53 +941,21 @@ struct PlayerContent: View {
         }
     }
 
-    private var trackMenu: some View {
-        Menu {
-            let audio = controller.audioStreams
-            if audio.count > 1 {
-                Picker("Audio", selection: Binding(get: { controller.selectedAudio ?? -1 }, set: { controller.selectAudio($0) })) {
-                    ForEach(controller.rows("Audio"), id: \.index) { Text($0.label).tag($0.index) }
-                }
-                .pickerStyle(.menu)
-            } else if controller.decision != nil || controller.local != nil, let notice = TrackMenuNotice.empty(type: "Audio", tracks: audio.count) {
-                Section("Audio") { MenuNotice(text: notice) }
-            }
-            if let notice = TrackMenuNotice.empty(type: "Subtitle", tracks: controller.subtitleStreams.count) {
-                // PLAY-08: one line instead of a lone Off.
-                Section("Subtitles") { MenuNotice(text: notice) }
-            } else {
-                Picker("Subtitles", selection: Binding(get: { controller.selectedSubtitle }, set: { controller.selectSubtitle($0) })) {
-                    ForEach(controller.rows("Subtitle"), id: \.index) { Text($0.label).tag($0.index) }
-                }
-                .pickerStyle(.menu)
-            }
-            switch controller.subtitleTimingOffer {
-            case .none: EmptyView()
-            case .burnedIn: Section("Subtitle timing") { MenuNotice(text: SubtitleTiming.burnedIn) }
-            case .adjustable:
-                // PLAY-11: the menu stays open so several presses add up.
-                Section {
-                    Button { controller.adjustSubtitleTiming(-1) } label: { Label("Earlier", systemImage: "minus.circle") }
-                        .disabled(!SubtitleTiming.canStep(controller.subtitleDelayMs, by: -1))
-                        .menuActionDismissBehavior(.disabled)
-                    Button { controller.adjustSubtitleTiming(0) } label: { Label("Reset", systemImage: "arrow.counterclockwise") }
-                        .disabled(controller.subtitleDelayMs == 0)
-                        .menuActionDismissBehavior(.disabled)
-                    Button { controller.adjustSubtitleTiming(1) } label: { Label("Later", systemImage: "plus.circle") }
-                        .disabled(!SubtitleTiming.canStep(controller.subtitleDelayMs, by: 1))
-                        .menuActionDismissBehavior(.disabled)
-                } header: {
-                    Text("\(SubtitleTiming.label(controller.subtitleDelayMs)). \(SubtitleTiming.help)")
-                }
-            }
-            if controller.subtitleDownloadTarget.playable {
-                Button { findingSubtitles = true } label: { Label("Download subtitles…", systemImage: "arrow.down.circle") }
-            }
-        } label: {
-            Image(systemName: "captions.bubble").font(.title3).frame(width: 44, height: 44)
+    /// The player's two sheets, named, at the foot of the picture where a thumb is.
+    private var sheetButtons: some View {
+        HStack(spacing: 8) {
+            sheetButton("Audio & subtitles", "captions.bubble", .tracks)
+            sheetButton("Options", "slider.horizontal.3", .options)
+            Spacer(minLength: 0)
         }
-        .accessibilityLabel("Audio & subtitles")
-        .simultaneousGesture(TapGesture().onEnded { hideTask?.cancel() })
+    }
+
+    private func sheetButton(_ title: String, _ symbol: String, _ sheet: PlayerSheet) -> some View {
+        Button { hideTask?.cancel(); self.sheet = sheet } label: {
+            Label(title, systemImage: symbol).font(room == .regular ? .body.weight(.semibold) : .subheadline.weight(.semibold)).lineLimit(1)
+                .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var centerButtons: some View {
@@ -936,7 +970,7 @@ struct PlayerContent: View {
     private var seekButtons: some View {
         HStack(spacing: 56) {
             Button { controller.skip(by: -Double(controller.app.preferences.skipBackSeconds)); scheduleHide() } label: {
-                Image(systemName: "gobackward.\(controller.app.preferences.skipBackSeconds)").font(.system(size: 30, weight: .medium))
+                SkipSymbol(seconds: controller.app.preferences.skipBackSeconds, back: true)
             }
             .accessibilityLabel("Back \(controller.app.preferences.skipBackSeconds) seconds")
             Button { controller.togglePlay(); scheduleHide() } label: {
@@ -944,7 +978,7 @@ struct PlayerContent: View {
             }
             .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
             Button { controller.skip(by: Double(controller.app.preferences.skipForwardSeconds)); scheduleHide() } label: {
-                Image(systemName: "goforward.\(controller.app.preferences.skipForwardSeconds)").font(.system(size: 30, weight: .medium))
+                SkipSymbol(seconds: controller.app.preferences.skipForwardSeconds, back: false)
             }
             .accessibilityLabel("Forward \(controller.app.preferences.skipForwardSeconds) seconds")
             .disabled(controller.isLive && (controller.live.atEdge || controller.live.expired))
@@ -974,13 +1008,15 @@ struct PlayerContent: View {
             HStack {
                 Text(Format.clock(shown))
                 Spacer()
-                if let timer = controller.timerCaption { Text(timer) }
-                if let end = controller.endsAt { Text(end) }
+                Group {
+                    if let timer = controller.timerCaption { Text(timer) }
+                    if let end = controller.endsAt { Text(end) }
+                }
+                .opacity(0.8)
                 Spacer()
                 Text("-" + Format.clock(max(0, controller.duration - shown)))
             }
-            .font(.caption.monospacedDigit())
-            .opacity(0.85)
+            .font((room == .regular ? Font.callout : .footnote).weight(.medium).monospacedDigit())
         }
     }
 
@@ -991,13 +1027,27 @@ struct PlayerContent: View {
 
     private func scheduleHide() {
         hideTask?.cancel()
-        // PLAY-04: 10 s idle, never while paused or with VoiceOver on.
+        // PLAY-04: 10 s idle or the viewer's own time (SET-26), never while paused or with VoiceOver on.
         guard controlsVisible, controller.isPlaying, !UIAccessibility.isVoiceOverRunning else { return }
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(10))
+            try? await Task.sleep(for: .milliseconds(PlayerChoices.controlsTimeoutMs(seconds: UserDefaults.standard.integer(forKey: LookSettings.controls), automaticMs: 10_000)))
             // The group sheet and the AirPlay question are anchored in the controls; they stay while either is open.
-            if !Task.isCancelled, scrubbing == nil, !showingGroup, controller.app.syncPlay.airPlayConsent == nil { controlsVisible = false }
+            if !Task.isCancelled, scrubbing == nil, !showingGroup, sheet == nil, controller.app.syncPlay.airPlayConsent == nil { controlsVisible = false }
         }
+    }
+}
+
+/// The system draws these arrows with the usual numbers in them; 20 isn't one of those, so it is set inside the plain one.
+private struct SkipSymbol: View {
+    let seconds: Int
+    let back: Bool
+    var body: some View {
+        let name = back ? "gobackward" : "goforward"
+        Group {
+            if UIImage(systemName: "\(name).\(seconds)") != nil { Image(systemName: "\(name).\(seconds)") }
+            else { Image(systemName: name).overlay { Text("\(seconds)").font(.system(size: 11, weight: .bold)).offset(y: 1.5) } }
+        }
+        .font(.system(size: 30, weight: .medium))
     }
 }
 
@@ -1174,18 +1224,7 @@ struct PlayerTurnState: Equatable {
     }
 }
 
-/// A line of information in a SwiftUI menu. A bare `Text` there becomes a disabled menu item, which iOS draws in the
-/// faint disabled grey (about 2.5:1 on the dark menu); an enabled item draws in the label colour. Choosing it only
-/// closes the menu.
-private struct MenuNotice: View {
-    let text: String
-    var body: some View {
-        Button {} label: { Text(text) }
-            .accessibilityRemoveTraits(.isButton)
-    }
-}
 #endif
-
 
 private struct SleepCurtain: View {
     @ObservedObject var controller: PlaybackController

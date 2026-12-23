@@ -86,10 +86,19 @@ extension LibraryFilters {
         if year != nil { keys.append("year") }
         if populated(officialRating) { keys.append("rating") }
         if unwatched == true { keys.append("unwatched") }
+        if inProgress == true { keys.append("in-progress") }
+        if watched == true { keys.append("watched") }
         if favorite == true { keys.append("favorite") }
         if (resolution ?? .any) != .any { keys.append("resolution") }
         if populated(personId) { keys.append("person") }
         if populated(studio) { keys.append("studio") }
+        if populated(tag) { keys.append("tag") }
+        if audio != nil { keys.append("audio") }
+        if subtitles != nil { keys.append("subtitles") }
+        if hasSubtitles == true { keys.append("has-subtitles") }
+        if hasTrailer == true { keys.append("has-trailer") }
+        if hasExtras == true { keys.append("has-extras") }
+        if status != nil { keys.append("status") }
         return keys
     }
 
@@ -104,6 +113,15 @@ extension LibraryFilters {
         case "resolution": copy.resolution = .any
         case "person": copy.personId = nil; copy.personName = nil
         case "studio": copy.studio = nil
+        case "in-progress": copy.inProgress = false
+        case "watched": copy.watched = false
+        case "tag": copy.tag = nil
+        case "audio": copy.audio = nil
+        case "subtitles": copy.subtitles = nil
+        case "has-subtitles": copy.hasSubtitles = false
+        case "has-trailer": copy.hasTrailer = false
+        case "has-extras": copy.hasExtras = false
+        case "status": copy.status = nil
         default: break
         }
         return copy
@@ -121,6 +139,15 @@ extension LibraryFilters {
             if populated(personId), let personName, populated(personName) { return personName }
             return "Selected person"
         case "studio": return studio ?? "Studio"
+        case "in-progress": return "In progress"
+        case "watched": return "Watched"
+        case "tag": return tag ?? "Tag"
+        case "audio": return "\(audio?.name ?? "") audio"
+        case "subtitles": return "\(subtitles?.name ?? "") subtitles"
+        case "has-subtitles": return "Has subtitles"
+        case "has-trailer": return "Has a trailer"
+        case "has-extras": return "Has extras"
+        case "status": return status == .ended ? "Ended" : "Still running"
         default: return "Filter"
         }
     }
@@ -130,8 +157,9 @@ extension LibraryFilters {
         return "No \(kind) match these filters"
     }
 
-    public var parameters: [String: String] {
-        Dictionary(uniqueKeysWithValues: query.compactMap { item in item.value.map { (item.name, $0) } })
+    public var parameters: [String: String] { parameters(shows: false) }
+    public func parameters(shows: Bool) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: query(shows: shows).compactMap { item in item.value.map { (item.name, $0) } })
     }
 }
 

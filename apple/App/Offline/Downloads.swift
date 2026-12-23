@@ -48,11 +48,55 @@ struct KeptServerPlace: Identifiable, Equatable {
 
 /// The quality sheet: what the server allows, what each choice costs, and what fits.
 struct DownloadOptions {
-    var choices: [OfflinePresetChoice]
-    var originalPlaysHere: Bool
+    /// One title, or each episode of a season.
+    struct Title {
+        var item: MediaItem
+        var choices: [OfflinePresetChoice]
+        var originalPlaysHere: Bool
+        /// Already on this device, or on its way.
+        var here = false
+
+        init(_ item: MediaItem, _ candidate: OfflineCandidate, policy: OfflinePolicy, here: Bool = false) {
+            self.item = item
+            self.here = here
+            originalPlaysHere = OriginalSupport.playsHere(item.mediaSources.first)
+            choices = offlinePresets(policy: policy, candidate: candidate, qualified: [.video720, .video1080])
+                .filter { [.original, .video720, .video1080].contains($0.preset) }
+        }
+    }
+
+    /// A quality for the chosen titles together.
+    struct Choice {
+        var preset: OfflinePreset
+        /// Why they can't be had this way: the server's reason, or "original" when this device can't play their files.
+        var refused: String?
+        /// What is known of their size, whether that is all of them, and whether it is the files' own size.
+        var bytes: Int64?
+        var counted = true
+        var exact = true
+    }
+
+    var titles: [Title]
     var freeBytes: Int64?
     var capBytes: Int64?
     var usedBytes: Int64
+
+    /// Each quality for the titles in `chosen`. One that any of them can't have isn't offered, so nothing is left out unsaid.
+    func choices(for chosen: Set<String>) -> [Choice] {
+        let picked = titles.filter { chosen.contains($0.item.id) }
+        let titles = picked.isEmpty ? titles : picked
+        return (titles.first?.choices ?? []).map(\.preset).map { preset in
+            let each = titles.compactMap { title in title.choices.first { $0.preset == preset } }
+            var choice = Choice(preset: preset)
+            if let refused = each.first(where: { !$0.available }) { choice.refused = refused.reason ?? "" }
+            else if preset == .original, titles.contains(where: { !$0.originalPlaysHere }) { choice.refused = "original" }
+            let known = each.compactMap(\.estimateBytes)
+            choice.bytes = known.isEmpty ? nil : known.reduce(0, +)
+            choice.counted = known.count == each.count
+            choice.exact = each.allSatisfy(\.exactSize)
+            return choice
+        }
+    }
 }
 
 /// The download engine (OFF-01..12 on iOS/iPadOS, OFF-PD02). The pure rules — job states, budget, manifest commit,
@@ -316,18 +360,28 @@ struct DownloadOptions {
     // MARK: Choosing a quality
 
     func options(account: Account, item: MediaItem) async throws -> DownloadOptions {
-        let policy = try await api.policy(account)
+        let policy = try await rights(account)
         let facts = try await api.itemFacts(account, itemID: item.id)
         let candidate = OfflineCandidate(itemId: item.id, type: item.type, isInfinite: facts.isInfinite, sizeBytes: facts.size, bitrate: facts.bitrate,
                                          runtimeTicks: item.runTimeTicks, canDownload: facts.canDownload)
-        let qualified: Set<OfflinePreset> = [.video720, .video1080]
-        let choices = offlinePresets(policy: OfflinePolicy(enableDownloads: policy.downloads, enablePlayback: policy.playback,
-                                                           videoTranscoding: policy.video, audioTranscoding: policy.audio),
-                                     candidate: candidate, qualified: qualified)
-            .filter { [.original, .video720, .video1080].contains($0.preset) }
+        return options(account, [DownloadOptions.Title(item, candidate, policy: policy)])
+    }
+
+    /// OFF-01: a season's episodes, each with its own size and rights. One that is here already is said to be.
+    func options(account: Account, series: String, season: String) async throws -> DownloadOptions {
+        let policy = try await rights(account)
+        let episodes = try await api.episodes(account, series: series, season: season)
+        return options(account, episodes.map { DownloadOptions.Title($0.item, $0.video, policy: policy, here: entry(for: account, itemID: $0.item.id) != nil) })
+    }
+
+    private func rights(_ account: Account) async throws -> OfflinePolicy {
+        let policy = try await api.policy(account)
+        return OfflinePolicy(enableDownloads: policy.downloads, enablePlayback: policy.playback, videoTranscoding: policy.video, audioTranscoding: policy.audio)
+    }
+
+    private func options(_ account: Account, _ titles: [DownloadOptions.Title]) -> DownloadOptions {
         let v = viewer(for: account)
-        return DownloadOptions(choices: choices, originalPlaysHere: OriginalSupport.playsHere(item.mediaSources.first),
-                               freeBytes: OfflineFiles.freeBytes(), capBytes: v?.manifest.budget.capBytes ?? offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes()),
+        return DownloadOptions(titles: titles, freeBytes: OfflineFiles.freeBytes(), capBytes: v?.manifest.budget.capBytes ?? offlineStartingCap(storageBytes: OfflineFiles.totalBytes()),
                                usedBytes: v?.manifest.budget.usedBytes ?? 0)
     }
 
@@ -341,7 +395,7 @@ struct DownloadOptions {
             return
         }
         if v.manifest.budget.capBytes == nil {
-            v.manifest.budget.capBytes = offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes())
+            v.manifest.budget.capBytes = offlineStartingCap(storageBytes: OfflineFiles.totalBytes())
         }
         let source = item.mediaSources.first
         let isVideo = preset != .original
@@ -370,7 +424,7 @@ struct DownloadOptions {
         }
         resources.append(OfflineResource(id: "art", role: .artwork, path: "art.jpg", required: false, mimeType: "image/jpeg"))
         let kind: OfflineMediaKind = item.type == "Episode" ? .episode : .movie
-        let labels = OfflineLabels(title: item.name, seriesName: item.seriesName, seriesId: item.seriesId, seasonId: item.seasonId,
+        let labels = OfflineLabels(title: item.displayEpisodeTitle, seriesName: item.seriesName, seriesId: item.seriesId, seasonId: item.seasonId,
                                    seasonNumber: item.parentIndexNumber, episodeNumber: item.indexNumber, year: item.productionYear, overview: item.overview)
         let entry = OfflineEntry(id: id, itemId: item.id, kind: kind, sourceId: source?.id, sourceETag: source?.eTag, container: source?.container,
                                  preset: preset, runtimeTicks: item.runTimeTicks ?? source?.runTimeTicks, labels: labels, resources: resources, tracks: tracks,
@@ -402,7 +456,7 @@ struct DownloadOptions {
     func downloadCollection(account: Account, collection: OfflineCollection, tracks: [OfflineAPI.TrackFacts], cellular: Bool = false) -> Bool {
         guard Self.supported, var v = viewer(for: account) else { return false }
         if v.manifest.budget.capBytes == nil {
-            v.manifest.budget.capBytes = offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes())
+            v.manifest.budget.capBytes = offlineStartingCap(storageBytes: OfflineFiles.totalBytes())
         }
         var seen = Set<String>(), again: [String] = []
         for track in tracks where seen.insert(track.item.id).inserted {
@@ -529,6 +583,14 @@ struct DownloadOptions {
         viewers[account.key] = v
         saveManifest(account.key)
         for id in result.pauseJobs { apply(account.key, id, OfflineJobEvent(op: "pause", reason: "cap")) }
+    }
+
+    /// OFF-06e: what this viewer has watched to the end, here or as the server last said, and what removing it would free.
+    func watched(_ account: Account) -> OfflineCleanPreview? {
+        guard let manifest = manifest(account) else { return nil }
+        let seen = manifest.entries.map(\.itemId).filter { outbox(account, $0)?.played ?? lastKnown(account, $0)?.played ?? false }
+        let preview = manifest.watchedPreview(played: Set(seen))
+        return preview.entryIds.isEmpty ? nil : preview
     }
 
     func deleteAll(_ account: Account) {
@@ -744,7 +806,7 @@ struct DownloadOptions {
         let have = v.manifest.budget.reservations[entryID] ?? 0
         guard want > have else { return true }
         // A limit that couldn't be read when the download was queued is filled in now (OFF-06's default).
-        if v.manifest.budget.capBytes == nil { v.manifest.budget.capBytes = offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes()) }
+        if v.manifest.budget.capBytes == nil { v.manifest.budget.capBytes = offlineStartingCap(storageBytes: OfflineFiles.totalBytes()) }
         do {
             let result = try v.manifest.budget.reserve(job: entryID, bytes: want - have, freeBytes: OfflineFiles.freeBytes())
             guard result.granted else {
@@ -797,7 +859,7 @@ struct DownloadOptions {
             guard let url else { continue }
             var request = URLRequest(url: url, timeoutInterval: 60)
             request.setValue(api.authorization(deviceID: device, token: token), forHTTPHeaderField: "Authorization")
-            guard let (data, response) = try? await sidecarSession.data(for: request), let http = response as? HTTPURLResponse,
+            guard let (data, response) = try? await sidecarSession.data(for: MediaRequests.adding(request)), let http = response as? HTTPURLResponse,
                   Self.servedBy(account.server.url, http), (200..<300).contains(http.statusCode), !(http.value(forHTTPHeaderField: "Content-Type") ?? "").contains("text/html") else { continue }
             let target = files.resourceURL(entryID, resource)
             guard (try? files.write(data, to: target)) != nil else { continue }
@@ -853,10 +915,10 @@ struct DownloadOptions {
                 request.setValue(api.authorization(deviceID: device, token: token), forHTTPHeaderField: "Authorization")
                 request.allowsExpensiveNetworkAccess = expensive
                 request.allowsConstrainedNetworkAccess = expensive
-                task = fileSession.downloadTask(with: request)
+                task = fileSession.downloadTask(with: MediaRequests.adding(request))
             }
             task.taskDescription = tag.description
-            task.resume()
+            begin(task, asking: task.originalRequest)
         } else {
             let session = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             guard let source = entry.sourceId,
@@ -867,15 +929,43 @@ struct DownloadOptions {
             let hls = OfflineRequest(path: "/Videos/\(entry.itemId)/master.m3u8",
                                      query: request.query.filter { !["static", "container"].contains($0.name) })
             guard let url = try? requestURL(account.server, hls, extra: [URLQueryItem(name: "ApiKey", value: token)]) else { return }
-            let asset = AVURLAsset(url: url)
             var options: [String: Any] = [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: 0]
             if !expensive { options[AVAssetDownloadTaskPrefersHDRKey] = false }
-            guard let task = hlsSession.makeAssetDownloadTask(asset: asset, assetTitle: entry.labels.title, assetArtworkData: nil, options: options) else { return }
-            task.taskDescription = tag.description
-            task.resume()
+            func launch(_ fields: [String: String]) {
+                let asset = MediaRequests.asset(url, fields: fields)
+                guard let task = hlsSession.makeAssetDownloadTask(asset: asset, assetTitle: entry.labels.title, assetArtworkData: nil, options: options) else { return }
+                task.taskDescription = tag.description
+                begin(task, asking: URLRequest(url: url))
+            }
+            let fields = HeaderStore.fields(for: url)
+            guard !fields.isEmpty else { launch([:]); return }
+            // A server that keeps the pieces elsewhere is asked without its headers, and its refusal ends the download.
+            Task {
+                let stays = await MediaRequests.keepsItsPieces(url, at: 0, fields: fields)
+                guard viewers[key]?.manifest.entries.first(where: { $0.id == entry.id })?.job.attempt == entry.job.attempt else { return }
+                launch(stays ? fields : [:])
+            }
         }
         #endif
     }
+
+    #if os(iOS)
+    /// The system's background sessions follow a redirect wherever it leads and take the viewer's own headers along
+    /// (AUTH-21). So a server with such headers is asked first by a session that stays on it, and a download that would
+    /// leave for another host doesn't start. Any other answer is the download's own to report.
+    private func begin(_ task: URLSessionTask, asking request: URLRequest?) {
+        guard let request, let url = request.url, !HeaderStore.fields(for: url).isEmpty else { task.resume(); return }
+        var question = MediaRequests.adding(request)
+        question.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        Task {
+            if let (bytes, response) = try? await sidecarSession.bytes(for: question) {
+                bytes.task.cancel()
+                if let status = (response as? HTTPURLResponse)?.statusCode, (300..<400).contains(status) { task.cancel(); return }
+            }
+            task.resume()
+        }
+    }
+    #endif
 
     private func stopTransfers(_ key: String, _ entryID: String, keepResume: Bool) {
         #if os(iOS)

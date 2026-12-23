@@ -36,7 +36,8 @@ final class ServerSocket: ObservableObject {
     private var task: URLSessionWebSocketTask?
     private var loop: Task<Void, Never>?
     private var keepAlive: Task<Void, Never>?
-    private let session = URLSession(configuration: .default)
+    /// A redirect to another host is refused: it would be handed the sign-in and the server's own headers.
+    private let session = URLSession(configuration: .default, delegate: OriginRedirects(), delegateQueue: nil)
     private let log = Logger(subsystem: "app.pictureshow", category: "socket")
     private let requestFor: (Account) -> URLRequest?
 

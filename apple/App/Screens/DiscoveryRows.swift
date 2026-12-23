@@ -76,6 +76,27 @@ private struct ActionRow<Content: View>: View {
     }
 }
 
+/// The first trailer, as a button among a title's actions.
+struct TrailerButton: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.openURL) private var openURL
+    let trailer: TrailerChoice
+    @State private var failed = false
+
+    var body: some View {
+        Button {
+            if let local = trailer.item { app.play(local, fromStart: true); return }
+            tryOpen(TrailersShelf.openTargets(trailer)[...])
+        } label: { Label("Trailer", systemImage: "film") }
+            .alert("Can't open this trailer", isPresented: $failed) { Button("OK", role: .cancel) {} } message: { Text(TrailersShelf.unavailableMessage) }
+    }
+
+    private func tryOpen(_ targets: ArraySlice<URL>) {
+        guard let first = targets.first else { failed = true; return }
+        openURL(first) { accepted in if !accepted { tryOpen(targets.dropFirst()) } }
+    }
+}
+
 /// CAT-30: local trailers play in the app's player; online ones open in YouTube or the browser.
 struct TrailersShelf: View {
     @EnvironmentObject private var app: AppModel

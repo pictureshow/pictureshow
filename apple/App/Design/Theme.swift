@@ -6,16 +6,26 @@ import UIKit
 /// Pictureshow's palette, from `spec/design/tokens.json` (dark), with a light counterpart for iPhone and iPad
 /// when the viewer picks Light or System in a light environment. Apple TV is always dark.
 enum Theme {
-    static let background = dynamic(dark: DesignTokens.background, light: Color(red: 0.965, green: 0.969, blue: 0.984))
-    static let surface = dynamic(dark: DesignTokens.surface, light: Color(red: 0.902, green: 0.910, blue: 0.941))
+    static let background = dynamic(dark: DesignTokens.background, light: Color(red: 0.969, green: 0.965, blue: 0.984))
+    static let surface = dynamic(dark: DesignTokens.surface, light: Color(red: 0.925, green: 0.918, blue: 0.953))
     static let elevated = dynamic(dark: Color(red: 0.165, green: 0.180, blue: 0.239), light: .white)
-    static let placeholder = dynamic(dark: DesignTokens.placeholder, light: Color(red: 0.851, green: 0.863, blue: 0.902))
-    static let muted = dynamic(dark: DesignTokens.muted, light: Color(red: 0.333, green: 0.353, blue: 0.431))
-    static let accent = dynamic(dark: DesignTokens.accent, light: Color(red: 0.278, green: 0.345, blue: 0.788))
+    static let placeholder = dynamic(dark: DesignTokens.placeholder, light: Color(red: 0.875, green: 0.863, blue: 0.914))
+    static let muted = dynamic(dark: DesignTokens.muted, light: Color(red: 0.365, green: 0.345, blue: 0.447))
+    static let accent = dynamic(dark: DesignTokens.accent, light: Color(red: 0.357, green: 0.271, blue: 0.627))
     /// Text and glyphs drawn on the accent colour.
-    static let onAccent = dynamic(dark: Color(red: 0.078, green: 0.098, blue: 0.239), light: .white)
+    static let onAccent = dynamic(dark: DesignTokens.onAccent, light: .white)
+    /// The open place in the iPad's side bar, where the system writes in white: deep enough to read it on.
+    static let sideBar = dynamic(dark: Color(red: 0.486, green: 0.388, blue: 0.839), light: Color(red: 0.357, green: 0.271, blue: 0.627))
     static let warning = dynamic(dark: DesignTokens.warning, light: Color(red: 0.62, green: 0.24, blue: 0.10))
     static let outline = DesignTokens.outline
+    /// The chosen one of several places (a settings group, a tab): quieter than the accent, never mistaken for a button.
+    static let selected = dynamic(dark: DesignTokens.selected, light: Color(red: 0.882, green: 0.847, blue: 0.965))
+    static let onSelected = dynamic(dark: DesignTokens.onSelected, light: Color(red: 0.200, green: 0.137, blue: 0.408))
+    #if os(tvOS)
+    /// What the remote is on, everywhere on Apple TV.
+    static let focused = DesignTokens.focused
+    static let onFocused = DesignTokens.onFocused
+    #endif
 
     #if os(tvOS)
     static let gutter: CGFloat = 80
@@ -60,6 +70,42 @@ struct PrimaryActionStyle: ButtonStyle {
             .foregroundStyle(Theme.onAccent)
             .background(Capsule().fill(Theme.accent.opacity(enabled ? 1 : 0.4)))
             .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+/// Play on a title's page, with the part already watched along its foot.
+struct PlayStyle: ButtonStyle {
+    var progress: Double?
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline).lineLimit(2).multilineTextAlignment(.center)
+            .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 50)
+            .foregroundStyle(Theme.onAccent)
+            .background(Theme.accent)
+            .overlay(alignment: .bottomLeading) {
+                if let progress {
+                    GeometryReader { box in
+                        Theme.onAccent.opacity(0.2)
+                        Theme.onAccent.opacity(0.75).frame(width: box.size.width * progress)
+                    }.frame(height: 4).accessibilityHidden(true)
+                }
+            }
+            .clipShape(Capsule())
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+/// The same size as Play and quieter.
+struct OutlineActionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline).lineLimit(2).multilineTextAlignment(.center)
+            .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 50)
+            .foregroundStyle(Theme.accent)
+            .overlay(Capsule().strokeBorder(Theme.outline))
+            .opacity(configuration.isPressed ? 0.7 : 1)
             .contentShape(Capsule())
     }
 }
@@ -173,14 +219,8 @@ enum Format {
     }
 
     /// "S1 · E3" style label for episodes, localized words left to the system where possible.
-    static func episode(_ item: MediaItem) -> String {
-        switch (item.parentIndexNumber, item.indexNumber) {
-        case (0?, let e?): return "Special \(e)"
-        case (let s?, let e?): return "S\(s), E\(e)"
-        case (nil, let e?): return "Episode \(e)"
-        default: return ""
-        }
-    }
+    /// "S1 E3", or the day it aired where the numbers are only a date (CAT-35).
+    static func episode(_ item: MediaItem) -> String { item.episodeMarker ?? "" }
 
     static func endsAt(remainingSeconds: Double) -> String {
         let end = Date().addingTimeInterval(max(0, remainingSeconds))
@@ -237,6 +277,39 @@ private struct TVCaptionedIconBody: View {
     }
 }
 
+/// Play on a title's page, with the part already watched along its foot.
+struct TVPlayStyle: ButtonStyle {
+    var progress: Double?
+    func makeBody(configuration: Configuration) -> some View { TVPlayBody(configuration: configuration, progress: progress) }
+}
+
+private struct TVPlayBody: View {
+    let configuration: ButtonStyleConfiguration
+    let progress: Double?
+    @Environment(\.isFocused) private var focused
+
+    var body: some View {
+        let ink = focused ? Color.black : Theme.onAccent
+        configuration.label
+            .font(.headline).lineLimit(1)
+            .padding(.horizontal, 40).frame(minHeight: 80)
+            .foregroundStyle(ink)
+            .background(focused ? Color.white : Theme.accent)
+            .overlay(alignment: .bottomLeading) {
+                if let progress {
+                    GeometryReader { box in
+                        ink.opacity(0.18)
+                        ink.opacity(0.7).frame(width: box.size.width * progress)
+                    }.frame(height: 6).accessibilityHidden(true)
+                }
+            }
+            .clipShape(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.98 : (focused ? 1.05 : 1))
+            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 12)
+            .animation(.easeOut(duration: 0.15), value: focused)
+    }
+}
+
 struct TVActionStyle: ButtonStyle {
     var prominent: Bool
     func makeBody(configuration: Configuration) -> some View {
@@ -277,9 +350,7 @@ struct HeroScrim: ViewModifier {
                 Theme.background.opacity(0.9)
             }
             .padding(.top, -fade)
-            #if os(tvOS)
-            .ignoresSafeArea(edges: .horizontal)
-            #endif
+            .ignoresSafeArea(edges: .horizontal) // as wide as the picture behind it
             .accessibilityHidden(true)
         }
     }

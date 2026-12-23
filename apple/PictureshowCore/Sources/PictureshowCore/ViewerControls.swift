@@ -3,15 +3,16 @@
 import Foundation
 
 extension SeekSteps {
-    public static func heldStepMs(heldMs: Int64, durationMs: Int64) -> Int64 {
+    /// `baseMs`, the viewer's own skip, is the first step and the floor of the others: holding never skips less than a press.
+    public static func heldStepMs(heldMs: Int64, durationMs: Int64, baseMs: Int64 = 10_000) -> Int64 {
         let step: Int64
         switch heldMs {
-        case ..<1500: step = 10_000
-        case ..<3000: step = 30_000
-        case ..<5000: step = 60_000
+        case ..<1500: step = baseMs
+        case ..<3000: step = max(baseMs, 30_000)
+        case ..<5000: step = max(baseMs, 60_000)
         default: step = 120_000
         }
-        return durationMs > 0 ? min(step, max(10_000, durationMs / 20)) : step
+        return durationMs > 0 ? min(step, max(baseMs, durationMs / 20)) : step
     }
 
     public static func allowRepeat(repeatCount: Int, lastStepAtMs: Int64?, eventTimeMs: Int64,

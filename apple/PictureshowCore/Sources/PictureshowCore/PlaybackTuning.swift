@@ -3,7 +3,7 @@
 import Foundation
 
 /// Preserve valid preferences when one field was written by a newer client.
-private struct PreferenceFields {
+struct PreferenceFields {
     let fields: [String: Any]
     func number(_ name: String) -> Int? {
         guard let value = fields[name] as? NSNumber, String(cString: value.objCType) != "c",

@@ -86,6 +86,7 @@ extension AppModel {
                 if base.pins != desired.pins { updated.pins = desired.pins }
                 if base.landing != desired.landing { updated.landing = desired.landing }
                 if base.hiddenSeries != desired.hiddenSeries { updated.hiddenSeries = desired.hiddenSeries }
+                if base.nextUp != desired.nextUp { updated.nextUp = desired.nextUp }
             }
             let document = try Catalog.homePreferencesDocument(before: before, preferences: updated)
             try await client.saveHomePreferencesDocument(account: account, document: document)

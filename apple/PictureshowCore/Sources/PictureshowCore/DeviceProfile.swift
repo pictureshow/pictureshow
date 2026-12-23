@@ -140,20 +140,22 @@ public enum ReferenceDeviceProfile {
             }
         };return result
     }
-    public static func build(_ capabilities:DeviceCapabilities)->[String:Any] {
-        let reported=capabilities.videoDecoders.map(conservative);let video=select(reported);let settings=capabilities.settings;let passthrough=(settings?.passthroughEnabled ?? false) ? (capabilities.audioOutput.passthrough ?? []):[]
+    /// SET-34: with 4K converted, nothing larger than 1080p plays as it is; wide films keep their full 1920 across.
+    static func belowFourK()->[String:Any] { ["Type":"Video","Conditions":[condition("Width","1920"),condition("Height","1080")],"ApplyConditions":[[String:Any]]()] }
+    public static func build(_ capabilities:DeviceCapabilities,conversion:ConversionChoices = .init())->[String:Any] {
+        let reported=capabilities.videoDecoders.map(conservative);let video=select(reported).filter { $0.key != "AV1" || !conversion.videos.skipsAv1 };let settings=capabilities.settings;let passthrough=(settings?.passthroughEnabled ?? false) ? (capabilities.audioOutput.passthrough ?? []):[]
         var audio:[String:Int]=[:];for d in capabilities.audioDecoders {audio[d.codec]=max(audio[d.codec] ?? 0,d.maxChannels)};if audio["PCM"] == nil{audio["PCM"]=8}
         for p in passthrough {let codec = ["EAC3_JOC":"EAC3","DTS_HD":"DTS"][p] ?? p;audio[codec]=max(audio[codec] ?? 0,["AC3","DTS"].contains(p) ? 6:8)}
         let direct:[[String:Any]]=containers.compactMap { name,vc,ac,_ in let v=videoOrder.filter{vc.contains($0) && video[$0] != nil};let a=audioOrder.filter{ac.contains($0) && audio[$0] != nil};guard !v.isEmpty && !a.isEmpty else{return nil};return ["Container":name,"Type":"Video","VideoCodec":v.map{videoNames[$0]!}.joined(separator:","),"AudioCodec":a.map(audioName).joined(separator:",")] }
-        let preferred=prefersHevcTranscode(capabilities) ? ["HEVC","H264","AV1","VP9"] : ["H264","HEVC","AV1","VP9"]
+        let preferred=(conversion.format == .automatic ? prefersHevcTranscode(capabilities) : conversion.format == .hevc) ? ["HEVC","H264","AV1","VP9"] : ["H264","HEVC","AV1","VP9"]
         let vo=preferred.filter{video[$0] != nil && ["H264","HEVC"].contains($0)}
         let encodeTargets = passthrough.contains(where:{$0.hasPrefix("EAC3")}) ? ["EAC3","AC3","AAC"] : (passthrough.contains("AC3") ? ["AC3","AAC","EAC3"]:["AAC","AC3","EAC3"])
         let ao=(encodeTargets+["MP3","OPUS","FLAC","ALAC","DTS","TRUEHD"]).filter{audio[$0] != nil && ["AAC","AC3","EAC3","MP3"].contains($0)}
-        var conditions=[condition("Width",String(capabilities.display.maxWidth)),condition("Height",String(capabilities.display.maxHeight))]
+        let limit=conversion.videos.skipsFourK;var conditions=[condition("Width",String(limit ? min(1920,capabilities.display.maxWidth) : capabilities.display.maxWidth)),condition("Height",String(limit ? min(1080,capabilities.display.maxHeight) : capabilities.display.maxHeight))]
         if vo.first == "H264",let d=select(capabilities.videoDecoders)["H264"],!d.isHardware,d.maxFrameRate<30,let p=d.sustainablePerformance,p.frameRate>=30,capabilities.display.maxWidth<=p.width,capabilities.display.maxHeight<=p.height {conditions.append(condition("VideoFramerate","30","GreaterThanEqual"))}
         var transcode:[[String:Any]]=[]
         if !vo.isEmpty && !ao.isEmpty {transcode=[["Container":"ts","Type":"Video","VideoCodec":vo.map{videoNames[$0]!}.joined(separator:","),"AudioCodec":ao.map(audioName).joined(separator:","),"Protocol":"hls","EstimateContentLength":false,"EnableMpegtsM2TsMode":false,"TranscodeSeekInfo":"Auto","CopyTimestamps":false,"Context":"Streaming","EnableSubtitlesInManifest":false,"MaxAudioChannels":String(max(capabilities.audioOutput.pcmChannels,passthrough.map{["AC3","DTS"].contains($0) ? 6:8}.max() ?? 0)),"MinSegments":1,"SegmentLength":0,"BreakOnNonKeyFrames":false,"Conditions":conditions,"EnableAudioVbrEncoding":true]]}
-        var codecs=guarded(reported,video,capabilities.display)
+        var codecs=guarded(reported,video,capabilities.display)+(limit ? [belowFourK()]:[])
         codecs += audioOrder.compactMap { codec in audio[codec].map{codecProfile(audioName(codec),type:"VideoAudio",conditions:[condition("AudioChannels",String($0))])} }
         if (audio["EAC3"] ?? 0)>6 {codecs.append(codecProfile("eac3",type:"VideoAudio",conditions:[condition("AudioChannels","6")],container:"ts,mpegts"))}
         var subtitles:[[String:Any]]=[];for c in containers {subtitles += c.3.map{["Format":$0,"Method":"Embed","Container":c.0]}}

@@ -8,6 +8,18 @@ public enum PlaybackNetwork: String, Sendable {
     public static func classify(metered: Bool, localEndpoint: Bool) -> Self {
         metered ? .metered : (localEndpoint ? .home : .remote)
     }
+    /// An address only the same network reaches: loopback, link-local, private and unique-local, as Android decides it.
+    public static func localAddress(_ bytes: [UInt8]) -> Bool {
+        if bytes.count == 4 {
+            return bytes[0] == 10 || bytes[0] == 127 || (bytes[0] == 172 && (16...31).contains(bytes[1]))
+                || (bytes[0] == 192 && bytes[1] == 168) || (bytes[0] == 169 && bytes[1] == 254)
+        }
+        guard bytes.count == 16 else { return false }
+        if bytes.prefix(10).allSatisfy({ $0 == 0 }), bytes[10] == 255, bytes[11] == 255 { return localAddress(Array(bytes.suffix(4))) }
+        if bytes.prefix(15).allSatisfy({ $0 == 0 }), bytes[15] == 1 { return true }
+        // fe80::/10 and the older fec0::/10.
+        return uniqueLocalAddress(bytes) || (bytes[0] == 0xfe && bytes[1] & 0x80 == 0x80)
+    }
     public static func uniqueLocalAddress(_ bytes: [UInt8]) -> Bool {
         bytes.count == 16 && bytes[0] & 0xfe == 0xfc
     }

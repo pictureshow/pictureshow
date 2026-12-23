@@ -66,7 +66,7 @@ actor HomeShowDateCache {
 
 extension JellyfinClient {
     private enum HomeRead: Sendable {
-        case resume, next, libraries, music(MediaItem), latest(MediaItem, UserConfiguration), pin(HomePin)
+        case resume, next(NextUpRule), libraries, music(MediaItem), latest(MediaItem, UserConfiguration), pin(HomePin)
         var row: HomeRow {
             switch self {
             case .resume: HomeRow(id: "resume", title: "Continue watching", items: [], wide: true)
@@ -97,7 +97,7 @@ extension JellyfinClient {
         var failures: [ClientError] = []
         var warnings: [String] = []
         var seenPins = Set<String>()
-        var ordered: [HomeRead] = [.resume, .next, .libraries]
+        var ordered: [HomeRead] = [.resume, .next(preferences.nextUp), .libraries]
         var answers: [String: HomeRow] = [:]
         var showWatched: [String: String] = [:]
         func snapshot() -> HomeContent {
@@ -150,14 +150,20 @@ extension JellyfinClient {
                 try Task.checkCancellation()
                 switch answer {
                 case .layout(let value):
+                    // SET-35: the row follows the rule the server just gave, not the one this device had.
+                    if value.nextUp != layout.nextUp { submit(.next(value.nextUp)) }
                     layout = value
                     layoutReady = true
                     let pins = value.pins.filter { seenPins.insert($0.key).inserted }.map(HomeRead.pin)
                     ordered.append(contentsOf: pins)
                     queue.append(contentsOf: pins)
                 case .row(let read, let row, let configuration, let failure, let dates):
-                    if case .next = read { showWatched = dates }
                     outstanding -= 1
+                    if case .next(let rule) = read {
+                        // The layout may have changed the rule while this was on its way.
+                        guard rule == layout.nextUp else { break }
+                        showWatched = dates
+                    }
                     answers[row.id] = row
                     if let failure {
                         failures.append(failure)
@@ -193,7 +199,7 @@ extension JellyfinClient {
         let items: [MediaItem]
         switch read {
         case .resume: items = try await resume(account: account)
-        case .next: items = try await nextUp(account: account)
+        case .next(let rule): items = try await nextUp(account: account, rule: rule)
         case .libraries: items = try await views(account: account)
         case .music(let library):
             let page = try await musicPage(account: account, request: MusicCatalog.landing(.played, library: library.id))
@@ -220,7 +226,7 @@ extension JellyfinClient {
                 }
                 query += [URLQueryItem(name: "recursive", value: "true"),
                           URLQueryItem(name: "includeItemTypes", value: scope.itemTypes)]
-                query += scope.filters.query
+                query += scope.filters.query()
             }
             items = try JSONDecoder().decode(ItemPage.self, from: await request(account: account, path: "Items", query: query)).items
         }
@@ -310,29 +316,25 @@ extension UserConfiguration {
 }
 
 extension JellyfinClient {
-    /// Each optional shelf can fail independently. Library requests keep their parent scope.
-    public func recommendations(account: Account, library: MediaItem? = nil, preferences: HomePreferences? = nil,
+    /// Home's optional shelves; each can fail independently. A library's own page is `libraryRows`.
+    public func recommendations(account: Account, preferences: HomePreferences? = nil,
                                 resume: [MediaItem] = [], next: [MediaItem] = []) async -> [HomeRow] {
         let because = "personal:because-you-watched", genre = "personal:top-genres"
         let series = "personal:continue-series", cast = "personal:people"
         func wants(_ id: String) -> Bool { preferences?.isHomeRowVisible(id) ?? true }
         guard HomePreferences.optionalHomeRows.contains(where: { wants($0.0) }) else { return [] }
-        let shows = library?.collectionType == "tvshows"
-        let kind = shows ? "Episode" : library == nil ? "Movie,Episode" : "Movie"
         func query(_ parameters: [String: String]) -> [URLQueryItem] {
-            var params = parameters
-            if let library { params["parentId"] = library.id }
-            return params.map { URLQueryItem(name: $0.key, value: $0.value) }
+            parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
         }
         func items(_ parameters: [String: String]) async -> [MediaItem] {
             guard !Task.isCancelled else { return [] }
             return (try? await page(account: account, path: "Items", query: query(parameters),
                                     fieldList: "Overview,Genres,People,UserData,ChildCount").items) ?? []
         }
-        let history = await items(["recursive":"true", "includeItemTypes":kind, "filters":"IsPlayed",
+        let history = await items(["recursive":"true", "includeItemTypes":"Movie,Episode", "filters":"IsPlayed",
                                    "sortBy":"DatePlayed", "sortOrder":"Descending", "limit":"40"])
         var rows: [HomeRow] = []
-        if wants(because), !shows, let data = try? await request(account: account, path: "Movies/Recommendations",
+        if wants(because), let data = try? await request(account: account, path: "Movies/Recommendations",
                 query: query(["categoryLimit":"5", "itemLimit":"16"])),
            let groups = try? JSONDecoder().decode([MovieRecommendation].self, from: data) {
             rows = Catalog.movieRecommendationRows(groups, keyPrefix: because, maxRows: preferences == nil ? 2 : 1)
@@ -342,7 +344,7 @@ extension JellyfinClient {
             let picks = Catalog.unwatchedGenrePicks(matches, excluding: [seed.seriesId ?? seed.id])
             rows.append(HomeRow(id: because, title: Catalog.movieRecommendationTitle(type: "", baseline: seed.seriesName ?? seed.name), items: picks))
         }
-        if wants(series), shows || library == nil {
+        if wants(series) {
             let ids = Catalog.continueSeriesIDs(nextUp: next, played: history, resume: resume, hidden: Set(preferences?.hiddenSeries ?? []))
             if !ids.isEmpty {
                 let found = await items(["recursive":"true", "ids":ids.joined(separator: ","), "includeItemTypes":"Series"])
@@ -351,7 +353,7 @@ extension JellyfinClient {
         }
         if wants(genre), let name = Catalog.topGenresFromHistory(history).first {
             let picks = await items(["recursive":"true", "genres":name, "filters":"IsUnplayed", "limit":"32",
-                                     "includeItemTypes":shows ? "Series" : library == nil ? "Movie,Series" : "Movie",
+                                     "includeItemTypes":"Movie,Series",
                                      "sortBy":"CommunityRating", "sortOrder":"Descending"])
             rows.append(HomeRow(id: genre, title: "Unwatched in " + name,
                                 items: Catalog.unwatchedGenrePicks(picks, excluding: Set(rows.flatMap(\.items).map(\.id)))))
@@ -362,5 +364,22 @@ extension JellyfinClient {
                                 captions: Dictionary(uniqueKeysWithValues: people.map { ($0.person.id, $0.caption) })))
         }
         return rows.filter { !$0.items.isEmpty }
+    }
+
+    /// What Search shows before anything is typed: what's next in the viewer's shows, then titles they haven't seen.
+    public func searchSuggestions(account: Account) async -> [HomeRow] {
+        @Sendable func items(_ path: String, _ parameters: [String: String]) async -> [MediaItem] {
+            (try? await page(account: account, path: path, query: parameters.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) },
+                             fieldList: "Overview,UserData,ChildCount").items) ?? []
+        }
+        async let next = try? await nextUp(account: account)
+        async let suggested = items("Items/Suggestions", ["type": "Movie,Series", "limit": "16"])
+        async let popular = items("Items", ["recursive": "true", "includeItemTypes": "Movie,Series", "filters": "IsUnplayed",
+                                            "sortBy": "CommunityRating,DateCreated", "sortOrder": "Descending", "limit": "16"])
+        var seen = Set<String>()
+        let upNext = (await next ?? []).filter { !$0.isMissing && seen.insert($0.id).inserted }.prefix(12)
+        return [HomeRow(id: "suggest:nextup", title: "Up next", items: Array(upNext), wide: true),
+                HomeRow(id: "suggest:picks", title: "Suggested for you", items: Catalog.searchSuggestions(await suggested, popular: await popular))]
+            .filter { !$0.items.isEmpty }
     }
 }
