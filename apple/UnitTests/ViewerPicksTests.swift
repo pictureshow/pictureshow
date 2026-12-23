@@ -517,7 +517,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             // 14.4 Mbps of film in every second, fetched at 5 Mbps, and a little less than plays.
             for second in 0...30 where !controller.loweringQuality {
                 let film = second * 900
-                controller.arrived(bytes: 1_000 + film * 1_800, in: Double(film) * 14_400 / 5_000_000, bufferedMs: ahead + film, positionMs: waiting ? 0 : second * 1_000, nowMs: second * 1_000, waiting: waiting)
+                controller.arrived(bytes: 200_000 + film * 1_800, estimate: 5_000_000, bufferedMs: ahead + film, positionMs: waiting ? 0 : second * 1_000, nowMs: second * 1_000, waiting: waiting)
             }
             XCTAssertEqual(controller.waitMessage, lowered ? "The connection is slow. Lowering the quality…" : nil)
             await wait { FilmServer.bodies("POST /Items/film/PlaybackInfo").count == (lowered ? 2 : 1) }

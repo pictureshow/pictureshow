@@ -26,6 +26,8 @@ extension PlaybackNetwork {
 /// reading only sets where counting starts, and one too small to measure (a playlist) changes nothing. The 30 seconds start only
 /// when the caller really applies the reduction; one the stream doesn't need keeps the shortage running.
 public struct BandwidthGuard: Sendable {
+    /// Less than this is a playlist or the first bytes of a piece, and says nothing about the line.
+    public static let leastBytes = 131_072
     private var samples = 0
     private var changedAt: Int?
     private var before: (at: Int, end: Int, ahead: Int)?
@@ -37,7 +39,7 @@ public struct BandwidthGuard: Sendable {
 
     public mutating func reduction(cap: Int, estimate: Int, bytes: Int, nowMs: Int, bufferedMs: Int, positionMs: Int, speed: Float = 1,
                                    applies: (Int) -> Bool = { _ in true }) -> Int? {
-        guard bytes >= 131_072, estimate > 0 else { return nil }
+        guard bytes >= Self.leastBytes, estimate > 0 else { return nil }
         let baseline = before, ahead = bufferedMs - positionMs
         before = (nowMs, bufferedMs, ahead)
         let proposed = PlaybackQuality.cap(ceiling: cap, estimate: estimate)
@@ -51,6 +53,27 @@ public struct BandwidthGuard: Sendable {
               applies(estimate) else { return nil }
         samples = 0; shortSince = nil; changedAt = nowMs
         return estimate
+    }
+}
+
+/// What the line carries. AVPlayer's own reading is a long average: half a minute after a line became slow it still says what
+/// the line was, and the quality would be lowered to something that is still too much. So it is held against the most that came
+/// in any one look of the last ten seconds. A server that converts slowly sends its pieces in bursts, and those show the line.
+public struct LineReading: Sendable {
+    private var last: (at: Int, bytes: Int)?
+    private var looks: [(at: Int, rate: Int)] = []
+    private static let windowMs = 10_000
+    public init() {}
+
+    public mutating func look(bytes: Int, nowMs: Int) {
+        if let last, bytes >= last.bytes, nowMs > last.at { looks.append((nowMs, Int(min(Double(Int32.max), Double(bytes - last.bytes) * 8_000 / Double(nowMs - last.at))))) }
+        last = (nowMs, bytes)
+        looks.removeAll { nowMs - $0.at > Self.windowMs }
+    }
+
+    public func estimate(player: Int) -> Int {
+        guard let most = looks.map(\.rate).max(), most > 0 else { return player }
+        return player > 0 ? min(player, most) : most
     }
 }
 

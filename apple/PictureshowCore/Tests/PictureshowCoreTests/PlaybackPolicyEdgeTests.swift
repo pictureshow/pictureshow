@@ -55,6 +55,19 @@ final class PlaybackPolicyEdgeTests: XCTestCase {
         XCTAssertEqual(run(&kept, 11...11), [11], "one the stream didn't need starts no wait")
     }
 
+    /// PLAY-26: a line that became slow is read at what it is now, not at the player's long average. Pieces that come late but
+    /// fast, from a server that converts slowly, say the line is fine.
+    func testALineIsReadAtWhatItCarriesNow() {
+        var line = LineReading(), bytes = 0
+        XCTAssertEqual(line.estimate(player: 40_000_000), 40_000_000)
+        for second in 0...30 { bytes += second < 10 ? 5_000_000 : 900_000; line.look(bytes: bytes, nowMs: second * 1_000) }
+        XCTAssertEqual(line.estimate(player: 29_000_000), 7_200_000)
+        XCTAssertEqual(line.estimate(player: 6_500_000), 6_500_000)
+        for second in 31...60 { bytes += second % 8 == 0 ? 6_000_000 : 0; line.look(bytes: bytes, nowMs: second * 1_000) }
+        XCTAssertEqual(line.estimate(player: 40_000_000), 40_000_000)
+        XCTAssertEqual(line.estimate(player: 60_000_000), 48_000_000)
+    }
+
     /// PLAY-26: a conversion's rate is what arrived over the film it brought. Film that was skipped never arrived.
     func testAConversionsRateStartsOverAfterASkip() {
         var rate = ConvertedStreamRate()

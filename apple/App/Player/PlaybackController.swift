@@ -58,7 +58,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// What a wait says, if there is something to say.
     var waitMessage: String? {
         if reconnecting { return "Lost the connection. Reconnecting…" }
-        return waitingLine ?? (loweringQuality ? "The connection is slow. Lowering the quality…" : nil)
+        return loweringQuality ? "The connection is slow. Lowering the quality…" : waitingLine
     }
     /// SYN-10: the viewer left the group to use AirPlay; the route picker opens once.
     @Published var routePickerPending = false
@@ -353,7 +353,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private var bandwidth = BandwidthGuard()
     private var convertedRate = ConvertedStreamRate()
     /// What the player had fetched when the last reading was taken.
-    private var fetched: (bytes: Int, seconds: Double)?
+    private var fetched: Int?
+    private var line = LineReading()
     /// Looked up before each title opens, and again while it plays. A name for a server at home counts as home only while it
     /// leads there.
     private var network = PlaybackNetwork.remote
@@ -368,7 +369,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private func interruptQualityReadings() {
         bandwidth.interrupt()
         convertedRate.reset()
-        fetched = nil
+        fetched = nil; line = LineReading()
     }
 
     private var streamingPreferences: PlaybackPreferences {
@@ -387,24 +388,22 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let now = CMTime(seconds: currentSeconds, preferredTimescale: 600)
         guard let ready = playing.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(now) || abs(($0.end - now).seconds) < 0.5 }) else { return }
         let bytes = events.reduce(0) { $0 + Int(max(0, $1.numberOfBytesTransferred)) }
-        let seconds = events.reduce(0.0) { $0 + max(0, $1.transferDuration) }
-        arrived(bytes: bytes, in: seconds, bufferedMs: Int(ready.end.seconds * 1000), positionMs: Int(currentSeconds * 1000), nowMs: clockMs, waiting: isBuffering)
+        arrived(bytes: bytes, estimate: Int(min(Double(Int32.max), max(0, events.last?.observedBitrate ?? 0))), bufferedMs: Int(ready.end.seconds * 1000), positionMs: Int(currentSeconds * 1000), nowMs: clockMs, waiting: isBuffering)
     }
 
-    /// `bytes` and `seconds` are the totals of this stream so far. A player that waits is short of film, however much it has:
+    /// `bytes` is all of this stream so far, `estimate` the player's own reading of the line: the log counts bytes as they come
+    /// but the time they took only when a piece is complete, so one can't be held against the other. A player that waits is short of film, however much it has:
     /// AVPlayer goes on when it expects to get through, not at five seconds, and on a line that is too slow it never does.
-    func arrived(bytes: Int, in seconds: Double, bufferedMs: Int, positionMs: Int, nowMs: Int, waiting: Bool = false) {
+    func arrived(bytes: Int, estimate: Int, bufferedMs: Int, positionMs: Int, nowMs: Int, waiting: Bool = false) {
         guard let decision else { return }
-        let last = fetched ?? (0, 0)
-        guard bytes > last.bytes else { return }
-        let came = bytes - last.bytes, took = seconds - last.seconds
-        fetched = (bytes, seconds)
+        line.look(bytes: bytes, nowMs: nowMs)
+        let came = bytes - (fetched ?? 0)
+        guard came >= BandwidthGuard.leastBytes else { return }
+        fetched = bytes
         let known = PlaybackQuality.streamBitrate(method: decision.method.rawValue, url: decision.url.absoluteString, source: decision.source)
         let measured = convertedRate.sample(stream: generation, bytes: came, bufferedMs: bufferedMs, positionMs: positionMs, nowMs: nowMs, speed: Float(speed))
-        guard took > 0 else { return }
         let ceiling = streamingPreferences.maxStreamingBitrate
-        let estimate = Int(min(Double(Int32.max), Double(came) * 8 / took))
-        guard let lower = bandwidth.reduction(cap: ceiling, estimate: estimate, bytes: came, nowMs: nowMs, bufferedMs: bufferedMs, positionMs: waiting ? bufferedMs : positionMs,
+        guard let lower = bandwidth.reduction(cap: ceiling, estimate: line.estimate(player: estimate), bytes: came, nowMs: nowMs, bufferedMs: bufferedMs, positionMs: waiting ? bufferedMs : positionMs,
                                               speed: Float(speed), applies: { PlaybackQuality.adjustment(ceiling: ceiling, estimate: $0, stream: known ?? measured).reroute })
         else { return }
         log.notice("Lowering the quality estimate=\(lower) stream=\(known ?? measured ?? 0) measured=\(known == nil)")
