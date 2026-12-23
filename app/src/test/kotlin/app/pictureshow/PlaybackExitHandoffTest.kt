@@ -355,4 +355,48 @@ class PlaybackExitHandoffTest {
         handoff.live("entry", true)
         assertFalse(handoff.accessibleSelect("entry") {})
     }
+
+    @Test fun anOkOnControlsTheViewerSeesWaitsForTheirFocus() {
+        val handoff = PlaybackExitHandoff({ 0L }, {})
+        val delivered = mutableListOf<String>()
+        handoff.begin("page")
+        handoff.shown("page")
+        assertTrue(handoff.defer(KeyEvent.KEYCODE_DPAD_CENTER, true, 0) { delivered += "down" })
+        assertTrue(handoff.defer(KeyEvent.KEYCODE_DPAD_CENTER, false, 0) { delivered += "up" })
+        assertEquals(emptyList<String>(), delivered)
+        handoff.finish("page", "primary", true)
+        assertEquals(listOf("down", "up"), delivered)
+    }
+
+    @Test fun anOkHeldWhileTheControlsTakeFocusReleasesOnThem() {
+        val handoff = PlaybackExitHandoff({ 0L }, {})
+        val delivered = mutableListOf<String>()
+        handoff.begin("page")
+        handoff.shown("page")
+        assertTrue(handoff.defer(KeyEvent.KEYCODE_DPAD_CENTER, true, 0) { delivered += "down" })
+        handoff.finish("page", "primary", true)
+        assertEquals(listOf("down"), delivered)
+        assertFalse(handoff.defer(KeyEvent.KEYCODE_DPAD_CENTER, false, 0) { delivered += "queued up" })
+    }
+
+    @Test fun anOkFromBeforeTheControlsShowedIsNotAnsweredByItsRelease() {
+        val handoff = PlaybackExitHandoff({ 0L }, {})
+        val delivered = mutableListOf<String>()
+        handoff.begin("page")
+        assertTrue(handoff.defer(KeyEvent.KEYCODE_DPAD_CENTER, true, 0) { delivered += "down" })
+        handoff.shown("page")
+        assertTrue(handoff.defer(KeyEvent.KEYCODE_DPAD_CENTER, false, 0) { delivered += "up" })
+        handoff.finish("page", "primary", true)
+        assertEquals(emptyList<String>(), delivered)
+    }
+
+    @Test fun anotherPageCannotShowTheseControls() {
+        val handoff = PlaybackExitHandoff({ 0L }, {})
+        val delivered = mutableListOf<String>()
+        handoff.begin("page")
+        handoff.shown("other")
+        handoff.defer(KeyEvent.KEYCODE_DPAD_CENTER, true, 0) { delivered += "down" }
+        handoff.finish("page", "primary", true)
+        assertEquals(emptyList<String>(), delivered)
+    }
 }

@@ -2293,6 +2293,7 @@ internal fun CatalogDetail(
     onPendingFocus: () -> Unit = {},
     origin: MediaItem? = null,
     onPendingControlsReady: (Boolean) -> Unit = {},
+    onControlsShown: () -> Unit = {},
     onPendingQueueNeeded: () -> Unit = {},
     onPendingQueueExpired: (() -> Boolean)? = null,
     onPlayedRequest: () -> Unit = {},
@@ -2498,6 +2499,11 @@ internal fun CatalogDetail(
     } else {
         val next = app.pictureshow.core.detailPlayItem(item, state.nextUp, state.episodes)
         state.episodes.firstOrNull { seasonEpisodes && it.id == shownEpisodeId && !it.isMissing } ?: next
+    }
+    val reportShown by rememberUpdatedState(onControlsShown)
+    LaunchedEffect(readSettled, lifecycleState, item?.id) {
+        // Play or Resume stands on the page from this composition's frame; its focus follows a few frames later.
+        if (readSettled && lifecycleState == Lifecycle.State.RESUMED && playItem != null) reportShown()
     }
     // A new returning model deliberately clears stale data. The route still identifies its
     // capabilities; queued actions below continue to require the authoritative fresh state.
