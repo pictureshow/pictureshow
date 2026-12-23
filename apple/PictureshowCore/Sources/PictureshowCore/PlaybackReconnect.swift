@@ -42,6 +42,8 @@ public enum PlaybackReconnect {
     public static func unansweredStream(_ error: Error?) -> Bool {
         var next = error as NSError?
         while let problem = next {
+            // The player gave up on a piece the server was too slow with ("No response for media file").
+            if problem.domain == "CoreMediaErrorDomain", problem.code == -12889 { return true }
             if problem.domain == NSURLErrorDomain { return unanswered(network: silence.contains(URLError.Code(rawValue: problem.code)), status: nil) }
             next = problem.userInfo[NSUnderlyingErrorKey] as? NSError
         }

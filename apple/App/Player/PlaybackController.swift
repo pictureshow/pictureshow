@@ -1453,7 +1453,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             } else {
                 picks.failed()
                 reconnecting = false; loweringQuality = false
-                error = problem?.localizedDescription ?? "This video couldn't be played."
+                // The system has no words for these, only a number.
+                let words = (problem as NSError?)?.domain == "CoreMediaErrorDomain" ? nil : problem?.localizedDescription
+                error = words ?? "This video couldn't be played."
                 reportFailure()
             }
         default: break

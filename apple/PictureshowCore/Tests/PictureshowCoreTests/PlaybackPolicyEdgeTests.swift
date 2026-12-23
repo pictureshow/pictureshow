@@ -88,6 +88,8 @@ final class PlaybackPolicyEdgeTests: XCTestCase {
 
     func testOnlySilenceIsALostServer() {
         XCTAssertTrue(PlaybackReconnect.unansweredStream(NSError(domain: "AVFoundationErrorDomain", code: -11_800, userInfo: [NSUnderlyingErrorKey: URLError(.cannotConnectToHost) as NSError])))
+        XCTAssertTrue(PlaybackReconnect.unansweredStream(NSError(domain: "CoreMediaErrorDomain", code: -12_889)), "a piece the server was too slow with")
+        XCTAssertFalse(PlaybackReconnect.unansweredStream(NSError(domain: "CoreMediaErrorDomain", code: -12_881)))
         XCTAssertFalse(PlaybackReconnect.unansweredStream(URLError(.resourceUnavailable)))
         XCTAssertFalse(PlaybackReconnect.unansweredStream(NSError(domain: "AVFoundationErrorDomain", code: -11_828)))
         XCTAssertFalse(PlaybackReconnect.unansweredStream(nil))
