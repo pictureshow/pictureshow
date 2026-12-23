@@ -2639,6 +2639,13 @@ for (const file of files) {
                                 i.runtimeTicks,
                             );
                             break;
+                        case "broke-off":
+                            actual = playbackStart.brokeOff(
+                                i.cut,
+                                i.playedToTicks,
+                                i.runtimeTicks,
+                            );
+                            break;
                         default:
                             throw new Error(
                                 "Unknown playback-start operation: " +

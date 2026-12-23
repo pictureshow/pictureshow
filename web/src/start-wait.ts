@@ -8,6 +8,9 @@ export const SERVER_SILENT =
 export const SERVER_NEVER_SENT =
     "The server hasn't sent any of this title. Try again, or go back.";
 
+export const STOPPED_LOADING =
+    "The video stopped loading. Try again, or go back.";
+
 const SLOW_MS = 10_000,
     SILENT_MS = 45_000,
     AFTER_SLOW_MS = 35_000;

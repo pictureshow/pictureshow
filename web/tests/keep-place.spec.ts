@@ -507,3 +507,123 @@ test("lost reports never come over the film, the next one goes out, and Stop is 
     ).toHaveCount(0);
     kept(f);
 });
+
+/** A conversion that breaks off after sixteen of its forty seconds. Safari's own player calls both of these the end. */
+const PIECES = 8;
+const piece = (address: string) => +/segment(\d+)\.ts/.exec(address)![1];
+const breaks: Record<string, (page: Page) => Promise<unknown>> = {
+    "whose server is gone": (page) =>
+        page.route(/segment\d+\.ts/, (route) =>
+            piece(route.request().url()) < PIECES
+                ? route.fallback()
+                : route.abort("connectionrefused"),
+        ),
+    "whose list ends early": (page) =>
+        page.route(CONVERTED, (route) =>
+            route.fulfill({
+                headers,
+                contentType: "application/vnd.apple.mpegurl",
+                body: [
+                    "#EXTM3U",
+                    "#EXT-X-VERSION:3",
+                    "#EXT-X-TARGETDURATION:2",
+                    "#EXT-X-MEDIA-SEQUENCE:0",
+                    ...Array.from(
+                        { length: PIECES },
+                        (_, n) =>
+                            `#EXTINF:2.000000,\nsegment${n}.ts?ApiKey=viewer-only-token`,
+                    ),
+                    "#EXT-X-ENDLIST",
+                    "",
+                ].join("\n"),
+            }),
+        ),
+};
+for (const [how, breakOff] of Object.entries(breaks))
+    test(`an episode ${how} stops where it played to: not watched, and nothing follows`, async ({
+        page,
+    }) => {
+        const f = await fixture(page),
+            asked: { id: string; ticks: number }[] = [],
+            watched: string[] = [],
+            first = {
+                ...movie,
+                Id: "episode",
+                Name: "A Quiet Morning",
+                Type: "Episode",
+                SeriesId: "series",
+                SeriesName: "Open Frames",
+                ParentIndexNumber: 1,
+                IndexNumber: 1,
+            },
+            second = {
+                ...first,
+                Id: "episode2",
+                Name: "The Next Morning",
+                IndexNumber: 2,
+            };
+        await page.route(/\/Shows\/series\/Episodes\?/, (route) =>
+            route.fulfill({ headers, json: { Items: [first, second] } }),
+        );
+        await page.route(/\/Items\/episode2\?/, (route) =>
+            route.fulfill({ headers, json: second }),
+        );
+        await page.route(/\/UserPlayedItems\//, (route) => {
+            watched.push(route.request().method());
+            return route.fulfill({ headers, json: { Played: true } });
+        });
+        await page.route(/\/Items\/\w+\/PlaybackInfo/, (route) => {
+            const url = route.request().url();
+            asked.push({
+                id: /Items\/(\w+)\//.exec(url)![1],
+                ticks: route.request().postDataJSON().StartTimeTicks,
+            });
+            return route.fulfill({
+                headers,
+                json: {
+                    PlaySessionId: `play-${asked.length}`,
+                    MediaSources: [
+                        {
+                            ...movie.MediaSources[0],
+                            SupportsDirectPlay: false,
+                            TranscodingUrl:
+                                "/Videos/movie/master.m3u8?ApiKey=server-token",
+                        },
+                    ],
+                },
+            });
+        });
+        await breakOff(page);
+        await signIn(page);
+        await page.locator('[data-focus="next:episode"]').click();
+        await page
+            .getByRole("button", { name: /^(Play|Resume)/ })
+            .first()
+            .click();
+        await expect(
+            page.getByText("The video stopped loading. Try again, or go back."),
+        ).toBeVisible({ timeout: 45000 });
+        await expect(page.locator(".next-episode")).toHaveCount(0);
+        // Play has nothing to finish either.
+        await page.keyboard.press("k");
+        await page.waitForTimeout(500);
+        expect(watched).toEqual([]);
+        expect(asked.map((a) => a.id)).toEqual(["episode"]);
+        await page.getByRole("button", { name: "Retry playback" }).click();
+        await expect.poll(() => asked.length).toBe(2);
+        expect(asked[1].id).toBe("episode");
+        expect(asked[1].ticks).toBeGreaterThan(15e7);
+        expect(asked[1].ticks).toBeLessThan(17e7);
+        await page.mouse.move(300, 300);
+        await page.mouse.move(320, 320);
+        await page.getByRole("button", { name: "Stop and go back" }).click();
+        await expect
+            .poll(() =>
+                Math.round(
+                    (reports(f, "/Sessions/Playing/Stopped").at(-1)?.body
+                        .PositionTicks ?? 0) / 1e7,
+                ),
+            )
+            .toBe(16);
+        expect(watched).toEqual([]);
+    });

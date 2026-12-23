@@ -52,6 +52,30 @@ export class PlayedClock {
     }
 }
 
+/** A conversion can list one piece more than the server makes, so the last seconds of a title may go missing. */
+const LAST_PIECE_TICKS = 300_000_000;
+/** In a short clip those seconds would be most of it. */
+const LAST_PART = 20;
+
+/**
+ * PLAY-20: the stream was cut and the player, which can't tell, says the title ended: a failure at the
+ * place it played to, never a finished viewing.
+ */
+export const brokeOff = (
+    cut: boolean,
+    playedToTicks: number,
+    runtimeTicks?: number | null,
+): boolean =>
+    cut &&
+    (!runtimeTicks ||
+        runtimeTicks <= 0 ||
+        playedToTicks <
+            runtimeTicks -
+                Math.min(
+                    LAST_PIECE_TICKS,
+                    Math.floor(runtimeTicks / LAST_PART),
+                ));
+
 /** A resume that lands this near the end can honestly finish without playing first. */
 const END_TICKS = 100_000_000;
 

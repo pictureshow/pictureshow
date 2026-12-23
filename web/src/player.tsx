@@ -65,6 +65,7 @@ import {
     pictureOrientation,
 } from "../core/src/picture-band";
 import {
+    brokeOff,
     endedEarly,
     PlayedClock,
     stopReports,
@@ -74,6 +75,7 @@ import {
     SERVER_SILENT,
     StartWait,
     STILL_WAITING,
+    STOPPED_LOADING,
 } from "./start-wait";
 import {
     controlsTimeout,
@@ -2184,6 +2186,7 @@ export function Player({
             !backgroundPlayAllowed()
         )
             return;
+        if (cutShort.current()) return;
         if (together.ended() || remoteEnded(client)) return;
         if (nativeEnded) pauseIntent.current = false;
         ended.current = true;
@@ -2242,6 +2245,8 @@ export function Player({
         }
         await complete(found, false, true);
     }
+    /** Whether what the player calls the end is a stream that broke off; the viewing has then failed where it stands. */
+    const cutShort = useRef<() => boolean>(() => false);
     const physicalEndRef = useRef(physicalEnd);
     physicalEndRef.current = physicalEnd;
     // This cleanup runs before decoder cleanup on unmount, but not on a
@@ -2267,7 +2272,9 @@ export function Player({
             lastPlaybackClock = Number.NaN,
             playedClock = new PlayedClock(),
             finalFragmentBuffered = false,
-            mediaDuration: number | undefined;
+            mediaDuration: number | undefined,
+            /** The longest this stream has been said to be, in seconds: a player that loses its pieces shortens it. */
+            longest = 0;
         let waitTimer: ReturnType<typeof setInterval> | undefined,
             /** Something of this source's picture or sound has arrived. */
             received = false;
@@ -2280,6 +2287,28 @@ export function Player({
         setReceived({});
         setVideoSize("");
         replacing.current = true;
+        /**
+         * PLAY-20: a conversion lists the whole title, so one that ends well before that lost its pieces or its
+         * server, and Safari's own player reports it as the end. A file played as it is stalls or fails instead.
+         */
+        const brokeOffAt = (seconds: number) => {
+            if (!current || current.method === "DirectPlay") return false;
+            const whole = Math.max(
+                    current.source.RunTimeTicks ?? item.RunTimeTicks ?? 0,
+                    ticks(longest),
+                ),
+                at = ticks(seconds);
+            return brokeOff(at < whole, at, whole);
+        };
+        cutShort.current = () => {
+            if (disposed || !brokeOffAt(el.currentTime)) return false;
+            fail("lost");
+            return true;
+        };
+        const lengthChanged = () => {
+            if (plausibleDuration(el.duration))
+                longest = Math.max(longest, el.duration);
+        };
         const probe = elementProbe(el);
         const clearWaiting = () => {
             clearInterval(waitTimer);
@@ -2679,9 +2708,16 @@ export function Player({
                 report("progress");
             }
         }
-        function fail(terminal?: "silent" | "slow", late = false) {
+        function fail(
+            terminal?: "silent" | "slow" | "lost",
+            late = false,
+            network = false,
+        ) {
             if (disposed || leaving.current) return;
-            if (naturalEnd()) return;
+            if (terminal !== "lost" && naturalEnd()) return;
+            // It played, and then nothing more came.
+            const stopped =
+                hasPlayed && !replacing.current && (!!terminal || network);
             pendingPanel.current = undefined;
             setPanel(undefined);
             sample();
@@ -2714,11 +2750,13 @@ export function Player({
             pauseDecoder(el);
             setPaused(true);
             setError(
-                terminal === "silent"
-                    ? SERVER_NEVER_SENT
-                    : terminal
-                      ? "Playback is taking too long to start. Try again, or go back."
-                      : "Playback could not continue. Try again, or go back.",
+                stopped
+                    ? STOPPED_LOADING
+                    : terminal === "silent"
+                      ? SERVER_NEVER_SENT
+                      : terminal
+                        ? "Playback is taking too long to start. Try again, or go back."
+                        : "Playback could not continue. Try again, or go back.",
             );
         }
         function metadata() {
@@ -2739,7 +2777,9 @@ export function Player({
             applyCaptions();
             if (plausibleDuration(el.duration)) {
                 mediaDuration = el.duration;
-                setDuration(mediaDuration);
+                lengthChanged();
+                // A list that stops short says nothing of the title's length, and nothing follows its last piece.
+                if (!brokeOffAt(mediaDuration)) setDuration(mediaDuration);
             }
             if (!backgroundPlayAllowed()) pauseIntent.current = true;
             if (pauseIntent.current) {
@@ -2756,7 +2796,12 @@ export function Player({
                     setNotice("Press Play to start playback.");
                 });
         }
-        const onError = () => fail();
+        const onError = () =>
+            fail(
+                undefined,
+                false,
+                el.error?.code === MediaError.MEDIA_ERR_NETWORK,
+            );
         // Browsers send `progress` only once some of the source has come.
         const arrived = () => {
             received = true;
@@ -2790,6 +2835,7 @@ export function Player({
         };
         el.addEventListener("seeking", seeking);
         el.addEventListener("seeked", seeked);
+        el.addEventListener("durationchange", lengthChanged);
         el.addEventListener("loadedmetadata", metadata);
         el.addEventListener("loadeddata", publishReady);
         el.addEventListener("canplay", publishReady);
@@ -3106,7 +3152,12 @@ export function Player({
                         });
                 });
                 hls.on(Hls.Events.ERROR, (_event, data) => {
-                    if (data.fatal) fail();
+                    if (data.fatal)
+                        fail(
+                            undefined,
+                            false,
+                            data.type === Hls.ErrorTypes.NETWORK_ERROR,
+                        );
                 });
                 hls.loadSource(d.url);
                 hls.attachMedia(el);
@@ -3140,6 +3191,7 @@ export function Player({
             clearWaiting();
             el.removeEventListener("seeking", seeking);
             el.removeEventListener("seeked", seeked);
+            el.removeEventListener("durationchange", lengthChanged);
             el.removeEventListener("loadedmetadata", metadata);
             el.removeEventListener("loadeddata", publishReady);
             el.removeEventListener("canplay", publishReady);
