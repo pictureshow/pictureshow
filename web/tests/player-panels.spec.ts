@@ -1107,7 +1107,7 @@ test("the conversion notice switch applies the next time the player opens, both 
     await page.waitForTimeout(3000);
     await expect(notice(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Stop and go back" }).click();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     await settings(true);
     await open();
     await expect(notice(page)).toBeVisible({ timeout: 10000 });
