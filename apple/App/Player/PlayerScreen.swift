@@ -934,13 +934,15 @@ struct PlayerContent: View {
             HStack {
                 Text(Format.clock(shown))
                 Spacer()
-                if let timer = controller.timerCaption { Text(timer) }
-                if let end = controller.endsAt { Text(end) }
+                Group {
+                    if let timer = controller.timerCaption { Text(timer) }
+                    if let end = controller.endsAt { Text(end) }
+                }
+                .opacity(0.8)
                 Spacer()
                 Text("-" + Format.clock(max(0, controller.duration - shown)))
             }
-            .font(.caption.monospacedDigit())
-            .opacity(0.85)
+            .font((room == .regular ? Font.callout : .footnote).weight(.medium).monospacedDigit())
         }
     }
 

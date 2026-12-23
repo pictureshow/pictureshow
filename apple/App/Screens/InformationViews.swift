@@ -23,7 +23,7 @@ struct DeviceInfoView: View {
                     SettingsFact("HEVC (H.265)", report.hevcDecode ? "Up to 10-bit, decoded by this \(DeviceIdentity.name)" : "Not here. Your server converts it.", reads: true)
                     SettingsFact("When your server converts", report.hevcTranscode, reads: true)
                     SettingsFact("Sound", "AAC, MP3, ALAC, Dolby Digital and Dolby Digital Plus, up to 5.1", reads: true)
-                    SettingsFact("Quality at home", app.preferences.playback.bitrateMbps.map { "Up to \($0) Mbps" } ?? "Best", reads: true)
+                    SettingsFact("Quality at home", app.preferences.playback.bitrateMbps.map { "Up to \($0) Mbps" } ?? "Auto", reads: true)
                     SettingsNote("Your server converts anything else, such as MKV files and DTS or TrueHD sound. Pictureshow says so when it happens.")
                 }
                 SettingsBlock("This \(DeviceIdentity.name)") {

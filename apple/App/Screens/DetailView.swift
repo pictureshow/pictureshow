@@ -347,10 +347,7 @@ struct DetailPage: View {
             ].compactMap { $0 }
             // A line may break between two facts, never inside one.
             let line = parts.map { $0.replacingOccurrences(of: " ", with: "\u{00a0}") }.joined(separator: "\u{00a0}· ")
-            HStack(spacing: 10) {
-                if !parts.isEmpty { Text(line).font(.subheadline).foregroundStyle(Theme.muted) }
-                if item.isWatched { Label("Watched", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Theme.accent) }
-            }
+            if !parts.isEmpty { Text(line).font(.subheadline).foregroundStyle(Theme.muted) }
         }
     }
 

@@ -235,7 +235,7 @@ private struct PlaybackRows: View {
     @AppStorage(LookSettings.controls) private var controls = 0
     @State private var music = MusicSettings.quality
 
-    private static func rate(_ mbps: Int?) -> String { mbps.map { "\($0) Mbps" } ?? "Best" }
+    private static func rate(_ mbps: Int?) -> String { mbps.map { "\($0) Mbps" } ?? "Auto" }
     private static func seconds(_ value: Int) -> String { "\(value) seconds" }
     private var rates: [(Int, String)] { PlaybackQuality.choices.map { ($0 ?? 0, Self.rate($0)) } }
 
