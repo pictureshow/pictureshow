@@ -79,10 +79,12 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         }
     }
     private func reported(_ line: String, after delay: Double) {
+        let run = Self.run
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
             Self.lock.lock()
-            let gone = Self.lost > 0
-            if gone { Self.lost -= 1 } else { Self.answered.append(line) }
+            // The last test's late answers aren't this one's.
+            let gone = run == Self.run && Self.lost > 0
+            if gone { Self.lost -= 1 } else if run == Self.run { Self.answered.append(line) }
             Self.lock.unlock()
             if gone { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) } else { answer(204, "") }
         }
