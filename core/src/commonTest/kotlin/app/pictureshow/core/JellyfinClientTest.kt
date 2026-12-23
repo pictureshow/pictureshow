@@ -81,6 +81,14 @@ class JellyfinClientTest {
     }
 
     @Test
+    fun nothingAtTheTypedAddressBlamesTheAddressNotTheConnection() = runTest {
+        listOf("example.test", "http://example.test:8096").forEach { address ->
+            val result = client { error("unreachable") }.probe(address)
+            assertEquals(ClientError(ErrorKind.NETWORK, ADDRESS_UNREACHED), assertIs<ClientResult.Failure>(result).error)
+        }
+    }
+
+    @Test
     fun nonJellyfinResponseIsRejected() = runTest {
         val result = client { respond(info(product = "Other server")) }.probe("http://example.test:8096")
         assertEquals(ErrorKind.NOT_JELLYFIN, assertIs<ClientResult.Failure>(result).error.kind)

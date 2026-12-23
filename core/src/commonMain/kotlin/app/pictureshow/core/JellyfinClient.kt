@@ -50,6 +50,9 @@ interface JellyfinService {
 /** AUTH-01: an empty address, or one that can't be an address, gets an example rather than a rule. */
 const val ADDRESS_HELP = "Type your server's address, like jellyfin.example.com"
 
+/** AUTH-01: nothing answered at the address that was typed. */
+const val ADDRESS_UNREACHED = "Couldn't reach a server at that address. Check the address, and that the server is on."
+
 class JellyfinClient(
     private val client: HttpClient,
     private val identity: ClientIdentity,
@@ -69,8 +72,8 @@ class JellyfinClient(
         }
         // A fully specified endpoint can be slow; only automatic port discovery needs short probes.
         val probeTimeout = if (candidates.size == 1) ApiTimeouts.REQUEST_MILLIS else ApiTimeouts.PROBE_MILLIS
-        var error =
-            ClientError(ErrorKind.NETWORK, "Couldn't reach a server at that address. Check it, for example jellyfin.example.com:8096.")
+        val unreached = ClientError(ErrorKind.NETWORK, ADDRESS_UNREACHED)
+        var error = unreached
         var hint: String? = null
         for (url in candidates) {
             val result = request(
@@ -98,7 +101,8 @@ class JellyfinClient(
                             "This address blocks public server information. Check the server or reverse proxy settings."
                         )
                     } else {
-                        result.error
+                        // Before sign-in the likely fault is the address just typed, not the connection.
+                        result.error.takeUnless { it.kind == ErrorKind.NETWORK } ?: unreached
                     }
                     if (probeErrorPriority(candidateError.kind) >= probeErrorPriority(error.kind)) error = candidateError
                 }
