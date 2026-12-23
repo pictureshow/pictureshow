@@ -150,6 +150,8 @@ internal class RemoteTargetHost(
     private val admitted: (Account) -> Boolean = { true }
 ) {
     var syncMessages: (String) -> Unit = {}
+    /** PLAY-62: this viewer watched or marked something, here or on another device. */
+    var userData: (app.pictureshow.core.UserDataChange) -> Unit = {}
     var syncQueueRequest: (RemoteEffect) -> Boolean = { false }
     var syncConnection: (Boolean) -> Unit = {}
     var socketConnected = false
@@ -364,6 +366,7 @@ internal class RemoteTargetHost(
                         scope.launch {
                             if (!live) return@launch
                             groupReceiver(text)
+                            app.pictureshow.core.parseUserDataChanged(text)?.let { userData(it) }
                             val inbound = parseRemoteMessage(text)
                             inbound.keepAliveSeconds?.let { seconds ->
                                 beat(seconds)

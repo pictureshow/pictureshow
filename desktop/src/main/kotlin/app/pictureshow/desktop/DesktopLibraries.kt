@@ -169,7 +169,13 @@ private fun ColumnScope.Recommendations(state: DesktopState, account: Account, l
         val first = listOf(HomeRow("resume", "Continue watching", resume.await(), wide = true),
             HomeRow("next", "Next up", nextUpBesideResume(resume.await(), next.await()), wide = true)).filter { it.items.isNotEmpty() }
         if (first.isNotEmpty()) shelves = first
-        shelves = first + personal.await() + titles.awaitAll().filter { it.items.isNotEmpty() }
+        val known = first + personal.await() + titles.awaitAll().filter { it.items.isNotEmpty() }
+        shelves = known
+        // The slower reads go below what is there already, so nothing moves under the mouse.
+        fun shown(items: Deferred<List<MediaItem>>) = async<ClientResult<ItemPage>> { ClientResult.Success(ItemPage(items.await())) }
+        val more = DesktopPersonalHome(account, c.client, state.catalog.preferences ?: HomePreferences(), this, shown(resume), shown(next), library) {}
+        for (row in listOfNotNull("personal:continue-series".takeIf { tv }, "personal:top-genres", "personal:people").map { key -> async { more.row(key).let { (it as? ClientResult.Success)?.value } } })
+            row.await()?.let { shelves = shelves.orEmpty() + it }
     }
     val rows = shelves
     if (rows == null) { Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return }
@@ -183,8 +189,11 @@ private fun ColumnScope.Recommendations(state: DesktopState, account: Account, l
                     CatalogLane("rec:${row.key}", row.items.first().id) {
                         DesktopLane {
                             items(row.items, key = { it.id }) { item ->
+                                val person = item.type == "Person"
+                                val caption = row.captions[item.id]
                                 DesktopCard(item, account, row.wide, { c.open(item) },
-                                    Modifier.width(if (row.wide) stillWidth(page) else posterWidth(page)).catalogLaneItem(item.id).probe("rec:${row.key}:${item.id}"), announcement = catalogAnnouncement(item))
+                                    Modifier.width(if (person) 132.dp else if (row.wide) stillWidth(page) else posterWidth(page)).catalogLaneItem(item.id).probe("rec:${row.key}:${item.id}"),
+                                    announcement = listOfNotNull(catalogAnnouncement(item), caption).joinToString(", "), round = person, subtitle = caption)
                             }
                         }
                     }

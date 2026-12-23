@@ -337,6 +337,30 @@ class DesktopCatalogStreamTest {
         }
     }
 
+    @Test fun openPagesFollowWhatTheViewerWatchesOnAnotherDevice(): Unit = runBlocking {
+        Server().use { s ->
+            moviesLibrary(s)
+            DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
+                c.login(s)
+                fun message(user: String, item: String, ticks: Long) =
+                    requireNotNull(parseUserDataChanged("""{"MessageType":"UserDataChanged","Data":{"UserId":"$user","UserDataList":[{"ItemId":"$item","PlaybackPositionTicks":$ticks,"Played":false}]}}"""))
+                c.await { it.route == DesktopRoute.Home && !it.busy }
+                val reads = s.requests.count { it.path == "/UserItems/Resume" }
+                s.resume = listOf("m2")
+                c.watchedElsewhere(message("someone-else", "m2", 300_000_000))
+                c.watchedElsewhere(message("VIEWER", "M2", 300_000_000))
+                c.await { st -> st.homeRows.any { row -> row.key == "watching" && row.items.any { it.id == "m2" } } }
+                assertTrue(s.requests.count { it.path == "/UserItems/Resume" } > reads)
+
+                c.browse(Json.decodeFromJsonElement<MediaItem>(s.items.getValue("movies")))
+                c.await { it.route == DesktopRoute.Library && !it.busy && it.items.size == 3 }
+                c.watchedElsewhere(message("someone-else", "m1", 100_000_000))
+                c.watchedElsewhere(message("viewer", "m3", 200_000_000))
+                assertEquals(listOf(0L, 200_000_000L), listOf("m1", "m3").map { id -> c.state.value.items.first { it.id == id }.userData.playbackPositionTicks })
+            }
+        }
+    }
+
     @Test fun whatIsLikeAShowLeavesOutTheShowItselfInAnotherLibrary() {
         fun show(id: String, name: String, year: Int? = null) = MediaItem(id, name, "Series", productionYear = year)
         val like = likeWatched(listOf(show("twin", "The Harbor "), show("a", "Lighthouse", 2019), show("a4k", "Lighthouse", 2019), show("b", "Lighthouse", 1984)), listOf(show("seen", "The harbor")))

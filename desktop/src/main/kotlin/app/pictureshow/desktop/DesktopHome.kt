@@ -48,7 +48,7 @@ internal fun DesktopState.settleDesktopHome(
     return copy(homeRows = rows, catalog = catalog.copy(pendingWatching = hold))
 }
 
-/** Home's optional reads start independently. Only the two rows that use hydrated history share it. */
+/** Home's optional reads start independently. Only the two rows that use hydrated history share it. With a [library], its Recommended tab: the same rows from that library alone. */
 internal class DesktopPersonalHome(
     private val account: Account,
     private val catalog: CatalogService,
@@ -56,15 +56,18 @@ internal class DesktopPersonalHome(
     scope: CoroutineScope,
     private val resume: Deferred<ClientResult<ItemPage>>,
     private val next: Deferred<ClientResult<ItemPage>>,
+    private val library: MediaItem? = null,
     private val checkSession: suspend (ClientResult<*>) -> Unit
 ) {
+    private val parent = library?.id.orEmpty()
+    private val types = when (library?.collectionType) { "movies" -> "Movie"; "tvshows" -> "Series"; else -> "Movie,Series" }
     private suspend fun ClientResult<ItemPage>.itemsOrEmpty(): List<MediaItem> {
         checkSession(this)
         return (this as? ClientResult.Success)?.value?.items.orEmpty()
     }
 
-    private suspend fun played(type: String, limit: Int) = catalog.historyItems(account, includeItemTypes = type, limit = limit)
-    private suspend fun favorites(type: String, limit: Int) = catalog.historyItems(account, includeItemTypes = type,
+    private suspend fun played(type: String, limit: Int) = catalog.historyItems(account, parentId = parent, includeItemTypes = type, limit = limit)
+    private suspend fun favorites(type: String, limit: Int) = catalog.historyItems(account, parentId = parent, includeItemTypes = type,
         filters = "IsFavorite", sortBy = "DateCreated", limit = limit).itemsOrEmpty()
 
     private val history by lazy {
@@ -87,7 +90,7 @@ internal class DesktopPersonalHome(
         "personal:top-genres" -> {
             val genre = topGenresFromHistory(history.await(), limit = 1).firstOrNull()
             val row = genre?.let {
-                val query = BrowseQuery("", "Movie,Series", recursive = true, sortBy = "CommunityRating,DateCreated",
+                val query = BrowseQuery(parent, types, recursive = true, sortBy = "CommunityRating,DateCreated",
                     descending = true, limit = 20, filters = LibraryFilters(genre = genre, unwatched = true))
                 val resumeItems = resume.await().itemsOrEmpty()
                 val excluded = (resumeItems.map { it.id } + resumeItems.mapNotNull { it.seriesId }).toSet()
@@ -135,7 +138,7 @@ internal class DesktopPersonalHome(
     }
 
     private suspend fun continueSeries(key: String): ClientResult<HomeRow?> = coroutineScope {
-        val nextUp = async { catalog.nextUpAll(account, limit = 30) }
+        val nextUp = async { catalog.nextUpAll(account, parent, limit = 30) }
         val episodes = played("Episode", 30)
         val candidates = nextUp.await()
         val resumed = resume.await().itemsOrEmpty()

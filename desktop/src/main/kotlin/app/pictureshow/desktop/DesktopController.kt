@@ -810,15 +810,39 @@ class DesktopController(
         catalogSession.showDatesRevision.incrementAndGet()
         patchItemUserData(item.id) { playbackReturnData(it, (position.coerceAtLeast(0.0) * 10_000_000).toLong(), ended) }
     }
-    internal fun patchItemUserData(itemId: String, update: (ItemUserData) -> ItemUserData) {
-        fun patch(card: MediaItem) = if (card.id == itemId) card.copy(userData = update(card.userData)) else card
-        fun patch(s: DesktopState) = s.copy(detail = s.detail?.let(::patch), library = s.library?.let(::patch), seasonEpisode = s.seasonEpisode?.let(::patch), selectedSeason = s.selectedSeason?.let(::patch), seriesNext = s.seriesNext?.let(::patch),
-            seriesUpcoming = s.seriesUpcoming.map(::patch), catalog = s.catalog.copy(similar = s.catalog.similar.map(::patch), extras = s.catalog.extras.map(::patch)), items = s.items.map(::patch),
-            seasons = s.seasons.map(::patch), episodes = s.episodes.map(::patch),
-            homeRows = s.homeRows.map { it.copy(items = it.items.map(::patch)) },
-            search = s.search.copy(rows = s.search.rows.map { it.copy(items = it.items.map(::patch)) }))
-        updateState(::patch)
-        synchronized(history) { history.indices.forEach { history[it] = patch(history[it]) } }
+    internal fun patchItemUserData(itemId: String, update: (ItemUserData) -> ItemUserData) = patchCards { card -> if (card.id == itemId) card.copy(userData = update(card.userData)) else card }
+
+    private var elsewhereJob: Job? = null
+    /**
+     * PLAY-62: the open pages follow what this viewer does on another device. What plays here keeps this computer's own
+     * account of it. Home reads itself again once, a moment later, when Continue watching may have changed with it.
+     */
+    internal fun watchedElsewhere(change: UserDataChange) {
+        val a = mutable.value.account ?: return
+        if (normalizedItemId(a.user.id) != change.userId || pins.gated()) return
+        val here = viewing?.item?.id?.let(::normalizedItemId)
+        val news = change.items.filterKeys { it != here }
+        if (news.isEmpty()) return
+        val shown = mutable.value.homeRows.flatMap { it.items }.associateBy { normalizedItemId(it.id) }
+        val moved = news.any { (id, data) -> shown[id]?.let { it.userData.played != data.played || it.userData.playbackPositionTicks != data.playbackPositionTicks }
+            ?: (data.played || data.playbackPositionTicks > 0) }
+        patchCards { card -> news[normalizedItemId(card.id)]?.let { card.copy(userData = it) } ?: card }
+        if (here != null || !moved) return
+        elsewhereJob?.cancel()
+        elsewhereJob = scope.launch {
+            delay(1500)
+            val s = mutable.value
+            if (s.route == DesktopRoute.Home && !s.busy && s.account?.key == a.key && !pins.gated()) refreshHome()
+        }
+    }
+    private fun patchCards(patch: (MediaItem) -> MediaItem) {
+        fun whole(s: DesktopState) = s.copy(detail = s.detail?.let(patch), library = s.library?.let(patch), seasonEpisode = s.seasonEpisode?.let(patch), selectedSeason = s.selectedSeason?.let(patch), seriesNext = s.seriesNext?.let(patch),
+            seriesUpcoming = s.seriesUpcoming.map(patch), catalog = s.catalog.copy(similar = s.catalog.similar.map(patch), extras = s.catalog.extras.map(patch)), items = s.items.map(patch),
+            seasons = s.seasons.map(patch), episodes = s.episodes.map(patch),
+            homeRows = s.homeRows.map { it.copy(items = it.items.map(patch)) },
+            search = s.search.copy(rows = s.search.rows.map { it.copy(items = it.items.map(patch)) }))
+        updateState(::whole)
+        synchronized(history) { history.indices.forEach { history[it] = whole(history[it]) } }
     }
 
     fun retry() {
@@ -2009,6 +2033,7 @@ class DesktopController(
         val t = DesktopTogether(togetherPlayback, http, identity, hostDispatcher, log = { events.log(it) }, admitted = { pins.admits(it.key) },
             allowed = { a -> mutable.value.account?.key == a.key && pins.admits(a.key) && !pins.gated() })
         t.lookups(item = { a, id -> client.item(a, id) }, items = { a, ids -> desktopItemsById(client, a, ids) })
+        t.remote.userData = ::watchedElsewhere
         together = t
         t.scope.launch {
             t.start(state.map { it.account }.distinctUntilChanged(), state.map { it.settings.playback.remoteReceiver }.distinctUntilChanged())

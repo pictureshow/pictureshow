@@ -197,8 +197,8 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         val origin=window.locationOnScreen
         val scale=window.graphicsConfiguration.defaultTransform.scaleX
         // Compose bounds are physical pixels; AWT Robot uses logical desktop coordinates.
-        // The middle of a poster is its Play button once the mouse is there; the rest of it opens the title.
-        val spot=if(tag.startsWith("grid:")) androidx.compose.ui.geometry.Offset(b.left+b.width*.25f,b.top+b.height*.2f) else b.center
+        // The middle of a card is its Play button once the mouse is there; the rest of it opens the title.
+        val spot=if(tag.startsWith("grid:")||tag.startsWith("episode:")) androidx.compose.ui.geometry.Offset(b.left+b.width*.25f,b.top+b.height*.2f) else b.center
         val x=origin.x+(spot.x/scale).roundToInt();val y=origin.y+(spot.y/scale).roundToInt()
         robot.mouseMove(x,y);robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
         Thread.sleep(220)
@@ -596,12 +596,12 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         click("nav:library:${shows.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY");waitFor("series"){c.state.value.items.any{it.type=="Series"}}
         val series=c.state.value.items.first{it.type=="Series"};click("grid:${series.id}");ready(DesktopRoute.Detail)
         waitFor("seasons"){c.state.value.seasons.isNotEmpty()};checks["seasons"]=true
-        val season=c.state.value.seasons.first();click("season:${season.id}");ready(DesktopRoute.Detail);waitFor("episodes"){c.state.value.episodes.size>=2};checks["episodes"]=true;screenshot("09-series-detail")
+        val season=c.state.value.seasons.first();if(c.state.value.seasons.size>1) click("season:${season.id}");ready(DesktopRoute.Detail);waitFor("episodes"){c.state.value.episodes.size>=2};checks["episodes"]=true;screenshot("09-series-detail")
         val episode=c.state.value.episodes.first();click("episode:${episode.id}");ready(DesktopRoute.Detail);screenshot("10-episode-detail");click("play");ready(DesktopRoute.Player);waitFor("episode ready",60){c.state.value.playback?.ready==true}
         waitFor("next episode"){c.state.value.playback?.nextEpisode!=null};screenshot("10c-next-episode-minimum",listOf(800 to 600));click("next-episode");ready(DesktopRoute.Player);waitFor("next episode playing",60){c.state.value.playback?.let{it.ready&&it.item.id!=episode.id}==true};checks["nextEpisode"]=true
         click("stop");ready(DesktopRoute.Detail)
         click("nav:home");ready(DesktopRoute.Home);click("nav:library:${shows.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY")
-        click("grid:${series.id}");ready(DesktopRoute.Detail);click("season:${season.id}");ready(DesktopRoute.Detail)
+        click("grid:${series.id}");ready(DesktopRoute.Detail);if(c.state.value.seasons.size>1) click("season:${season.id}");ready(DesktopRoute.Detail)
         click("episode:${episode.id}");ready(DesktopRoute.Detail)
         if(DesktopUiProbe.bounds["play-start"]!=null) click("play-start") else click("play")
         ready(DesktopRoute.Player);waitFor("autoplay source ready",60){c.state.value.playback?.ready==true}
