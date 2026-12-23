@@ -668,9 +668,11 @@ internal fun Pictureshow(
             val discoveryFocus = rememberDiscoveryFocus(found.firstOrNull()?.id.takeIf { remembered.isEmpty() }, screen.connecting)
             // The first server, or the search when there is none: what Left from the address comes to, never the line of text.
             val beside = remember { FocusRequester() }
+            val addressField = remember { FocusRequester() }
             ServerDiscoveryPage(
                 modifier = discoveryFocus.container,
                 beside = beside,
+                addressField = addressField,
                 servers = {
                     remembered.forEachIndexed { index, server ->
                         val named = state.snapshot.serverDisplayName(server) ?: shortServerHost(server.url)
@@ -726,6 +728,7 @@ internal fun Pictureshow(
                         screen.address,
                         vm::address,
                         initial = remembered.isEmpty(),
+                        focus = addressField,
                         onDone = { vm.connect() }
                     )
                     Action(
@@ -1675,6 +1678,7 @@ internal fun Pictureshow(
 @Composable
 private fun ServerDiscoveryPage(
     beside: FocusRequester,
+    addressField: FocusRequester,
     modifier: Modifier = Modifier,
     servers: @Composable ColumnScope.() -> Unit,
     address: @Composable ColumnScope.() -> Unit
@@ -1690,13 +1694,17 @@ private fun ServerDiscoveryPage(
         )
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp),
+                // Named both ways: by position alone, Right finds the wider line of text under a server, and Left the
+                // focused button that has grown past the field's edge.
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp).focusProperties {
+                    left = FocusRequester.Cancel
+                    right = addressField
+                },
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 content = servers
             )
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp).focusProperties {
-                    // Named, because a focused button grows past the field's edge and would count as beside it.
                     left = beside
                     right = FocusRequester.Cancel
                 },
@@ -1838,9 +1846,9 @@ internal fun RemoteField(
     initial: Boolean = false,
     password: Boolean = false,
     enabled: Boolean = true,
+    focus: FocusRequester = remember { FocusRequester() },
     onDone: () -> Unit = {}
 ) {
-    val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     // Read-only until the remote's center button is pressed: a writable text field opens the keyboard as soon as it is
     // focused, and on a TV the keyboard then takes the D-pad and the first press types its highlighted key.
