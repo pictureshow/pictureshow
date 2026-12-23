@@ -188,6 +188,9 @@ internal interface PlaybackOutput {
 
     /** Bytes of picture or sound that have arrived for this source; null when the output can't tell. */
     fun received(): Long? = null
+
+    /** A request for picture or sound that the server hasn't answered yet: jumping inside a file takes several. */
+    fun unanswered(): Boolean = false
     fun pause()
 
     /** The app stopped it for its own reasons, not the viewer: a failure, or leaving. */

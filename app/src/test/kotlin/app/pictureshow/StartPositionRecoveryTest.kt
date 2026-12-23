@@ -379,6 +379,59 @@ class StartPositionRecoveryTest {
         runCurrent()
     }
 
+    /**
+     * rc75 beside the official app, 2026-12-22: the head of the file came at once, the server then took 3 and 5 seconds
+     * over the next two requests, and the film was converted half a second before its picture would have been there.
+     */
+    @Test
+    fun timeTheServerTakesToAnswerALaterRequestIsNotTheFilesFault() = runTest {
+        val gateway = Gateway()
+        val output = Output().apply { arrived = 3_414 }
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.buffering(true)
+        advanceTimeBy(1_500)
+        output.asking = true
+        advanceTimeBy(14_000)
+        runCurrent()
+        assertEquals(1, gateway.requests.size, "The file wasn't tried while its server was silent")
+        assertTrue(session.state.value.serverSilent)
+        output.asking = false
+        output.arrived = 2_000_000
+        advanceTimeBy(6_000)
+        runCurrent()
+        assertEquals(1, gateway.requests.size)
+        assertFalse(session.state.value.serverSilent)
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertEquals(2, gateway.requests.size, "Ten seconds with data and still no picture: converted")
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aServerThatNeverAnswersALaterRequestEndsWithoutConverting() = runTest {
+        val gateway = Gateway()
+        val output = Output().apply {
+            arrived = 3_414
+            asking = true
+        }
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.buffering(true)
+        advanceTimeBy(44_000)
+        runCurrent()
+        assertNull(session.state.value.error)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals("The server stopped sending this title. Try again, or go back.", session.state.value.error)
+        assertEquals(1, gateway.requests.size)
+        session.close()
+        runCurrent()
+    }
+
     /** Disks that take most of a minute to wake up: the film still gets its ten seconds, then the server's conversion. */
     @Test
     fun aFirstByteJustBeforeTheSilenceEndsStillGetsTenSeconds() = runTest {
@@ -468,6 +521,8 @@ class StartPositionRecoveryTest {
         override fun position() = snapshot
         var arrived: Long? = null
         override fun received() = arrived
+        var asking = false
+        override fun unanswered() = asking
         override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
             snapshot = PlaybackPosition(positionMs, paused)
         }
