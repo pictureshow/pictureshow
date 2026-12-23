@@ -125,7 +125,7 @@ class DetailFamilyTest {
         assertTrue(title.top >= compose.onNodeWithTag("detail").getUnclippedBoundsInRoot().top, "The header scrolled off: $title")
     }
 
-    @Test fun okOnAStripEpisodePlaysItResumedAndMenuOpensItsPage() {
+    @Test fun okOnAStripEpisodePlaysItResumedAndInfoOpensItsPage() {
         val played = mutableListOf<Pair<String, Boolean>>()
         val opened = mutableListOf<String>()
         showSeason(onPlay = { item, resume -> played += item.id to resume }, onOpen = { opened += it.id })
@@ -137,7 +137,7 @@ class DetailFamilyTest {
         key(Key.DirectionCenter)
         // PLAY-62: an unwatched item's press is resume-style; the player reads its start from the server.
         compose.runOnIdle { assertEquals(listOf("e2" to true, "e3" to true), played) }
-        key(Key.Menu)
+        key(Key.Info)
         compose.runOnIdle { assertEquals(listOf("e3"), opened) }
     }
 

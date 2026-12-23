@@ -54,14 +54,22 @@ fun videoCodecName(codec: String?): String? = when (val c = codec?.trim()?.lower
     else -> c.uppercase()
 }
 
-/** The dynamic range from VideoRangeType. Invalid Dolby Vision and unknown values say nothing rather than guess. */
-fun dynamicRangeName(range: VideoRangeType?): String? = when (range) {
+/**
+ * The dynamic range from VideoRangeType. Dolby Vision outside Dolby's own rules (`DOVIInvalid`, profile 8.6 among it) is
+ * named by the picture under it, which its [transfer] tells; that and unknown values otherwise say nothing.
+ */
+fun dynamicRangeName(range: VideoRangeType?, transfer: String?): String? = when (range) {
     VideoRangeType.DOVI, VideoRangeType.DOVIWithHDR10, VideoRangeType.DOVIWithHLG, VideoRangeType.DOVIWithSDR,
     VideoRangeType.DOVIWithEL, VideoRangeType.DOVIWithHDR10Plus, VideoRangeType.DOVIWithELHDR10Plus -> "Dolby Vision"
     VideoRangeType.HDR10Plus -> "HDR10+"
     VideoRangeType.HDR10 -> "HDR10"
     VideoRangeType.HLG -> "HLG"
     VideoRangeType.SDR -> "SDR"
+    VideoRangeType.DOVIInvalid -> when (transfer?.lowercase()) {
+        "smpte2084" -> "HDR10"
+        "arib-std-b67" -> "HLG"
+        else -> null
+    }
     else -> null
 }
 
@@ -163,7 +171,7 @@ fun detailMediaFactsPolicy(
         video?.let {
             resolutionClass(it.width, it.height)?.let(::add)
             videoCodecName(it.codec)?.let(::add)
-            dynamicRangeName(it.videoRangeType)?.let(::add)
+            dynamicRangeName(it.videoRangeType, it.colorTransfer)?.let(::add)
         }
         audio?.let(::spatialAudioName)?.let(::add)
     }

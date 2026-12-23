@@ -1184,6 +1184,37 @@
         "remaining": "1m left"
       },
       "description": "A 90-second clip at 30 s: one minute left."
+    },
+    {
+      "id": "facts-dolby-vision-outside-its-rules-names-the-picture-under-it",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "hevc",
+              "Width": 1920,
+              "Height": 804,
+              "VideoRangeType": "DOVIInvalid",
+              "ColorTransfer": "smpte2084"
+            }
+          ]
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "1080p",
+          "HEVC",
+          "HDR10"
+        ],
+        "audio": null,
+        "subtitle": null,
+        "spoken": "1080p, HEVC, HDR10"
+      },
+      "description": "Profile 8.6: the server calls its Dolby Vision invalid, and the picture under it is HDR10 (or HLG, by its transfer). The page says so, as the note on converting it does."
     }
   ]
 }

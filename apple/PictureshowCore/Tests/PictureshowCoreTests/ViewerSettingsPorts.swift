@@ -118,7 +118,7 @@ enum ViewerSettingsPorts {
             return try LanguageFacet.languages(read("facets")) { _ in nil }.map { ["name": $0.name, "codes": $0.codes] as [String: Any] }
         case "search-types":
             let titles: [String] = try read("titles")
-            let kinds = try titles.map { title in try XCTUnwrap(SearchKind.allCases.first { $0.title == title || (title == "TV Shows" && $0 == .shows) }) }
+            let kinds = try titles.map { title in try XCTUnwrap(SearchKind.allCases.first { $0.title == title || (["Shows", "TV Shows"].contains(title) && $0 == .shows) }) }
             let chosen = try XCTUnwrap(SearchType(rawValue: read("chosen")))
             let left = chosen.narrowed(kinds)
             return ["types": SearchType.among(kinds).map(\.rawValue), "rows": zip(titles, kinds).filter { left.contains($1) }.map(\.0)] as [String: Any]

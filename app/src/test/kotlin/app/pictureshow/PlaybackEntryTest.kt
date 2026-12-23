@@ -197,6 +197,27 @@ class PlaybackEntryTest {
         assertEquals(91_508L, resolved.positionMs)
         http.close()
 
+        // Where the show itself goes on wins over the season's own order.
+        val further = HttpClient(MockEngine) {
+            engine {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler { request ->
+                    val body = when {
+                        request.url.encodedPath.endsWith("/Shows/NextUp") ->
+                            Json.encodeToString(app.pictureshow.core.ItemPage(listOf(episodes[3]), 1))
+                        request.url.encodedPath.endsWith("/Episodes") ->
+                            Json.encodeToString(app.pictureshow.core.ItemPage(episodes, episodes.size))
+                        request.url.parameters["ids"] != null -> """{"Items":[${Json.encodeToString(season)}]}"""
+                        else -> Json.encodeToString(season)
+                    }
+                    respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+            }
+        }
+        val next = assertIs<ResolvedPlaybackEntry.Open>(resolvePlaybackEntry(PlaybackEntry(id), account, session(further)))
+        assertEquals("e4", next.item.id)
+        further.close()
+
         val nothing = HttpClient(MockEngine) {
             engine {
                 dispatcher = StandardTestDispatcher(testScheduler)

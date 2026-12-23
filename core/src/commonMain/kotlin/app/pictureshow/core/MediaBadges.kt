@@ -6,7 +6,6 @@ package app.pictureshow.core
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
-import app.pictureshow.core.playback.VideoRangeType
 
 /**
  * The format badges a detail page shows for an item's default version, in a fixed order: resolution, dynamic range,
@@ -23,15 +22,7 @@ fun mediaBadges(source: MediaSourceInfo?): List<String> {
         video?.let { stream ->
             // Scope and cropped 4K masters keep the width and lose height (3840x1600), so either axis counts.
             if ((stream.width ?: 0) >= 3200 || (stream.height ?: 0) >= 2000) add("4K")
-            when (stream.videoRangeType) {
-                VideoRangeType.DOVI, VideoRangeType.DOVIWithHDR10, VideoRangeType.DOVIWithHLG, VideoRangeType.DOVIWithSDR,
-                VideoRangeType.DOVIWithEL, VideoRangeType.DOVIWithHDR10Plus, VideoRangeType.DOVIWithELHDR10Plus -> add("Dolby Vision")
-                VideoRangeType.HDR10Plus -> add("HDR10+")
-                VideoRangeType.HDR10 -> add("HDR10")
-                VideoRangeType.HLG -> add("HLG")
-                // DOVIInvalid: the server found unusable Dolby Vision metadata; claiming any range would be a guess.
-                else -> Unit
-            }
+            dynamicRangeName(stream.videoRangeType, stream.colorTransfer)?.takeIf { it != "SDR" }?.let(::add)
         }
         audio?.let { stream ->
             channelBadge(stream)?.let(::add)

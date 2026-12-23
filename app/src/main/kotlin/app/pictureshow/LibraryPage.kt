@@ -771,7 +771,6 @@ internal fun RecommendedLibraryContent(
     var restoring by remember { mutableStateOf(savedFocus != null) }
     val compactHero = LocalDensity.current.fontScale > 1.15f
     val list = rememberLazyListState()
-    val (listEnd, listEndPadding) = rememberShelfListEnd()
     // The card the viewer is on. When a refresh takes it away (a finished film leaves Continue watching), focus goes to
     // the card now in its place rather than falling out of the page (review-f1 #9).
     var focusedCard by remember { mutableStateOf<RecommendedFocus?>(null) }
@@ -891,8 +890,8 @@ internal fun RecommendedLibraryContent(
                 else -> ShelfPivot(list) {
                     LazyColumn(
                         state = list,
-                        modifier = Modifier.weight(1f).fillMaxWidth().then(listEnd),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = listEndPadding),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = ShelfListEnd),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         itemsIndexed(state.rows, key = { _, row -> row.key }) { rowIndex, row ->

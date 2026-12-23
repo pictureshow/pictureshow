@@ -207,6 +207,8 @@ fun SearchScreen(
             requester.requestFocus()
         }
     }
+    var typeAgain by remember { mutableIntStateOf(0) }
+
     fun focusField() {
         editing = false
         keyboard?.hide()
@@ -503,6 +505,7 @@ fun SearchScreen(
                                 selections = emptyMap()
                                 onQuery("")
                                 focusField()
+                                typeAgain++
                             },
                             shape = ClickableSurfaceDefaults.shape(pillShape),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
@@ -867,6 +870,13 @@ fun SearchScreen(
                 }
             }
         }
+    }
+    // Cleared to look for something else: the keyboard comes back with the field.
+    LaunchedEffect(typeAgain) {
+        if (typeAgain == 0) return@LaunchedEffect
+        awaitCatalogFocus(field)
+        editing = true
+        keyboard?.show()
     }
     LaunchedEffect(keyboardRequest, lifecycleState) {
         if (lifecycleState != Lifecycle.State.RESUMED) return@LaunchedEffect

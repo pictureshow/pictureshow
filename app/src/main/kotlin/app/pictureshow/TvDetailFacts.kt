@@ -53,7 +53,19 @@ internal fun DetailFactsRow(facts: DetailMediaFacts, modifier: Modifier = Modifi
         content = {
             facts.badges.forEach { FactChip(it, bold = true) }
             facts.audio?.let { FactChip(it.text, icon = playerActionIcon("audio"), tag = "detail:facts-audio") }
-            facts.subtitle?.let { FactChip(it.text, icon = tvIcon("captions"), tag = "detail:facts-subtitle") }
+            facts.subtitle?.let {
+                FactChip(
+                    if (it.label ==
+                        "Off"
+                    ) {
+                        "Subtitles off"
+                    } else {
+                        it.text
+                    },
+                    icon = tvIcon("captions"),
+                    tag = "detail:facts-subtitle"
+                )
+            }
         },
         modifier = modifier.fillMaxWidth(.72f).testTag("detail:facts").clearAndSetSemantics { contentDescription = spoken }
     ) { measurables, constraints ->

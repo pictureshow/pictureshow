@@ -505,7 +505,6 @@ private fun MusicLanding(
         }
     }
     val list = rememberLazyListState()
-    val (listEnd, listEndPadding) = rememberShelfListEnd()
     var place by rememberSaveable { mutableStateOf("") }
     val back = remember { FocusRequester() }
     LaunchedEffect(shelves.isNotEmpty()) {
@@ -526,8 +525,8 @@ private fun MusicLanding(
     ShelfPivot(list) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().then(listEnd).testTag("music:recommended"),
-            contentPadding = PaddingValues(top = 8.dp, bottom = listEndPadding),
+            modifier = Modifier.fillMaxSize().testTag("music:recommended"),
+            contentPadding = PaddingValues(top = 8.dp, bottom = ShelfListEnd),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             itemsIndexed(shelves, key = { _, it -> "shelf:${it.first}" }) { row, (name, title, items) ->

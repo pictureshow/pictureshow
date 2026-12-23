@@ -140,7 +140,7 @@ internal fun DesktopWatchedMark(item: MediaItem, modifier: Modifier = Modifier) 
         CardBadge.Watched -> Box(modifier.size(24.dp).background(markGround(.72f), CircleShape).testTag("catalog:watched"), contentAlignment = Alignment.Center) {
             Icon(touchActionIcon("check"), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
         }
-        is CardBadge.Unplayed -> Box(modifier.heightIn(min = 24.dp).widthIn(min = 24.dp).background(markGround(.72f), CircleShape).padding(horizontal = 7.dp).testTag("catalog:left"), contentAlignment = Alignment.Center) {
+        is CardBadge.Counted -> Box(modifier.heightIn(min = 24.dp).widthIn(min = 24.dp).background(markGround(.72f), CircleShape).padding(horizontal = 7.dp).testTag("catalog:left"), contentAlignment = Alignment.Center) {
             Text(badge.label, style = MaterialTheme.typography.labelMedium, color = Ink, maxLines = 1)
         }
         null -> Unit

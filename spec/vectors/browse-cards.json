@@ -1264,6 +1264,28 @@
         "target": null
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-badge.collection-shows-its-titles",
+      "operation": "card-badge",
+      "input": {
+        "item": {
+          "Id": "c",
+          "Type": "BoxSet",
+          "IsFolder": true,
+          "ChildCount": 133,
+          "RecursiveItemCount": 142,
+          "UserData": {
+            "UnplayedItemCount": 142
+          }
+        }
+      },
+      "expected": {
+        "badge": "titles",
+        "label": "133"
+      },
+      "note": "The unplayed count of a collection counts every episode of its shows; the badge says what its page lists.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     }
   ]
 }

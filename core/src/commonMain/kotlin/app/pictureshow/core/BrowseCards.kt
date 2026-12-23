@@ -11,7 +11,15 @@ sealed interface CardBadge {
     data object Watched : CardBadge
 
     /** A series, season or folder with episodes left; [label] is the count, "999+" past three digits. */
-    data class Unplayed(val label: String) : CardBadge
+    data class Unplayed(override val label: String) : Counted
+
+    /** A collection: how many titles its page holds. */
+    data class Titles(override val label: String) : Counted
+
+    /** A badge that is a number. */
+    sealed interface Counted : CardBadge {
+        val label: String
+    }
 }
 
 /**
@@ -21,6 +29,8 @@ sealed interface CardBadge {
 fun cardBadge(item: MediaItem): CardBadge? {
     if (item.isEmptyContainer) return null
     if (item.isWatched) return CardBadge.Watched
+    // The server's unplayed count for a collection counts every episode of the shows in it, which its page doesn't.
+    if (item.type == "BoxSet") return item.childCount?.takeIf { it > 0 }?.let { CardBadge.Titles(if (it > 999) "999+" else "$it") }
     val count = item.userData.unplayedItemCount ?: return null
     return if (count > 0) CardBadge.Unplayed(if (count > 999) "999+" else count.toString()) else null
 }

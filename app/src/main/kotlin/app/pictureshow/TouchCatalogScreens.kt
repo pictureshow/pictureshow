@@ -656,13 +656,13 @@ private fun TouchCatalogSort(state: CatalogGridState, onSort: (String, Boolean) 
 internal fun touchSeasonPlay(state: CatalogDetailState): Pair<MediaItem, MediaItem>? {
     if (state.item?.type != "Series" || state.playbackPending || state.loading || state.error != null) return null
     val season = state.seasons.firstOrNull { it.id == state.selectedSeasonId } ?: return null
-    val episode = app.pictureshow.core.detailPlayItem(season.copy(type = "Season"), emptyList(), state.episodes) ?: return null
+    val episode = app.pictureshow.core.detailPlayItem(season.copy(type = "Season"), state.nextUp, state.episodes) ?: return null
     return season to episode
 }
 
 internal fun touchDetailPlayItem(state: CatalogDetailState, heldEpisode: String? = null): MediaItem? {
     if (state.playbackPending || state.loading || state.error != null && state.item == null) return null
-    app.pictureshow.core.seasonPageEpisode(state.item, state.episodes, heldEpisode)?.let { return it }
+    app.pictureshow.core.seasonPageEpisode(state.item, state.episodes, heldEpisode, state.nextUp)?.let { return it }
     return app.pictureshow.core.detailPlayItem(state.item, state.nextUp, state.episodes)
 }
 

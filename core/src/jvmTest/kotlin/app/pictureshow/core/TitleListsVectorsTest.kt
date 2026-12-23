@@ -44,7 +44,8 @@ class TitleListsVectorsTest {
             seasonPageEpisode(
                 json.decodeFromJsonElement<MediaItem>(input.getValue("season")),
                 input.items("episodes"),
-                input.text("shown")
+                input.text("shown"),
+                input["nextUp"]?.jsonArray?.map { json.decodeFromJsonElement<MediaItem>(it) }.orEmpty()
             )?.id
         )
         "series-next-up" -> input.items("nextUp").let { next ->

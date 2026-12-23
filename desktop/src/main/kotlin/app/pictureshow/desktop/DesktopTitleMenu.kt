@@ -113,7 +113,7 @@ internal fun desktopFileFacts(source: MediaSourceInfo): List<Pair<String, String
     source.mediaStreams.firstOrNull { it.type == MediaStreamType.Video }?.let { video ->
         val size = if (video.width != null && video.height != null) "${video.width} × ${video.height}" else null
         val rate = (video.realFrameRate ?: video.averageFrameRate)?.let { String.format(words, "%.3g fps", it) }
-        add("Video" to listOfNotNull(videoCodecName(video.codec), size, rate, dynamicRangeName(video.videoRangeType)).joinToString(" · "))
+        add("Video" to listOfNotNull(videoCodecName(video.codec), size, rate, dynamicRangeName(video.videoRangeType, video.colorTransfer)).joinToString(" · "))
     }
     source.bitrate?.takeIf { it > 0 }?.let { add("Bitrate" to String.format(words, "%.1f Mbps", it / 1_000_000.0)) }
     fun tracks(type: MediaStreamType) = trackLabels(source.mediaStreams.filter { it.type == type }).takeIf { it.isNotEmpty() }?.joinToString("\n")

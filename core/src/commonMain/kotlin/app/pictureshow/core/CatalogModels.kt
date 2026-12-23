@@ -255,10 +255,24 @@ fun detailPlayItem(item: MediaItem?, nextUp: List<MediaItem>, episodes: List<Med
     val available = episodes.filterNot { it.isMissing }
     return when (item?.type) {
         "Series" -> nextUp.firstOrNull { !it.isMissing } ?: available.firstOrNull { !it.userData.played } ?: available.firstOrNull()
-        "Season" -> available.firstOrNull { !it.userData.played } ?: available.firstOrNull()
+        "Season" -> seasonPlayItem(nextUp, available)
         "Movie", "Episode", "Video" -> item.takeUnless { it.isMissing }
         else -> null
     }
+}
+
+/**
+ * CAT-06b: where the viewer is in a season: the episode their show's Play names when it is in this one, else the one they
+ * started and watched last, else the first not watched, else the first.
+ */
+private fun seasonPlayItem(nextUp: List<MediaItem>, available: List<MediaItem>): MediaItem? {
+    val next = nextUp.firstOrNull { !it.isMissing }?.id
+    return available.firstOrNull { it.id == next }
+        ?: available.filter {
+            it.userData.playbackPositionTicks > 0 && !it.userData.played
+        }.maxByOrNull { it.userData.lastPlayedDate.orEmpty() }
+        ?: available.firstOrNull { !it.userData.played }
+        ?: available.firstOrNull()
 }
 
 /**

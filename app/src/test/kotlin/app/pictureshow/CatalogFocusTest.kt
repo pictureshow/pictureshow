@@ -304,11 +304,11 @@ class CatalogFocusTest {
         compose.onNodeWithTag("detail:seasons:season-3").assertIsFocused().assertIsSelected()
         key(Key.DirectionDown)
         compose.onNodeWithTag("detail:episodes:episode-season-3").assertIsFocused()
-        // CAT-06b: OK on a series' episode plays it; Menu opens its page, and Back from there lands on it again.
+        // CAT-06b: OK on a series' episode plays it; Info opens its page, and Back from there lands on it again.
         key(Key.DirectionCenter)
         compose.runOnIdle { assertEquals(listOf("episode-season-3"), played) }
         compose.onNodeWithTag("detail:episodes:episode-season-3").assertIsFocused()
-        key(Key.Menu)
+        key(Key.Info)
         compose.onNodeWithTag("detail:play").assertIsFocused()
         key(Key.Back)
         compose.onNodeWithTag("detail:episodes:episode-season-3").assertIsFocused().assertIsDisplayed()

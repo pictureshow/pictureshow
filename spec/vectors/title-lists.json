@@ -1093,6 +1093,336 @@
         "ticks": 0
       },
       "expected": ""
+    },
+    {
+      "id": "title-lists.season-page.where-the-show-goes-on",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e4",
+            "Name": "Episode 4",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 4,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e5",
+            "Name": "Episode 5",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 5,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "shown": null,
+        "nextUp": [
+          {
+            "Id": "e5",
+            "Name": "Episode 5",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 5,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ]
+      },
+      "expected": "e5"
+    },
+    {
+      "id": "title-lists.season-page.rested-on-beats-next-up",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "shown": "e1",
+        "nextUp": [
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ]
+      },
+      "expected": "e1"
+    },
+    {
+      "id": "title-lists.season-page.next-up-in-another-season",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 9000000000,
+              "LastPlayedDate": "2026-12-01T20:00:00Z"
+            }
+          },
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 3000000000,
+              "LastPlayedDate": "2026-12-05T20:00:00Z"
+            }
+          }
+        ],
+        "shown": null,
+        "nextUp": [
+          {
+            "Id": "x1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 3,
+            "IndexNumber": 1
+          }
+        ]
+      },
+      "expected": "e3"
+    },
+    {
+      "id": "title-lists.season-page.started-before-first-unwatched",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 3000000000,
+              "LastPlayedDate": "2026-12-05T20:00:00Z"
+            }
+          }
+        ],
+        "shown": null,
+        "nextUp": []
+      },
+      "expected": "e3"
+    },
+    {
+      "id": "title-lists.season-page.next-up-without-a-file",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            },
+            "LocationType": "Virtual"
+          }
+        ],
+        "shown": null,
+        "nextUp": [
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            },
+            "LocationType": "Virtual"
+          }
+        ]
+      },
+      "expected": "e1"
     }
   ]
 }

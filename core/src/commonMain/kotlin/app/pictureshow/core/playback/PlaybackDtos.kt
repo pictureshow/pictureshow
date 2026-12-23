@@ -101,6 +101,7 @@ data class MediaStream(
     @SerialName("RealFrameRate") val realFrameRate: Double? = null,
     @SerialName("AverageFrameRate") val averageFrameRate: Double? = null,
     @SerialName("VideoRangeType") val videoRangeType: VideoRangeType? = null,
+    @SerialName("ColorTransfer") val colorTransfer: String? = null,
     @SerialName("DvProfile") val dvProfile: Int? = null,
     @SerialName("DvBlSignalCompatibilityId") val dvBlSignalCompatibilityId: Int? = null,
     @SerialName("IsExternal") val isExternal: Boolean = false,

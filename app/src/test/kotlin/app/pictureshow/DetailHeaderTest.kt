@@ -332,8 +332,8 @@ class DetailHeaderTest {
         repeat(2) { key(Key.DirectionDown) }
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:episodes:episode-2").assertIsFocused()
-        // OK on a series episode plays it (CAT-06b); Menu opens its page.
-        key(Key.Menu)
+        // OK on a series episode plays it (CAT-06b); Info opens its page.
+        key(Key.Info)
         compose.onNodeWithTag("detail:play").assertIsFocused()
         compose.runOnIdle {
             compose.activity.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK))

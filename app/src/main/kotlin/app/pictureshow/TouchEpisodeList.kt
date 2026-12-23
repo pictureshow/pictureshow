@@ -3,7 +3,8 @@
  */
 package app.pictureshow
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -181,10 +182,12 @@ private fun TouchEpisodesMore(label: String, tag: String, onClick: () -> Unit) {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun TouchEpisodeRow(item: MediaItem, account: Account, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val menu = LocalCardMenus.current?.hold(item, inWatching = false)
     Column(
         modifier.clip(MaterialTheme.shapes.medium).testTag("touch:card:${item.id}")
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .combinedClickable(enabled = enabled, onLongClick = menu, onLongClickLabel = "Options", role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = catalogAnnouncement(item) }
             .padding(horizontal = 12.dp, vertical = TOUCH_EPISODE_EDGE),
         verticalArrangement = Arrangement.spacedBy(8.dp)

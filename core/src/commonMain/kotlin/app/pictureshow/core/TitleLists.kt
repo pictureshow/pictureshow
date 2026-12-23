@@ -5,12 +5,13 @@ package app.pictureshow.core
 
 /**
  * CAT-06b: the episode a season page is about, which its header names, Play starts, and Favorite, Download and Mark watched
- * act on: the one the viewer last rested on ([shownId]), else the one a season plays. Null when nothing there can play.
+ * act on: the one the viewer last rested on ([shownId]), else the one a season plays ([detailPlayItem], which [nextUp], the
+ * show's, leads). Null when nothing there can play.
  * Executed by `title-lists.json` (`season-page-episode`).
  */
-fun seasonPageEpisode(season: MediaItem?, episodes: List<MediaItem>, shownId: String?): MediaItem? {
+fun seasonPageEpisode(season: MediaItem?, episodes: List<MediaItem>, shownId: String?, nextUp: List<MediaItem>): MediaItem? {
     if (season?.type != "Season") return null
-    return episodes.firstOrNull { it.id == shownId && !it.isMissing } ?: detailPlayItem(season, emptyList(), episodes)
+    return episodes.firstOrNull { it.id == shownId && !it.isMissing } ?: detailPlayItem(season, nextUp, episodes)
 }
 
 /** CAT-06a: a series page's Next up without the episode its Play button already names ([playing]). */

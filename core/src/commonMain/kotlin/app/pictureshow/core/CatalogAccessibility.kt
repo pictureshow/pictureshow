@@ -25,6 +25,10 @@ fun catalogAnnouncement(item: MediaItem): String = buildList {
     } else if (!item.isEmptyContainer && item.userData.playbackPositionTicks > 0) {
         add(resumeLabel(item.userData.playbackPositionTicks))
     }
-    item.userData.unplayedItemCount?.takeUnless { item.isEmptyContainer }?.let { add("$it unplayed") }
+    if (item.type == "BoxSet") {
+        item.childCount?.takeIf { it > 0 }?.let { add(if (it == 1) "1 title" else "$it titles") }
+    } else {
+        item.userData.unplayedItemCount?.takeUnless { item.isEmptyContainer }?.let { add("$it unplayed") }
+    }
     if (item.userData.isFavorite) add("Favorite")
 }.joinToString(", ")

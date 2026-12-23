@@ -386,11 +386,12 @@ class SignInAccountsTest {
     fun expiredCurrentAccountCanReturnToChooserRetryAndBeRemoved() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
-        waitForText("Sign in to Screen room")
+        waitForText("Sign in as Viewer one")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForText("Who’s watching?")
         click("Viewer one on Screen room · Session ended · Sign in again")
-        waitForText("Sign in to Screen room")
+        waitForText("Sign in as Viewer one")
+        usePassword()
         compose.onNodeWithContentDescription("Username").assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.EditableText,
@@ -407,11 +408,36 @@ class SignInAccountsTest {
         assertEquals(listOf(server), accounts.snapshots.value.rememberedServers)
     }
 
+    /** AUTH-04, AUTH-10: a remembered name needs no typing either, and its form is one press away with the name in it. */
+    @Test
+    fun aSignedOutNameGoesToItsCodeAndUseAPasswordKeepsTheName() {
+        runBlocking {
+            accounts.remember(account)
+            accounts.signOutKeepingAccount(account.key)
+        }
+        launch()
+        waitForText("Who’s watching?")
+        click("Viewer one on Screen room · Signed out · Sign in again")
+        waitForText("Sign in as Viewer one")
+        waitForText("123456")
+        compose.onNodeWithText("Your session ended. Sign in again.").assertDoesNotExist()
+        compose.onNodeWithText("Use a password").assertIsFocused()
+        usePassword()
+        compose.onNodeWithContentDescription("Username").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                androidx.compose.ui.text.AnnotatedString(account.user.name)
+            )
+        )
+        compose.onNodeWithContentDescription("Password").assertIsFocused()
+    }
+
     @Test
     fun failedPasswordAfterQuickConnectBackDoesNotPullFocusAwayFromSignIn() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         authResult = ClientResult.Failure(ClientError(ErrorKind.INVALID_CREDENTIALS, "Sign-in refused."))
         launch()
+        usePassword()
         click("Use Quick Connect")
         waitForText("123456")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -654,6 +680,7 @@ class SignInAccountsTest {
             runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
             homeReady.complete(Unit)
             launch()
+            usePassword()
         } else {
             chooser()
             if (addServer) {

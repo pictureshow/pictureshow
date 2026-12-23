@@ -184,7 +184,7 @@ internal fun rememberTouchDetailPresentation(
     var heldEpisode by rememberSaveable(state.selectedSeasonId) { mutableStateOf<String?>(null) }
     LaunchedEffect(state.playbackPending) { if (state.playbackPending) heldEpisode = null }
     val playItem = touchDetailPlayItem(state, heldEpisode).takeIf { fresh }
-    val marked = if (onEpisodeMark == null) null else seasonPageEpisode(state.item, state.episodes, heldEpisode)
+    val marked = if (onEpisodeMark == null) null else seasonPageEpisode(state.item, state.episodes, heldEpisode, state.nextUp)
     // A new returning model deliberately clears stale data; the route still names what this page can do.
     val pendingItem = state.item ?: origin
     val pendingCanPlay = when (pendingItem?.type) {

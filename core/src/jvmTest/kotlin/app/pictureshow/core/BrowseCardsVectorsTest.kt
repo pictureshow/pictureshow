@@ -40,6 +40,10 @@ class BrowseCardsVectorsTest {
                         put("badge", "unplayed")
                         put("label", badge.label)
                     }
+                    is CardBadge.Titles -> {
+                        put("badge", "titles")
+                        put("label", badge.label)
+                    }
                 }
             }
 

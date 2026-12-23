@@ -520,6 +520,9 @@ internal fun PlayerItemScreen(
         inList = playingList != null
     ).takeUnless { host.isLive }
 
+    // Down opens the chapters' pictures; a button beside that would be the same thing twice (PLAY-67).
+    val chapterButton = metadata.chapters.isNotEmpty() && strip != app.pictureshow.core.PlayerStrip.Chapters
+
     fun openStrip(from: FocusRequester?) {
         stripFrom = from
         stripOpen = strip
@@ -1350,7 +1353,7 @@ internal fun PlayerItemScreen(
                                 ) {
                                     Text("Subtitles", maxLines = 1, softWrap = false)
                                 }
-                                if (metadata.chapters.isNotEmpty()) {
+                                if (chapterButton) {
                                     PlayerActionButton(
                                         liveStyle = host.isLive,
                                         scale = playerButtonScale(),
@@ -1535,7 +1538,7 @@ internal fun PlayerItemScreen(
                                                 .then(readerOpenerOnly("player:picture-zoom"))
                                         )
                                     }
-                                    if (metadata.chapters.isNotEmpty()) {
+                                    if (chapterButton) {
                                         TvChromeButton(
                                             playerActionIcon("chapters"),
                                             "Chapters",

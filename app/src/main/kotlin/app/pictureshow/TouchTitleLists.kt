@@ -253,14 +253,20 @@ private fun LazyListScope.touchListNotice(state: TitleListState, empty: String, 
     }
 }
 
-/** One title: a tap plays the list from it, the button at its end (or a long press) opens its own page. */
+/** One title: a tap plays the list from it, a long press opens its short menu, the button at its end its own page. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TouchListRow(number: Int, item: MediaItem, account: Account, onPlay: () -> Unit, onOpen: () -> Unit, modifier: Modifier) {
+    val menu = LocalCardMenus.current?.hold(item, inWatching = false)
     Row(modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
-                .combinedClickable(onLongClick = onOpen, onLongClickLabel = "Open details", role = Role.Button, onClick = onPlay)
+                .combinedClickable(
+                    onLongClick = menu ?: onOpen,
+                    onLongClickLabel = if (menu == null) "Open details" else "Options",
+                    role = Role.Button,
+                    onClick = onPlay
+                )
                 .semantics(mergeDescendants = true) { contentDescription = "$number, ${catalogAnnouncement(item)}" }
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -300,6 +306,38 @@ private fun TouchListRow(number: Int, item: MediaItem, account: Account, onPlay:
     }
 }
 
+@Composable
+private fun CollectionPicture(account: Account, art: app.pictureshow.core.ImageRef, modifier: Modifier) {
+    coil3.compose.AsyncImage(
+        model = app.pictureshow.core.imageRefUrl(account.server, art, 1280),
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = modifier.aspectRatio(16f / 9f).clip(RoundedShape)
+    )
+}
+
+@Composable
+private fun CollectionWords(state: TitleListState, onPlay: () -> Unit, onShuffle: () -> Unit, onFavorite: () -> Unit, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            state.parent.name,
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.semantics { heading() }
+        )
+        if (state.items.isNotEmpty()) {
+            Text(
+                listCountLabel(state.items, state.total),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("touch:list:facts")
+            )
+        }
+        if (!state.empty) TouchListPlay(state.starting == "play", onPlay)
+        TouchListActions(state, onShuffle, onFavorite, null)
+        state.parent.overview?.let(::summaryWithoutLinks)?.takeIf(String::isNotBlank)?.let { TouchDetailSummary(it) }
+    }
+}
+
 /** BROWSE-12 on touch: the collection's picture, name, count, text and buttons, then its titles in rows by kind. */
 @Composable
 internal fun TouchCollectionPage(
@@ -316,35 +354,26 @@ internal fun TouchCollectionPage(
     // Its rows start at the left edge of a wide window, so its head does too.
     TouchListPage(state.parent.name, "touch:collection", 24, onBack, Alignment.Start) {
         item(key = "head") {
-            Column(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val picture = state.parent.takeIf { heroBackdrop(it) != null } ?: state.items.firstOrNull { heroBackdrop(it) != null }
-                if (picture != null && appearance().backdrops) {
-                    coil3.compose.AsyncImage(
-                        model = heroBackdrop(picture)?.let { app.pictureshow.core.imageRefUrl(state.account.server, it, 1280) },
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedShape)
-                    )
+            val picture = state.parent.takeIf { heroBackdrop(it) != null } ?: state.items.firstOrNull { heroBackdrop(it) != null }
+            val art = picture.takeIf { appearance().backdrops }?.let(::heroBackdrop)
+            if (isSidewaysTouchWindow() && art != null) {
+                // As a film's page does on its side: the words at the left, the picture beside them, the first row under both.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CollectionWords(state, onPlay, onShuffle, onFavorite, Modifier.weight(1f))
+                    CollectionPicture(state.account, art, Modifier.weight(1f))
                 }
-                Text(
-                    state.parent.name,
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.semantics { heading() }
-                )
-                if (state.items.isNotEmpty()) {
-                    Text(
-                        listCountLabel(state.items, state.total),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.testTag("touch:list:facts")
-                    )
+            } else {
+                Column(
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    art?.let { CollectionPicture(state.account, it, Modifier.fillMaxWidth()) }
+                    CollectionWords(state, onPlay, onShuffle, onFavorite, Modifier.fillMaxWidth())
                 }
-                if (!state.empty) TouchListPlay(state.starting == "play", onPlay)
-                TouchListActions(state, onShuffle, onFavorite, null)
-                state.parent.overview?.let(::summaryWithoutLinks)?.takeIf(String::isNotBlank)?.let { TouchDetailSummary(it) }
             }
         }
         items(rows, key = { "row:${it.key}" }) { row ->

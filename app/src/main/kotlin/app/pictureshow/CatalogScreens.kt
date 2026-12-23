@@ -862,7 +862,6 @@ internal fun CatalogHome(
         )
     }
     val reveal = Modifier.revealFocusAfterFontChange(list)
-    val (listEnd, listEndPadding) = rememberShelfListEnd()
     // While the header shows a message, the first shelf sits under it rather than pivoting it off the top (review-f1 #11).
     ShelfPivot(list, pivots = { it != "profile" && !(headerShown && it == rows.firstOrNull()?.key) }) {
         CatalogLoadingFocus(returning && !restored) {
@@ -894,7 +893,7 @@ internal fun CatalogHome(
                 HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff, homeMusic, arriving)
                 LazyColumn(
                     state = list,
-                    modifier = reveal.then(listEnd).fillMaxWidth().weight(1f).testTag("home").accessibilityGroup().onPreviewKeyEvent {
+                    modifier = reveal.fillMaxWidth().weight(1f).testTag("home").accessibilityGroup().onPreviewKeyEvent {
                         if (it.type == KeyEventType.KeyDown) {
                             if (BuildConfig.DEBUG && returning) {
                                 android.util.Log.d("CatalogFocus", "home-key key=${it.key} lifecycle=$homeLifecycle restored=$restored")
@@ -910,7 +909,7 @@ internal fun CatalogHome(
                     },
                     // HOME-28: no side padding here, so a shelf clips at the rail edge and the screen edge, not 24 dp inside them;
                     // headings and buttons carry their own inset, and a shelf's content padding lines its first card up.
-                    contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = listEndPadding),
+                    contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = ShelfListEnd),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(count = headerItems, key = { "header" }) {
@@ -1533,6 +1532,10 @@ fun CatalogGrid(
     val scope = rememberCoroutineScope()
     var moving by remember { mutableStateOf<Job?>(null) }
     var movingDown by remember { mutableStateOf(false) }
+    // Back from what Shuffle started returns to Shuffle, until a card has been opened or rested on since (BROWSE-06).
+    var shuffled by rememberSaveable { mutableStateOf(false) }
+    val backToShuffle = remember { shuffled }
+    val shuffleFocus = remember { FocusRequester() }
     var focusedIndex by remember { mutableIntStateOf(-1) }
     // BROWSE-07: whether a card holds focus now; focusedIndex outlives it so Left from the rail returns to the card.
     var cardFocused by remember { mutableStateOf(false) }
@@ -1861,8 +1864,13 @@ fun CatalogGrid(
                                     }
                                     if (onShuffle != null && state.items.isNotEmpty()) {
                                         androidx.tv.material3.AssistChip(
-                                            onClick = onShuffle,
-                                            modifier = sortControl(3).testTag("grid:shuffle").semantics {
+                                            onClick = {
+                                                shuffled = true
+                                                onShuffle()
+                                            },
+                                            modifier = Modifier.focusRequester(
+                                                shuffleFocus
+                                            ).then(sortControl(3)).testTag("grid:shuffle").semantics {
                                                 contentDescription = "Shuffle"
                                             }
                                         ) {
@@ -1917,6 +1925,7 @@ fun CatalogGrid(
                             if (it.isFocused) {
                                 cardFocused = true
                                 selectedId = item.id
+                                shuffled = false
                                 focusedIndex = index
                                 onNearEnd(index)
                                 heldDownFrom = -1
@@ -2061,6 +2070,15 @@ fun CatalogGrid(
             withFrameNanos { }
             clearFiltersFocus.requestFocus()
             restored = true
+        }
+    }
+    LaunchedEffect(state.items.isNotEmpty()) {
+        if (!backToShuffle || state.items.isEmpty()) return@LaunchedEffect
+        restored = true
+        grid.requestScrollToItem(0)
+        repeat(8) {
+            withFrameNanos { }
+            if (shuffleFocus.requestIfAttached()) return@LaunchedEffect
         }
     }
     LaunchedEffect(state.items.map(MediaItem::id), state.loading, retryFocusRequest, suppressInitialFocus) {
@@ -2635,7 +2653,7 @@ internal fun CatalogDetail(
         if (selectedSection == "episodes") selectedId = leftOn
     }
     fun playEpisode(nextUp: List<MediaItem>) = if (seasonEpisodes) {
-        app.pictureshow.core.seasonPageEpisode(item, state.episodes, shownEpisodeId)
+        app.pictureshow.core.seasonPageEpisode(item, state.episodes, shownEpisodeId, nextUp)
     } else {
         app.pictureshow.core.detailPlayItem(item, nextUp, state.episodes)
     }
@@ -3278,6 +3296,16 @@ internal fun CatalogDetail(
     val discoveryByKey = discovery.associateBy(DiscoveryRow::key)
     val rowStates = mutableMapOf<String, LazyListState>()
     sections.forEach { (section, _) -> key(section) { rowStates[section] = rememberLazyListState() } }
+    // CAT-06b: a Season page's strip shows the episode the page names, before the viewer is on it.
+    LaunchedEffect(seasonPage, playItem?.id, rowStates.containsKey("episodes")) {
+        val strip = rowStates["episodes"]
+        if (!seasonPage || strip == null || selectedSection == "episodes") return@LaunchedEffect
+        withFrameNanos { }
+        val place = state.episodes.indexOfFirst { it.id == playItem?.id }
+        val shown = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == place }
+        val whole = shown != null && shown.offset >= 0 && shown.offset + shown.size <= strip.layoutInfo.viewportEndOffset
+        if (place >= 0 && !whole) strip.jumpTo(place)
+    }
     fun moveSection(index: Int) {
         movement?.cancel()
         movement = scope.launch {
@@ -5096,7 +5124,7 @@ private fun DetailRow(
                                     Modifier
                                 } else {
                                     Modifier.onPreviewKeyEvent { event ->
-                                        if (event.key == Key.Menu || event.key == Key.Info) {
+                                        if (event.key == Key.Info) {
                                             if (event.type == KeyEventType.KeyUp) onDetails(item)
                                             true
                                         } else {
@@ -5126,7 +5154,6 @@ private fun DetailRow(
                                 onClick = { onOpen(item) },
                                 width = cardWidth ?: if (wide) 240.dp else 144.dp,
                                 selected = selectedId?.let { item.id == it },
-                                onLongClick = onDetails?.let { open -> { open(item) } },
                                 subtitle = subtitles?.get(item.id),
                                 announceSubtitle = subtitles != null,
                                 artworkUrl = artworkUrls?.get(item.id),
@@ -5185,6 +5212,17 @@ private suspend fun requestAttached(requests: Map<String, FocusRequester>, key: 
         if (requester != null && requester.requestFocus()) return true
     }
     return false
+}
+
+/** The remote's Menu key opens what holding OK does (CAT-40). */
+internal fun Modifier.opensWithMenuKey(menu: (() -> Unit)?): Modifier = if (menu == null) {
+    this
+} else {
+    onPreviewKeyEvent {
+        if (it.key != Key.Menu) return@onPreviewKeyEvent false
+        if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) menu()
+        true
+    }
 }
 
 @Composable
@@ -5276,15 +5314,7 @@ internal fun CatalogCard(
             else -> CardDefaults.border()
         },
         modifier = modifier.onFocusChanged { focusState.value = it.isFocused }.then(selection).then(
-            if (onHold == null) {
-                Modifier
-            } else {
-                Modifier.onPreviewKeyEvent {
-                    if (it.key != Key.Menu) return@onPreviewKeyEvent false
-                    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) onHold()
-                    true
-                }
-            }
+            Modifier.opensWithMenuKey(onHold)
         ).then(
             if (width == null) Modifier.fillMaxWidth() else Modifier.width(width)
         )
@@ -5399,7 +5429,8 @@ internal fun CatalogCard(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        is app.pictureshow.core.CardBadge.Unplayed -> Text(
+                        null -> Unit
+                        is app.pictureshow.core.CardBadge.Counted -> Text(
                             badge.label,
                             modifier = Modifier.align(Alignment.TopEnd).padding(CardBadgeInset)
                                 .heightIn(min = CardMarkSize).background(BadgeScrim, RoundedCornerShape(50))
@@ -5409,7 +5440,6 @@ internal fun CatalogCard(
                             maxLines = 1,
                             style = MaterialTheme.typography.labelMedium
                         )
-                        null -> Unit
                     }
                     if (item.userData.isFavorite) {
                         Box(

@@ -239,6 +239,7 @@ class QuickConnectNavigationTest {
     fun navigationSavedStateRestoresPendingSecretIntoANewViewModel() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch(forRecreation = true)
+        usePassword()
         compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("123456")
@@ -279,6 +280,7 @@ class QuickConnectNavigationTest {
     fun backAndReturnDoesNotInitiateAnotherCode() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
+        usePassword()
         compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("123456")
@@ -294,6 +296,7 @@ class QuickConnectNavigationTest {
     fun backReturnsFocusToQuickConnectAndReusesItsAttempt() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
+        usePassword()
         compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("123456")
@@ -322,6 +325,9 @@ class QuickConnectNavigationTest {
                 }
             }
         }
+        waitForText("Sign in as Viewer")
+        compose.onNodeWithText("Your session ended. Sign in again.").assertExists()
+        usePassword()
         waitForText("Sign in to Screen room")
         compose.onNodeWithText("Your session ended. Sign in again.").assertExists()
     }

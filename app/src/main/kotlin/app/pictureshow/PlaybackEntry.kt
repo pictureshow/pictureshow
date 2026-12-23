@@ -150,8 +150,8 @@ internal suspend fun resolvePlaybackEntry(entry: PlaybackEntry, account: Account
 }
 
 /**
- * A link to a season plays it as Jellyfin's clients do: its first episode the library has and the viewer hasn't
- * finished, resuming that episode's saved point; autoplay carries on through the season. Missing episodes are skipped
+ * A link to a season plays the episode its page would (CAT-06b): where the viewer is in the show, else the first they
+ * haven't finished, resuming that episode's saved point; autoplay carries on through the season. Missing episodes are skipped
  * (CAT-21). A season with nothing to play is unavailable.
  */
 private suspend fun resolveSeasonEntry(season: MediaItem, account: Account, catalog: CatalogSession): ResolvedPlaybackEntry {
@@ -164,7 +164,15 @@ private suspend fun resolveSeasonEntry(season: MediaItem, account: Account, cata
         return ResolvedPlaybackEntry.Unavailable
     }
     val episodes = (result as? ClientResult.Success)?.value?.items ?: return ResolvedPlaybackEntry.Unavailable
-    val episode = app.pictureshow.core.detailPlayItem(season, emptyList(), episodes) ?: return ResolvedPlaybackEntry.Unavailable
+    // Where the show itself goes on; without an answer the season's own episodes still say enough.
+    val next = try {
+        (catalog.call(account) { nextUp(account, seriesId) } as? ClientResult.Success)?.value?.items.orEmpty()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        emptyList()
+    }
+    val episode = app.pictureshow.core.detailPlayItem(season, next, episodes) ?: return ResolvedPlaybackEntry.Unavailable
     return ResolvedPlaybackEntry.Open(
         episode,
         app.pictureshow.core.resumeStartPositionMs(episode.userData.playbackPositionTicks),

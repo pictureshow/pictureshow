@@ -134,6 +134,39 @@ enum PendingSpecCaseManifest {
         title-lists.length.under-an-hour|title-lists/list-length|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
         title-lists.length.long-lists-in-hours|title-lists/list-length|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
         title-lists.length.unknown|title-lists/list-length|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.where-the-show-goes-on|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.rested-on-beats-next-up|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.next-up-in-another-season|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.started-before-first-unwatched|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.next-up-without-a-file|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        card-badge.collection-shows-its-titles|browse-cards/card-badge|A collection's card says how many titles its page lists (BROWSE-12): Apple port owed.
+        facts-dolby-vision-outside-its-rules-names-the-picture-under-it|detail-facts/detail-media-facts|Dolby Vision outside its rules is named by the picture under it: Apple port owed.
+        player-strip-episode|detail-family/player-strip|The pictures Down opens in the player (PLAY-67): Apple port owed.
+        player-strip-episode-in-a-group|detail-family/player-strip|The pictures Down opens in the player (PLAY-67): Apple port owed.
+        player-strip-episode-in-a-playlist|detail-family/player-strip|The pictures Down opens in the player (PLAY-67): Apple port owed.
+        player-strip-film|detail-family/player-strip|The pictures Down opens in the player (PLAY-67): Apple port owed.
+        player-strip-one-chapter|detail-family/player-strip|The pictures Down opens in the player (PLAY-67): Apple port owed.
+        player-strip-episode-without-season|detail-family/player-strip|The pictures Down opens in the player (PLAY-67): Apple port owed.
+        put-away-show-stays-out-with-its-next-episode|home-browse/home-rows-captioned|Remove from Continue watching (HOME-32): Apple port owed.
+        put-away-show-takes-its-older-started-episode-with-it|home-browse/home-rows-captioned|Remove from Continue watching (HOME-32): Apple port owed.
+        put-away-show-is-back-once-watched-again|home-browse/home-rows-captioned|Remove from Continue watching (HOME-32): Apple port owed.
+        put-away-show-is-back-while-an-episode-is-started-again|home-browse/home-rows-captioned|Remove from Continue watching (HOME-32): Apple port owed.
+        put-away-show-without-a-date-stays-out|home-browse/home-rows-captioned|Remove from Continue watching (HOME-32): Apple port owed.
+        put-away-show-leaves-a-separate-next-up-too|home-browse/home-rows-captioned|Remove from Continue watching (HOME-32): Apple port owed.
+        watching-removal-film-only-loses-its-place|home-browse/watching-removal|Remove from Continue watching (HOME-32): Apple port owed.
+        watching-removal-episode-takes-its-show-along|home-browse/watching-removal|Remove from Continue watching (HOME-32): Apple port owed.
+        watching-removal-dates-the-show-by-its-newest-episode|home-browse/watching-removal|Remove from Continue watching (HOME-32): Apple port owed.
+        watching-removal-next-episode-writes-no-place|home-browse/watching-removal|Remove from Continue watching (HOME-32): Apple port owed.
+        watching-removal-show-without-a-date|home-browse/watching-removal|Remove from Continue watching (HOME-32): Apple port owed.
+        home-card-caption-film-in-continue-watching|home-browse/home-card-caption|The line under a started film's card on Home: Apple port owed.
+        home-card-caption-film-in-a-resume-row|home-browse/home-card-caption|The line under a started film's card on Home: Apple port owed.
+        home-card-caption-film-in-a-librarys-row|home-browse/home-card-caption|The line under a started film's card on Home: Apple port owed.
+        home-card-caption-video-in-continue-watching|home-browse/home-card-caption|The line under a started film's card on Home: Apple port owed.
+        home-card-caption-film-in-another-row|home-browse/home-card-caption|The line under a started film's card on Home: Apple port owed.
+        home-card-caption-film-not-started|home-browse/home-card-caption|The line under a started film's card on Home: Apple port owed.
+        home-card-caption-film-of-unknown-length|home-browse/home-card-caption|The line under a started film's card on Home: Apple port owed.
+        home-card-caption-episode-keeps-its-code|home-browse/home-card-caption|The line under a started film's card on Home: Apple port owed.
+        home-card-caption-own-caption-wins|home-browse/home-card-caption|The line under a started film's card on Home: Apple port owed.
         viewer-settings.louder.off|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
         viewer-settings.louder.plain-gain|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
         viewer-settings.louder.never-clips|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.

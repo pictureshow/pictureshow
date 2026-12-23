@@ -132,10 +132,14 @@ internal fun TvPlaylistPage(
     val play = remember { FocusRequester() }
     val left = remember { FocusRequester() }
     var place by rememberSaveable { mutableStateOf<Int?>(null) }
+    // The button that started the last viewing: Back from it returns there, not to a row (BROWSE-06).
+    var started by rememberSaveable { mutableStateOf("") }
+    val shuffle = remember { FocusRequester() }
     var sorting by remember { mutableStateOf(false) }
     // Only what the page opened with: rows that arrive later never pull focus off a button.
     val leftOn = LocalLeftOn.current
     val returning = remember {
+        if (started.isNotEmpty()) return@remember null
         val places = state.items.indices
         // Played on to another title: the row of that one, looking on from the row it was started from.
         val reached = leftOn?.let { id -> places.filter { state.items[it].id == id } }.orEmpty()
@@ -147,9 +151,10 @@ internal fun TvPlaylistPage(
         if (returning != null && rows.none { it.index == returning }) list.jumpTo((returning - 2).coerceAtLeast(0))
     }
     // From the buttons, Right goes to the row last left, else to the first one, not to whichever is level with Play.
+    val backToShuffle = remember { started == "shuffle" && !state.empty }
     val firstRow = remember { FocusRequester() }
     val titles = remember { FocusRequester() }
-    RestoreListFocus(returning?.toString(), returning != null, state.empty, left, play)
+    RestoreListFocus(returning?.toString(), returning != null, state.empty, left, if (backToShuffle) shuffle else play)
     if (sorting) CatalogSortPicker(state.sortBy, state.descending, PLAYLIST_SORTS, onSort) { sorting = false }
     Row(
         Modifier.fillMaxSize().background(CatalogBackground).testTag("playlist"),
@@ -183,7 +188,10 @@ internal fun TvPlaylistPage(
                         icon = "play",
                         primary = true,
                         enabled = true,
-                        onClick = { onPlay(0) },
+                        onClick = {
+                            started = "play"
+                            onPlay(0)
+                        },
                         modifier = Modifier.focusRequester(play)
                             .focusProperties { if (state.items.isNotEmpty()) right = titles }.testTag("playlist:play"),
                         working = state.starting == "play"
@@ -195,8 +203,11 @@ internal fun TvPlaylistPage(
                             "Shuffle",
                             "shuffle",
                             true,
-                            onClick = onShuffle,
-                            modifier = Modifier.testTag("playlist:shuffle")
+                            onClick = {
+                                started = "shuffle"
+                                onShuffle()
+                            },
+                            modifier = Modifier.focusRequester(shuffle).testTag("playlist:shuffle")
                         )
                         DetailIconActionButton(
                             "Sort",
@@ -235,7 +246,10 @@ internal fun TvPlaylistPage(
                     modifier = (if (index == returning) Modifier.focusRequester(left) else Modifier)
                         .then(if (index == 0) Modifier.focusRequester(firstRow) else Modifier).focusProperties { this.left = play }
                         .testTag("playlist:row:$index"),
-                    onFocused = { place = index }
+                    onFocused = {
+                        place = index
+                        started = ""
+                    }
                 )
             }
             if (state.error != null || state.empty) {
@@ -266,6 +280,7 @@ private fun TvListRow(
     modifier: Modifier,
     onFocused: () -> Unit
 ) {
+    val menu = LocalCardMenus.current?.hold(item, inWatching = false)
     var held by remember { mutableStateOf(false) }
     var onTitle by remember { mutableStateOf(false) }
     val ink = if (held) MusicInk else Color.White
@@ -279,12 +294,12 @@ private fun TvListRow(
     ) {
         Surface(
             onClick = onPlay,
-            onLongClick = onOpen,
+            onLongClick = menu ?: onOpen,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
             colors = plainSurface(ink),
             border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
-            modifier = modifier.weight(1f).onFocusChanged { onTitle = it.isFocused }.semantics {
+            modifier = modifier.weight(1f).onFocusChanged { onTitle = it.isFocused }.opensWithMenuKey(menu).semantics {
                 role = Role.Button
                 contentDescription = "$number, ${catalogAnnouncement(item)}"
             }
@@ -373,15 +388,23 @@ internal fun TvCollectionPage(
     val play = remember { FocusRequester() }
     val left = remember { FocusRequester() }
     var place by rememberSaveable { mutableStateOf<String?>(null) }
+    var started by rememberSaveable { mutableStateOf("") }
+    val shuffle = remember { FocusRequester() }
+    val backToShuffle = remember { started == "shuffle" && !state.empty }
     val returning = remember {
         val keys = rows.flatMap { row -> row.shown().map { "${row.key}:${it.id}" } + row.allKey }
         place?.takeIf { it in keys }
     }
     val list = rememberLazyListState()
-    RestoreListFocus(returning, returning != null, state.empty, left, play)
+    RestoreListFocus(returning, returning != null, state.empty, left, if (backToShuffle) shuffle else play)
     val scope = rememberCoroutineScope()
 
-    fun Modifier.card(key: String) = (if (key == returning) focusRequester(left) else this).onFocusChanged { if (it.isFocused) place = key }
+    fun Modifier.card(key: String) = (if (key == returning) focusRequester(left) else this).onFocusChanged {
+        if (it.isFocused) {
+            place = key
+            started = ""
+        }
+    }
     Box(Modifier.fillMaxSize().background(CatalogBackground).testTag("collection")) {
         // Without a picture of its own (or one the server only guessed), its first film with one stands in.
         val picture = state.parent.takeIf { heroBackdrop(it) != null } ?: state.items.firstOrNull { heroBackdrop(it) != null }
@@ -439,7 +462,10 @@ internal fun TvCollectionPage(
                                     icon = "play",
                                     primary = true,
                                     enabled = true,
-                                    onClick = onPlay,
+                                    onClick = {
+                                        started = "play"
+                                        onPlay()
+                                    },
                                     modifier = Modifier.focusRequester(play).testTag("collection:play"),
                                     working = state.starting == "play"
                                 )
@@ -447,8 +473,11 @@ internal fun TvCollectionPage(
                                     "Shuffle",
                                     "shuffle",
                                     true,
-                                    onClick = onShuffle,
-                                    modifier = Modifier.testTag("collection:shuffle")
+                                    onClick = {
+                                        started = "shuffle"
+                                        onShuffle()
+                                    },
+                                    modifier = Modifier.focusRequester(shuffle).testTag("collection:shuffle")
                                 )
                             }
                             DetailIconActionButton(

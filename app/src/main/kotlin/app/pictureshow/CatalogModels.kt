@@ -1614,6 +1614,12 @@ class CatalogDetailViewModel(
                             (session.call(account) { seasons(account, seriesId) } as? ClientResult.Success)?.value?.items
                         }.orEmpty()
                         currentCoroutineContext().ensureActive()
+                        // Where the viewer is in the show, which the page opens on. Optional too.
+                        val next = item.seriesId?.let { seriesId ->
+                            (session.call(account) { nextUp(account, seriesId) } as? ClientResult.Success)?.value?.items
+                        }.orEmpty()
+                        currentCoroutineContext().ensureActive()
+                        mutableState.update { it.copy(nextUp = next.map(session::displayed)) }
                         mutableState.update { it.copy(seasons = siblings.takeIf { list -> list.any { s -> s.id == item.id } }.orEmpty()) }
                         val shown = state.value.seasons.firstOrNull { it.id == state.value.selectedSeasonId } ?: item
                         loadSeason(shown, preserveError = false, retainRows = retainRows)

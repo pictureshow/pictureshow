@@ -118,6 +118,10 @@ internal fun isRailTouchWindow(): Boolean = with(LocalDensity.current) {
     LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp
 }
 
+/** A tablet (or an unfolded phone) held on its side: room for a picture beside the words. */
+@Composable
+internal fun isSidewaysTouchWindow(): Boolean = isRailTouchWindow() && LocalWindowInfo.current.containerSize.let { it.width > it.height }
+
 /** Insets belong to the shell; this page scrolls into the remaining space above the IME. */
 @Composable
 internal fun TouchPage(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {

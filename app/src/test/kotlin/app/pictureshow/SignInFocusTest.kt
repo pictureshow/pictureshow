@@ -258,14 +258,21 @@ class SignInFocusTest {
         waitForText("Sign in to Renamed Cinema")
     }
 
+    /** The code comes first (AUTH-04); these start from the form behind it. */
+    private fun usePassword() {
+        waitForText("123456")
+        compose.onNodeWithText("Use a password").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        waitForText("Sign in to Screen room")
+        compose.waitForIdle()
+    }
+
     @Test
     fun remoteUpDownTraversesBothLoginFieldsAndEverySignInOption() {
         publicUsers = listOf(User("guest1", "Guest one"), User("guest2", "Guest two"))
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
+        usePassword()
         waitForText("Guest two")
-        compose.onNodeWithContentDescription("Username").assertIsFocused()
-        key(Key.DirectionDown)
         compose.onNodeWithContentDescription("Password").assertIsFocused()
         for (label in listOf("Sign in", "Guest one", "Guest two", "Back")) {
             key(Key.DirectionDown)
@@ -296,6 +303,8 @@ class SignInFocusTest {
     fun usernameDoneAdvancesToPasswordAndHiddenKeyboardArrowsStillLeaveEditedFields() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
+        usePassword()
+        key(Key.DirectionUp)
         key(Key.DirectionCenter)
         compose.onNodeWithContentDescription("Username").performTextInput("suffix")
         compose.onNodeWithContentDescription("Username").performImeAction()
@@ -382,7 +391,7 @@ class SignInFocusTest {
     fun passwordSignInFocusesFirstHomeCardAfterItsAsynchronousLoad() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
-        compose.onNodeWithContentDescription("Username").assertIsFocused()
+        usePassword()
         // The regression concerns destination focus after authentication. Target the production password
         // field directly rather than depending on BasicTextField's cursor/navigation key ordering.
         compose.onNodeWithContentDescription("Password").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
@@ -399,6 +408,7 @@ class SignInFocusTest {
     fun quickConnectSignInFocusesFirstHomeCardAfterItsAsynchronousLoad() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
+        usePassword()
         compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.onNodeWithText("Use Quick Connect").assertIsFocused()
         key(Key.DirectionCenter)
@@ -412,6 +422,7 @@ class SignInFocusTest {
     fun quickConnectKeepsItsFlowAcrossBackgroundAndForegroundAndAcceptsOriginalApproval() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
+        usePassword()
         compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("123456")
@@ -428,6 +439,7 @@ class SignInFocusTest {
     fun quickConnectKeepsItsFlowAcrossActivityRecreation() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch(forRecreation = true)
+        usePassword()
         compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("123456")
@@ -459,6 +471,7 @@ class SignInFocusTest {
     fun backKeepsQuickConnectAndApprovalFromLoginSignsIn() {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
+        usePassword()
         compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("123456")

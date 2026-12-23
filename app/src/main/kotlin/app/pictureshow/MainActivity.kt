@@ -397,6 +397,10 @@ internal fun leaveLogin(nav: NavHostController) {
     }
 }
 
+/** The code's page, saying who signs in when that is known, and that their session ended when it did. */
+private fun quickRoute(server: Server, username: String, ended: Boolean): String =
+    serverRoute("quick", server) + "&username=${Uri.encode(username)}&ended=$ended"
+
 internal fun serverRoute(screen: String, server: Server) = "$screen?server=${Uri.encode(Json.encodeToString(server))}"
 
 internal fun navigateToSignIn(nav: NavHostController, connectEntry: NavBackStackEntry, connected: ConnectedServer) {
@@ -1087,14 +1091,16 @@ internal fun Pictureshow(
                     it.user.name == entry.arguments?.getString("username")
             } == true
             BackHandler(enabled = nav.previousBackStackEntry == null) { leaveLogin(nav) }
-            // Approving on a phone beats typing a password with a remote, so a new viewer goes straight to the code (AUTH-04).
-            // It is only known once the server answers; until then "Use a password" is the one other way on.
-            val newViewer = entry.arguments?.getString("username").isNullOrBlank()
+            // Approving on a phone beats typing a password with a remote, so a new viewer, and a saved one who has to sign in
+            // again, goes straight to the code (AUTH-04). It is only known once the server answers; until then "Use a
+            // password" is the one other way on.
+            val savedName = entry.arguments?.getString("username").orEmpty()
             val usePassword by entry.savedStateHandle.getStateFlow(SIGN_IN_WITH_PASSWORD, false).collectAsStateWithLifecycle()
-            val toCode = newViewer && !usePassword && screen.username.isBlank() && (screen.loading || screen.quickConnect)
+            val untouched = (screen.username.isBlank() || screen.username == savedName) && screen.password.isBlank()
+            val toCode = !usePassword && untouched && (screen.loading || screen.quickConnect)
             LaunchedEffect(toCode, screen.loading) {
                 if (toCode && !screen.loading && nav.currentBackStackEntry == entry) {
-                    nav.navigate(serverRoute("quick", server)) { launchSingleTop = true }
+                    nav.navigate(quickRoute(server, savedName, sessionEnded)) { launchSingleTop = true }
                 }
             }
             Page(
@@ -1119,7 +1125,7 @@ internal fun Pictureshow(
                         entry.savedStateHandle[SIGN_IN_FROM_CODE] = true
                         // Back from the code comes back here from now on.
                         entry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true
-                        nav.navigate(serverRoute("quick", server)) { launchSingleTop = true }
+                        nav.navigate(quickRoute(server, savedName, sessionEnded)) { launchSingleTop = true }
                     }
                     Text("Or use your name and password:")
                 }
@@ -1127,7 +1133,7 @@ internal fun Pictureshow(
                     "Username",
                     screen.username,
                     vm::username,
-                    initial = !quickFocus && !knownUser,
+                    initial = !quickFocus && !knownUser && !sessionEnded,
                     enabled = !screen.busy,
                     onDone = { focusManager.moveFocus(FocusDirection.Down) }
                 )
@@ -1136,7 +1142,7 @@ internal fun Pictureshow(
                     screen.password,
                     vm::password,
                     password = true,
-                    initial = !quickFocus && knownUser,
+                    initial = !quickFocus && (knownUser || sessionEnded),
                     enabled = !screen.busy,
                     onDone = vm::signIn
                 )
@@ -1153,7 +1159,22 @@ internal fun Pictureshow(
                 Action("Back", enabled = !screen.busy) { leaveLogin(nav) }
             }
         }
-        composable("quick?server={server}", arguments = listOf(navArgument("server") { type = NavType.StringType })) { entry ->
+        composable(
+            "quick?server={server}&username={username}&ended={ended}",
+            arguments = listOf(
+                navArgument("server") { type = NavType.StringType },
+                navArgument("username") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("ended") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                }
+            )
+        ) { entry ->
+            val signingIn = entry.arguments?.getString("username").orEmpty()
+            val sessionEnded = entry.arguments?.getBoolean("ended") == true
             val server = remember(entry) { Json.decodeFromString<Server>(requireNotNull(entry.arguments?.getString("server"))) }
             val loginEntry = remember(entry) {
                 nav.getBackStackEntry("login?server={server}&username={username}")
@@ -1175,7 +1196,11 @@ internal fun Pictureshow(
             }
             BackHandler(onBack = back)
             SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
-            val title = "Quick Connect" + (state.snapshot.serverDisplayName(server)?.let { " · $it" } ?: "")
+            val title = if (signingIn.isNotBlank()) {
+                "Sign in as $signingIn"
+            } else {
+                "Quick Connect" + (state.snapshot.serverDisplayName(server)?.let { " · $it" } ?: "")
+            }
             val qrUrl = remember(server.url, screen.code) {
                 screen.code?.let { app.pictureshow.core.quickConnectApprovalUrl(server.url, it) }
             }
@@ -1194,6 +1219,9 @@ internal fun Pictureshow(
                             style = MaterialTheme.typography.headlineLarge,
                             modifier = Modifier.semantics { heading() }
                         )
+                        if (sessionEnded) {
+                            StatusLine("Your session ended. Sign in again.", flushStart = true)
+                        }
                         screen.code?.let { code ->
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
