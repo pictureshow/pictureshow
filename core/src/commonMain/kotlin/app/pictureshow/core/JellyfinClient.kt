@@ -47,6 +47,9 @@ interface JellyfinService {
     suspend fun logout(account: Account): ClientResult<Unit>
 }
 
+/** AUTH-01: an empty address, or one that can't be an address, gets an example rather than a rule. */
+const val ADDRESS_HELP = "Type your server's address, like jellyfin.example.com"
+
 class JellyfinClient(
     private val client: HttpClient,
     private val identity: ClientIdentity,
@@ -62,11 +65,12 @@ class JellyfinClient(
         val candidates = try {
             AddressCandidates.build(address)
         } catch (_: IllegalArgumentException) {
-            return failure(ErrorKind.INVALID_ADDRESS, "Enter an HTTP or HTTPS server address without a query or credentials.")
+            return failure(ErrorKind.INVALID_ADDRESS, ADDRESS_HELP)
         }
         // A fully specified endpoint can be slow; only automatic port discovery needs short probes.
         val probeTimeout = if (candidates.size == 1) ApiTimeouts.REQUEST_MILLIS else ApiTimeouts.PROBE_MILLIS
-        var error = ClientError(ErrorKind.NETWORK, "Could not reach the server. Check its address and connection.")
+        var error =
+            ClientError(ErrorKind.NETWORK, "Couldn't reach a server at that address. Check it, for example jellyfin.example.com:8096.")
         var hint: String? = null
         for (url in candidates) {
             val result = request(

@@ -137,7 +137,7 @@ class DiscoveryProgressTest {
         compose.onNodeWithText("Screen room · https://media.example.test").assertIsFocused()
         compose.runOnIdle { windowClosed.complete(Unit) }
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithText("Discovery complete.").assertIsDisplayed()
+        compose.onNodeWithText("Search finished.").assertIsDisplayed()
         assertEquals(1, count("Screen room · https://media.example.test"))
         assertEquals(1, count("Other room · https://other.example.test"))
     }
@@ -152,7 +152,7 @@ class DiscoveryProgressTest {
             windowClosed.complete(Unit)
         }
         compose.waitForIdle()
-        compose.onNodeWithText("No servers found. You can enter an address above.").assertIsDisplayed()
+        compose.onNodeWithText("No servers found on your network.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Server address").assertIsFocused()
     }
 }

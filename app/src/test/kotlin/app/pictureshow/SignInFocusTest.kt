@@ -81,6 +81,7 @@ class SignInFocusTest {
     private val serviceEvents = mutableListOf<String>()
     private var probeResult: ClientResult<Server> = ClientResult.Success(server)
     private var probeReady: CompletableDeferred<Unit>? = null
+    private var quickOffered = true
     private var publicUsers = emptyList<User>()
     private var signedIn: Pair<String, String>? = null
     private var gatedUser = account.user.id
@@ -119,7 +120,7 @@ class SignInFocusTest {
                 return probeResult
             }
             override suspend fun publicUsers(server: Server) = ClientResult.Success(publicUsers)
-            override suspend fun quickConnectEnabled(server: Server) = ClientResult.Success(true)
+            override suspend fun quickConnectEnabled(server: Server) = ClientResult.Success(quickOffered)
             override suspend fun authenticate(server: Server, username: String, password: String): ClientResult<Account> {
                 signedIn = username to password
                 return ClientResult.Success(account)
@@ -255,7 +256,7 @@ class SignInFocusTest {
         waitForProfile("Robin on Renamed Cinema")
         compose.onNodeWithText("Switch server").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
-        waitForText("Renamed Cinema · remembered")
+        waitForText("Sign in to Renamed Cinema")
     }
 
     @Test
@@ -329,11 +330,53 @@ class SignInFocusTest {
         key(Key.DirectionCenter)
         compose.onNodeWithContentDescription("Server address").performImeAction()
         waitForText("Sign in to Screen room")
-        // A new viewer needn't type a password with a remote.
-        waitForText("Use Quick Connect")
-        compose.onNodeWithText("Use Quick Connect").assertIsFocused()
-        key(Key.DirectionDown)
+    }
+
+    private fun connectAsANewViewer() {
+        launch()
+        key(Key.DirectionCenter)
+        compose.onNodeWithContentDescription("Server address").performTextInput(server.url)
+        compose.onNodeWithContentDescription("Server address").performImeAction()
+        compose.waitForIdle()
+    }
+
+    /** AUTH-04: a new viewer needn't type a password with a remote. */
+    @Test
+    fun aNewViewerLandsOnTheCodeAndCanStillUseAPassword() {
+        connectAsANewViewer()
+        waitForText("123456")
+        compose.onNodeWithText("Use a password").assertIsFocused()
+        key(Key.DirectionCenter)
+        waitForText("Sign in to Screen room")
         compose.onNodeWithContentDescription("Username").assertIsFocused()
+        // The form stays where the viewer asked for it, and the code is one press away with the same attempt.
+        key(Key.DirectionUp)
+        compose.onNodeWithText("Use Quick Connect").assertIsFocused()
+        key(Key.DirectionCenter)
+        waitForText("123456")
+        compose.runOnIdle { assertEquals(1, serviceEvents.count { it == "quick:start" }) }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForText("Sign in to Screen room")
+        compose.onNodeWithText("Use Quick Connect").assertIsFocused()
+    }
+
+    @Test
+    fun backFromTheCodeThatOpenedByItselfReturnsToTheServerPage() {
+        connectAsANewViewer()
+        waitForText("123456")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForText("Find your Jellyfin server")
+        compose.runOnIdle { assertFalse(compose.activity.isFinishing) }
+    }
+
+    @Test
+    fun aServerWithoutQuickConnectGoesToThePasswordForm() {
+        quickOffered = false
+        connectAsANewViewer()
+        waitForText("Sign in to Screen room")
+        compose.onNodeWithContentDescription("Username").assertIsFocused()
+        compose.onNodeWithText("Use Quick Connect").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, serviceEvents.count { it == "quick:start" }) }
     }
 
     @Test
@@ -444,9 +487,7 @@ class SignInFocusTest {
         }
         launch()
         compose.onNodeWithTag("home:libraries:library").assertIsFocused()
-        key(Key.DirectionDown)
-        compose.onNodeWithTag("home:switch-user").assertIsFocused()
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForProfile("Robin on Screen room")
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
@@ -465,8 +506,7 @@ class SignInFocusTest {
             accounts.remember(account)
         }
         launch()
-        key(Key.DirectionDown)
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForText("Who’s watching?")
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
@@ -491,22 +531,20 @@ class SignInFocusTest {
     }
 
     @Test
-    fun backCancelsSwitcherPreservesAccountAndRestoresSwitchUserFocus() {
+    fun backCancelsSwitcherPreservesAccountAndRestoresTheAccountsFocus() {
         homeReady.complete(Unit)
         runBlocking {
             accounts.remember(other)
             accounts.remember(account)
         }
         launch()
-        key(Key.DirectionDown)
-        compose.onNodeWithTag("home:switch-user").assertIsFocused()
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForText("Who’s watching?")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitFor("return to home on the same account") {
             compose.onAllNodesWithTag("home").fetchSemanticsNodes().size == 1
         }
-        compose.onNodeWithTag("home:switch-user").assertIsFocused()
+        compose.onNodeWithTag("home:account").assertIsFocused()
         compose.runOnIdle { assertFalse(compose.activity.isFinishing) }
         runBlocking {
             assertEquals(account, accounts.snapshots.value.currentAccount)
@@ -521,8 +559,7 @@ class SignInFocusTest {
         homeReady.complete(Unit)
         runBlocking { accounts.remember(account) }
         launch()
-        key(Key.DirectionDown)
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForText("Who’s watching?")
         assertEquals(account.key, accounts.snapshots.value.currentKey)
         compose.onNodeWithContentDescription("Sam on Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }

@@ -20,7 +20,6 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
@@ -227,8 +226,7 @@ class SignInAccountsTest {
         homeReady.complete(Unit)
         launch()
         waitForText(home)
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForText("Who’s watching?")
     }
 
@@ -249,8 +247,8 @@ class SignInAccountsTest {
     fun emptyDiscoveryStatusIsLiveAndReachableByDpad() {
         discovered.complete(emptyList())
         launch()
-        waitForText("No servers found. You can enter an address above.")
-        assertStatus("No servers found. You can enter an address above.")
+        waitForText("No servers found on your network.")
+        assertStatus("No servers found on your network.")
         compose.onNodeWithText("Connect").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
 
@@ -268,7 +266,7 @@ class SignInAccountsTest {
         key(Key.DirectionDown)
         compose.onNodeWithText(failure).onParent().assertIsFocused()
         key(Key.DirectionDown)
-        compose.onNodeWithText("No servers found. You can enter an address above.").onParent().assertIsFocused()
+        compose.onNodeWithText("Custom headers").assertIsFocused()
         key(Key.DirectionUp)
         compose.onNodeWithText(failure).onParent().assertIsFocused()
         key(Key.DirectionUp)
@@ -369,8 +367,7 @@ class SignInAccountsTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForText("Viewer one")
         // A new Add a server is fresh, rather than a retained bad-address entry.
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        key(Key.DirectionCenter)
+        compose.switchUser()
         click("Switch server")
         compose.onNodeWithContentDescription("Server address").assert(
             SemanticsMatcher.expectValue(
@@ -620,8 +617,7 @@ class SignInAccountsTest {
         homeReady.complete(Unit)
         launch()
         waitForText("Viewer one")
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForText("Who’s watching?")
         waitFor("the current profile focused") {
             compose.onAllNodes(hasContentDescription("Viewer one") and isFocused()).fetchSemanticsNodes().size == 1

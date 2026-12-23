@@ -379,6 +379,12 @@ internal fun recoverPlaybackEntry(nav: NavHostController, item: MediaItem) {
     }
 }
 
+/** On a sign-in's entry: the viewer chose the password form, so it no longer goes to the code by itself. */
+private const val SIGN_IN_WITH_PASSWORD = "signInWithPassword"
+
+/** On a sign-in's entry: the viewer opened the code from the form, so Back from it lands on that button. */
+private const val SIGN_IN_FROM_CODE = "signInFromCode"
+
 /** Expired sessions start directly on login; their Back still needs an account-management exit. */
 internal fun leaveLogin(nav: NavHostController) {
     if (!nav.popBackStack()) {
@@ -641,66 +647,67 @@ internal fun Pictureshow(
                 )
             }
             val remembered = state.snapshot.rememberedServers
-            val discoveryFocus =
-                rememberDiscoveryFocus(screen.discovered.firstOrNull()?.id.takeIf { state.snapshot.lastServer == null }, screen.connecting)
-            ServerDiscoveryPage(modifier = discoveryFocus.container) {
-                Text("Choose a server on your network, or enter an address.")
-                remembered.forEachIndexed { index, server ->
-                    val named = state.snapshot.serverDisplayName(server) ?: shortServerHost(server.url)
-                    val label = if (server == state.snapshot.lastServer) "Sign in to $named" else "$named · remembered"
-                    Action(label, initial = index == 0 && state.snapshot.lastServer != null, enabled = !screen.connecting) {
-                        nav.navigate(serverRoute("login", server)) {
-                            launchSingleTop =
-                                true
+            // A server this TV already knows stands once, under its own name.
+            val found = screen.discovered.filter { server -> remembered.none { it.id == server.id } }
+            val start = remembered.indexOf(state.snapshot.lastServer).coerceAtLeast(0)
+            val discoveryFocus = rememberDiscoveryFocus(found.firstOrNull()?.id.takeIf { remembered.isEmpty() }, screen.connecting)
+            ServerDiscoveryPage(
+                modifier = discoveryFocus.container,
+                servers = {
+                    remembered.forEachIndexed { index, server ->
+                        val named = state.snapshot.serverDisplayName(server) ?: shortServerHost(server.url)
+                        Action("Sign in to $named", initial = index == start, enabled = !screen.connecting) {
+                            nav.navigate(serverRoute("login", server)) { launchSingleTop = true }
                         }
                     }
-                }
-                RemoteField(
-                    "Server address",
-                    screen.address,
-                    vm::address,
-                    initial = state.snapshot.lastServer == null,
-                    onDone = { vm.connect() }
-                )
-                Action(
-                    if (screen.connecting) "Connecting…" else "Connect",
-                    enabled = !screen.connecting
-                ) { vm.connect() }
-                Message(screen.error)
-                screen.discovered.forEachIndexed { index, server ->
-                    Action(
-                        discoveredServerLabel(server, screen.discovered),
-                        enabled = !screen.connecting,
-                        modifier = if (index == 0) discoveryFocus.firstServer else Modifier
-                    ) { vm.connectDiscovered(server.address) }
-                }
-                StatusLine(
-                    if (screen.scanning) {
-                        "Looking for servers…"
-                    } else if (screen.discovered.isEmpty()) {
-                        "No servers found. You can enter an address above."
-                    } else {
-                        "Discovery complete."
+                    found.forEachIndexed { index, server ->
+                        Action(
+                            discoveredServerLabel(server, screen.discovered),
+                            enabled = !screen.connecting,
+                            modifier = if (index == 0) discoveryFocus.firstServer else Modifier
+                        ) { vm.connectDiscovered(server.address) }
                     }
-                )
-                Action("Search again", enabled = !screen.scanning, onClick = vm::scan)
-                Action(
-                    if (screen.draftHeaderNames.isEmpty()) "Custom headers" else "Custom headers (${screen.draftHeaderNames.size})",
-                    enabled = !screen.connecting,
-                    modifier = Modifier.testTag("servers:custom-headers")
-                ) { editingHeaders = true }
-                if (state.snapshot.rememberedServers.isNotEmpty()) {
-                    Action("Remembered accounts") {
-                        // Reuse the original chooser; discard this entire Add a server flow.
-                        if (!nav.popBackStack("accounts", false)) {
-                            nav.navigate("accounts") {
-                                popUpTo(nav.graph.id) { inclusive = true }
-                                launchSingleTop = true
+                    StatusLine(
+                        when {
+                            screen.scanning -> "Looking for servers…"
+                            screen.discovered.isEmpty() -> "No servers found on your network."
+                            found.isEmpty() -> "No other servers found."
+                            else -> "Search finished."
+                        }
+                    )
+                    Action("Search again", enabled = !screen.scanning, onClick = vm::scan)
+                    if (remembered.isNotEmpty()) {
+                        Action("Remembered accounts") {
+                            // Reuse the original chooser; discard this entire Add a server flow.
+                            if (!nav.popBackStack("accounts", false)) {
+                                nav.navigate("accounts") {
+                                    popUpTo(nav.graph.id) { inclusive = true }
+                                    launchSingleTop = true
+                                }
                             }
                         }
                     }
+                },
+                address = {
+                    RemoteField(
+                        "Server address",
+                        screen.address,
+                        vm::address,
+                        initial = remembered.isEmpty(),
+                        onDone = { vm.connect() }
+                    )
+                    Action(
+                        if (screen.connecting) "Connecting…" else "Connect",
+                        enabled = !screen.connecting
+                    ) { vm.connect() }
+                    Message(screen.error)
+                    Action(
+                        if (screen.draftHeaderNames.isEmpty()) "Custom headers" else "Custom headers (${screen.draftHeaderNames.size})",
+                        enabled = !screen.connecting,
+                        modifier = Modifier.testTag("servers:custom-headers")
+                    ) { editingHeaders = true }
                 }
-            }
+            )
         }
         composable("accounts") { entry ->
             val pinStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<app.pictureshow.core.ProfileLockStore>() }
@@ -1034,7 +1041,7 @@ internal fun Pictureshow(
                 onDispose { vm.leave(preserveInput = activity?.isChangingConfigurations == true) }
             }
             val focusManager = LocalFocusManager.current
-            var quickFocus by rememberSaveable { mutableStateOf(false) }
+            val quickFocus by entry.savedStateHandle.getStateFlow(SIGN_IN_FROM_CODE, false).collectAsStateWithLifecycle()
             val sessionEnded = state.snapshot.currentAccount?.let {
                 it.expired &&
                     !it.signedOut &&
@@ -1043,18 +1050,18 @@ internal fun Pictureshow(
                     it.user.name == entry.arguments?.getString("username")
             } == true
             BackHandler(enabled = nav.previousBackStackEntry == null) { leaveLogin(nav) }
-            // Approving on a phone beats typing a password with a remote, so a new viewer starts on Quick Connect (AUTH-04).
-            // It is only known once the server answers: a viewer who has pressed anything by then keeps their place.
-            var touched by rememberSaveable { mutableStateOf(false) }
-            val startOnQuick = quickFocus ||
-                (screen.quickConnect && !touched && screen.username.isBlank() && entry.arguments?.getString("username").isNullOrBlank())
-            Page(
-                "Sign in to ${state.snapshot.serverDisplayName(server) ?: "Jellyfin"}",
-                Modifier.onPreviewKeyEvent {
-                    // Not the release of the OK that opened this page.
-                    if (it.type == KeyEventType.KeyDown) touched = true
-                    false
+            // Approving on a phone beats typing a password with a remote, so a new viewer goes straight to the code (AUTH-04).
+            // It is only known once the server answers; until then "Use a password" is the one other way on.
+            val newViewer = entry.arguments?.getString("username").isNullOrBlank()
+            val usePassword by entry.savedStateHandle.getStateFlow(SIGN_IN_WITH_PASSWORD, false).collectAsStateWithLifecycle()
+            val toCode = newViewer && !usePassword && screen.username.isBlank() && (screen.loading || screen.quickConnect)
+            LaunchedEffect(toCode, screen.loading) {
+                if (toCode && !screen.loading && nav.currentBackStackEntry == entry) {
+                    nav.navigate(serverRoute("quick", server)) { launchSingleTop = true }
                 }
+            }
+            Page(
+                "Sign in to ${state.snapshot.serverDisplayName(server) ?: "Jellyfin"}"
             ) {
                 // Sign in again after Sign out (AUTH-10): the saved name is filled, so Password is where the viewer starts.
                 val knownUser = state.snapshot.accounts.any {
@@ -1065,9 +1072,16 @@ internal fun Pictureshow(
                 }
                 if (sessionEnded) StatusLine("Your session ended. Sign in again.")
                 if (screen.loading) StatusLine("Loading sign-in options…")
+                if (toCode) {
+                    Action("Use a password", initial = true) { entry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true }
+                    Action("Back") { leaveLogin(nav) }
+                    return@Page
+                }
                 if (screen.quickConnect) {
-                    Action("Use Quick Connect", initial = startOnQuick, enabled = !screen.busy) {
-                        quickFocus = true
+                    Action("Use Quick Connect", initial = quickFocus, enabled = !screen.busy) {
+                        entry.savedStateHandle[SIGN_IN_FROM_CODE] = true
+                        // Back from the code comes back here from now on.
+                        entry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true
                         nav.navigate(serverRoute("quick", server)) { launchSingleTop = true }
                     }
                     Text("Or use your name and password:")
@@ -1076,7 +1090,7 @@ internal fun Pictureshow(
                     "Username",
                     screen.username,
                     vm::username,
-                    initial = !startOnQuick && !knownUser,
+                    initial = !quickFocus && !knownUser,
                     enabled = !screen.busy,
                     onDone = { focusManager.moveFocus(FocusDirection.Down) }
                 )
@@ -1085,7 +1099,7 @@ internal fun Pictureshow(
                     screen.password,
                     vm::password,
                     password = true,
-                    initial = !startOnQuick && knownUser,
+                    initial = !quickFocus && knownUser,
                     enabled = !screen.busy,
                     onDone = vm::signIn
                 )
@@ -1116,6 +1130,13 @@ internal fun Pictureshow(
             // code and secret with that entry for process restoration, never in account persistence.
             // Leaving the sign-in flow clears the owner and cancels polling.
             LaunchedEffect(vm) { vm.start() }
+            // A code that opened by itself has no page of its own to go back to: Back leaves signing in.
+            val back = {
+                val openedItself = loginEntry.savedStateHandle.get<Boolean>(SIGN_IN_WITH_PASSWORD) != true
+                nav.popBackStack()
+                if (openedItself) leaveLogin(nav)
+            }
+            BackHandler(onBack = back)
             SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
             val title = "Quick Connect" + (state.snapshot.serverDisplayName(server)?.let { " · $it" } ?: "")
             val qrUrl = remember(server.url, screen.code) {
@@ -1156,7 +1177,12 @@ internal fun Pictureshow(
                         screen.error?.let { StatusLine(it, color = Color(0xFFFFCCB8), flushStart = true) }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
-                            Action("Back", initial = screen.error == null || screen.code != null) { nav.popBackStack() }
+                            Action("Use a password", initial = screen.error == null || screen.code != null) {
+                                loginEntry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true
+                                loginEntry.savedStateHandle[SIGN_IN_FROM_CODE] = false
+                                nav.popBackStack()
+                            }
+                            Action("Back", onClick = back)
                         }
                     }
                     if (qrUrl != null && !screen.disabled) {
@@ -1612,11 +1638,15 @@ internal fun Pictureshow(
     )
 }
 
-/** Keep the Add-server heading visible while large-text statuses and actions scroll below it. */
+/** The servers to choose from beside the address to type: both in view at once, each side scrolling under the heading by itself. */
 @Composable
-private fun ServerDiscoveryPage(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun ServerDiscoveryPage(
+    modifier: Modifier = Modifier,
+    servers: @Composable ColumnScope.() -> Unit,
+    address: @Composable ColumnScope.() -> Unit
+) {
     Column(
-        modifier.fillMaxSize().background(Color(0xFF10131C)).padding(horizontal = 48.dp, vertical = 32.dp),
+        modifier.fillMaxSize().background(AppBackground).padding(horizontal = 48.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
@@ -1624,11 +1654,15 @@ private fun ServerDiscoveryPage(modifier: Modifier = Modifier, content: @Composa
             style = MaterialTheme.typography.headlineLarge,
             modifier = Modifier.padding(horizontal = 8.dp).semantics { heading() }
         )
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            content = content
-        )
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+            listOf(servers, address).forEach { side ->
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    content = side
+                )
+            }
+        }
     }
 }
 
@@ -1814,6 +1848,10 @@ internal fun RemoteField(
                             keyboard?.hide()
                             focusManager.moveFocus(if (key == Key.DirectionUp) FocusDirection.Up else FocusDirection.Down)
                         } -> true
+
+                        // Nothing to move a cursor through until the field is edited; what is beside it is the next stop.
+                        !editing && it.type == KeyEventType.KeyDown && (it.key == Key.DirectionLeft || it.key == Key.DirectionRight) ->
+                            focusManager.moveFocus(if (it.key == Key.DirectionLeft) FocusDirection.Left else FocusDirection.Right)
 
                         // Consume both halves so opening the keyboard on release cannot type a key into it.
                         it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter -> {

@@ -260,13 +260,11 @@ class RecreationTest {
     @Test
     fun addingAServerStillStartsAtTheAddressWhenNoServerWasSignedOut() {
         launch(signedIn = true)
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.switchUser()
         waitFor("Who’s watching?")
         click("Switch server")
         waitFor("Find your Jellyfin server")
-        compose.onNodeWithContentDescription("Server address").assertIsFocused()
-        compose.onNodeWithText("Screen room · remembered").assertExists()
+        compose.onNodeWithText("Sign in to Screen room").assertIsFocused()
     }
 
     @Test
@@ -323,8 +321,7 @@ class RecreationTest {
     @Test
     fun activityRecreationKeepsSignedInScreenAndSignOutStillResets() {
         launch(signedIn = true, activityRecreation = true)
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.switchUser()
         waitFor("Who’s watching?")
         recreateActivity()
         waitFor("Who’s watching?")
@@ -350,8 +347,7 @@ class RecreationTest {
     @Test
     fun signedInAccountChooserSurvivesRestorationAndRealExpiryStillResetsIt() {
         launch(signedIn = true)
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.switchUser()
         waitFor("Who’s watching?")
         restoration.emulateSavedInstanceStateRestore()
         waitFor("Who’s watching?")

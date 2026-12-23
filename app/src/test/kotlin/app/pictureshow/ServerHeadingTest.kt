@@ -108,7 +108,7 @@ class ServerHeadingTest {
         compose.onNodeWithText("Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.onRoot().performKeyInput { repeat(4) { pressKey(Key.DirectionDown) } }
         compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithText("Discovery complete.").onParent().assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithText("Search finished.").onParent().assertIsFocused().assertIsDisplayed()
         assertTrue(
             title.getUnclippedBoundsInRoot() == initialBounds,
             "The heading must stay fully visible when the status scrolls into view"

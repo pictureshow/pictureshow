@@ -159,7 +159,7 @@ class ServerViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                mutableState.update { it.copy(error = "Discovery is unavailable. Enter the server address instead.") }
+                mutableState.update { it.copy(error = "Can't search your network. Type the server's address instead.") }
             } finally {
                 mutableState.update { it.copy(scanning = false) }
             }
@@ -180,7 +180,7 @@ class ServerViewModel(
                 val error = if (serverHeaderOrigin(address.trim())?.startsWith("http://") == true) {
                     HeaderProblem.HTTPS_REQUIRED.message
                 } else {
-                    "Enter a valid server address."
+                    app.pictureshow.core.ADDRESS_HELP
                 }
                 mutableState.update { it.copy(error = error) }
                 return

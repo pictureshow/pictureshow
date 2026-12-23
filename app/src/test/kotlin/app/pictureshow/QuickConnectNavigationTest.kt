@@ -308,8 +308,7 @@ class QuickConnectNavigationTest {
         runBlocking { accounts.remember(account) }
         launch()
         waitForText("Viewer")
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForText("Who’s watching?")
         compose.runOnIdle {
             runBlocking {
@@ -352,8 +351,7 @@ class QuickConnectNavigationTest {
         runBlocking { accounts.remember(account) }
         launch()
         waitForText("Viewer")
-        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        key(Key.DirectionCenter)
+        compose.switchUser()
         waitForText("Who’s watching?")
         compose.onNodeWithContentDescription("Add user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
