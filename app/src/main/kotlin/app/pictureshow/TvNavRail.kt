@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -82,6 +83,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import kotlinx.coroutines.launch
 
 /** One place the TV rail goes. [avatar] replaces the icon with a lettered circle (the signed-in account). */
 internal class RailEntry(
@@ -153,6 +155,7 @@ internal fun TvNavRail(
     val scrolled = entries.drop(pinned.size) - feet.toSet()
     val ends = remember { listOf(FocusRequester(), FocusRequester()) }
     val lastEntry = remember { FocusRequester() }
+    val firstEntry = remember { FocusRequester() }
     val (top, bottom) = listOf(entries.firstOrNull(), entries.lastOrNull())
     Box(modifier.fillMaxSize()) {
         // The page behind an open rail dims, as a drawer's does, so nothing under the panel's soft edge competes with
@@ -216,8 +219,17 @@ internal fun TvNavRail(
                             .then(if (entry === bottom) Modifier.railEnd(ends[1], Key.DirectionDown, ends[0]) else Modifier)
                     ) { RailItem(entry, labelAlpha) }
                 }
-                pinned.forEach { Fixed(it) }
                 val scroll = rememberScrollState()
+                val scope = rememberCoroutineScope()
+                Box(
+                    // The list starts under the account: Down goes to its first entry and not to whichever is nearest.
+                    Modifier.onFocusChanged { if (it.hasFocus) scope.launch { scroll.animateScrollTo(0) } }.onPreviewKeyEvent {
+                        if (it.type != KeyEventType.KeyDown || it.key != Key.DirectionDown || scrolled.isEmpty()) {
+                            return@onPreviewKeyEvent false
+                        }
+                        firstEntry.requestFocus()
+                    }
+                ) { Column(verticalArrangement = Arrangement.spacedBy(RailGap)) { pinned.forEach { Fixed(it) } } }
                 val placed = remember { mutableStateMapOf<String, IntRange>() }
                 var viewport by remember { mutableIntStateOf(0) }
                 val gap = with(LocalDensity.current) { RailGap.roundToPx() }
@@ -273,6 +285,8 @@ internal fun TvNavRail(
                                     Modifier.graphicsLayer { alpha = shown }.then(
                                         if (entry === scrolled.last()) Modifier.focusRequester(lastEntry) else Modifier
                                     ).then(
+                                        if (entry === scrolled.first()) Modifier.focusRequester(firstEntry) else Modifier
+                                    ).then(
                                         if (entry.key ==
                                             "home"
                                         ) {
@@ -319,14 +333,15 @@ private val RailMoreCentre = 22.dp
 
 /**
  * The scroll value that shows [item] (content pixels) whole with [gap] around it, starting from [current] in a strip
- * [viewport] tall, with the strip's top on an item's top edge so no entry is ever cut in half at either end.
+ * [viewport] tall, with the strip's top on an item's top edge so no entry is ever cut in half at either end. Going up, the
+ * entry before it shows too: it says there is more above, and takes the strip's top fade off the one in focus.
  */
 internal fun railScrollTarget(item: IntRange, current: Int, viewport: Int, gap: Int, items: Collection<IntRange>): Int {
     val top = item.first
     val bottom = item.last + 1
     val tops = items.map { it.first }.sorted()
     return when {
-        top - gap < current -> tops.lastOrNull { it <= top } ?: 0
+        top - gap < current -> tops.lastOrNull { it < top } ?: 0
         bottom + gap > current + viewport -> {
             val least = bottom + gap - viewport
             // The first item top at or past the least scroll keeps the top edge whole; never past the item itself.

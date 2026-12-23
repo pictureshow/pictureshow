@@ -27,8 +27,8 @@ class RailScrollTest {
         assertTrue("entry 5 is not whole at scroll $target", items[5].last + 1 + 8 <= target + viewport)
     }
 
-    @Test fun movingUpPastTheTopShowsTheEntryAtTheTop() {
-        assertEquals(items[2].first, railScrollTarget(items[2], current = items[4].first, viewport = 500, gap = 8, items = items))
+    @Test fun movingUpPastTheTopAlsoShowsTheEntryBeforeIt() {
+        assertEquals(items[1].first, railScrollTarget(items[2], current = items[4].first, viewport = 500, gap = 8, items = items))
     }
 
     @Test fun anEntryAlreadyInViewDoesNotScroll() {
@@ -54,7 +54,7 @@ class RailScrollTest {
 
     @Test fun aSettleNeverHidesTheFocusedTopEntry() {
         val current = items[2].first + 20
-        assertEquals(items[2].first, railSettleTarget(items[2], current = current, viewport = 500, gap = 8, items = items))
+        assertEquals(items[1].first, railSettleTarget(items[2], current = current, viewport = 500, gap = 8, items = items))
     }
 
     @Test fun anAlignedStripStaysPut() {

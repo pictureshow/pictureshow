@@ -104,6 +104,23 @@ class TvNavRailTest {
         compose.onNodeWithTag("rail:home").assertIsDisplayed()
     }
 
+    /** rc78: Settings, then Down to the account, then Down again went to whichever entry was scrolled to the top, not to Search. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun goingRoundTheRailStartsAgainAtItsFirstEntry() {
+        val entries = railEntries(libraries = 16, live = false).map {
+            if (it.key == "settings") RailEntry(it.key, it.label, null, it.tag, {}, foot = true) else it
+        }
+        compose.setContent { PictureshowTheme { TvNavRail(entries, onExit = {}) } }
+        compose.onNodeWithTag("rail:library15").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        listOf("settings", "account", "search").forEach { next ->
+            compose.onNodeWithTag("home:rail").performKeyInput { pressKey(Key.DirectionDown) }
+            compose.waitForIdle()
+            compose.onNodeWithTag("rail:$next").assertIsFocused().assertIsDisplayed()
+        }
+    }
+
     /** rc74: after the first sign-in Home had nothing to focus yet, and the rail stood open over an empty page. */
     @OptIn(ExperimentalTestApi::class)
     @Test
