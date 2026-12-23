@@ -70,6 +70,7 @@ struct PlayerOverlays: View {
                             .frame(maxWidth: platformValue(tv: 760, touch: 320)).shadow(color: .black, radius: 6)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
                 .onChange(of: controller.waitingLine) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
             }
