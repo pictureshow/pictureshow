@@ -99,6 +99,41 @@ enum PendingSpecCaseManifest {
         group-chip-next-episode-landscape-rtl|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
         group-chip-next-episode-portrait-large-font-rtl|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
         conversion-notice-reserved-action-band|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        title-lists.season-page.first-unwatched|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.the-one-rested-on|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.keeps-the-one-just-marked|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.all-watched|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.missing-episode|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.shown-from-another-season|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.nothing-to-play|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.season-page.not-a-season|title-lists/season-page-episode|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.series-next-up.leaves-out-plays-episode|title-lists/series-next-up|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.series-next-up.only-plays-episode|title-lists/series-next-up|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.series-next-up.nothing-plays|title-lists/series-next-up|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.next-up.leaves-out-shows-in-progress|title-lists/next-up-beside-resume|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.next-up.leaves-out-another-episode-of-that-show|title-lists/next-up-beside-resume|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.next-up.a-film-in-progress-changes-nothing|title-lists/next-up-beside-resume|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.next-up.keeps-a-later-started-episode|title-lists/next-up-beside-resume|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.collection.rows-by-kind-in-own-order|title-lists/collection-rows|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.collection.one-kind|title-lists/collection-rows|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.collection.empty|title-lists/collection-rows|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.queue.in-order|title-lists/list-queue|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.queue.from-a-row|title-lists/list-queue|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.queue.from-a-row-that-cannot-play|title-lists/list-queue|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.queue.nothing-plays|title-lists/list-queue|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.place.first|title-lists/list-place|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.place.moves-on|title-lists/list-place|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.place.a-title-listed-twice|title-lists/list-place|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.place.a-title-from-elsewhere|title-lists/list-place|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.place.never-back|title-lists/list-place|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.count.one-kind|title-lists/list-count|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.count.single|title-lists/list-count|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.count.mixed|title-lists/list-count|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.count.more-than-is-loaded|title-lists/list-count|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.length.hours-and-minutes|title-lists/list-length|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.length.under-an-hour|title-lists/list-length|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.length.long-lists-in-hours|title-lists/list-length|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
+        title-lists.length.unknown|title-lists/list-length|The season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): Apple port owed.
         viewer-settings.louder.off|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
         viewer-settings.louder.plain-gain|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
         viewer-settings.louder.never-clips|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.

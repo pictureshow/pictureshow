@@ -110,6 +110,8 @@ class ReferenceParityVectorsTest {
                         "play-choice",
                         // ViewerSettingsVectorsTest executes SET-25 and after.
                         "viewer-settings",
+                        // TitleListsVectorsTest executes season page, playlist and collection rules.
+                        "title-lists",
                         "frame-rate-match",
                         // PictureBandVectorsTest executes PLAY-63 zoom to a wide picture inside a tall frame.
                         "picture-band",

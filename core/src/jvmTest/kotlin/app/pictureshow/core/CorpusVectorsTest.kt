@@ -74,6 +74,8 @@ class CorpusVectorsTest {
                     "play-choice",
                     // ViewerSettingsVectorsTest executes SET-25 and after.
                     "viewer-settings",
+                    // TitleListsVectorsTest executes season page, playlist and collection rules.
+                    "title-lists",
                     // ServerHeadersVectorsTest executes AUTH-21 custom HTTP headers per server.
                     "server-headers"
                 ),

@@ -1,0 +1,1098 @@
+{
+  "schemaVersion": 1,
+  "suite": "title-lists",
+  "description": "The pages that hold titles (CAT-06a, CAT-06b, BROWSE-06, BROWSE-12, HOME-03): which episode a season page's buttons act on, what Next up leaves out, a collection's rows, and what plays, in what order, from a playlist or collection.",
+  "cases": [
+    {
+      "id": "title-lists.season-page.first-unwatched",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "shown": null
+      },
+      "expected": "e2"
+    },
+    {
+      "id": "title-lists.season-page.the-one-rested-on",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "shown": "e3"
+      },
+      "expected": "e3"
+    },
+    {
+      "id": "title-lists.season-page.keeps-the-one-just-marked",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "shown": "e2"
+      },
+      "expected": "e2",
+      "note": "Marking the episode the page names doesn't move the buttons to the next one, so a second press undoes it."
+    },
+    {
+      "id": "title-lists.season-page.all-watched",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "shown": null
+      },
+      "expected": "e1"
+    },
+    {
+      "id": "title-lists.season-page.missing-episode",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            },
+            "LocationType": "Virtual"
+          },
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "shown": "e2"
+      },
+      "expected": "e3"
+    },
+    {
+      "id": "title-lists.season-page.shown-from-another-season",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": true,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "shown": "gone"
+      },
+      "expected": "e2"
+    },
+    {
+      "id": "title-lists.season-page.nothing-to-play",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "s2",
+          "Name": "Season 2",
+          "Type": "Season",
+          "SeriesId": "show"
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            },
+            "LocationType": "Virtual"
+          }
+        ],
+        "shown": null
+      },
+      "expected": null
+    },
+    {
+      "id": "title-lists.season-page.not-a-season",
+      "operation": "season-page-episode",
+      "input": {
+        "season": {
+          "Id": "m",
+          "Type": "Movie"
+        },
+        "episodes": [],
+        "shown": null
+      },
+      "expected": null
+    },
+    {
+      "id": "title-lists.series-next-up.leaves-out-plays-episode",
+      "operation": "series-next-up",
+      "input": {
+        "nextUp": [
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "e9",
+            "Name": "Episode 9",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 9,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "playing": "e2"
+      },
+      "expected": [
+        "e9"
+      ]
+    },
+    {
+      "id": "title-lists.series-next-up.only-plays-episode",
+      "operation": "series-next-up",
+      "input": {
+        "nextUp": [
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "playing": "e2"
+      },
+      "expected": []
+    },
+    {
+      "id": "title-lists.series-next-up.nothing-plays",
+      "operation": "series-next-up",
+      "input": {
+        "nextUp": [
+          {
+            "Id": "e2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "show",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ],
+        "playing": null
+      },
+      "expected": [
+        "e2"
+      ]
+    },
+    {
+      "id": "title-lists.next-up.leaves-out-shows-in-progress",
+      "operation": "next-up-beside-resume",
+      "input": {
+        "resume": [
+          {
+            "Id": "a2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "a",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 5
+            }
+          }
+        ],
+        "nextUp": [
+          {
+            "Id": "a2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "a",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 5
+            }
+          },
+          {
+            "Id": "b4",
+            "Name": "Episode 4",
+            "Type": "Episode",
+            "SeriesId": "b",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 4,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ]
+      },
+      "expected": [
+        "b4"
+      ]
+    },
+    {
+      "id": "title-lists.next-up.leaves-out-another-episode-of-that-show",
+      "operation": "next-up-beside-resume",
+      "input": {
+        "resume": [
+          {
+            "Id": "a2",
+            "Name": "Episode 2",
+            "Type": "Episode",
+            "SeriesId": "a",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 2,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 5
+            }
+          }
+        ],
+        "nextUp": [
+          {
+            "Id": "a3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "a",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          },
+          {
+            "Id": "b4",
+            "Name": "Episode 4",
+            "Type": "Episode",
+            "SeriesId": "b",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 4,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ]
+      },
+      "expected": [
+        "b4"
+      ]
+    },
+    {
+      "id": "title-lists.next-up.a-film-in-progress-changes-nothing",
+      "operation": "next-up-beside-resume",
+      "input": {
+        "resume": [
+          {
+            "Id": "m",
+            "Name": "m",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "nextUp": [
+          {
+            "Id": "a3",
+            "Name": "Episode 3",
+            "Type": "Episode",
+            "SeriesId": "a",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 3,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 0
+            }
+          }
+        ]
+      },
+      "expected": [
+        "a3"
+      ]
+    },
+    {
+      "id": "title-lists.next-up.keeps-a-later-started-episode",
+      "operation": "next-up-beside-resume",
+      "input": {
+        "resume": [
+          {
+            "Id": "a1",
+            "Name": "Episode 1",
+            "Type": "Episode",
+            "SeriesId": "a",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 1,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 5,
+              "LastPlayedDate": "2026-01-01T00:00:00Z"
+            }
+          }
+        ],
+        "nextUp": [
+          {
+            "Id": "a7",
+            "Name": "Episode 7",
+            "Type": "Episode",
+            "SeriesId": "a",
+            "ParentIndexNumber": 2,
+            "IndexNumber": 7,
+            "UserData": {
+              "Played": false,
+              "PlaybackPositionTicks": 5,
+              "LastPlayedDate": "2026-05-01T00:00:00Z"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "a7"
+      ],
+      "note": "As on Home (HOME-03): an old resume doesn't hide the episode the viewer has since moved on to."
+    },
+    {
+      "id": "title-lists.collection.rows-by-kind-in-own-order",
+      "operation": "collection-rows",
+      "input": {
+        "items": [
+          {
+            "Id": "m2",
+            "Name": "m2",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "e",
+            "Name": "e",
+            "Type": "Episode",
+            "IsFolder": false
+          },
+          {
+            "Id": "sh",
+            "Name": "sh",
+            "Type": "Series",
+            "IsFolder": true
+          },
+          {
+            "Id": "m1",
+            "Name": "m1",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "bk",
+            "Name": "bk",
+            "Type": "Book",
+            "IsFolder": false
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": "Movies",
+          "ids": [
+            "m2",
+            "m1"
+          ]
+        },
+        {
+          "title": "Shows",
+          "ids": [
+            "sh"
+          ]
+        },
+        {
+          "title": "Episodes",
+          "ids": [
+            "e"
+          ]
+        },
+        {
+          "title": "More",
+          "ids": [
+            "bk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "title-lists.collection.one-kind",
+      "operation": "collection-rows",
+      "input": {
+        "items": [
+          {
+            "Id": "m2",
+            "Name": "m2",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "m1",
+            "Name": "m1",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": "Movies",
+          "ids": [
+            "m2",
+            "m1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "title-lists.collection.empty",
+      "operation": "collection-rows",
+      "input": {
+        "items": []
+      },
+      "expected": []
+    },
+    {
+      "id": "title-lists.queue.in-order",
+      "operation": "list-queue",
+      "input": {
+        "items": [
+          {
+            "Id": "a",
+            "Name": "a",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "song",
+            "Name": "song",
+            "Type": "Audio",
+            "IsFolder": false
+          },
+          {
+            "Id": "b",
+            "Name": "b",
+            "Type": "Episode",
+            "IsFolder": false
+          },
+          {
+            "Id": "gone",
+            "Name": "gone",
+            "Type": "Episode",
+            "IsFolder": false,
+            "LocationType": "Virtual"
+          },
+          {
+            "Id": "c",
+            "Name": "c",
+            "Type": "Video",
+            "IsFolder": false
+          },
+          {
+            "Id": "c",
+            "Name": "c",
+            "Type": "Video",
+            "IsFolder": false
+          },
+          {
+            "Id": "a",
+            "Name": "a",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "from": 0
+      },
+      "expected": [
+        "a",
+        "b",
+        "c",
+        "a"
+      ],
+      "note": "What isn't video is passed over; a title twice in a row plays once, and one that comes back later plays again."
+    },
+    {
+      "id": "title-lists.queue.from-a-row",
+      "operation": "list-queue",
+      "input": {
+        "items": [
+          {
+            "Id": "a",
+            "Name": "a",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "song",
+            "Name": "song",
+            "Type": "Audio",
+            "IsFolder": false
+          },
+          {
+            "Id": "b",
+            "Name": "b",
+            "Type": "Episode",
+            "IsFolder": false
+          },
+          {
+            "Id": "gone",
+            "Name": "gone",
+            "Type": "Episode",
+            "IsFolder": false,
+            "LocationType": "Virtual"
+          },
+          {
+            "Id": "c",
+            "Name": "c",
+            "Type": "Video",
+            "IsFolder": false
+          },
+          {
+            "Id": "c",
+            "Name": "c",
+            "Type": "Video",
+            "IsFolder": false
+          },
+          {
+            "Id": "a",
+            "Name": "a",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "from": 2
+      },
+      "expected": [
+        "b",
+        "c",
+        "a"
+      ]
+    },
+    {
+      "id": "title-lists.queue.from-a-row-that-cannot-play",
+      "operation": "list-queue",
+      "input": {
+        "items": [
+          {
+            "Id": "a",
+            "Name": "a",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "song",
+            "Name": "song",
+            "Type": "Audio",
+            "IsFolder": false
+          },
+          {
+            "Id": "b",
+            "Name": "b",
+            "Type": "Episode",
+            "IsFolder": false
+          },
+          {
+            "Id": "gone",
+            "Name": "gone",
+            "Type": "Episode",
+            "IsFolder": false,
+            "LocationType": "Virtual"
+          },
+          {
+            "Id": "c",
+            "Name": "c",
+            "Type": "Video",
+            "IsFolder": false
+          },
+          {
+            "Id": "c",
+            "Name": "c",
+            "Type": "Video",
+            "IsFolder": false
+          },
+          {
+            "Id": "a",
+            "Name": "a",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "from": 3
+      },
+      "expected": [
+        "c",
+        "a"
+      ]
+    },
+    {
+      "id": "title-lists.queue.nothing-plays",
+      "operation": "list-queue",
+      "input": {
+        "items": [
+          {
+            "Id": "song",
+            "Name": "song",
+            "Type": "Audio",
+            "IsFolder": false
+          },
+          {
+            "Id": "sh",
+            "Name": "sh",
+            "Type": "Series",
+            "IsFolder": true
+          }
+        ],
+        "from": 0
+      },
+      "expected": []
+    },
+    {
+      "id": "title-lists.place.first",
+      "operation": "list-place",
+      "input": {
+        "queue": [
+          "a",
+          "b",
+          "a",
+          "c"
+        ],
+        "at": 0,
+        "playing": "a"
+      },
+      "expected": 0
+    },
+    {
+      "id": "title-lists.place.moves-on",
+      "operation": "list-place",
+      "input": {
+        "queue": [
+          "a",
+          "b",
+          "a",
+          "c"
+        ],
+        "at": 0,
+        "playing": "b"
+      },
+      "expected": 1
+    },
+    {
+      "id": "title-lists.place.a-title-listed-twice",
+      "operation": "list-place",
+      "input": {
+        "queue": [
+          "a",
+          "b",
+          "a",
+          "c"
+        ],
+        "at": 1,
+        "playing": "a"
+      },
+      "expected": 2
+    },
+    {
+      "id": "title-lists.place.a-title-from-elsewhere",
+      "operation": "list-place",
+      "input": {
+        "queue": [
+          "a",
+          "b",
+          "a",
+          "c"
+        ],
+        "at": 1,
+        "playing": "x"
+      },
+      "expected": 1
+    },
+    {
+      "id": "title-lists.place.never-back",
+      "operation": "list-place",
+      "input": {
+        "queue": [
+          "a",
+          "b",
+          "c"
+        ],
+        "at": 2,
+        "playing": "a"
+      },
+      "expected": 2
+    },
+    {
+      "id": "title-lists.count.one-kind",
+      "operation": "list-count",
+      "input": {
+        "items": [
+          {
+            "Id": "m2",
+            "Name": "m2",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "m1",
+            "Name": "m1",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "total": 2
+      },
+      "expected": "2 movies"
+    },
+    {
+      "id": "title-lists.count.single",
+      "operation": "list-count",
+      "input": {
+        "items": [
+          {
+            "Id": "e",
+            "Name": "e",
+            "Type": "Episode",
+            "IsFolder": false
+          }
+        ],
+        "total": 1
+      },
+      "expected": "1 episode"
+    },
+    {
+      "id": "title-lists.count.mixed",
+      "operation": "list-count",
+      "input": {
+        "items": [
+          {
+            "Id": "m2",
+            "Name": "m2",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "e",
+            "Name": "e",
+            "Type": "Episode",
+            "IsFolder": false
+          },
+          {
+            "Id": "sh",
+            "Name": "sh",
+            "Type": "Series",
+            "IsFolder": true
+          },
+          {
+            "Id": "m1",
+            "Name": "m1",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "bk",
+            "Name": "bk",
+            "Type": "Book",
+            "IsFolder": false
+          }
+        ],
+        "total": 5
+      },
+      "expected": "5 titles"
+    },
+    {
+      "id": "title-lists.count.more-than-is-loaded",
+      "operation": "list-count",
+      "input": {
+        "items": [
+          {
+            "Id": "m2",
+            "Name": "m2",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "total": 209
+      },
+      "expected": "209 titles"
+    },
+    {
+      "id": "title-lists.length.hours-and-minutes",
+      "operation": "list-length",
+      "input": {
+        "ticks": 1160441904998
+      },
+      "expected": "32h 14m"
+    },
+    {
+      "id": "title-lists.length.under-an-hour",
+      "operation": "list-length",
+      "input": {
+        "ticks": 25200000000
+      },
+      "expected": "42m"
+    },
+    {
+      "id": "title-lists.length.long-lists-in-hours",
+      "operation": "list-length",
+      "input": {
+        "ticks": 4715899417880
+      },
+      "expected": "131h"
+    },
+    {
+      "id": "title-lists.length.unknown",
+      "operation": "list-length",
+      "input": {
+        "ticks": 0
+      },
+      "expected": ""
+    }
+  ]
+}

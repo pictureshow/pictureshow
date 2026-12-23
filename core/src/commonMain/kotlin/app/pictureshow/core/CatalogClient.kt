@@ -297,7 +297,8 @@ internal class CatalogClient(private val client: HttpClient, private val identit
                 "parentId" to query.parentId.takeIf { it.isNotBlank() },
                 "recursive" to query.recursive.toString(),
                 "includeItemTypes" to query.includeItemTypes,
-                "sortBy" to query.sortBy,
+                // Blank asks for the parent's own order: a playlist's as it was made, a collection's as its owner chose.
+                "sortBy" to query.sortBy.takeIf(String::isNotBlank),
                 "sortOrder" to if (query.descending) "Descending" else "Ascending",
                 "startIndex" to query.startIndex.coerceAtLeast(0).toString(),
                 "limit" to query.limit.coerceIn(1, 200).toString(),

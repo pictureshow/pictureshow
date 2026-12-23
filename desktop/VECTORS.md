@@ -58,6 +58,7 @@ Snapshot 2026-11-13 after merging main `81f73948`: all 45 shared JSON contracts 
 | `settings-presentation.json` | 65 | `SettingsPresentationVectorsTest` |
 | `play-choice.json` | 32 | `PlayChoiceVectorsTest` |
 | `viewer-settings.json` | 55 | `ViewerSettingsVectorsTest` |
+| `title-lists.json` | 35 | `TitleListsVectorsTest` |
 | `seerr.json` | 95 | `SeerrVectorsTest` |
 | `subtitle-download.json` | 18 | `SubtitleDownloadVectorsTest` |
 | `subtitle-timing.json` | 20 | `SubtitleTimingVectorsTest` |

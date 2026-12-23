@@ -342,6 +342,18 @@ fun customizedHome(
 }
 
 /**
+ * HOME-03 where the two rows stand apart (a library's Recommended page): [next] without the shows [resume] already holds an
+ * episode of. As on Home, a show whose resume is older than a later episode the viewer has started keeps that episode.
+ */
+fun nextUpBesideResume(resume: List<MediaItem>, next: List<MediaItem>): List<MediaItem> {
+    val resumed = latestBySeries(resume, key = MediaItem::homeSeriesId).associateBy(MediaItem::homeSeriesId)
+    val ids = resume.map(MediaItem::id).toSet()
+    return next.filterNot { item ->
+        item.id in ids || item.homeSeriesId()?.let(resumed::get)?.let { !nextSupersedesResume(it, item, emptyList()) } == true
+    }
+}
+
+/**
  * HOME-14: the rows Home shows while some of its reads are still out. Every row is read on its own; [rows] lists them
  * all in source order, with a stand-in (any items) for each key in [pending]. A row shows once it and every row
  * placed above it have answered, so the first screen paints as soon as its top rows arrive and nothing already on

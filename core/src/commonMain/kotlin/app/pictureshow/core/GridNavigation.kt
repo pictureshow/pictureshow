@@ -75,7 +75,7 @@ val GridSorts: List<Pair<String, String>> = listOf(
 )
 
 /** Whether a sort field has a meaningful ascending/descending direction (`Random` does not). */
-fun sortHasDirection(sortBy: String): Boolean = sortBy != "Random"
+fun sortHasDirection(sortBy: String): Boolean = sortBy.isNotBlank() && sortBy != "Random"
 
 /** Default direction when switching to [sortBy]: newest / highest first for dates, ratings, runtime and play count. */
 fun defaultSortDescending(sortBy: String): Boolean = when (sortBy) {

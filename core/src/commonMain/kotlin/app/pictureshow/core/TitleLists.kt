@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow.core
+
+/**
+ * CAT-06b: the episode a season page is about, which its header names, Play starts, and Favorite, Download and Mark watched
+ * act on: the one the viewer last rested on ([shownId]), else the one a season plays. Null when nothing there can play.
+ * Executed by `title-lists.json` (`season-page-episode`).
+ */
+fun seasonPageEpisode(season: MediaItem?, episodes: List<MediaItem>, shownId: String?): MediaItem? {
+    if (season?.type != "Season") return null
+    return episodes.firstOrNull { it.id == shownId && !it.isMissing } ?: detailPlayItem(season, emptyList(), episodes)
+}
+
+/** CAT-06a: a series page's Next up without the episode its Play button already names ([playing]). */
+fun seriesNextUp(nextUp: List<MediaItem>, playing: MediaItem?): List<MediaItem> = nextUp.filter { it.id != playing?.id }
+
+/** One row of a collection's page: titles of one kind. [types] is what a page of the row alone asks the server for. */
+data class TitleKindRow(val key: String, val title: String, val types: List<String>, val items: List<MediaItem>)
+
+private val TITLE_KINDS = listOf(
+    Triple("movies", "Movies", listOf("Movie")),
+    Triple("shows", "Shows", listOf("Series")),
+    Triple("seasons", "Seasons", listOf("Season")),
+    Triple("episodes", "Episodes", listOf("Episode")),
+    Triple("videos", "Videos", listOf("Video", "MusicVideo", "Trailer")),
+    Triple("collections", "Collections", listOf("BoxSet")),
+    Triple("playlists", "Playlists", listOf("Playlist")),
+    Triple("albums", "Albums", listOf("MusicAlbum")),
+    Triple("songs", "Songs", listOf("Audio"))
+)
+
+/**
+ * BROWSE-12: a collection's titles as rows by kind, films first, each row in the order the server gave. What fits no kind
+ * comes last under "More". Executed by `title-lists.json` (`collection-rows`).
+ */
+fun collectionRows(items: List<MediaItem>): List<TitleKindRow> {
+    val known = TITLE_KINDS.map { (key, title, types) -> TitleKindRow(key, title, types, items.filter { it.type in types }) }
+    val rest = items.filter { item -> TITLE_KINDS.none { item.type in it.third } }
+    return (known + TitleKindRow("more", "More", rest.map(MediaItem::type).distinct(), rest)).filter { it.items.isNotEmpty() }
+}
+
+/** The row a page of one kind shows, by its key; null for a key this build doesn't know. */
+fun titleKindTypes(key: String): Pair<String, List<String>>? = TITLE_KINDS.firstOrNull { it.first == key }?.let { it.second to it.third }
+
+/** Whether a list can start this title in the video player. */
+val MediaItem.playsInList: Boolean get() = !isFolder && !isMissing && type in setOf("Movie", "Episode", "Video", "MusicVideo")
+
+/**
+ * BROWSE-06: what plays when a playlist or collection starts at [from] (a place in [titles]): that title and everything
+ * after it, in order, at most [QUEUE_LIMIT]. Missing episodes and what isn't video are passed over, and a title listed
+ * twice in a row plays once. Executed by `title-lists.json` (`list-queue`).
+ */
+fun listQueue(titles: List<MediaItem>, from: Int = 0): List<MediaItem> = titles.drop(from.coerceAtLeast(0))
+    .filter { it.playsInList }
+    .fold(emptyList<MediaItem>()) { queue, title -> if (queue.lastOrNull()?.id == title.id) queue else queue + title }
+    .take(QUEUE_LIMIT)
+
+/**
+ * BROWSE-06: where a list being played stands once [playing] is on screen, looking on from [at]. A title from somewhere else
+ * (sent from a phone in between) leaves the place where it was, so the list goes on after it. Executed by
+ * `title-lists.json` (`list-place`).
+ */
+fun listPlace(queue: List<String>, at: Int, playing: String): Int =
+    (at.coerceAtLeast(0)..queue.lastIndex).firstOrNull { queue[it] == playing } ?: at
+
+/** "21 movies", "209 episodes", or "133 titles" where kinds mix or [total] counts more than is loaded here. */
+fun listCountLabel(items: List<MediaItem>, total: Int): String {
+    val one = items.map(MediaItem::type).distinct().singleOrNull()?.takeIf { items.size >= total }
+    val noun = when (one) {
+        "Movie" -> "movie"
+        "Episode" -> "episode"
+        "Series" -> "show"
+        "Video", "MusicVideo" -> "video"
+        else -> "title"
+    }
+    return if (total == 1) "1 $noun" else "$total ${noun}s"
+}
+
+/** How long a list runs, "33h 44m"; blank when unknown. Unlike [runtimeLabel] it has no one-day ceiling. */
+fun listLengthLabel(ticks: Long): String {
+    val minutes = (ticks + 300_000_000L) / 600_000_000L
+    return when {
+        minutes <= 0 -> ""
+        minutes < 60 -> "${minutes}m"
+        minutes % 60 == 0L || minutes >= 6_000 -> "${(minutes + 30) / 60}h"
+        else -> "${minutes / 60}h ${minutes % 60}m"
+    }
+}

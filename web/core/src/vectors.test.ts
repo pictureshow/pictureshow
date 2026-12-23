@@ -173,6 +173,8 @@ const spec =
     fileURLToPath(new URL("../../../spec", import.meta.url));
 // Suites intentionally excluded on web, each with why a browser cannot or should not run it.
 const browserExcludedSuites: Record<string, string> = {
+    "title-lists":
+        "the season page's buttons, playlist and collection pages (CAT-06b, BROWSE-06, BROWSE-12): web port owed",
     "frame-rate-match": "a browser has no control of the display refresh rate",
     "playback-engine": "a browser has one HTML5 media engine",
     "music-offline": "no in-app offline downloads in the browser at launch",
