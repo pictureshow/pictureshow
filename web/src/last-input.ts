@@ -40,7 +40,7 @@ export function installLastInput(target: Window = window) {
     target.addEventListener(
         "pointermove",
         (e) => {
-            const now = e.screenX * 1e5 + e.screenY;
+            const now = e.clientX * 1e5 + e.clientY;
             if (e.pointerType === "mouse" && at !== undefined && now !== at)
                 target.document.documentElement.dataset.mouse = "";
             at = now;

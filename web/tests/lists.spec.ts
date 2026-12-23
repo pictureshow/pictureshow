@@ -226,7 +226,12 @@ test("BROWSE-12 and PLAY-67: a playlist plays on from its row, its strip picks a
     await expect(page.locator(".catalog-metadata")).toContainText("3 movies");
     await page.locator('[data-focus="list:1:f2"]').click();
     await expect.poll(() => home.opened).toContain("f2");
-    await expect(page.locator("video")).toBeVisible();
+    // Its picture has moved and the server knows, so leaving it must be reported.
+    const told = (what: string) =>
+        home.reports
+            .filter((r) => r.path === "/Sessions/Playing" + what)
+            .map((r) => r.body.ItemId);
+    await expect.poll(() => told("")).toEqual(["f2"]);
     await page.mouse.move(300, 300);
     await page.mouse.move(320, 320);
     await page.getByRole("button", { name: "Friday", exact: true }).click();
@@ -250,9 +255,7 @@ test("BROWSE-12 and PLAY-67: a playlist plays on from its row, its strip picks a
         page.getByRole("region", { name: "Playing Gamma" }),
     ).toBeVisible();
     // The one left was stopped before the next began.
-    expect(
-        home.reports.filter((r) => r.path === "/Sessions/Playing/Stopped"),
-    ).not.toHaveLength(0);
+    expect(told("/Stopped")).toEqual(["f2"]);
     await expect(page.locator("video")).toBeVisible();
     await page.mouse.move(300, 300);
     await page.mouse.move(320, 320);

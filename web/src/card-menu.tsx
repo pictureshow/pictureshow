@@ -54,6 +54,13 @@ export function useCardHold() {
                 lift();
                 open(e.currentTarget);
             },
+            // The menu key, and Shift+F10 where the system makes no menu press of it (a Mac).
+            onKeyDownCapture(e: React.KeyboardEvent<HTMLElement>) {
+                if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10"))
+                    return;
+                e.preventDefault();
+                if (!e.repeat) open(e.currentTarget);
+            },
             // Safari on a phone tells a page nothing of a long press.
             onPointerDown(e: React.PointerEvent<HTMLElement>) {
                 lift();
@@ -104,6 +111,15 @@ export function CardMenuHost({
         };
     }, []);
     useEffect(() => setRequest(undefined), [page, client]);
+    // Letting go of the menu key asks for a menu again, now of the open one.
+    useEffect(() => {
+        if (!request) return;
+        const none = (e: Event) => {
+            if ((e.target as Element).closest?.("dialog")) e.preventDefault();
+        };
+        document.addEventListener("contextmenu", none, true);
+        return () => document.removeEventListener("contextmenu", none, true);
+    }, [request]);
     return request ? (
         <CardMenu
             key={request.key}
