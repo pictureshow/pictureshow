@@ -1623,3 +1623,9 @@ html[data-input="keyboard"] .title-list li:focus-within > .card-more {
         pointer-events: auto;
     }
 }
+/* A row draws nothing outside itself (see above), so its ring is inside. */
+html[data-input="keyboard"] .title-list .title-row.title-row:focus {
+    outline: 3px solid rgb(var(--ink));
+    outline-offset: -3px;
+    box-shadow: none;
+}
