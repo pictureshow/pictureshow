@@ -29,11 +29,11 @@ internal suspend fun reachedNetwork(context: Context, serverUrl: String): Playba
     classifyPlaybackNetwork(
         false,
         addresses.all {
-                it.isLoopbackAddress ||
-                    it.isLinkLocalAddress ||
-                    it.isSiteLocalAddress ||
-                    PlaybackNetworkPolicy.isUniqueLocalAddress(it.address)
-            }
+            it.isLoopbackAddress ||
+                it.isLinkLocalAddress ||
+                it.isSiteLocalAddress ||
+                PlaybackNetworkPolicy.isUniqueLocalAddress(it.address)
+        }
     )
 }
 
