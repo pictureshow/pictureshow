@@ -210,6 +210,24 @@ private val HOME_INSET = 24.dp
 private const val HOME_BACKDROP_WIDTH_FRACTION = .74f
 private const val HOME_BACKDROP_HEIGHT_FRACTION = .8f
 
+private const val LIBRARY_HERO = "LibraryHero"
+
+/**
+ * CAT-20: a library over the wide picture its tile shows, which came from this viewer's own read; the server's picture of a
+ * library stays withheld (ACCESS-01). Null for anything else, and for a library whose tile has no wide picture (yet).
+ */
+internal fun libraryHero(item: MediaItem, account: Account): MediaItem? {
+    if (app.pictureshow.core.libraryArtQuery(item) == null) return null
+    val art = app.pictureshow.ui.CollageCache.get(account.key, item.id)?.firstOrNull { it.type == "Backdrop" } ?: return null
+    return MediaItem(
+        item.id,
+        item.name,
+        type = LIBRARY_HERO,
+        parentBackdropItemId = art.itemId,
+        parentBackdropImageTags = listOf(art.tag)
+    )
+}
+
 /** Holds the focused Home card outside CatalogHome's composition scope so D-pad travel doesn't recompose every shelf. */
 private class HomeHeroState {
     var candidate by mutableStateOf<MediaItem?>(null)
@@ -227,7 +245,9 @@ private class HomeHeroState {
 @Composable
 private fun rememberHomeHeroShown(heroState: HomeHeroState, rows: List<app.pictureshow.core.HomeRow>, fallback: MediaItem?): MediaItem? {
     ReportDrawnWhen { heroState.candidate != null }
-    return heroState.hero.shown?.let { shown -> rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
+    return heroState.hero.shown?.let { shown ->
+        if (shown.type == LIBRARY_HERO) shown else rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
+    }
         ?: fallback
 }
 
@@ -996,7 +1016,10 @@ internal fun CatalogHome(
                                                         .onFocusChanged {
                                                             // A face keeps the hero on the title its caption names.
                                                             if (it.isFocused) {
-                                                                heroState.focus(row.heroItems[item.id] ?: item, heroFallback)
+                                                                heroState.focus(
+                                                                    row.heroItems[item.id] ?: libraryHero(item, account) ?: item,
+                                                                    heroFallback
+                                                                )
                                                                 if (!firstCardFocused) {
                                                                     StartupProbe.first("home:first-focus")
                                                                     firstCardFocused = true
