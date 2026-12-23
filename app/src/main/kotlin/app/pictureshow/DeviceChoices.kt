@@ -32,6 +32,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.edit
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.core.cleanDeviceName
 
 /** SET-32: what Pictureshow puts in the row a TV's own home screen keeps for things to watch. */
 internal enum class LauncherTitles { WatchingAndNext, Watching, Nothing }
@@ -49,10 +50,6 @@ internal class DeviceChoices(context: Context) {
         get() = LauncherTitles.entries.find { it.name == stored.getString("launcher", null) } ?: LauncherTitles.WatchingAndNext
         set(value) = stored.edit { putString("launcher", value.name) }
 }
-
-/** The name travels in a quoted header value, so quotes and line breaks can't be part of it. */
-internal fun cleanDeviceName(typed: String?): String? =
-    typed?.filter { it != '"' && it != '\\' && !it.isISOControl() }?.trim()?.take(40)?.takeIf(String::isNotBlank)
 
 @Composable
 internal fun DeviceNameDialog(current: String, touch: Boolean, onDone: () -> Unit, onSave: (String) -> Unit) {
