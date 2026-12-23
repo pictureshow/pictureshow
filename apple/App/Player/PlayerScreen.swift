@@ -104,7 +104,7 @@ struct PlayerCaptions: View {
 
     var body: some View {
         ZStack {
-            if let cue = controller.cue {
+            if let cue = controller.cue, controller.error == nil {
                 GeometryReader { geometry in
                     let rect = subtitleRect(geometry)
                     let bottom: CGFloat = controlsVisible ? controlsHeight : platformValue(tv: 80, touch: 36)
@@ -472,6 +472,9 @@ struct SystemPlayer: UIViewControllerRepresentable {
     private func update(_ vc: AVPlayerViewController, _ coordinator: Coordinator) {
         coordinator.zoomView.isHidden = zoom.band == nil
         coordinator.zoomView.update(videoSize: controller.videoSize, band: zoom.band, zoomed: zoom.zoomed)
+        // A message with its buttons stands alone; the controls come back with the film.
+        let controls = controller.error == nil
+        if vc.showsPlaybackControls != controls { vc.showsPlaybackControls = controls }
         vc.transportBarCustomMenuItems = menus()
         var actions: [UIAction] = []
         if let segment = controller.skippable {
