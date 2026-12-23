@@ -315,6 +315,7 @@ struct LibraryView: View {
     #if os(tvOS)
     /// The title the remote stands on (BROWSE-07).
     @FocusState private var standing: String?
+    @State private var pastControls = false
     #endif
     /// How this device draws posters; whether a library is a list is the account's, on every device.
     @AppStorage(LibraryLook.key) private var pictures = LibraryLook.posters
@@ -411,6 +412,14 @@ struct LibraryView: View {
                 }
             }
             .scrollClipDisabled()
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 60 } action: { _, past in pastControls = past }
+            // Further down the line with the count has scrolled away; that is where a viewer wants it.
+            .overlay(alignment: .topTrailing) {
+                if pastControls, tab == .library, let place {
+                    Text(place).font(.caption).monospacedDigit().padding(.horizontal, 18).padding(.vertical, 8)
+                        .background(Theme.background, in: Capsule()).padding(.trailing, 12).offset(y: -20).accessibilityHidden(true)
+                }
+            }
             if railShown {
                 LetterRail(letters: model.letters, jump: jump).padding(.trailing, 34).focusSection()
             }
