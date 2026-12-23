@@ -41,7 +41,12 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
     if (c.isLiveTvView(library)) { DesktopLiveTvPage(c); return }
     val hasTabs = libraryTabs(library.collectionType, null, null).isNotEmpty() && libraryFiltersOffered(library)
     var selected by rememberSaveable(account.key, library.id) {
-        mutableStateOf(if (hasTabs && !state.catalog.filters.active) LibraryTab.RECOMMENDED else LibraryTab.LIBRARY)
+        // SET-30. A library with a filter on opens where the filter shows.
+        mutableStateOf(if (!hasTabs || state.catalog.filters.active) LibraryTab.LIBRARY else when (state.settings.libraryOpens) {
+            DesktopLibraryOpens.Recommended -> LibraryTab.RECOMMENDED
+            DesktopLibraryOpens.All -> LibraryTab.LIBRARY
+            DesktopLibraryOpens.LastUsed -> LibraryTab.entries.find { it.name == c.libraryTabs.last(account, library.id) } ?: LibraryTab.RECOMMENDED
+        })
     }
     var sets by remember(account, library.id) { mutableStateOf(ItemPage()) }
     var genres by remember(account, library.id) { mutableStateOf(ItemPage()) }
@@ -64,11 +69,11 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
     val inset = LocalPageInset.current
     Column(Modifier.fillMaxSize()) {
         PageHeader(library.name) {
-            tabs.forEach { tab -> PageTab(if (tab == LibraryTab.LIBRARY) "All" else tab.label, selected == tab, "library-tab:$tab") { selected = tab } }
+            tabs.forEach { tab -> PageTab(if (tab == LibraryTab.LIBRARY) "All" else tab.label, selected == tab, "library-tab:$tab") { selected = tab; c.libraryTabs.remember(account, library.id, tab.name) } }
         }
         when (selected) {
             LibraryTab.LIBRARY -> AllTitles(state, c)
-            LibraryTab.RECOMMENDED -> Recommendations(account, library, c, page)
+            LibraryTab.RECOMMENDED -> Recommendations(state, account, library, c, page)
             else -> key(selected) {
                 val genre = selected == LibraryTab.GENRES
                 val shown = if (genre) genres else sets
@@ -117,13 +122,13 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
 }
 
 @Composable
-private fun ColumnScope.Recommendations(account: Account, library: MediaItem, c: DesktopController, page: Dp) {
+private fun ColumnScope.Recommendations(state: DesktopState, account: Account, library: MediaItem, c: DesktopController, page: Dp) {
     var shelves by remember(account, library.id) { mutableStateOf<List<HomeRow>?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(library.id, account, retry) {
         val tv = library.collectionType == "tvshows"
         val resume = async { c.client.libraryResume(account, library.id).success()?.items.orEmpty() }
-        val next = async { if (tv) c.client.libraryNextUp(account, library.id).success()?.items.orEmpty() else emptyList() }
+        val next = async { if (tv) c.client.nextUpRow(account, state.catalog.preferences?.nextUp ?: NextUpRule(), library.id).success()?.items.orEmpty() else emptyList() }
         val personal = async { if (tv) emptyList() else movieRecommendationRows(c.client.movieRecommendations(account, library.id).success().orEmpty()) }
         val titles = listOf("DateCreated" to "Recently added", "PremiereDate" to "Recently released", "CommunityRating" to "Top rated")
             .map { (sort, title) -> async {
@@ -183,7 +188,7 @@ internal fun SurpriseButton(state: DesktopState, c: DesktopController) {
 @Composable
 internal fun PageTab(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
-    Box(Modifier.heightIn(min = 40.dp).controlFocus(shape).probe(tag).clip(shape).background(if (selected) Color.White.copy(alpha = .14f) else Color.Transparent)
+    Box(Modifier.heightIn(min = 40.dp).controlFocus(shape).probe(tag).clip(shape).background(if (selected) veil(.14f) else Color.Transparent)
         .selectable(selected, role = Role.Tab, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
@@ -193,7 +198,7 @@ internal fun PageTab(label: String, selected: Boolean, tag: String, onClick: () 
 @Composable
 internal fun ToolButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, modifier: Modifier = Modifier, on: Boolean = false, opens: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     OutlinedButton(onClick, modifier.controlFocus().heightIn(min = 40.dp).probe(tag), enabled = enabled, contentPadding = PaddingValues(start = 14.dp, end = if (opens) 10.dp else 16.dp),
-        border = BorderStroke(1.dp, if (on) Color.Transparent else Color.White.copy(alpha = .18f)),
+        border = BorderStroke(1.dp, if (on) Color.Transparent else veil(.18f)),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = if (on) MaterialTheme.colorScheme.primary.copy(alpha = .22f) else Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface)) {
         Icon(icon, null, Modifier.size(18.dp))
         Text(label, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -204,7 +209,7 @@ internal fun ToolButton(label: String, icon: androidx.compose.ui.graphics.vector
 @Composable
 internal fun ToolIcon(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     DesktopTooltip(label) {
-        OutlinedIconButton(onClick, modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe(tag), enabled = enabled, border = BorderStroke(1.dp, Color.White.copy(alpha = .18f))) { Icon(icon, label, Modifier.size(18.dp)) }
+        OutlinedIconButton(onClick, modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe(tag), enabled = enabled, border = BorderStroke(1.dp, veil(.18f))) { Icon(icon, label, Modifier.size(18.dp)) }
     }
 }
 

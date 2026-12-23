@@ -25,7 +25,7 @@ import app.pictureshow.core.offline.offlineAdmit
 import app.pictureshow.core.offline.offlineCleanupRequest
 import app.pictureshow.core.offline.offlineConversionShort
 import app.pictureshow.core.offline.offlineDecodeManifest
-import app.pictureshow.core.offline.offlineDefaultCap
+import app.pictureshow.core.offline.offlineStartingCap
 import app.pictureshow.core.offline.offlineDurableOffset
 import app.pictureshow.core.offline.offlineEncodeManifest
 import app.pictureshow.core.offline.offlineEntryDir
@@ -278,7 +278,7 @@ internal class DesktopOfflineEngine(
         reconciled.deletePaths.filter(::offlineSafePath).forEach { File(files.mediaDir(key), it).delete() }
         val capped = if (reconciled.manifest.budget.capBytes == null) {
             reconciled.manifest.copy(
-                budget = reconciled.manifest.budget.copy(capBytes = offlineDefaultCap(quotaBytes(files.accountDir(key))))
+                budget = reconciled.manifest.budget.copy(capBytes = offlineStartingCap(quotaBytes(files.accountDir(key))))
             )
         } else {
             reconciled.manifest

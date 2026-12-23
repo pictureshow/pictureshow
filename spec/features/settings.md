@@ -49,7 +49,7 @@ open one on the other; a phone lists the groups, each with a few words on what i
 | Devices & services | This device's name, TV home screen row, who can control it, casting, requests, seek previews (server admins) |
 | Help & about | Playback troubleshooting, say when a video is converted, what this device can play, support, version |
 
-Android has all nine. Apple, web and desktop owe them.
+Android and desktop have all nine. Apple and web owe them.
 
 ## Server-side settings inventory
 
@@ -188,4 +188,11 @@ Responsive settings layout follows the space actually allocated to the open nati
 
 When a feature reuses the native settings components, qualification includes platform lint on the integrated callers as well as feature-specific focus and geometry tests. A focused test pass alone does not qualify the shared panel integration.
 
-Desktop (leg 172): Settings opens with the SET-23 jump list (Account, Playback, Subtitles, Skip segments, Languages, Audio, Interface, About); choosing one scrolls to and focuses that section's heading. Implemented on desktop: SET-02 (passthrough, **default Off** on desktop: the operating system reports no receiver, and passing encoded audio to an output that can't take it is silence, so it is opt-in), SET-03/04/15 (subtitle size, background and style, applied as mpv `sub-*` options to text subtitles; image subtitles keep their pixels), SET-05 (Skip segments Ask/Automatic/Off per type), SET-06/07/08 (server audio language, subtitle language and subtitle mode, saved to the server's user configuration with unknown fields kept and a failed save reverted), SET-13 (Home/Remote from the resolved server address; Metered is never inferred because desktop systems don't report it), SET-17 (next-episode countdown, after credits, still watching), SET-18 (rewind on resume) and SET-19 (per-format passthrough permission, downmix, channel limit; E-AC-3 passes only while both E-AC-3 and E-AC-3 JOC are allowed, since mpv can't tell them apart). Not on desktop: SET-14 automatic quality (desktop has no bandwidth sampler; the cap is fixed per network) and the image-subtitle opacity of SET-15 (mpv has no such option). Tests: `DesktopPlayerExtrasTest`, `DesktopPlayerExtrasControllerTest`.
+Desktop: Settings has the nine groups, on the left of a wide window and in a list of their own in a narrow one. SET-02 passthrough is **off by default** there: the operating system reports no receiver, and encoded audio sent to an output that can't take it is silence. SET-03/04/15 are mpv `sub-*` options on text subtitles; the same rows are beside the film, under Audio & subtitles › Subtitle appearance, and change it at once. SET-13 knows Home and Remote from the resolved server address and never infers Metered, which desktop systems don't report. SET-19: E-AC-3 passes only while both E-AC-3 and E-AC-3 JOC are allowed, since mpv can't tell them apart. SET-25 to SET-30 and SET-32 to SET-34 are as on Android, with these differences:
+
+- SET-26: a keyboard's Left and Right always skip (PLAY-29), so there is no choice for them.
+- SET-28: the theme also has "Same as this computer". Less motion follows macOS's Reduce motion, Windows' window animations and GNOME's animations while it is off. Lettering that is nearly all white is drawn in ink on the light theme. No clock: the system's own is on the screen, and there is no home screen row or screensaver.
+- SET-32: the name is the computer's own until the viewer gives another; emptying it goes back.
+- SET-34: 4K, AV1 and the format are asked for in the device profile, so the server decides; one engine plays everything, so there is no player to choose. Software decoding is mpv's `hwdec=no`; Longer waits for 15 seconds of film after a stall and loads up to five minutes ahead.
+
+Not on desktop: SET-14 automatic quality (it measures no connection, and asks for nothing again when the network changes; the cap is fixed per network) and the image-subtitle opacity of SET-15 (mpv has no such option). Tests: `DesktopPlayerExtrasTest`, `DesktopPlayerExtrasControllerTest`, `DesktopControllerTest`.

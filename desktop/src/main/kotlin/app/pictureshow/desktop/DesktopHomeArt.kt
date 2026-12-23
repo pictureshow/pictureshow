@@ -4,7 +4,6 @@
 package app.pictureshow.desktop
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -19,7 +18,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.core.*
 import app.pictureshow.ui.CatalogArtwork
 import coil3.compose.AsyncImage
+import coil3.toBitmap
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -54,10 +56,11 @@ import javax.imageio.stream.MemoryCacheImageInputStream
 @Composable
 internal fun DesktopHomePicture(account: Account, item: MediaItem, modifier: Modifier, covered: () -> Float) {
     val ground = MaterialTheme.colorScheme.background
+    val wash = Wash
     Box(modifier) {
         DesktopHomeBackdrop(account, item, Modifier.fillMaxSize(), Alignment.TopCenter)
-        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.horizontalGradient(0f to Color(0xD9090A0E), .34f to Color(0xBF090A0E), .56f to Color(0x99090A0E), .82f to Color(0x1F090A0E), 1f to Color(0x24090A0E)) }))
-        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.verticalGradient(0f to Color(0x66090A0E), .16f to Color.Transparent, .42f to ground.copy(alpha = 0f), .72f to ground.copy(alpha = .62f), 1f to ground) }))
+        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.horizontalGradient(0f to wash.copy(alpha = 0xD9 / 255f), .34f to wash.copy(alpha = 0xBF / 255f), .56f to wash.copy(alpha = 0x99 / 255f), .82f to wash.copy(alpha = 0x1F / 255f), 1f to wash.copy(alpha = 0x24 / 255f)) }))
+        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.verticalGradient(0f to wash.copy(alpha = 0x66 / 255f), .16f to Color.Transparent, .42f to ground.copy(alpha = 0f), .72f to ground.copy(alpha = .62f), 1f to ground) }))
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = covered().coerceIn(0f, 1f) * .88f }.background(ground))
     }
 }
@@ -67,7 +70,7 @@ internal fun DesktopHomePicture(account: Account, item: MediaItem, modifier: Mod
 internal fun DesktopHeroWords(account: Account, item: MediaItem, page: Dp, modifier: Modifier = Modifier) {
     val title = if (item.type == "Episode") item.seriesName ?: item.name else item.name
     val episode = if (item.type == "Episode" && item.seriesName != null) episodeTitle(item) else null
-    val shade = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .65f), androidx.compose.ui.geometry.Offset(0f, 2f), 16f)
+    val shade = androidx.compose.ui.graphics.Shadow(LetterShade.copy(alpha = .65f), androidx.compose.ui.geometry.Offset(0f, 2f), 16f)
     Column(modifier.widthIn(max = minOf(768.dp, page * .72f)).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DesktopTitleArt(account, item, title, (page * .08f).coerceIn(64.dp, 112.dp), (page * .34f).coerceIn(240.dp, 480.dp))
         if (episode != null) Text(episode, style = MaterialTheme.typography.titleLarge.copy(shadow = shade), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -84,20 +87,25 @@ internal fun DesktopHeroWords(account: Account, item: MediaItem, page: Dp, modif
 /** A title in its own lettering; its name stands in until that loads, and stays when there is none. */
 @Composable
 internal fun DesktopTitleArt(account: Account, item: MediaItem, name: String, height: Dp, width: Dp, modifier: Modifier = Modifier) {
-    val logo = heroLogo(item)?.let { imageRefUrl(account.server, it, 800) }
+    val logo = shownLogo(item)?.let { imageRefUrl(account.server, it, 800) }
     var ready by remember(logo) { mutableStateOf(false) }
+    val light = LocalDesktopLight.current
+    var pale by remember(logo) { mutableStateOf(0f) }
     Box(modifier.clearAndSetSemantics { contentDescription = name; heading() }.heightIn(min = if (logo != null) height else 0.dp), contentAlignment = Alignment.BottomStart) {
         if (!ready) Text(name, style = MaterialTheme.typography.displaySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .65f), androidx.compose.ui.geometry.Offset(0f, 2f), 16f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            shadow = androidx.compose.ui.graphics.Shadow(LetterShade.copy(alpha = .65f), androidx.compose.ui.geometry.Offset(0f, 2f), 16f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (logo != null && light && ready && pale in PALE_SOME..PALE_ALL) AsyncImage(logo, null, Modifier.size(width, height).blur(5.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded).alpha(.75f), alignment = Alignment.BottomStart,
+            contentScale = ContentScale.Fit, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Ink))
         if (logo != null) AsyncImage(logo, null, Modifier.size(width, height), alignment = Alignment.BottomStart, contentScale = ContentScale.Fit,
-            onSuccess = { ready = true }, onError = { ready = false })
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Ink).takeIf { light && pale > PALE_ALL },
+            onSuccess = { loaded -> if (light) pale = runCatching { paleLettering(loaded.result.image.toBitmap().asComposeImageBitmap()) }.getOrDefault(0f); ready = true }, onError = { ready = false })
     }
 }
 
 /** A held arrow changes text immediately; image requests start after the selection settles. */
 @Composable
 internal fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Modifier, alignment: Alignment = Alignment.Center) {
-    val ref = heroBackdrop(item) ?: return
+    val ref = shownBackdrop(item) ?: return
     var settled by remember(account) { mutableStateOf(item) }
     LaunchedEffect(account, ref) {
         if (heroBackdrop(settled) != ref) { delay(300); settled = item }
@@ -118,7 +126,7 @@ internal fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Mo
     LaunchedEffect(url) { delay(600); loading = false }
     val shown = incoming ?: previous.takeIf { loading } ?: placeholder
     Box(modifier.clearAndSetSemantics {}) {
-        Crossfade(shown, animationSpec = tween(450), label = "Home backdrop") { painter ->
+        Crossfade(shown, animationSpec = moving(450), label = "Home backdrop") { painter ->
             if (painter != null) Image(painter, null, Modifier.fillMaxSize(), alignment = alignment, contentScale = ContentScale.Crop)
         }
         key(url) {
@@ -145,7 +153,7 @@ internal fun DesktopResumeArt(frames: DesktopHomeFrames, account: Account, item:
         }
     }
     Box(modifier) {
-        Crossfade(bitmap, animationSpec = tween(240), label = "Resume frame") { loaded ->
+        Crossfade(bitmap, animationSpec = moving(240), label = "Resume frame") { loaded ->
             if (loaded == null) CatalogArtwork(item, account, wide, Modifier.fillMaxSize())
             else Image(loaded, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }

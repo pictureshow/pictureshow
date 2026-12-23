@@ -197,7 +197,7 @@ private fun showDesktopMacChrome(visible: Boolean) { macChromeWindow?.let { macC
 
 @Composable
 internal fun WindowButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) =
-    IconButton(onClick, Modifier.controlFocus().size(44.dp)) { Icon(icon, label, Modifier.size(20.dp), tint = Color.White.copy(alpha = .84f)) }
+    IconButton(onClick, Modifier.controlFocus().size(44.dp)) { Icon(icon, label, Modifier.size(20.dp), tint = veil(.84f)) }
 
 internal fun recordDesktopMacChrome(file: java.io.File, window: java.awt.Window) {
     val layer = System.getenv("SPIKE_LAYER_BRIDGE") ?: System.getProperty("spike.layer.bridge") ?: return

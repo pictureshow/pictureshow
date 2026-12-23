@@ -79,6 +79,41 @@ class DesktopStartWaitTest {
         } finally { server.stop(0) }
     }
 
+    /** PLAY-66: a router that goes away says nothing, and a player that waits on it would wait for good. */
+    @Test fun aStreamThatFallsSilentIsLetGoOf() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val over = java.util.concurrent.CountDownLatch(1)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+        server.createContext("/") { x -> x.sendResponseHeaders(200, 5_000_000); x.responseBody.write(ByteArray(100_000)); x.responseBody.flush(); over.await(); x.close() }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val decision = PlayDecision("movie", MediaSourceInfo(id = "source"), PlayMethod.DirectPlay, "$base/film", emptyMap(), "session")
+            DesktopMediaProxy(Account(Server("s", "Demo", base, "12.4.0"), User("u", "Viewer"), "secret"), decision, silentBodyMs = 400).use { proxy ->
+                val began = System.nanoTime()
+                val got = runCatching { URI(proxy.url()).toURL().openStream().use { it.readBytes() } }
+                assertTrue(got.isFailure || got.getOrThrow().size < 5_000_000)
+                assertTrue((System.nanoTime() - began) / 1_000_000 < 5_000); assertTrue(proxy.cut)
+            }
+        } finally { over.countDown(); server.stop(0) }
+    }
+
+    /** A player that misses one piece of a conversion plays the next one, and the viewer has lost the minute between. */
+    @Test fun afterALostPieceNoLaterOneIsPlayed() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x -> if ("/2" in x.requestURI.path) x.sendResponseHeaders(503, -1) else { x.sendResponseHeaders(200, 5); x.responseBody.write("hello".toByteArray()) }; x.close() }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val decision = PlayDecision("movie", MediaSourceInfo(id = "source"), PlayMethod.Transcode, "$base/main", emptyMap(), "session")
+            DesktopMediaProxy(Account(Server("s", "Demo", base, "12.4.0"), User("u", "Viewer"), "secret"), decision).use { proxy ->
+                fun ask(path: String) = runCatching { URI(proxy.url("$base/$path")).toURL().readText() }.getOrNull()
+                assertEquals("hello", ask("1")); assertNull(ask("2")); assertNull(ask("3")); assertTrue(proxy.cut)
+                assertEquals("hello", ask("Subtitles/1"))
+            }
+        } finally { server.stop(0) }
+    }
+
     /** A subtitle file sits on another disk and answers at once; only the title's own bytes start its clock. */
     @Test fun onlyTheTitlesOwnBytesCountAsAnAnswer() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

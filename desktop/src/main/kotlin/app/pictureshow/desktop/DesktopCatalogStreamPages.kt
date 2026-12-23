@@ -107,7 +107,7 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
         itemsIndexed(keys, key = { _, k -> "row:$k" }) { index, key ->
             val shown = isHomeRowVisible(key, prefs)
             val label = homeEditorLabel(key, state)
-            Row(Modifier.fillMaxWidth().background(Color.White.copy(alpha = .05f), RoundedCornerShape(12.dp)).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth().background(veil(.05f), RoundedCornerShape(12.dp)).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(label, style = MaterialTheme.typography.bodyLarge, color = if (shown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -363,7 +363,7 @@ internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController, page
                         if (local != null) DesktopCard(local, account, true, { c.openTrailer(t) }, tile, announcement = "${t.title}, ${trailerLine(t)}", tag = "trailer:${t.key}", subtitle = trailerLine(t))
                         else DesktopTile({ c.openTrailer(t) }, "${t.title}, ${trailerLine(t)}, opens in your browser", "trailer:${t.key}", RoundedCornerShape(8.dp), 16f / 9f, tile, art = {
                             // The trailer has no picture of its own, so the title's stands in, under a mark that says it plays.
-                            if (heroBackdrop(item) != null) DesktopHomeBackdrop(account, item, Modifier.fillMaxSize()) else CatalogArtwork(item, account, true, Modifier.fillMaxSize())
+                            if (shownBackdrop(item) != null) DesktopHomeBackdrop(account, item, Modifier.fillMaxSize()) else CatalogArtwork(item, account, true, Modifier.fillMaxSize())
                             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .34f)))
                             Icon(app.pictureshow.touchActionIcon("play"), null, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), androidx.compose.foundation.shape.CircleShape).padding(10.dp).size(24.dp), tint = Color.White)
                         }) {

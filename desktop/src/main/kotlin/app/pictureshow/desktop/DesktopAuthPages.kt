@@ -156,7 +156,7 @@ internal fun ServerForm(state: DesktopState, c: AuthActions) {
 @Composable
 private fun ServerRow(name: String, address: String, enabled: Boolean, onClick: () -> Unit) = Surface(
     onClick, Modifier.fillMaxWidth().controlFocus(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)), enabled = enabled,
-    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = androidx.compose.ui.graphics.Color.White.copy(alpha = .06f)
+    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = veil(.06f)
 ) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(app.pictureshow.touchActionIcon("computer"), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -360,7 +360,7 @@ internal fun ProfilePicker(state: DesktopState, c: AuthActions, onFocusRestored:
                 }
                 val home = state.account?.server ?: state.accounts.first().server
                 ProfileTile("Add user", "", "add-account:${home.id}", { c.addAccountOn(home) }, enabled = !state.busy) {
-                    Box(Modifier.size(112.dp).background(Color.White.copy(alpha = .09f), CircleShape), contentAlignment = Alignment.Center) { Icon(app.pictureshow.tvIcon("add"), null, Modifier.size(40.dp)) }
+                    Box(Modifier.size(112.dp).background(veil(.09f), CircleShape), contentAlignment = Alignment.Center) { Icon(app.pictureshow.tvIcon("add"), null, Modifier.size(40.dp)) }
                 }
             }
             Spacer(Modifier.height(40.dp))
@@ -378,7 +378,7 @@ private fun ProfileTile(name: String, line: String, tag: String, onClick: () -> 
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Column(
-        Modifier.width(148.dp).controlFocus(RoundedCornerShape(18.dp)).probe(tag).clip(RoundedCornerShape(18.dp)).background(if (hovered) Color.White.copy(alpha = .07f) else Color.Transparent)
+        Modifier.width(148.dp).controlFocus(RoundedCornerShape(18.dp)).probe(tag).clip(RoundedCornerShape(18.dp)).background(if (hovered) veil(.07f) else Color.Transparent)
             .clickable(interaction, LocalIndication.current, enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = listOf(name, line).filter(String::isNotEmpty).joinToString(", ") }.padding(vertical = 16.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally

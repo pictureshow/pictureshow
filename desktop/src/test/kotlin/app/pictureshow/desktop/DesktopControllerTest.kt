@@ -29,9 +29,14 @@ class DesktopControllerTest {
         var failSubtitleSelection = false
         var throwOpen = false; var throwSnapshot = false; var throwClose = false
         @Volatile var ended = false; @Volatile var error: String? = null; var muted = false
+        /** PLAY-66: what had loaded ran out, and what the engine was asked to open again. */
+        @Volatile var lost = false; val reopened = CopyOnWriteArrayList<List<Any>>()
+        override fun reopen(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, paused: Boolean) {
+            reopened += listOf(position, audio, subtitle, paused); this.position = position; this.paused = paused; lost = false
+        }
         override fun attach(window: java.awt.Window) {}
         override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { clock.open(); opened = true; openedAudio = audio; openedSubtitle = subtitle; this.position = position; if (throwOpen) error("startup failed after media opened") }
-        override fun snapshot(): EngineSnapshot { if (throwSnapshot) error("native property unavailable"); val on = opened && !closed && ready; return EngineSnapshot(clock.at(position, on && !paused), 180.0, paused, on, ended = ended, error = error, received = formats) }
+        override fun snapshot(): EngineSnapshot { if (throwSnapshot) error("native property unavailable"); val on = opened && !closed && ready; return EngineSnapshot(clock.at(position, on && !paused), 180.0, paused, on, ended = ended, error = error, received = formats, lost = lost) }
         override fun mute(muted: Boolean) { this.muted = muted }
         override fun togglePause() { paused = !paused }
         override fun seek(seconds: Double) { position = seconds }
@@ -64,6 +69,8 @@ class DesktopControllerTest {
         val reportCompletions = CopyOnWriteArrayList<String>()
         /** Item IDs the server already counts as played (the Stop report did it). */
         val serverPlayed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        /** The server is away: nothing about the title is answered. */
+        @Volatile var away = false
         @Volatile var failStop = false; @Volatile var failProgress = false
         private fun episode(id: String, name: String, index: Int) =
             """{"Id":"$id","Name":"$name","Type":"Episode","SeriesId":"show","SeasonId":"season","ParentIndexNumber":1,"IndexNumber":$index,"RunTimeTicks":600000000,"UserData":{"Played":${id in serverPlayed}}}"""
@@ -101,6 +108,7 @@ class DesktopControllerTest {
                     path.startsWith("/UserPlayedItems/") -> { serverPlayed += path.substringAfterLast("/"); """{"Played":true,"PlayCount":1}""" }
                     path == "/Sessions/Playing/Stopped" && failStop -> { status = 500; "" }
                     path == "/Sessions/Playing/Progress" && failProgress -> { status = 500; "" }
+                    path.endsWith("/PlaybackInfo") && away -> { status = 503; "" }
                     path.endsWith("/PlaybackInfo") && transcode -> playbackInfo(request, transcoding = true)
                     path.endsWith("/PlaybackInfo") -> playbackInfo(request)
                     path == "/Items" || path == "/Users/viewer/Items" -> """{"Items":[$movie],"TotalRecordCount":1}"""
@@ -592,7 +600,8 @@ class DesktopControllerTest {
     }
     @Test fun settingsPersistAndInvalidBitrateCannotCommit() {
         val dir = directory(); val store = DesktopSettingsStore(File(dir, "settings.properties"))
-        val settings = DesktopSettings(40, false, false, 42, true)
+        val settings = DesktopSettings(40, false, false, 42, true, look = DesktopLook(DesktopThemeChoice.Light, false, false, false, true, true),
+            libraryOpens = DesktopLibraryOpens.LastUsed, deviceName = "Living room")
         store.write(settings); assertEquals(settings, store.read())
         assertFailsWith<IllegalArgumentException> { store.write(settings.copy(bitrateMbps = 17)) }
         assertEquals(settings, store.read())
@@ -715,6 +724,119 @@ class DesktopControllerTest {
                 assertEquals(1, f.stops().size)
             }
         }
+    }
+
+    private suspend fun DesktopController.playing(f: Fixture) {
+        login(f); play(MediaItem("movie", "The first picture", "Movie", runTimeTicks = 1_800_000_000))
+        await { it.playback?.ready == true }; poll { f.count("/Sessions/Playing") == 1 }
+    }
+    private fun waits(tries: Int, played: Boolean, live: Boolean): Long? = if (played && !live) 60 else null
+
+    @Test fun aLostConnectionKeepsThePlaceAndTheTracksAndGoesOnByItself(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine()
+            DesktopController(directory(), playbackFactory = { engine }, reconnectWaitMs = ::waits).use { c ->
+                c.playing(f)
+                engine.position = 112.0; engine.paused = true; c.await { it.playback?.paused == true && it.playback!!.positionSeconds == 112.0 }
+                c.playerToggle(); c.await { it.playback?.paused == false }; engine.paused = true; engine.position = 112.0
+                f.away = true; engine.lost = true
+                val away = c.await { it.playback?.waiting?.startsWith("Lost the connection") == true }
+                assertNull(away.error); assertEquals(112.0, away.playback!!.positionSeconds, .8)
+                // What the viewer does meanwhile counts when it comes back.
+                c.seek(60.0); c.selectSubtitle(2); c.playerToggle()
+                val asked = f.count("/Items/movie/PlaybackInfo"); poll { f.count("/Items/movie/PlaybackInfo") >= asked + 3 }
+                assertTrue(engine.reopened.isEmpty()); assertNull(c.state.value.error)
+                f.away = false
+                c.await { it.playback?.ready == true && it.playback?.waiting == null }
+                assertEquals(listOf<Any>(60.0, 1, 2, true), engine.reopened.single())
+                val again = f.requests.last { it.first.endsWith("/PlaybackInfo") }.second
+                assertTrue(again.contains("\"EnableDirectPlay\":true"), "a lost connection is no reason to convert: $again")
+                assertEquals(1, f.count("/Sessions/Playing"), "one viewing"); assertEquals(0, f.stops().size)
+                c.stopPlayback(); c.await { it.route == DesktopRoute.Detail && !it.busy }
+                assertTrue(f.stops().single().contains("\"PositionTicks\":600000000"), f.stops().single())
+                assertFalse(f.stops().single().contains("\"Failed\":true"))
+                assertEquals(0, f.count("/UserPlayedItems/movie"))
+            }
+        }
+    }
+
+    @Test fun whenTheWaitIsOverItSaysSoAndKeepsThePlaceUnwatched(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine()
+            DesktopController(directory(), playbackFactory = { engine }, reconnectWaitMs = { tries, _, _ -> if (tries < 3) 20 else null }).use { c ->
+                c.playing(f)
+                engine.paused = true; engine.position = 175.0; c.await { it.playback!!.positionSeconds == 175.0 }
+                f.away = true; engine.lost = true
+                assertEquals("The video stopped loading. Try again, or go back.", c.await { it.error != null }.error)
+                assertTrue(engine.reopened.isEmpty())
+                f.away = false
+                c.stopPlayback(); c.await { it.route == DesktopRoute.Detail && !it.busy }
+                assertTrue(f.stops().single().contains("\"PositionTicks\":1750000000"), f.stops().single())
+                assertEquals(0, f.count("/UserPlayedItems/movie"), "five seconds from the end is still not the end")
+            }
+        }
+    }
+
+    @Test fun goingBackWhileItWaitsKeepsThePlace(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine()
+            DesktopController(directory(), playbackFactory = { engine }, reconnectWaitMs = ::waits).use { c ->
+                c.playing(f)
+                engine.paused = true; engine.position = 112.0; c.await { it.playback!!.positionSeconds == 112.0 }
+                f.away = true; engine.lost = true
+                c.await { it.playback?.waiting != null }
+                // What a player says once its stream is gone.
+                engine.position = 0.0
+                c.stopPlayback(); c.await { it.route == DesktopRoute.Detail && !it.busy }
+                assertTrue(f.stops().single().contains("\"PositionTicks\":1120000000"), f.stops().single())
+                assertTrue(engine.reopened.isEmpty())
+            }
+        }
+    }
+
+    @Test fun aFileThatKeepsBreakingWhileTheServerAnswersIsTheFilesFault(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine()
+            DesktopController(directory(), playbackFactory = { engine }, reconnectWaitMs = ::waits).use { c ->
+                c.playing(f)
+                engine.paused = true; engine.position = 40.0; c.await { it.playback!!.positionSeconds == 40.0 }
+                repeat(3) { n -> engine.lost = true; poll { engine.reopened.size == n + 1 }; c.await { it.playback?.waiting == null && it.playback?.ready == true } }
+                engine.lost = true
+                assertEquals("The video stopped loading. Try again, or go back.", c.await { it.error != null }.error)
+                assertEquals(3, engine.reopened.size)
+            }
+        }
+    }
+
+    /** SET-34: what the viewer turned off isn't offered to the server, the first time or after a lost connection. */
+    @Test fun troubleshootingChoicesReachTheServer(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine()
+            DesktopController(directory(), playbackFactory = { engine }, reconnectWaitMs = ::waits).use { c ->
+                c.login(f)
+                c.keepSettings { it.copy(playback = it.playback.copy(tuning = it.playback.tuning.copy(playOriginals = false))) }
+                c.play(MediaItem("movie", "The first picture", "Movie", runTimeTicks = 1_800_000_000)); c.await { it.playback?.ready == true }; poll { f.count("/Sessions/Playing") == 1 }
+                fun last() = f.requests.last { it.first.endsWith("/PlaybackInfo") }.second
+                assertTrue(last().contains("\"EnableDirectPlay\":false") && last().contains("\"EnableDirectStream\":true"), last())
+                engine.lost = true; poll { engine.reopened.size == 1 }
+                assertTrue(last().contains("\"EnableDirectPlay\":false") && last().contains("\"EnableDirectStream\":true"), last())
+            }
+        }
+    }
+    @Test fun convertingFourKAndAv1IsAskedForInTheProfile() {
+        fun profile(change: (PlaybackTuning) -> PlaybackTuning) = desktopMpvProfile(DesktopSettings().let { it.copy(playback = it.playback.copy(tuning = change(it.playback.tuning))) }, setOf("h264", "hevc", "av1", "aac"))
+        val plain = profile { it }
+        assertTrue(plain.directPlayProfiles.any { "av1" in it.videoCodec.orEmpty() })
+        assertTrue(plain.codecProfiles.single().conditions.none { it.property == ProfileConditionValue.Width }); assertEquals("h264", plain.transcodingProfiles.first().videoCodec)
+        val both = profile { it.copy(convert = ConvertVideo.FourKAndAv1, convertedFormat = ConvertedFormat.Hevc) }
+        assertTrue(both.directPlayProfiles.none { "av1" in it.videoCodec.orEmpty() })
+        assertEquals(listOf("1920", "1080"), both.codecProfiles.single().conditions.drop(1).map { it.value }); assertEquals("hevc,h264", both.transcodingProfiles.first().videoCodec)
+    }
+    @Test fun theUsualSpeedStaysAwayFromLiveTvGroupsAndEncodedSound() {
+        val usual = desktopDefaultPlayback().let { it.copy(tuning = it.tuning.copy(defaultSpeed = 1.5f)) }
+        assertEquals(1.5f, desktopOpeningSpeed(usual, "aac", PlayMethod.DirectPlay, live = false, grouped = false))
+        assertEquals(1f, desktopOpeningSpeed(usual, "aac", PlayMethod.DirectPlay, live = true, grouped = false))
+        assertEquals(1f, desktopOpeningSpeed(usual, "aac", PlayMethod.DirectPlay, live = false, grouped = true))
     }
 
     @Test fun mediaErrorIsTheOnlyFailedStop(): Unit = runBlocking {

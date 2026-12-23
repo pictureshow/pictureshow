@@ -47,6 +47,10 @@ Desktop (PLAY-17/18/29): mpv has no credits segments on desktop yet, so the card
 
 Desktop extras (leg 172): Speed (PLAY-25, the seven core speeds; held at 1× with `PlaybackSpeeds.ENCODED_AUDIO` while mpv sends encoded audio out), Chapters (PLAY-13, focus on the one playing, one seek), the trickplay frame above the seek bar's hover time (PLAY-14, hidden 2 s after the pointer stops; a sheet that fails only removes the picture), Skip segments per type from Settings (PLAY-15: Ask shows a named Skip button, Automatic skips each segment once per viewing, Off nothing), subtitle timing in the Subtitles menu (PLAY-11, core `SubtitleTiming`, mpv `sub-delay`; the timing section is hidden for burned-in subtitles), and PLAY-30: with “After credits: next episode” the next episode counts down over the credits with Play now and Cancel; the end countdown length comes from Settings; “Are you still watching?” replaces the countdown after the chosen number of automatic starts in a row, or that many minutes without a key press or click. Speed and timing belong to the viewing: they survive a track change or downloaded subtitle and reset for the next title. Tests: `DesktopPlayerExtrasTest`, `DesktopPlayerExtrasControllerTest`.
 
+Desktop PLAY-66: the player sees a lost connection as the end of its stream, so the loopback relay tells the two apart, lets go of a stream that has been silent for 10 seconds, and hands out no later piece of a conversion after a lost one. The same mpv opens the title again, so the last picture, the speed and the timing stay. Tests: `DesktopControllerTest`, `DesktopStartWaitTest`.
+
+Desktop PLAY-35: Dialogue boost and, while everything is mixed to stereo, Stereo volume are in Settings and in the player's Options, and change what is playing at once; both are the mpv chain Android's mpv engine uses (`mpvSoundFilter` in core). Watch together opens inside the player from Options.
+
 Track-panel responsiveness (PLAY-08, with PLAY-05 focus return): prepare both Audio and Subtitle descriptions when the playback source metadata arrives, using a background worker (Android: `Dispatchers.Default`). Opening a chooser, playback ticks, focus changes and selection changes reuse those prepared menus. A changed source ID or stream list invalidates the generation; an older worker cannot publish its result as the newer source. An early open waits without blocking the UI and mounts a complete current-source menu once ready. A request made before the initial playback source is known follows the first real source, unless cancelled in the meantime. Back, stop/backgrounding, playback error or navigation cancels a pending open, so later worker completion cannot open an unsolicited panel. Source replacement cancels a pending open; an already open panel closes through its panel-scope handoff to its exact opener, retaining its captured rows/selection only for that handoff and refusing selections against the replacement source.
 
 Once the track panel appears, a long list claims its selected row during initial layout; the first arrow moves from it even when a window-focus coroutine would be delayed. A later frame or window-focus return must not restore the arrival selection over a viewer's navigation. Chapters share the one-time input-focus handoff. Test a 45-row list during a transcode on a constrained TV, including idle time, keys, source replacement, pending-open cancellation, and return to the opener; unit tests alone do not establish device performance.
@@ -158,7 +162,7 @@ subtitles (PLAY-11), for this viewing, without a restart. On phone and tablet ea
 in Audio & subtitles: the name, earlier, "In sync" or "+0.3 s", later, and Reset only when there is something to undo.
 On TV each is a row under its list that opens the timing card. Subtitles the server burned in have no delay.
 
-**PLAY-20 (leaving before anything played, Android and web; owed on desktop).** A viewing that never got as far as playing
+**PLAY-20 (leaving before anything played, Android, web and desktop).** A viewing that never got as far as playing
 sends no stop, however it is left: Back, Next, another track, version or quality while it opens, the app sent away or
 killed. The place it was asked to start at is not the viewer's place: it may be SET-18's few seconds earlier, or zero, and
 the server counts a title whose length it doesn't know as watched on any stop. A start that fails is reported as failed,
@@ -172,7 +176,7 @@ and a conversion is only kept alive (`Sessions/Playing/Ping`). A connection lost
 players report it as the end of the file (mpv does): the viewer reads "The video stopped loading. Try again, or go back.", the place is the last one that really played, and nothing
 is marked watched or follows by itself. `stop-report`, `ended-early`, `broke-off` and `played` in `playback-start.json`. On Cast, a receiver still loading says zero; the last place stands until it plays (CAST-04b).
 
-**PLAY-66 (a lost connection comes back, Android; owed on the other platforms).** A title that was playing when the server
+**PLAY-66 (a lost connection comes back, Android and desktop; owed on the other platforms).** A title that was playing when the server
 stopped answering isn't over. The player says "Lost the connection. Reconnecting…" and asks for the same file, version and
 tracks again at the place it stopped: after 1, 2 and 4 seconds, then every 5, after a minute every 15, for about five
 minutes. A proxy's 502, 503 or 504 counts as no answer. A seek meanwhile moves the place it will start at; Back leaves as
