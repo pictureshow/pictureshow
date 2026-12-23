@@ -428,3 +428,35 @@ test("phone Home keeps the wordmark whole and runs the hero edge to edge", async
     expect(geometry.heroRight).toBe(390);
     expect(geometry.heroTop).toBe(0);
 });
+
+test("a title that was started says what is left of it, and one that wasn't how long it is", async ({
+    page,
+}) => {
+    await fixture(page);
+    const headers = { "access-control-allow-origin": "*" };
+    let position = 600e7;
+    await page.route(
+        (url) => url.pathname === "/UserItems/Resume",
+        (route) =>
+            route.fulfill({
+                headers,
+                json: {
+                    Items: [
+                        {
+                            ...movie,
+                            RunTimeTicks: 5400e7,
+                            UserData: { PlaybackPositionTicks: position },
+                        },
+                    ],
+                },
+            }),
+    );
+    await signIn(page);
+    const facts = page.locator(".home-facts");
+    await expect(facts).toContainText("1h 20m left");
+    await expect(facts).not.toContainText("1h 30m");
+    position = 0;
+    await page.reload();
+    await expect(facts).toContainText("1h 30m");
+    await expect(facts).not.toContainText("left");
+});

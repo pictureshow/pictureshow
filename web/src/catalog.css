@@ -868,8 +868,18 @@ button.library-filter-row > span {
     scrollbar-width: none;
 }
 .catalog-search .catalog-season-chips {
-    flex-wrap: wrap;
+    max-width: none;
     margin-top: 0;
+}
+.catalog-search .recent-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+@media (max-width: 599px) {
+    .catalog-search .recent-heading {
+        justify-content: space-between;
+    }
 }
 .search-types button,
 .catalog-search .catalog-season-chips button {
@@ -898,11 +908,19 @@ html:not([data-input="keyboard"]) .search-types [aria-pressed="true"]:hover {
     color: var(--color-touch-onSecondaryContainer);
 }
 .catalog-search .recent-clear.recent-clear {
+    flex: none;
+    min-height: 44px;
+    margin-inline-end: -12px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
     background: transparent;
+    font-size: 0.9375rem;
+    font-weight: 500;
     color: var(--accent);
 }
 .catalog-search .catalog-recent h2 {
-    margin-bottom: 0.4rem;
+    margin: 0;
 }
 .catalog-search .catalog-resume-shelf .catalog-cards > li {
     flex-basis: clamp(200px, 19vw, 280px);

@@ -927,9 +927,10 @@ export class Jellyfin {
         choices?: ConversionChoices,
     ): Promise<Decision> {
         audio = audio != null && audio >= 0 ? audio : undefined;
-        const bitrate = [4, 10, 20, 40, 80, 120].includes(bitrateMbps ?? 0)
-            ? bitrateMbps! * 1_000_000
-            : 200_000_000;
+        const bitrate =
+            bitrateMbps && bitrateMbps > 0
+                ? Math.round(bitrateMbps * 1_000_000)
+                : 200_000_000;
         const metadata =
             mediaSourceId != null
                 ? item.MediaSources?.find((s) => s.Id === mediaSourceId)

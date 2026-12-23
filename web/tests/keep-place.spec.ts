@@ -360,6 +360,37 @@ test("Next while an episode is still opening leaves that episode's place alone",
     page.on("request", (r) => {
         if (r.method() !== "GET") writes.push(new URL(r.url()).pathname);
     });
+    // Next stands clear of what the wait says, on a laptop and on a phone.
+    for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        // The controls hide by themselves; wake them for every look.
+        await expect(async () => {
+            await page.mouse.move(100, 200);
+            await page.mouse.move(120, 220);
+            const [wait, ring, button] = await Promise.all(
+                [".player-wait", ".wait-ring", ".next-button"].map((what) =>
+                    page.locator(what).boundingBox({ timeout: 1000 }),
+                ),
+            );
+            expect(
+                button!.x >= wait!.x + wait!.width ||
+                    button!.y >= wait!.y + wait!.height,
+            ).toBe(true);
+            expect(button!.x + button!.width).toBeLessThanOrEqual(width);
+            // Beside it, Next is level with the ring.
+            if (width > 650)
+                expect(
+                    Math.abs(
+                        ring!.y +
+                            ring!.height / 2 -
+                            button!.y -
+                            button!.height / 2,
+                    ),
+                ).toBeLessThan(2);
+        }).toPass({ timeout: 15000 });
+    }
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
     const next = page.waitForRequest((r) => /\/Items\/after/.test(r.url()));
     await page.getByRole("button", { name: /^Next/ }).first().click();
     await next;

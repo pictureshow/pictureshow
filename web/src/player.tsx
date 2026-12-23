@@ -80,8 +80,10 @@ import {
 } from "./stream-quality";
 import {
     RECONNECTING,
+    LOWERING_QUALITY,
     SERVER_NEVER_SENT,
     SERVER_SILENT,
+    SERVER_STOPPED_SENDING,
     StartWait,
     STILL_WAITING,
     STOPPED_LOADING,
@@ -239,7 +241,16 @@ const STALL_ASK_MS = 2_000,
     ANSWER_MS = 5_000,
     STALL_AGAIN_MS = 10_000,
     /** A file of which nothing came for this long, from a server that answers, hangs on a dead connection. */
-    SILENT_STREAM_MS = 20_000;
+    SILENT_STREAM_MS = 20_000,
+    /** Browsers say `progress` about three times a second while data comes; after this long without, a request is waiting. */
+    UNANSWERED_MS = 2_000,
+    /** A short wait mid-film passes without a flash of the ring. */
+    WAIT_RING_MS = 500;
+const PREPARING = "Preparing playback…",
+    COMPATIBLE = "Trying compatible playback…",
+    PRESS_PLAY = "Press Play to start playback.";
+/** What a wait says stands with its ring in the middle of the picture; every other notice at the side. */
+const WAITS = [PREPARING, COMPATIBLE, STILL_WAITING, SERVER_SILENT];
 /** PLAY-66: the request got no answer, or a proxy's word that there was none. */
 const noAnswer = (e: unknown) =>
     e instanceof ClientError &&
@@ -673,9 +684,11 @@ export function Player({
         [decision, setDecision] = useState<Decision>(),
         [error, setError] = useState(""),
         [completionError, setCompletionError] = useState(false),
-        [notice, setNotice] = useState("Preparing playback…"),
+        [notice, setNotice] = useState(PREPARING),
         /** PLAY-66: it was playing when the server stopped answering, and is being asked for again. */
         [reconnecting, setReconnecting] = useState(false),
+        [lowering, setLowering] = useState(false),
+        [ringDue, setRingDue] = useState(false),
         [paused, setPaused] = useState(false),
         [buffering, setBuffering] = useState(true),
         [position, setPosition] = useState(initialPosition),
@@ -1503,6 +1516,7 @@ export function Player({
             pendingPanel.current = undefined;
             setPanel(undefined);
             setReconnecting(false);
+            setLowering(false);
             setBuffering(false);
             setControls(true);
             setPaused(true);
@@ -1757,7 +1771,7 @@ export function Player({
                 if (document.hidden) latchStop("browser-play-rejected");
                 pauseIntent.current = true;
                 setPaused(true);
-                setNotice("Press Play to start playback.");
+                setNotice(PRESS_PLAY);
             });
     }
     useEffect(() => {
@@ -2421,7 +2435,7 @@ export function Player({
             askAt = 0;
         playbackFailed.current = false;
         setError("");
-        setNotice("Preparing playback…");
+        setNotice(PREPARING);
         setBuffering(true);
         setDecision(undefined);
         setPlaybackReady(false);
@@ -2555,6 +2569,7 @@ export function Player({
                 return;
             activeCap.current = reduction.cap / 1_000_000;
             setQualityMessage(reduction.notice ?? "");
+            setLowering(true);
             change(
                 desired.current.audio,
                 desired.current.subtitle,
@@ -2573,11 +2588,15 @@ export function Player({
             clearWaiting();
             const wait = new StartWait();
             // Nothing has come of a title still being negotiated, or of an original whose first
-            // byte is on its way. A conversion takes the server time of its own.
+            // byte is on its way; or a later request for it has no answer yet, which the page only
+            // knows from the silence. A conversion takes the server time of its own.
             const silent = () =>
                 replacing.current &&
-                !received &&
-                current?.method !== "Transcode";
+                current?.method !== "Transcode" &&
+                (!received ||
+                    (el.networkState === HTMLMediaElement.NETWORK_LOADING &&
+                        loadedTo() - el.currentTime < 1 &&
+                        performance.now() - receivedAt > UNANSWERED_MS));
             let last = performance.now(),
                 nothing = silent();
             waitingAt = last;
@@ -2697,7 +2716,7 @@ export function Player({
                 setNotice((value) =>
                     value === STILL_WAITING ||
                     value === SERVER_SILENT ||
-                    value === "Preparing playback…"
+                    value === PREPARING
                         ? ""
                         : value,
                 );
@@ -2789,6 +2808,7 @@ export function Player({
             replacing.current = false;
             decoderReady(el);
             setReconnecting(false);
+            setLowering(false);
             if (pendingSeek.current === request.position)
                 pendingSeek.current = undefined;
             pausedAtPhysicalEnd.current = atLogicalEnd();
@@ -2824,7 +2844,7 @@ export function Player({
                         if (document.hidden) latchStop("browser-play-rejected");
                         pauseIntent.current = true;
                         setPaused(true);
-                        setNotice("Press Play to start playback.");
+                        setNotice(PRESS_PLAY);
                     });
             }
             return true;
@@ -2887,7 +2907,7 @@ export function Player({
             }
         }
         function fail(
-            terminal?: "silent" | "slow" | "lost",
+            terminal?: "silent" | "cut" | "slow" | "lost",
             late = false,
             network = false,
             /** The server answered, with a no: asking again won't change that. */
@@ -2923,7 +2943,7 @@ export function Player({
                 !desired.current.hls &&
                 retries.current++ === 0
             ) {
-                setNotice("Trying compatible playback…");
+                setNotice(COMPATIBLE);
                 converted.current = late ? "late" : "failed";
                 replacing.current = false;
                 change(
@@ -2940,6 +2960,7 @@ export function Player({
             setPanel(undefined);
             setBuffering(false);
             setReconnecting(false);
+            setLowering(false);
             replacing.current = false;
             setControls(true);
             // Nothing plays after a failure; never label the button Pause.
@@ -2950,13 +2971,15 @@ export function Player({
                     ? STOPPED_LOADING
                     : terminal === "silent"
                       ? SERVER_NEVER_SENT
-                      : terminal
-                        ? "Playback is taking too long to start. Try again, or go back."
-                        : "Playback could not continue. Try again, or go back.",
+                      : terminal === "cut"
+                        ? SERVER_STOPPED_SENDING
+                        : terminal
+                          ? "Playback is taking too long to start. Try again, or go back."
+                          : "Playback could not continue. Try again, or go back.",
             );
         }
         function metadata() {
-            received = true;
+            arrived();
             if (!current || disposed) return;
             if (desired.current.revision !== request.revision) {
                 setRequest({ ...desired.current });
@@ -2997,7 +3020,7 @@ export function Player({
                     pauseIntent.current = true;
                     setPaused(true);
                     publishReady();
-                    setNotice("Press Play to start playback.");
+                    setNotice(PRESS_PLAY);
                 });
         }
         const onError = () => {
@@ -3414,12 +3437,15 @@ export function Player({
                 replacing.current = false;
                 setBuffering(false);
                 setReconnecting(false);
+                setLowering(false);
                 setControls(true);
                 setPaused(true);
                 setError(
-                    e instanceof Error
-                        ? e.message
-                        : "Playback could not continue. Try again, or go back.",
+                    noAnswer(e)
+                        ? errorCopy.network
+                        : e instanceof Error
+                          ? e.message
+                          : "Playback could not continue. Try again, or go back.",
                 );
                 if (e instanceof ClientError && e.kind === "EXPIRED")
                     onExpired(e);
@@ -4805,6 +4831,30 @@ export function Player({
         </button>
     );
     const sleepCaption = chain.timer.caption(now, item.Type !== "Episode");
+    // The film isn't there yet, or stands still because more of it has to come.
+    const opening = reconnecting || !playbackReady,
+        waiting = !error && (opening || (buffering && !paused)),
+        // A paused viewer needs Play, on a phone there is no other: then the wait is said at the side.
+        aside = opening && paused && !reconnecting,
+        ringShown =
+            waiting &&
+            !aside &&
+            !panel &&
+            notice !== PRESS_PLAY &&
+            (opening || ringDue),
+        waitText = reconnecting
+            ? RECONNECTING
+            : [STILL_WAITING, SERVER_SILENT, COMPATIBLE].includes(notice)
+              ? notice
+              : lowering
+                ? LOWERING_QUALITY
+                : PREPARING;
+    useEffect(() => {
+        setRingDue(false);
+        if (!waiting) return;
+        const due = setTimeout(() => setRingDue(true), WAIT_RING_MS);
+        return () => clearTimeout(due);
+    }, [waiting]);
     const noStream = (!decision && !viewing.current.decision) || !!error;
     const secondaryTools = (
         <>
@@ -5093,6 +5143,20 @@ export function Player({
                 </div>
             )}
             <div
+                className="player-wait"
+                role="status"
+                data-shown={ringShown ? "" : undefined}
+                // Mid-film the ring says enough until the wait is long.
+                data-quiet={waitText === PREPARING && !opening ? "" : undefined}
+            >
+                {ringShown && (
+                    <>
+                        <i className="wait-ring" aria-hidden="true" />
+                        <span>{waitText}</span>
+                    </>
+                )}
+            </div>
+            <div
                 className="player-messages"
                 data-covered={panel ? "" : undefined}
                 // What went wrong, and its two ways on, stand in the middle of the picture.
@@ -5105,9 +5169,8 @@ export function Player({
                     data-covered={panel ? "" : undefined}
                 >
                     {error ||
-                        (reconnecting && RECONNECTING) ||
-                        notice ||
-                        (buffering ? "Preparing playback…" : speedNote)}
+                        (WAITS.includes(notice) ? "" : notice) ||
+                        (aside ? waitText : waiting ? "" : speedNote)}
                 </div>
                 {error && (
                     <div className="player-error">
@@ -5505,7 +5568,7 @@ export function Player({
                     Sleep timer ended · Wake screen
                 </button>
             )}
-            {controls && qualityMessage && !panel && (
+            {controls && qualityMessage && !panel && !ringShown && (
                 <p className="quality-reduction" role="status">
                     {qualityMessage}
                 </p>

@@ -11,7 +11,7 @@ import {
     showHeroFacts,
     type ArtRef,
 } from "../core/src/catalog-presentation";
-import { episodeTitle } from "../core/src/detail-family";
+import { episodeTitle, resumeProgress } from "../core/src/detail-family";
 import { homeNotice, type HomeItem, type HomePrefs } from "../core/src/home";
 import {
     Cards,
@@ -110,7 +110,9 @@ export function HomeHero({
                             {[
                                 facts.episodeCode,
                                 facts.year,
-                                facts.runtime,
+                                // A title that was started says what is left of it.
+                                resumeProgress(item)?.remaining ??
+                                    facts.runtime,
                                 facts.officialRating,
                                 facts.communityRating
                                     ? "★ " + facts.communityRating.toFixed(1)
