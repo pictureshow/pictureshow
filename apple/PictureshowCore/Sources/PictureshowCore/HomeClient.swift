@@ -251,6 +251,13 @@ extension JellyfinClient {
          URLQueryItem(name: "enableTotalRecordCount", value: "false")]
     }
 
+    /// HOME-32: when anything of a show was last watched; blank when nothing was. A failed read throws: without the date a show
+    /// can't be put away safely.
+    public func showLastWatched(account: Account, seriesID: String) async throws -> String {
+        let data = try await request(account: account, path: "Items", query: playedEpisodes(seriesID, limit: 1))
+        return try JSONDecoder().decode(ItemPage.self, from: data).items.first?.userData.lastPlayedDate ?? ""
+    }
+
     /// Read optional facts only for actual collisions, after publishing the settled shelves.
     public func watchingEvidence(rows: [HomeRow], account: Account, showWatched: [String: String] = [:]) async throws -> HomeWatchingEvidence {
         let resume = rows.first { $0.id == "resume" }?.items ?? []
@@ -367,7 +374,8 @@ extension JellyfinClient {
     }
 
     /// What Search shows before anything is typed: what's next in the viewer's shows, then titles they haven't seen.
-    public func searchSuggestions(account: Account) async -> [HomeRow] {
+    /// `leavingOut`: the shows the viewer took off Continue watching or hid from Next up.
+    public func searchSuggestions(account: Account, leavingOut shows: Set<String> = []) async -> [HomeRow] {
         @Sendable func items(_ path: String, _ parameters: [String: String]) async -> [MediaItem] {
             (try? await page(account: account, path: path, query: parameters.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) },
                              fieldList: "Overview,UserData,ChildCount").items) ?? []
@@ -377,7 +385,7 @@ extension JellyfinClient {
         async let popular = items("Items", ["recursive": "true", "includeItemTypes": "Movie,Series", "filters": "IsUnplayed",
                                             "sortBy": "CommunityRating,DateCreated", "sortOrder": "Descending", "limit": "16"])
         var seen = Set<String>()
-        let upNext = (await next ?? []).filter { !$0.isMissing && seen.insert($0.id).inserted }.prefix(12)
+        let upNext = (await next ?? []).filter { !$0.isMissing && !shows.contains($0.seriesId ?? "") && seen.insert($0.id).inserted }.prefix(12)
         return [HomeRow(id: "suggest:nextup", title: "Up next", items: Array(upNext), wide: true),
                 HomeRow(id: "suggest:picks", title: "Suggested for you", items: Catalog.searchSuggestions(await suggested, popular: await popular))]
             .filter { !$0.items.isEmpty }

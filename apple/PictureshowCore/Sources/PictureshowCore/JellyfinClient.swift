@@ -225,13 +225,14 @@ public final class JellyfinClient: @unchecked Sendable {
     private static func includesBoxSet(_ includeItemTypes: String?) -> Bool {
         includeItemTypes?.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("BoxSet") == .orderedSame } == true
     }
+    /// A blank `sortBy` asks for the parent's own order: a playlist's, or a collection's.
     public func browsePage(account: Account, parentID: String, startIndex: Int = 0, limit: Int = 60, sortBy: String = "SortName", descending: Bool = false, recursive: Bool = false, includeItemTypes: String? = nil, ids: [String] = []) async throws -> ItemPage {
         let query: [URLQueryItem]
         if !ids.isEmpty {
             query = [URLQueryItem(name: "ids", value: ids.joined(separator: ",")), URLQueryItem(name: "limit", value: String(min(200,max(1,limit)))), URLQueryItem(name: "enableUserData", value: "true"), URLQueryItem(name: "fields", value: "ChildCount,RecursiveItemCount")]
         } else {
             let itemFields = Self.includesBoxSet(includeItemTypes) ? fields + ",Settings" : fields
-            query = [URLQueryItem(name: "parentId", value: parentID), URLQueryItem(name: "recursive", value: String(recursive)), URLQueryItem(name: "includeItemTypes", value: includeItemTypes), URLQueryItem(name: "sortBy", value: sortBy), URLQueryItem(name: "sortOrder", value: descending ? "Descending" : "Ascending"), URLQueryItem(name: "startIndex", value: String(max(0,startIndex))), URLQueryItem(name: "limit", value: String(min(200,max(1,limit)))), URLQueryItem(name: "enableTotalRecordCount", value: "true"), URLQueryItem(name: "fields", value: itemFields)].filter { $0.value != nil }
+            query = [URLQueryItem(name: "parentId", value: parentID), URLQueryItem(name: "recursive", value: String(recursive)), URLQueryItem(name: "includeItemTypes", value: includeItemTypes), URLQueryItem(name: "sortBy", value: sortBy.isEmpty ? nil : sortBy), URLQueryItem(name: "sortOrder", value: sortBy.isEmpty ? nil : descending ? "Descending" : "Ascending"), URLQueryItem(name: "startIndex", value: String(max(0,startIndex))), URLQueryItem(name: "limit", value: String(min(200,max(1,limit)))), URLQueryItem(name: "enableTotalRecordCount", value: "true"), URLQueryItem(name: "fields", value: itemFields)].filter { $0.value != nil }
         }
         return try decoder.decode(ItemPage.self, from: await request(account: account, path: "Items", query: query))
     }
@@ -295,6 +296,11 @@ public final class JellyfinClient: @unchecked Sendable {
     }
     public func played(account: Account, itemID: String, value: Bool) async throws -> ItemUserData { try decoder.decode(ItemUserData.self, from: await request(account: account, path: "UserPlayedItems/\(ServerURLs.encode(itemID))", method: value ? "POST" : "DELETE")) }
     public func favorite(account: Account, itemID: String, value: Bool) async throws -> ItemUserData { try decoder.decode(ItemUserData.self, from: await request(account: account, path: "UserFavoriteItems/\(ServerURLs.encode(itemID))", method: value ? "POST" : "DELETE")) }
+    /// HOME-32: moves the resume point and nothing else: played, the play count and the dates stay as they are.
+    public func resumePoint(account: Account, itemID: String, positionTicks: Int64) async throws {
+        _ = try await request(account: account, path: "UserItems/\(ServerURLs.encode(itemID))/UserData", method: "POST",
+                              body: ["PlaybackPositionTicks": positionTicks])
+    }
     public func publicUsers(server: Server) async throws -> [PublicUser] { try decoder.decode([PublicUser].self, from: await request(server: server, path: "Users/Public")) }
     public func quickConnectEnabled(server: Server) async throws -> Bool { try decoder.decode(Bool.self, from: await request(server: server, path: "QuickConnect/Enabled")) }
     public func configuration(account: Account) async throws -> UserConfiguration {

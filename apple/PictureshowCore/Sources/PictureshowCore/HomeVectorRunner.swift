@@ -35,6 +35,7 @@ public enum HomeVectorRunner {
                 case nil: return ["badge": NSNull()]
                 case .watched: return ["badge": "watched"]
                 case .unplayed(let count): return ["badge": "unplayed", "label": count]
+                case .titles(let count): return ["badge": "titles", "label": count]
                 }
             default:
                 guard let frame = item.resumeFrame(preferredWidth: i["preferredWidth"] as? Int ?? 320) else { return ["target": NSNull()] }
@@ -76,6 +77,10 @@ public enum HomeVectorRunner {
                 if op == "home-rows-captioned" { result["title"] = row.title; result["captions"] = row.captions }
                 return result
             }
+        case "watching-removal":
+            return try object(WatchingRemoval(decode(MediaItem.self, i["item"]!), showLastWatched: i["showLastWatched"] as? String))
+        case "home-card-caption":
+            return try Catalog.homeCardCaption(row: text("row"), item: decode(MediaItem.self, i["item"]!), caption: i["caption"] as? String) as Any? ?? NSNull()
         case "home-duplicate-ids":
             let rows = try rows(i, wire: true), ids = Catalog.homeDuplicateIds(rows: rows)
             return unique(rows.flatMap(\.items).map(\.id)).filter(ids.contains)

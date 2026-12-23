@@ -98,6 +98,8 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
     public var providerIds: [String: String]?
     public var indexNumberEnd: Int?
     public var seriesName: String?
+    /// The season an episode belongs to, as the server names it.
+    public var seasonName: String?
     public var seriesId: String?
     public var seasonId: String?
     public var indexNumber: Int?
@@ -153,7 +155,7 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         case parentLogoItemId = "ParentLogoItemId", parentLogoImageTag = "ParentLogoImageTag", lockData = "LockData", imageBlurHashes = "ImageBlurHashes"
         case providerIds = "ProviderIds", indexNumberEnd = "IndexNumberEnd"
         case locationType = "LocationType", premiereDate = "PremiereDate"
-        case id = "Id", name = "Name", type = "Type", collectionType = "CollectionType", isFolder = "IsFolder", childCount = "ChildCount", recursiveItemCount = "RecursiveItemCount", overview = "Overview", productionYear = "ProductionYear", officialRating = "OfficialRating", communityRating = "CommunityRating", runTimeTicks = "RunTimeTicks", genres = "Genres", seriesName = "SeriesName", seriesId = "SeriesId", seasonId = "SeasonId", indexNumber = "IndexNumber", parentIndexNumber = "ParentIndexNumber", imageTags = "ImageTags", backdropImageTags = "BackdropImageTags", parentBackdropItemId = "ParentBackdropItemId", parentBackdropImageTags = "ParentBackdropImageTags", seriesPrimaryImageTag = "SeriesPrimaryImageTag", parentThumbItemId = "ParentThumbItemId", parentThumbImageTag = "ParentThumbImageTag", userData = "UserData", mediaSources = "MediaSources", people = "People", chapters = "Chapters", trickplay = "Trickplay", extraType = "ExtraType", remoteTrailers = "RemoteTrailers", parentId = "ParentId"
+        case id = "Id", name = "Name", type = "Type", collectionType = "CollectionType", isFolder = "IsFolder", childCount = "ChildCount", recursiveItemCount = "RecursiveItemCount", overview = "Overview", productionYear = "ProductionYear", officialRating = "OfficialRating", communityRating = "CommunityRating", runTimeTicks = "RunTimeTicks", genres = "Genres", seriesName = "SeriesName", seasonName = "SeasonName", seriesId = "SeriesId", seasonId = "SeasonId", indexNumber = "IndexNumber", parentIndexNumber = "ParentIndexNumber", imageTags = "ImageTags", backdropImageTags = "BackdropImageTags", parentBackdropItemId = "ParentBackdropItemId", parentBackdropImageTags = "ParentBackdropImageTags", seriesPrimaryImageTag = "SeriesPrimaryImageTag", parentThumbItemId = "ParentThumbItemId", parentThumbImageTag = "ParentThumbImageTag", userData = "UserData", mediaSources = "MediaSources", people = "People", chapters = "Chapters", trickplay = "Trickplay", extraType = "ExtraType", remoteTrailers = "RemoteTrailers", parentId = "ParentId"
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -181,6 +183,7 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         providerIds = try c.decodeIfPresent([String:String].self, forKey: .providerIds)
         indexNumberEnd = try c.decodeIfPresent(Int.self, forKey: .indexNumberEnd)
         seriesName = try c.decodeIfPresent(String.self, forKey: .seriesName).map(ServerText.clean)
+        seasonName = try c.decodeIfPresent(String.self, forKey: .seasonName).map(ServerText.clean)
         seriesId = try c.decodeIfPresent(String.self, forKey: .seriesId)
         seasonId = try c.decodeIfPresent(String.self, forKey: .seasonId)
         indexNumber = try c.decodeIfPresent(Int.self, forKey: .indexNumber)

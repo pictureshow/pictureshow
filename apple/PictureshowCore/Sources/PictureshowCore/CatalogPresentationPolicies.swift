@@ -26,12 +26,12 @@ public struct MediaBadgeStream: Decodable, Equatable, Sendable {
     public var isExternal: Bool
     public var width: Int?
     public var height: Int?
-    public var videoRangeType: String?
+    public var videoRangeType, colorTransfer: String?
     public var channels: Int?
     public var channelLayout: String?
     public var profile: String?
     public var audioSpatialFormat: String?
-    enum CodingKeys: String, CodingKey { case index = "Index", type = "Type", isExternal = "IsExternal", width = "Width", height = "Height", videoRangeType = "VideoRangeType", channels = "Channels", channelLayout = "ChannelLayout", profile = "Profile", audioSpatialFormat = "AudioSpatialFormat" }
+    enum CodingKeys: String, CodingKey { case index = "Index", type = "Type", isExternal = "IsExternal", width = "Width", height = "Height", videoRangeType = "VideoRangeType", colorTransfer = "ColorTransfer", channels = "Channels", channelLayout = "ChannelLayout", profile = "Profile", audioSpatialFormat = "AudioSpatialFormat" }
     public init(index: Int, type: String?, isExternal: Bool = false, width: Int? = nil, height: Int? = nil, videoRangeType: String? = nil, channels: Int? = nil, channelLayout: String? = nil, profile: String? = nil, audioSpatialFormat: String? = nil) {
         self.index = index; self.type = type; self.isExternal = isExternal; self.width = width; self.height = height; self.videoRangeType = videoRangeType
         self.channels = channels; self.channelLayout = channelLayout; self.profile = profile; self.audioSpatialFormat = audioSpatialFormat
@@ -43,6 +43,7 @@ public struct MediaBadgeStream: Decodable, Equatable, Sendable {
         isExternal = try c.decodeIfPresent(Bool.self, forKey: .isExternal) ?? false
         width = try c.decodeIfPresent(Int.self, forKey: .width)
         height = try c.decodeIfPresent(Int.self, forKey: .height)
+        colorTransfer = try c.decodeIfPresent(String.self, forKey: .colorTransfer)
         videoRangeType = try c.decodeIfPresent(String.self, forKey: .videoRangeType)
         channels = try c.decodeIfPresent(Int.self, forKey: .channels)
         channelLayout = try c.decodeIfPresent(String.self, forKey: .channelLayout)
@@ -138,7 +139,9 @@ public enum CatalogRules {
         if !(dated && item.airDateLabel != nil), let year = item.productionYear { parts.append(String(year)) }
         if item.isWatched { parts.append("Watched") }
         else if !item.isEmptyContainer && item.userData.playbackPositionTicks > 0 { parts.append(Catalog.resumeLabel(item.userData.playbackPositionTicks)) }
-        if let unplayed = item.userData.unplayedItemCount, !item.isEmptyContainer { parts.append("\(unplayed) unplayed") }
+        if item.type == "BoxSet" {
+            if let titles = item.childCount, titles > 0 { parts.append(titles == 1 ? "1 title" : "\(titles) titles") }
+        } else if let unplayed = item.userData.unplayedItemCount, !item.isEmptyContainer { parts.append("\(unplayed) unplayed") }
         if item.userData.isFavorite { parts.append("Favorite") }
         return parts.joined(separator: ", ")
     }
@@ -195,13 +198,7 @@ public enum CatalogRules {
         if let video {
             // Scope and cropped 4K masters keep the width and lose height (3840x1600), so either axis counts.
             if (video.width ?? 0) >= 3200 || (video.height ?? 0) >= 2000 { badges.append("4K") }
-            switch video.videoRangeType {
-            case "DOVI", "DOVIWithHDR10", "DOVIWithHLG", "DOVIWithSDR", "DOVIWithEL", "DOVIWithHDR10Plus", "DOVIWithELHDR10Plus": badges.append("Dolby Vision")
-            case "HDR10Plus": badges.append("HDR10+")
-            case "HDR10": badges.append("HDR10")
-            case "HLG": badges.append("HLG")
-            default: break // DOVIInvalid: unusable Dolby Vision metadata; claiming any range would be a guess.
-            }
+            if let range = dynamicRangeName(video.videoRangeType, transfer: video.colorTransfer), range != "SDR" { badges.append(range) }
         }
         if let audio {
             let layout = (audio.channelLayout ?? "").lowercased()

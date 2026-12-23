@@ -36,6 +36,24 @@ final class ClientTests: XCTestCase {
         }
         return try JSONSerialization.jsonObject(with: data) as! [String:Any]
     }
+    /// BROWSE-06: a long show in a collection plays past its first 200 episodes, without its specials, and one that can't be
+    /// read stops the start: the title after it would play as if the show weren't there.
+    func testACollectionPlaysAWholeShowOrSaysWhy() async throws {
+        var asked: [String] = []
+        StubProtocol.handler = { request in
+            let start = Int(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "startIndex" }?.value ?? "") ?? 0
+            asked.append(String(start))
+            let page = (start..<min(start + 200, 250)).map { #"{"Id":"e\#($0)","Name":"E","Type":"Episode","ParentIndexNumber":\#($0 < 10 ? 0 : 1)}"# }
+            return (200, self.json(#"{"Items":[\#(page.joined(separator: ","))],"TotalRecordCount":250}"#))
+        }
+        let show = MediaItem(id: "show", name: "Show", type: "Series"), film = MediaItem(id: "film", name: "Film", type: "Movie")
+        let all = try await client.expandedList(account: account, [show, film])
+        XCTAssertEqual(asked, ["0", "200"])
+        XCTAssertEqual(all.count, 241)
+        XCTAssertEqual(all.first?.id, "e10"); XCTAssertEqual(all.last?.id, "film")
+        StubProtocol.handler = { _ in (500, Data()) }
+        do { _ = try await client.expandedList(account: account, [show, film]); XCTFail("A show that can't be read isn't passed over") } catch {}
+    }
     /// BROWSE-08: a viewer who has only started a film still gets Continue watching and rows that start from it. The Apple
     /// page once asked for neither, and nothing on it said a row was missing.
     func testAFilmLibraryRecommendsFromAStartedFilm() async throws {

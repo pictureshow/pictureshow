@@ -2335,6 +2335,26 @@ enum SpecCaseManifest {
         home-so-far-separate-rows-next-up-pending|home-browse/home-rows-so-far
         home-so-far-empty-answer-does-not-hold-back|home-browse/home-rows-so-far
         home-so-far-nothing-pending-is-the-full-home|home-browse/home-rows-so-far
+        put-away-show-stays-out-with-its-next-episode|home-browse/home-rows-captioned
+        put-away-show-takes-its-older-started-episode-with-it|home-browse/home-rows-captioned
+        put-away-show-is-back-once-watched-again|home-browse/home-rows-captioned
+        put-away-show-is-back-while-an-episode-is-started-again|home-browse/home-rows-captioned
+        put-away-show-without-a-date-stays-out|home-browse/home-rows-captioned
+        put-away-show-leaves-a-separate-next-up-too|home-browse/home-rows-captioned
+        watching-removal-film-only-loses-its-place|home-browse/watching-removal
+        watching-removal-episode-takes-its-show-along|home-browse/watching-removal
+        watching-removal-dates-the-show-by-its-newest-episode|home-browse/watching-removal
+        watching-removal-next-episode-writes-no-place|home-browse/watching-removal
+        watching-removal-show-without-a-date|home-browse/watching-removal
+        home-card-caption-film-in-continue-watching|home-browse/home-card-caption
+        home-card-caption-film-in-a-resume-row|home-browse/home-card-caption
+        home-card-caption-film-in-a-librarys-row|home-browse/home-card-caption
+        home-card-caption-video-in-continue-watching|home-browse/home-card-caption
+        home-card-caption-film-in-another-row|home-browse/home-card-caption
+        home-card-caption-film-not-started|home-browse/home-card-caption
+        home-card-caption-film-of-unknown-length|home-browse/home-card-caption
+        home-card-caption-episode-keeps-its-code|home-browse/home-card-caption
+        home-card-caption-own-caption-wins|home-browse/home-card-caption
         home-merge-nextup-supersedes-stale-earlier-resume|home-browse/home-rows-captioned
         home-merge-resume-dedupes-series-to-most-recent|home-browse/home-rows-captioned
         home-merge-rewatch-finale-keeps-resume-over-next-season-premiere|home-browse/home-rows-captioned
@@ -2392,6 +2412,7 @@ enum SpecCaseManifest {
         card-badge.zero-left-says-nothing|browse-cards/card-badge
         card-badge.watched-wins-over-a-count|browse-cards/card-badge
         card-badge.empty-container-wears-nothing|browse-cards/card-badge
+        card-badge.collection-shows-its-titles|browse-cards/card-badge
         card-progress.part-watched-shows-its-fraction|browse-cards/card-progress
         card-progress.unstarted-shows-none|browse-cards/card-progress
         card-progress.watched-shows-none|browse-cards/card-progress

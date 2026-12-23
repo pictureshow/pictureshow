@@ -16,6 +16,7 @@ enum CatalogPorts {
         case "browse-cards" where op == "music-landing-request": return try music(op, input)
         case "browse-cards", "grid-navigation", "search-presentation": return try browse(op, input)
         case "personal-discovery": return try personal(op, input)
+        case "title-lists": return try lists(op, input)
         default: throw failure(op)
         }
     }
@@ -28,6 +29,23 @@ enum CatalogPorts {
     }
 
     static func nullable<T>(_ value: T?) -> Any { value as Any? ?? NSNull() }
+
+    static func lists(_ op: String, _ i: Row) throws -> Any {
+        func items(_ key: String) throws -> [MediaItem] { try decode([MediaItem].self, i[key] ?? []) }
+        switch op {
+        case "season-page-episode":
+            return try nullable(Catalog.seasonPageEpisode(season: decode(MediaItem.self, i["season"]), episodes: items("episodes"),
+                                                          shownID: i["shown"] as? String, nextUp: items("nextUp"))?.id)
+        case "series-next-up": return try Catalog.seriesNextUp(items("nextUp"), playing: i["playing"] as? String).map(\.id)
+        case "next-up-beside-resume": return try Catalog.nextUpBesideResume(resume: items("resume"), next: items("nextUp")).map(\.id)
+        case "collection-rows": return try Catalog.collectionRows(items("items")).map { ["title": $0.title, "ids": $0.items.map(\.id)] as Row }
+        case "list-queue": return try Catalog.listQueue(items("items"), from: i["from"] as! Int).map(\.id)
+        case "list-place": return Catalog.listPlace(queue: i["queue"] as! [String], at: i["at"] as! Int, playing: i["playing"] as! String)
+        case "list-count": return try Catalog.listCountLabel(items("items"), total: i["total"] as! Int)
+        case "list-length": return Catalog.listLengthLabel((i["ticks"] as! NSNumber).int64Value)
+        default: throw failure(op)
+        }
+    }
 
     static func personal(_ op: String, _ i: Row) throws -> Any {
         func items(_ key: String) throws -> [MediaItem] { try decode([MediaItem].self, i[key]) }
@@ -96,6 +114,8 @@ extension CatalogPorts {
             guard let progress = try CatalogRules.resumeProgress(item()) else { return NSNull() }
             return ["fraction": Double((progress.fraction * 1000).rounded(.toNearestOrEven)) / 1000,
                     "remaining": nullable(progress.remaining)] as Row
+        case "player-strip":
+            return try nullable(Catalog.playerStrip(item: item(), chapters: i["chapters"] as! Int, alone: flag("alone"), inList: flag("inList"))?.rawValue)
         case "series-years": return try nullable(item().seriesYears)
         case "series-network": return try nullable(item().seriesNetwork)
         case "person-facts": return try nullable(item().personFacts(today: i["today"] as! String))
