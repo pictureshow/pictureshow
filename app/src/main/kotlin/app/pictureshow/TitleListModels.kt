@@ -4,6 +4,9 @@
 package app.pictureshow
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,8 +31,20 @@ import kotlinx.coroutines.launch
  * BROWSE-06: a playlist or collection being played. The player asks it what comes after the title on screen, so the list
  * goes on in its own order instead of on to the next episode of whatever show a title belongs to.
  */
-internal class PlayingList(val titles: List<MediaItem>, val name: String? = null) {
-    private val ids = titles.map(MediaItem::id)
+internal class PlayingList(titles: List<MediaItem>, val name: String? = null) {
+    /** Grows at its end while a long list is still being read ([grow]). */
+    var titles by mutableStateOf(titles)
+        private set
+    private var ids = titles.map(MediaItem::id)
+
+    /** [all] begins with what is here already; anything else would move the place under the viewer, so it is ignored. */
+    fun grow(all: List<MediaItem>) {
+        val longer = all.map(MediaItem::id)
+        if (longer.size <= ids.size || longer.subList(0, ids.size) != ids) return
+        ids = longer
+        titles = all
+    }
+
     private var at = 0
     private var chosen: Int? = null
 
@@ -61,6 +76,11 @@ internal object PlayingLists {
     fun hold(list: PlayingList): Int {
         held = list
         return ++newest
+    }
+
+    /** The list being played that began as [first] now goes on to [all]. */
+    fun grow(first: List<MediaItem>, all: List<MediaItem>) {
+        held?.takeIf { it.titles === first }?.grow(all)
     }
 
     fun find(key: Int): PlayingList? = held?.takeIf { key == newest && key > 0 }
@@ -120,6 +140,7 @@ internal class TitleListViewModel(private val account: Account, private val orig
     private val preferenceKey = "${original.id}:order"
     private var job: Job? = null
     private var starting: Job? = null
+    private var growing: Job? = null
     private var marking: Job? = null
     private val readLifecycle = app.pictureshow.core.DetailReadLifecycle()
     private val refresher = CatalogCardRefresher(
@@ -229,8 +250,15 @@ internal class TitleListViewModel(private val account: Account, private val orig
     }
 
     /** Everything from [from] (a place in the list as it is shown) to its end; [onNothing] when none of it can play. */
-    fun play(from: Int = 0, onReady: (List<MediaItem>) -> Unit, onNothing: () -> Unit) = start("play", onReady, onNothing) {
-        listQueue(expanded(state.value.items.drop(from)))
+    fun play(from: Int = 0, onReady: (List<MediaItem>) -> Unit, onNothing: () -> Unit) {
+        lateinit var reader: ListReader
+        start("play", onReady, onNothing, rest = { first ->
+            // The first titles are playing; the list goes on past them, however long a show inside it is.
+            if (!reader.finished) PlayingLists.grow(first, listQueue(reader.read(LIST_LONGEST), limit = LIST_LONGEST))
+        }) {
+            reader = ListReader(state.value.items.drop(from))
+            listQueue(reader.read(QUEUE_LIMIT))
+        }
     }
 
     fun shuffle(onReady: (List<MediaItem>) -> Unit, onNothing: () -> Unit) = start("shuffle", onReady, onNothing) {
@@ -246,50 +274,97 @@ internal class TitleListViewModel(private val account: Account, private val orig
         }
     }
 
-    private fun start(what: String, onReady: (List<MediaItem>) -> Unit, onNothing: () -> Unit, titles: suspend () -> List<MediaItem>) {
+    private fun start(
+        what: String,
+        onReady: (List<MediaItem>) -> Unit,
+        onNothing: () -> Unit,
+        rest: suspend (List<MediaItem>) -> Unit = {},
+        titles: suspend () -> List<MediaItem>
+    ) {
         if (starting?.isActive == true) return
+        growing?.cancel()
         starting = viewModelScope.launch {
             mutableState.update { it.copy(starting = what) }
             try {
                 // Pressed before the whole list was read: it plays as the page shows it, so wait for the rest.
                 job?.join()
                 val queue = titles()
-                if (queue.isEmpty()) onNothing() else onReady(queue)
+                if (queue.isEmpty()) {
+                    onNothing()
+                } else {
+                    onReady(queue)
+                    growing = viewModelScope.launch { rest(queue) }
+                }
             } finally {
                 mutableState.update { it.copy(starting = null) }
             }
         }
     }
 
-    /** A show, season or collection inside a collection plays as its episodes and titles, in its place. */
-    private suspend fun expanded(titles: List<MediaItem>): List<MediaItem> = buildList {
-        for (title in titles) {
-            if (count { it.playsInList } >= QUEUE_LIMIT) break
-            if (!title.isFolder) {
-                add(title)
-                continue
+    /**
+     * Reads a list as it plays, a part at a time: a show, season or collection inside it plays as its episodes and titles,
+     * in its place, all of them.
+     */
+    private inner class ListReader(private val titles: List<MediaItem>) {
+        private val out = mutableListOf<MediaItem>()
+        private var next = 0
+        private var offset = 0
+        private var specials = emptyList<MediaItem>()
+        private var begun = false
+        val finished: Boolean get() = next >= titles.size
+
+        /** Everything read so far, once [count] titles that can play are in it or the list has ended. */
+        suspend fun read(count: Int): List<MediaItem> {
+            while (!finished && out.count { it.playsInList } < count) {
+                val title = titles[next]
+                if (title.isFolder) {
+                    part(title)
+                } else {
+                    out += title
+                    next++
+                }
             }
-            val inside = session.call(account) {
-                val shows = title.type in setOf("Series", "Season")
-                items(
-                    account,
-                    BrowseQuery(
-                        title.id,
-                        if (shows) "Episode" else "Movie,Episode,Video",
-                        recursive = true,
-                        sortBy = if (shows) "ParentIndexNumber,IndexNumber,SortName" else "",
-                        limit = LIST_PAGE
-                    )
-                )
+            return out.toList()
+        }
+
+        private suspend fun part(title: MediaItem) {
+            val shows = title.type in setOf("Series", "Season")
+            val query = BrowseQuery(
+                title.id,
+                if (shows) "Episode" else "Movie,Episode,Video",
+                recursive = true,
+                sortBy = if (shows) "ParentIndexNumber,IndexNumber,SortName" else "",
+                startIndex = offset,
+                limit = LIST_PAGE
+            )
+            val page = (session.call(account) { items(account, query) } as? ClientResult.Success)?.value
+            if (page == null && offset > 0) {
+                // Lost halfway through a show: ending there is better than jumping over the rest of it.
+                next = titles.size
+                return
             }
-            val found = (inside as? ClientResult.Success)?.value?.items.orEmpty().filterNot { it.isMissing }
+            val found = page?.items.orEmpty()
+            offset += found.size
             // Specials would come first, before a show has begun; a show of nothing else still plays them.
-            addAll(found.filter { it.parentIndexNumber != 0 || title.type != "Series" }.ifEmpty { found })
+            val (early, own) = found.filterNot { it.isMissing }.partition { title.type == "Series" && it.parentIndexNumber == 0 }
+            specials = specials + early
+            begun = begun || own.isNotEmpty()
+            out += own
+            if (found.isEmpty() || offset >= (page?.totalRecordCount ?: 0)) {
+                if (!begun) out += specials
+                next++
+                offset = 0
+                specials = emptyList()
+                begun = false
+            }
         }
     }
 
     private companion object {
         const val LIST_PAGE = 200
         const val LIST_MOST = 2_000
+
+        /** Months of watching; only so that a broken answer can't be read for ever. */
+        const val LIST_LONGEST = 10_000
     }
 }

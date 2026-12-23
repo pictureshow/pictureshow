@@ -1077,7 +1077,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             if (isLive) return@LaunchedEffect
             segments = (client.segments(account, item.id) as? ClientResult.Success)?.value.orEmpty()
         }
-        LaunchedEffect(extras, metadata.id, metadata.type, metadata.seriesId, nextRetry) {
+        LaunchedEffect(extras, metadata.id, metadata.type, metadata.seriesId, nextRetry, list?.titles) {
             val client = extras ?: return@LaunchedEffect
             if (list != null) {
                 // BROWSE-06: in a playlist or collection the next title is the list's, and after its last there is none.

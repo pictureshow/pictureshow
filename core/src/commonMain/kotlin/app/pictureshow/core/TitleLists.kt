@@ -50,13 +50,13 @@ val MediaItem.playsInList: Boolean get() = !isFolder && !isMissing && type in se
 
 /**
  * BROWSE-06: what plays when a playlist or collection starts at [from] (a place in [titles]): that title and everything
- * after it, in order, at most [QUEUE_LIMIT]. Missing episodes and what isn't video are passed over, and a title listed
+ * after it, in order, at most [limit]; a player that can read on while it plays takes the rest after the first [QUEUE_LIMIT]. Missing episodes and what isn't video are passed over, and a title listed
  * twice in a row plays once. Executed by `title-lists.json` (`list-queue`).
  */
-fun listQueue(titles: List<MediaItem>, from: Int = 0): List<MediaItem> = titles.drop(from.coerceAtLeast(0))
+fun listQueue(titles: List<MediaItem>, from: Int = 0, limit: Int = QUEUE_LIMIT): List<MediaItem> = titles.drop(from.coerceAtLeast(0))
     .filter { it.playsInList }
     .fold(emptyList<MediaItem>()) { queue, title -> if (queue.lastOrNull()?.id == title.id) queue else queue + title }
-    .take(QUEUE_LIMIT)
+    .take(limit)
 
 /**
  * BROWSE-06: where a list being played stands once [playing] is on screen, looking on from [at]. A title from somewhere else

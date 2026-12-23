@@ -112,6 +112,37 @@ class TitleListTest {
         assertEquals(listOf("a", "e1", "e2", "b"), played)
     }
 
+    // A show longer than what is read before playing starts used to end the list inside it.
+    @Test fun aListGoesOnPastALongShow() = runTest(dispatcher) {
+        val show = MediaItem("show", "Show", "Series", isFolder = true)
+        val episodes = listOf(MediaItem("special", "Special", "Episode", seriesId = "show", parentIndexNumber = 0)) +
+            (1..750).map { MediaItem("e$it", "Episode $it", "Episode", seriesId = "show", parentIndexNumber = 1, indexNumber = it) }
+        service.pageBlock = { query ->
+            val all = if (query.parentId == "show") episodes else listOf(film("a"), show, film("b"))
+            ClientResult.Success(ItemPage(all.drop(query.startIndex).take(query.limit), all.size))
+        }
+        val vm = open(collection)
+        var list: PlayingList? = null
+        vm.play(0, { first ->
+            assertEquals(300, first.size, "It starts without waiting for all of it")
+            list = PlayingLists.find(PlayingLists.hold(PlayingList(first)))
+        }, {})
+        advanceUntilIdle()
+        assertEquals(listOf("a") + (1..750).map { "e$it" } + "b", list!!.titles.map(MediaItem::id))
+        assertEquals("e300", list!!.after("e299")?.id)
+        assertEquals("b", list!!.after("e750")?.id)
+        assertNull(list!!.after("b"))
+    }
+
+    @Test fun aListThatChangedDoesNotMoveUnderTheViewer() {
+        val first = listOf(film("a"), film("b"))
+        val list = PlayingList(first)
+        list.grow(listOf(film("b"), film("a"), film("c")))
+        assertEquals(first, list.titles)
+        list.grow(first + film("c"))
+        assertEquals("c", list.after("b")?.id)
+    }
+
     @Test fun aCollectionShufflesOnTheServerAndSaysSoWhenNothingPlays() = runTest(dispatcher) {
         service.pageBlock = { query ->
             val found = if (query.sortBy == "Random") emptyList() else listOf(film("a"))
