@@ -77,7 +77,7 @@ class TouchPlaybackHostTest {
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private var account = Account(Server("server", "Test", "https://example.test", "12"), User("viewer", "Viewer"), "token")
-    private val episode = MediaItem("episode", "An episode", "Episode", seriesId = "series")
+    private var episode = MediaItem("episode", "An episode", "Episode", seriesId = "series")
     private val releaseLookup = CompletableDeferred<Unit>()
     private val metadataGate = CompletableDeferred<Unit>()
     private val lookups = AtomicInteger()
@@ -320,11 +320,22 @@ class TouchPlaybackHostTest {
         userData = """{"Played":false}"""
     ) { store, _ -> assertEquals(500L, kotlinx.coroutines.runBlocking { store.resumeTicks("episode") }) }
 
+    /** PLAY-62: from the download to the stream, and then the server is gone: the place reached there is the one to keep. */
+    @Test fun aStreamThatTookOverFromTheDownloadKeepsItsPlace() {
+        episode = episode.copy(runTimeTicks = 36_000_000_000)
+        onlineViewing(me = { null }, userData = "{}", naturalEnd = false, tookOver = true) { store, _ ->
+            waitUntil { kotlinx.coroutines.runBlocking { store.resumeTicks("episode") } != 500L }
+            assertEquals(2_400_000_000L, kotlinx.coroutines.runBlocking { store.resumeTicks("episode") })
+            assertEquals(100L, kotlinx.coroutines.runBlocking { store.place("episode") }.first?.base?.positionTicks, "what the server has")
+        }
+    }
+
     /** A downloaded title holding an unsent place of 500, base 100, then one online viewing against a server answering these. */
     private fun onlineViewing(
         me: () -> String?,
         userData: String,
         naturalEnd: Boolean = true,
+        tookOver: Boolean = false,
         check: (OfflineProgressStore, List<String>) -> Unit
     ) {
         val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -387,19 +398,19 @@ class TouchPlaybackHostTest {
                 store.remember("episode", app.pictureshow.core.offline.OfflineUserData(positionTicks = 100))
                 store.viewing("episode", store.newSequence(), 500)
             }
-            launch(noNext = true, offlineEngine = engine)
+            launch(noNext = true, offlineEngine = engine, tookOver = tookOver)
             releaseLookup.complete(Unit)
             if (naturalEnd) {
                 reopenAndEnd()
             } else {
                 compose.runOnIdle {
-                    observedHost.seekTo(30_000)
+                    observedHost.seekTo(if (tookOver) 240_000 else 30_000)
                     observedHost.finish(reason = "back")
                 }
             }
             waitUntil { exits == 1 }
             // Back returns before final reporting finishes. Keep Android Main moving while that finite scope drains.
-            waitUntil { paths.isNotEmpty() }
+            if (!tookOver) waitUntil { paths.isNotEmpty() }
             // Reads run in call order, so one that fails at once comes after everything the viewing started.
             kotlinx.coroutines.runBlocking {
                 engine.onlineViewingEnded(account, "episode") { throw java.io.IOException("the end of the queue") }.join()
@@ -856,6 +867,7 @@ class TouchPlaybackHostTest {
         failAlways: Boolean = false,
         offlineEngine: OfflineEngine? = null,
         providedSync: SyncPlayHost? = null,
+        tookOver: Boolean = false,
         becomesReady: Boolean = true
     ) {
         val store = object : DataStore<Preferences> {
@@ -898,7 +910,8 @@ class TouchPlaybackHostTest {
                         path.startsWith("/MediaSegments") -> """{"Items":[]}"""
                         else -> {
                             reports += path
-                            return@addHandler respond("", HttpStatusCode.NoContent)
+                            val gone = tookOver && path.startsWith("/Sessions/Playing")
+                            return@addHandler respond("", if (gone) HttpStatusCode.ServiceUnavailable else HttpStatusCode.NoContent)
                         }
                     }
                     respond(json, headers = headersOf(HttpHeaders.ContentType, "application/json"))
@@ -937,7 +950,9 @@ class TouchPlaybackHostTest {
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalConfiguration provides configuration,
                     LocalSyncOpen provides terminalOpening,
-                    LocalPlayerSleep provides sleep
+                    LocalPlayerSleep provides sleep,
+                    LocalOfflineHandoff provides
+                        OfflineHandoffStart("episode", PlaybackStartTracks(null, null, null)) { it }.takeIf { tookOver }
                 ) {
                     val version = callbackVersion
                     val host = rememberPlaybackHost(

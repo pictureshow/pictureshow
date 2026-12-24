@@ -1214,6 +1214,484 @@
       ]
     },
     {
+      "id": "offline-outbox.watched-after-this-stop-stands",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "100",
+          "played": false,
+          "playCount": 0,
+          "lastPlayedDate": null
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T20:05:00Z"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "0",
+              "played": true,
+              "playCount": 0,
+              "lastPlayedDate": "2026-12-18T21:00:00Z"
+            }
+          },
+          "expected": {
+            "entry": {
+              "phase": "conflict",
+              "conflict": {
+                "serverPositionTicks": "0",
+                "serverPlayed": true,
+                "localPositionTicks": "500",
+                "localPlayed": null,
+                "fields": [
+                  "position"
+                ]
+              }
+            },
+            "effect": "conflict",
+            "write": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.watched-again-to-the-end-after-this-stop-stands",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "0",
+          "played": true,
+          "playCount": 0,
+          "lastPlayedDate": "2026-12-01T08:00:00Z"
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T20:05:00Z"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "0",
+              "played": true,
+              "playCount": 0,
+              "lastPlayedDate": "2026-12-18T21:00:00Z"
+            }
+          },
+          "expected": {
+            "entry": {
+              "phase": "conflict",
+              "conflict": {
+                "serverPositionTicks": "0",
+                "serverPlayed": true,
+                "localPositionTicks": "500",
+                "localPlayed": null,
+                "fields": [
+                  "position"
+                ]
+              }
+            },
+            "effect": "conflict",
+            "write": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.watched-before-this-stop-gives-way",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "100",
+          "played": false,
+          "playCount": 0,
+          "lastPlayedDate": null
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T20:05:00Z"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "0",
+              "played": true,
+              "playCount": 0,
+              "lastPlayedDate": "2026-12-17T09:00:00Z"
+            }
+          },
+          "expected": {
+            "effect": "write",
+            "write": {
+              "positionTicks": "500",
+              "played": null,
+              "lastPlayedDate": "2026-12-18T20:05:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.watched-before-this-stop-gives-way-over-an-older-date",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "100",
+          "played": false,
+          "playCount": 0,
+          "lastPlayedDate": "2026-12-01T08:00:00Z"
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T20:05:00Z"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "0",
+              "played": true,
+              "playCount": 0,
+              "lastPlayedDate": "2026-12-17T09:00:00Z"
+            }
+          },
+          "expected": {
+            "effect": "write",
+            "write": {
+              "positionTicks": "500",
+              "played": null,
+              "lastPlayedDate": "2026-12-18T20:05:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.watched-with-no-time-stands",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "100",
+          "played": false,
+          "playCount": 0,
+          "lastPlayedDate": "2026-12-01T08:00:00Z"
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T20:05:00Z"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "0",
+              "played": true,
+              "playCount": 0,
+              "lastPlayedDate": "2026-12-01T08:00:00Z"
+            }
+          },
+          "expected": {
+            "entry": {
+              "phase": "conflict",
+              "conflict": {
+                "serverPositionTicks": "0",
+                "serverPlayed": true,
+                "localPositionTicks": "500",
+                "localPlayed": null,
+                "fields": [
+                  "position"
+                ]
+              }
+            },
+            "effect": "conflict",
+            "write": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.watched-with-no-date-at-all-stands",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "100",
+          "played": false,
+          "playCount": 0,
+          "lastPlayedDate": null
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T20:05:00Z"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "0",
+              "played": true,
+              "playCount": 0,
+              "lastPlayedDate": null
+            }
+          },
+          "expected": {
+            "entry": {
+              "phase": "conflict",
+              "conflict": {
+                "serverPositionTicks": "0",
+                "serverPlayed": true,
+                "localPositionTicks": "500",
+                "localPlayed": null,
+                "fields": [
+                  "position"
+                ]
+              }
+            },
+            "effect": "conflict",
+            "write": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.watched-elsewhere-from-before-this-stop-gives-way",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "100",
+          "played": false,
+          "playCount": 0,
+          "lastPlayedDate": null
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T21:00:00Z"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "0",
+              "played": true,
+              "playCount": 0,
+              "lastPlayedDate": "2026-12-18T20:59:59.9Z"
+            }
+          },
+          "expected": {
+            "effect": "write",
+            "write": {
+              "positionTicks": "500",
+              "played": null,
+              "lastPlayedDate": "2026-12-18T21:00:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.a-rewatch-keeps-its-place-over-its-own-start",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "0",
+          "played": true,
+          "playCount": 0,
+          "lastPlayedDate": "2026-12-01T08:00:00Z"
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T20:05:00Z"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "0",
+              "played": true,
+              "playCount": 0,
+              "lastPlayedDate": "2026-12-18T19:30:00Z"
+            }
+          },
+          "expected": {
+            "effect": "write",
+            "write": {
+              "positionTicks": "500",
+              "played": null,
+              "lastPlayedDate": "2026-12-18T20:05:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.a-place-sent-without-an-answer-is-this-devices-own",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "100",
+          "played": false,
+          "playCount": 0,
+          "lastPlayedDate": null
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T20:05:00Z",
+        "sent": [
+          "300",
+          "400"
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "300",
+              "played": false,
+              "playCount": 0,
+              "lastPlayedDate": "2026-12-18T19:30:00Z"
+            }
+          },
+          "expected": {
+            "effect": "write",
+            "write": {
+              "positionTicks": "500",
+              "played": null,
+              "lastPlayedDate": "2026-12-18T20:05:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.a-place-never-sent-is-another-devices",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "100",
+          "played": false,
+          "playCount": 0,
+          "lastPlayedDate": null
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null,
+        "watchedAt": "2026-12-18T20:05:00Z",
+        "sent": [
+          "300",
+          "400"
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "350",
+              "played": false,
+              "playCount": 0,
+              "lastPlayedDate": "2026-12-18T19:30:00Z"
+            }
+          },
+          "expected": {
+            "entry": {
+              "phase": "conflict",
+              "conflict": {
+                "serverPositionTicks": "350",
+                "serverPlayed": false,
+                "localPositionTicks": "500",
+                "localPlayed": null,
+                "fields": [
+                  "position"
+                ]
+              }
+            },
+            "effect": "conflict",
+            "write": null
+          }
+        }
+      ]
+    },
+    {
       "id": "offline-outbox.base-differs-server-wins-with-private-record",
       "operation": "outbox",
       "state": {

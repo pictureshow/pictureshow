@@ -18,21 +18,30 @@ private const val KEPT_STOP_TRIES = 60
 
 /**
  * PLAY-62: a streamed title's place that the server refuses, or never gets, is kept on this device and sent later. [recorded] is
- * the place as the server would write it. It is written down before the last report leaves, and before one made while paused,
- * so a closed or killed app loses nothing; and after any report that fails. The record holds what the server last took from
- * this viewing, so a place another device sets meanwhile is seen as that and stands.
+ * the place as the server would write it, and whether the title ran to its end. It is written down before the last reports leave,
+ * and before one made while paused, so a closed or killed app loses nothing; and after any report that fails. The record holds
+ * what the server last took from this viewing, and every place reported since without an answer: the server may have taken one
+ * of those too. Any other place is one another device set meanwhile, and stands.
  */
 internal class StopKeepingGateway(
     private val delegate: PlaybackGateway,
     private val before: () -> OfflineUserData,
-    private val recorded: (positionTicks: Long) -> ReportedStop,
-    private val keep: suspend (held: OfflineUserData?, before: OfflineUserData, place: ReportedStop) -> Unit,
+    private val recorded: (positionTicks: Long, ended: Boolean) -> ReportedStop,
+    private val keep: suspend (held: OfflineUserData?, before: OfflineUserData, place: ReportedStop, sent: List<Long>) -> Unit,
     /** The viewing is over and its last report didn't land. */
-    private val send: suspend (held: OfflineUserData?, before: OfflineUserData, place: ReportedStop) -> Unit,
+    private val send: suspend (held: OfflineUserData?, before: OfflineUserData, place: ReportedStop, sent: List<Long>) -> Unit,
     private val landed: suspend () -> Unit
 ) : PlaybackGateway by delegate {
     private var held: OfflineUserData? = null
-    private var written: Long? = null
+    private var written: Pair<ReportedStop, Int>? = null
+
+    /** Places the server was told without an answer. */
+    private val sent = mutableListOf<Long>()
+
+    /** This viewing ran to its end. */
+    private var ended = false
+
+    private fun ReportedStop.ticks() = if (this.ended) 0 else positionTicks
 
     /** Keeping a place never gets in the way of the viewing. */
     private suspend fun quietly(run: suspend () -> Unit) = try {
@@ -44,11 +53,25 @@ internal class StopKeepingGateway(
     }
 
     private suspend fun write(positionTicks: Long) {
-        if (written == positionTicks) return
+        val place = recorded(positionTicks, ended)
+        val now = place to sent.size
+        if (written == now) return
         quietly {
-            keep(held, before(), recorded(positionTicks))
-            written = positionTicks
+            keep(held, before(), place, sent.toList())
+            written = now
         }
+    }
+
+    private fun unanswered(positionTicks: Long) {
+        val place = recorded(positionTicks, false).ticks()
+        if (place !in sent) sent += place
+    }
+
+    /** On disk before anything is sent: the server may be slow to answer, and the app may be gone by then. */
+    override suspend fun leaving(positionTicks: Long, ended: Boolean) {
+        this.ended = ended
+        write(positionTicks)
+        delegate.leaving(positionTicks, ended)
     }
 
     private suspend fun during(info: PlaybackProgressInfo, report: suspend () -> ClientResult<Unit>): ClientResult<Unit> {
@@ -56,15 +79,17 @@ internal class StopKeepingGateway(
         val result = report()
         if (result is ClientResult.Success) {
             val first = held == null
-            val place = recorded(info.positionTicks)
+            val place = recorded(info.positionTicks, false)
             // A server keeps a watched title watched while it is played again.
             held = OfflineUserData(
-                positionTicks = if (place.ended) 0 else place.positionTicks,
+                positionTicks = place.ticks(),
                 played = place.ended || (held ?: before()).played
             )
+            sent.clear()
             if (first || written != null) quietly { landed() }
             written = null
         } else {
+            unanswered(info.positionTicks)
             write(info.positionTicks)
         }
         return result
@@ -73,8 +98,14 @@ internal class StopKeepingGateway(
     private suspend fun ending(info: PlaybackStopInfo, report: suspend () -> ClientResult<Unit>): ClientResult<Unit> {
         write(info.positionTicks)
         val result = report()
-        quietly { if (result is ClientResult.Success) landed() else send(held, before(), recorded(info.positionTicks)) }
-        if (result is ClientResult.Success) written = null
+        if (result is ClientResult.Success) {
+            quietly { landed() }
+            sent.clear()
+            written = null
+        } else {
+            unanswered(info.positionTicks)
+            quietly { send(held, before(), recorded(info.positionTicks, ended), sent.toList()) }
+        }
         return result
     }
 

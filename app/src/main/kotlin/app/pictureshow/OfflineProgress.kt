@@ -7,6 +7,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.offline.OfflineConflict
 import app.pictureshow.core.offline.OfflineOutboxEntry
 import app.pictureshow.core.offline.OfflineOutboxEvent
+import app.pictureshow.core.offline.OfflineOutboxResult
 import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.OfflineUserDataWrite
 import app.pictureshow.core.offline.offlineResumeTicks
@@ -54,6 +55,9 @@ internal class OfflineApiProgressRemote(private val api: OfflineApi) : OfflinePr
 
 internal enum class OfflineSettleResult { Settled, Conflict, Failed }
 
+/** An hour of reports that got no answer. */
+private const val KEPT_SENT_PLACES = 360
+
 /** One viewer's durable outbox (OFF-07, OFF-08): writes commit to disk before anything touches the server. */
 internal class OfflineProgressStore(private val file: File, account: Account, private val now: () -> Instant = Clock.System::now) {
     /** The newest credentials the app has for this viewer: a re-sign-in replaces the token this store was made with. */
@@ -68,7 +72,11 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
         retired = true
     }
 
+    /** The record in memory and on disk. Never held while the server is asked, so keeping a place waits for nobody. */
     private val mutex = Mutex()
+
+    /** One sync at a time. */
+    private val syncing = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
     private val mutableConflicts = MutableStateFlow(emptyMap<String, OfflineConflict>())
     private var cached: OfflineProgressFile? = null
@@ -186,35 +194,49 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
 
     /**
      * PLAY-62: where an online viewing is, for a server that hasn't taken it. [held] is what the server took last from this
-     * viewing; null when it took nothing, and then an older record's own base still says what the server has.
+     * viewing; null when it took nothing, and then an older record's own base still says what the server has. [sent] are places it
+     * was told since without an answer.
      */
-    suspend fun keepPlace(itemId: String, held: OfflineUserData?, before: OfflineUserData, stop: app.pictureshow.core.ReportedStop) =
-        mutex.withLock {
-            val saved = load()
-            val older = saved.outbox[itemId]?.takeIf { held == null && it.phase != "conflict" && it.phase != "synced" }
-            val base = held ?: older?.base ?: before
-            val sequence = saved.sequence + 1
-            val kept = reduceOfflineOutbox(
-                null,
-                OfflineOutboxEvent(
-                    if (stop.ended) "completed" else "viewing",
-                    server = account.server.id,
-                    viewer = account.user.id,
-                    itemId = itemId,
-                    positionTicks = stop.positionTicks,
-                    sequence = sequence,
-                    base = base,
-                    watchedAt = Instant.fromEpochMilliseconds(now().toEpochMilliseconds()).toString()
-                )
-            ).entry?.copy(writing = older?.writing)
-            save(
-                saved.copy(
-                    sequence = sequence,
-                    lastKnown = saved.lastKnown + (itemId to base),
-                    outbox = saved.outbox.withEntry(itemId, kept)
-                )
+    suspend fun keepPlace(
+        itemId: String,
+        held: OfflineUserData?,
+        before: OfflineUserData,
+        stop: app.pictureshow.core.ReportedStop,
+        sent: List<Long> = emptyList()
+    ) = mutex.withLock {
+        val saved = load()
+        val previous = saved.outbox[itemId]
+        val older = previous?.takeIf { held == null && it.phase != "conflict" && it.phase != "synced" }
+        val base = held ?: older?.base ?: before
+        val sequence = saved.sequence + 1
+        val entry = reduceOfflineOutbox(
+            null,
+            OfflineOutboxEvent(
+                if (stop.ended) "completed" else "viewing",
+                server = account.server.id,
+                viewer = account.user.id,
+                itemId = itemId,
+                positionTicks = stop.positionTicks,
+                sequence = sequence,
+                base = base,
+                watchedAt = Instant.fromEpochMilliseconds(now().toEpochMilliseconds()).toString()
             )
-        }
+        ).entry
+        // A sync may be sending the older place right now: what it carries stays known as this device's own.
+        val sending = previous?.takeIf { it.phase == "writing" }
+        val kept = entry?.copy(
+            phase = sending?.phase ?: entry.phase,
+            writing = sending?.writing ?: older?.writing,
+            sent = (older?.sent.orEmpty() + sent).distinct().takeLast(KEPT_SENT_PLACES)
+        )
+        save(
+            saved.copy(
+                sequence = sequence,
+                lastKnown = saved.lastKnown + (itemId to base),
+                outbox = saved.outbox.withEntry(itemId, kept)
+            )
+        )
+    }
 
     /** A later viewing online has told the server where it stopped, which is newer than anything kept here. */
     suspend fun forget(itemId: String) = mutex.withLock { if (itemId in load().outbox) persist(itemId, null) }
@@ -226,19 +248,27 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
         save(saved.copy(outbox = saved.outbox.withEntry(itemId, result.entry)))
     }
 
+    private suspend fun entry(itemId: String): OfflineOutboxEntry? = mutex.withLock { load().outbox[itemId] }
+
     /**
      * Same viewer first, then read before every write. A failure leaves the record to try again later; a crash during a
      * write is read first by the reducer, so an unknown outcome can't bump PlayCount.
      */
-    suspend fun sync(remote: OfflineProgressRemote): Boolean = mutex.withLock {
-        val dirty = load().outbox.filterValues { it.phase != "conflict" && it.phase != "synced" }
+    suspend fun sync(remote: OfflineProgressRemote): Boolean = syncing.withLock {
+        val dirty = mutex.withLock { load().outbox.filterValues { it.phase != "conflict" && it.phase != "synced" }.keys }
         if (dirty.isEmpty()) return@withLock true
-        val same = runCatching { remote.sameViewer(account) }.getOrNull() ?: return@withLock false
+        val same = try {
+            remote.sameViewer(account)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return@withLock false
+        }
         if (!same || retired) return@withLock false
         var clean = true
-        dirty.forEach { (itemId, start) ->
+        dirty.forEach { itemId ->
             try {
-                syncOne(remote, itemId, start)
+                syncOne(remote, itemId)
             } catch (e: IOException) {
                 clean = false
             }
@@ -250,19 +280,19 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
      * One item's progress, now, for a viewer waiting on it. Unlike a background sync this answers what happened; a Failed record stays in the
      * outbox for later, and a write whose answer never came is read first by the reducer as always.
      */
-    suspend fun settle(itemId: String, remote: OfflineProgressRemote): OfflineSettleResult = mutex.withLock {
-        val start = load().outbox[itemId]?.takeIf { it.phase != "synced" } ?: return@withLock OfflineSettleResult.Settled
+    suspend fun settle(itemId: String, remote: OfflineProgressRemote): OfflineSettleResult = syncing.withLock {
+        val start = entry(itemId)?.takeIf { it.phase != "synced" } ?: return@withLock OfflineSettleResult.Settled
         if (start.phase == "conflict") return@withLock OfflineSettleResult.Conflict
         if (retired) return@withLock OfflineSettleResult.Failed
         try {
             if (!remote.sameViewer(account)) return@withLock OfflineSettleResult.Failed
-            syncOne(remote, itemId, start)
+            syncOne(remote, itemId)
         } catch (e: IOException) {
             return@withLock OfflineSettleResult.Failed
         } catch (e: IllegalArgumentException) {
             return@withLock OfflineSettleResult.Failed
         }
-        val after = load().outbox[itemId]
+        val after = entry(itemId)
         when {
             after == null || after.phase == "synced" -> OfflineSettleResult.Settled
             after.phase == "conflict" -> OfflineSettleResult.Conflict
@@ -270,47 +300,40 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
         }
     }
 
-    private suspend fun syncOne(remote: OfflineProgressRemote, itemId: String, start: OfflineOutboxEntry) {
-        var entry: OfflineOutboxEntry? = start
-        var step = reduceOfflineOutbox(entry, OfflineOutboxEvent("reconnect", server = account.server.id, viewer = account.user.id))
+    /** The record as it is now, which a viewing may have moved on during the request, goes through the reducer and to disk. */
+    private suspend fun advance(itemId: String, event: OfflineOutboxEvent, learned: OfflineUserData? = null): OfflineOutboxResult? =
+        mutex.withLock {
+            val saved = load()
+            val entry = saved.outbox[itemId] ?: return@withLock null
+            if (learned != null) cached = saved.copy(lastKnown = saved.lastKnown + (itemId to learned))
+            reduceOfflineOutbox(entry, event).also { if (it.ignored == null && it.entry != entry) persist(itemId, it.entry) }
+        }
+
+    private suspend fun syncOne(remote: OfflineProgressRemote, itemId: String) {
+        var step = advance(itemId, OfflineOutboxEvent("reconnect", server = account.server.id, viewer = account.user.id)) ?: return
         // Bounded: read, write, read back, and one reconcile if the answer was lost.
         repeat(6) {
             if (step.ignored != null) return
             // A sign-out while this viewer's progress was in flight: no further request goes out with their credentials.
             if (retired) throw IOException("Viewer signed out")
-            entry = step.entry
-            when (step.effect) {
+            step = when (step.effect) {
                 "read" -> {
                     val current = remote.read(account, itemId)
-                    remember(itemId, current, entry)
-                    step = reduceOfflineOutbox(entry, OfflineOutboxEvent("server-state", current = current))
+                    advance(itemId, OfflineOutboxEvent("server-state", current = current), current)
                 }
                 "write" -> {
-                    // Durable before the request leaves: a kill between the two is an ambiguous write, read first.
-                    persist(itemId, step.entry)
+                    // On disk before the request leaves ([advance]): a kill between the two is an ambiguous write, read first.
                     val status = remote.write(account, itemId, requireNotNull(step.write))
-                    if (status == null || status !in 200..299) {
-                        persist(itemId, step.entry)
-                        throw IOException("Write unconfirmed")
-                    }
-                    step = reduceOfflineOutbox(entry, OfflineOutboxEvent("write-result", status = status))
+                    if (status == null || status !in 200..299) throw IOException("Write unconfirmed")
+                    advance(itemId, OfflineOutboxEvent("write-result", status = status))
                 }
                 "readback" -> {
                     val current = remote.read(account, itemId)
-                    remember(itemId, current, entry)
-                    step = reduceOfflineOutbox(entry, OfflineOutboxEvent("readback", current = current))
+                    advance(itemId, OfflineOutboxEvent("readback", current = current), current)
                 }
-                else -> {
-                    persist(itemId, step.entry)
-                    return
-                }
-            }
+                else -> return
+            } ?: return
         }
-        persist(itemId, step.entry)
-    }
-
-    private fun remember(itemId: String, data: OfflineUserData, entry: OfflineOutboxEntry?) {
-        if (entry != null) cached = load().let { it.copy(lastKnown = it.lastKnown + (itemId to data)) }
     }
 
     private fun persist(itemId: String, entry: OfflineOutboxEntry?) {

@@ -84,7 +84,11 @@ interface CatalogService {
     suspend fun episodesAfter(account: Account, seriesId: String, seasonId: String, itemId: String, limit: Int): ClientResult<ItemPage> =
         ClientResult.Success(ItemPage())
 
-    suspend fun played(account: Account, id: String, value: Boolean): ClientResult<ItemUserData>
+    /**
+     * [at] is when the viewer marked it watched (ISO 8601, UTC). Without it the server leaves an older date alone, and another device
+     * can't tell whether the mark or a place it still holds is newer. The end of a playback sends none: the server dated its start.
+     */
+    suspend fun played(account: Account, id: String, value: Boolean, at: String? = null): ClientResult<ItemUserData>
 
     suspend fun favorite(account: Account, id: String, value: Boolean): ClientResult<ItemUserData>
 
@@ -393,9 +397,10 @@ internal class CatalogClient(private val client: HttpClient, private val identit
         is ClientResult.Success -> ClientResult.Success(page.value.copy(items = page.value.items.filter { it.id != itemId }.take(limit)))
     }
 
-    override suspend fun played(account: Account, id: String, value: Boolean): ClientResult<ItemUserData> = request(
+    override suspend fun played(account: Account, id: String, value: Boolean, at: String?): ClientResult<ItemUserData> = request(
         account,
         "UserPlayedItems/${id.encodeURLPathPart()}",
+        if (value && at != null) mapOf("datePlayed" to at) else emptyMap(),
         method = if (value) HttpMethod.Post else HttpMethod.Delete
     )
 

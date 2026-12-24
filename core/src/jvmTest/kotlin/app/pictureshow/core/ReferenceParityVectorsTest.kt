@@ -474,7 +474,12 @@ class ReferenceParityVectorsTest {
                         } ?: LibraryFilters()
                     )
                 )
-                "catalog.played" -> catalog.played(account, input.text("itemId"), input.bool("value"))
+                "catalog.played" -> catalog.played(
+                    account,
+                    input.text("itemId"),
+                    input.bool("value"),
+                    input["at"]?.jsonPrimitive?.contentOrNull
+                )
                 "catalog.favorite" -> catalog.favorite(account, input.text("itemId"), input.bool("value"))
                 "catalog.localTrailers" -> catalog.localTrailers(account, input.text("itemId"))
                 "catalog.specialFeatures" -> catalog.specialFeatures(account, input.text("itemId"))

@@ -87,7 +87,7 @@ internal class CardMenuState(
             add(
                 TitleMenuRow("watched", if (item.isWatched) "Mark unwatched" else "Mark watched") {
                     session.playedChoice(item.id)
-                    change(mark = true) { played(account, item.id, !item.userData.played) }
+                    change(mark = true) { played(account, item.id, !item.userData.played, markedNow()) }
                 }
             )
         }

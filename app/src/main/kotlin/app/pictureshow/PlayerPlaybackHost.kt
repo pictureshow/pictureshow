@@ -127,6 +127,16 @@ internal data class EpisodeLookup(val attempt: Int, val result: ClientResult<Med
  * A presentation adds buttons, focus and speech, and tells the host only what it must react to through the
  * `on...` hooks. New player behaviour belongs here unless it is about one mode's input or layout.
  */
+/**
+ * PLAY-62: whether a start looks for a place kept here that the server hasn't taken. Every ordinary Play does, also one on a title the
+ * page shows as watched with no place in it: being watched again is only known here then. "Play from start" and an exact position don't.
+ */
+internal fun looksForKeptPlace(item: MediaItem, origin: PlaybackStartOrigin, startMs: Long): Boolean =
+    origin == PlaybackStartOrigin.SavedResume ||
+        startMs == 0L &&
+        item.userData.played &&
+        item.userData.playbackPositionTicks == 0L
+
 /** How long a resume press waits for the server's current position before trusting the page's copy (PLAY-62). */
 internal const val FRESH_START_TIMEOUT_MS = 2_500L
 
@@ -348,6 +358,7 @@ internal class PlaybackHostState(
                         else -> Unit
                     }
                 } else if (before?.lost == true) {
+                    sendKeptPlaces()
                     if (wait == ServerWait.Failed && retries) controller?.retry(asLeft = true)
                     if (wait == ServerWait.Reconnecting) controller?.serverBack()
                 }
@@ -945,7 +956,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             // PLAY-62: read the server's position beside the setup below, not before it. A download handed off to
             // streaming keeps its exact position: the viewer was just watching it here.
             // A stop the server hasn't taken is offered to it first, since what it holds until then is older.
-            val keptMs = if (startOrigin != PlaybackStartOrigin.SavedResume || localCopy || handoff != null || isLive) {
+            val keptMs = if (!looksForKeptPlace(item, startOrigin, startMs) || localCopy || handoff != null || isLive) {
                 null
             } else if (catalog.stopIsOnItsWay(item.id)) {
                 catalog.unsavedStopMs(item.id)
@@ -1073,16 +1084,17 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     video = item.type in REPORTED_STOP_VIDEO_TYPES
                 )
                 val session = PlaybackSession(
-                    // A download keeps its own record, and a handed-off one learns from the server.
-                    if (offline != null || handoff != null) {
+                    // A download keeps its own record.
+                    if (offline != null) {
                         localOwner.playbackGateway
                     } else {
                         stopKeepingGateway(
                             account,
                             item,
                             localOwner.playbackGateway,
-                            { recorded(it) },
-                            { catalog.stopSettled(item.id) }
+                            ::recorded,
+                            { catalog.stopSettled(item.id) },
+                            fromDownload = handoff != null
                         ) { startMs }
                     },
                     localOwner.playbackOutput,

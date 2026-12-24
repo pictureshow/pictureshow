@@ -131,9 +131,11 @@ counts for more than a page kept from before it, until something newer is known 
 never gets, is on the device before the report leaves (so is the place of a pause, and of any report that fails, which is what a
 killed app leaves behind), offered again every 30 seconds for half an hour and at the
 next app start, and compared first with what the server holds: a place another device set meanwhile stands,
-and so does a title marked watched since (OFF-08). Only a watched mark or a removal from Continue watching that succeeded ends it
+and so does a title watched after that stop (OFF-08). A report that got no answer may have landed all the same, so its place counts as this
+device's own. Only a watched mark or a removal from Continue watching that succeeded ends it
 here, never a heart; it belongs to one viewer; the next episode asks for its own the same way. "Play from start", "Play
-again" and a press on an item the page shows as watched (a rewatch) start at zero. A download playing from this device keeps its own offline progress rules, and Live TV has no
+again" and a press on an item the page shows as watched (a rewatch) start at zero, but a rewatch stopped here that the server hasn't been
+told about goes on from its place: only "Play from start" passes that over. A download playing from this device keeps its own offline progress rules, and Live TV has no
 position. The rewind setting then applies as for any saved resume. `playback-start` vectors (operation `press-start`)
 freeze the rule. Open pages also apply the server's `UserDataChanged` socket message for the signed-in viewer, so a
 card's progress, a Resume pill and Detail's button follow changes made elsewhere without leaving the page; an item

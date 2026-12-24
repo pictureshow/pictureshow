@@ -197,15 +197,21 @@ internal fun stopKeepingGateway(
     account: Account,
     item: MediaItem,
     server: PlaybackGateway,
-    recorded: (Long) -> app.pictureshow.core.ReportedStop,
+    recorded: (Long, Boolean) -> app.pictureshow.core.ReportedStop,
     /** The server has the stop, or something newer: this device's own memory of it is over. */
     onSettled: () -> Unit,
+    /** The viewer went on here from the download itself, so this place is newer than the one it left behind. */
+    fromDownload: Boolean,
     startMs: () -> Long
 ): PlaybackGateway {
     val engine = GlobalContext.getOrNull()?.getOrNull<OfflineEngine>() ?: return server
     if (item.type == "TvChannel") return server
     // A download's own unsent place goes only once a read of the server shows this viewing got through ([offlineAwareGateway]).
-    var ours = false
+    var ours = fromDownload
+
+    // A download's own page carries no server data; what its last sync read does.
+    suspend fun known(before: app.pictureshow.core.offline.OfflineUserData) =
+        if (fromDownload) engine.progressStore(account).place(item.id).second ?: before else before
     return StopKeepingGateway(
         server,
         before = {
@@ -214,19 +220,20 @@ internal fun stopKeepingGateway(
             val start = startMs()
             app.pictureshow.core.offline.OfflineUserData(
                 positionTicks = if (start == 0L || known / 10_000 == start) known else start * 10_000,
-                played = item.userData.played
+                played = item.userData.played,
+                lastPlayedDate = item.userData.lastPlayedDate
             )
         },
         recorded = recorded,
-        keep = { held, before, place ->
+        keep = { held, before, place, sent ->
             val store = engine.progressStore(account)
             if (ours || store.unsentTicks(item.id) == null || !engine.downloaded(account, item.id)) {
-                store.keepPlace(item.id, held, before, place)
+                store.keepPlace(item.id, held, known(before), place, sent)
                 ours = true
             }
         },
-        send = { held, before, place ->
-            engine.progressStore(account).keepPlace(item.id, held, before, place)
+        send = { held, before, place, sent ->
+            engine.progressStore(account).keepPlace(item.id, held, known(before), place, sent)
             ours = true
             engine.sendStop(account, item.id) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSettled() }
@@ -237,6 +244,11 @@ internal fun stopKeepingGateway(
             ours = false
         }
     )
+}
+
+/** The server is back: places kept for it go now, not at the next try. */
+internal fun sendKeptPlaces() {
+    GlobalContext.getOrNull()?.getOrNull<OfflineEngine>()?.syncSoon()
 }
 
 /** Where a title starts whose last stop the server hasn't taken, also after the app was closed ([OfflineEngine.keptStart]). */

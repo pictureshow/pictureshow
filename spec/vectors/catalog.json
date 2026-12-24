@@ -587,6 +587,43 @@
             "status": 200,
             "body": {}
           }
+        ],
+        "at": "2026-12-24T09:00:00Z"
+      },
+      "expected": {
+        "requests": [
+          {
+            "method": "POST",
+            "path": "/jellyfin/UserPlayedItems/film",
+            "query": {
+              "userId": [
+                "viewer"
+              ],
+              "datePlayed": [
+                "2026-12-24T09:00:00Z"
+              ]
+            },
+            "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
+            "body": null
+          }
+        ],
+        "result": {
+          "kind": "success"
+        }
+      }
+    },
+    {
+      "id": "catalog-played-after-playing-sends-no-time",
+      "operation": "http",
+      "input": {
+        "action": "catalog.played",
+        "itemId": "film",
+        "value": true,
+        "responses": [
+          {
+            "status": 200,
+            "body": {}
+          }
         ]
       },
       "expected": {
@@ -620,7 +657,8 @@
             "status": 200,
             "body": {}
           }
-        ]
+        ],
+        "at": "2026-12-24T09:00:00Z"
       },
       "expected": {
         "requests": [

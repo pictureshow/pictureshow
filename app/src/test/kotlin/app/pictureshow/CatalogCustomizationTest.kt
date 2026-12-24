@@ -814,6 +814,6 @@ private class EditorCatalog : CatalogService {
     override suspend fun item(account: Account, id: String) = detail(id)
     override suspend fun seasons(account: Account, seriesId: String) = ClientResult.Success(ItemPage())
     override suspend fun episodes(account: Account, seriesId: String, seasonId: String) = ClientResult.Success(ItemPage())
-    override suspend fun played(account: Account, id: String, value: Boolean) = ClientResult.Success(ItemUserData())
+    override suspend fun played(account: Account, id: String, value: Boolean, at: String?) = ClientResult.Success(ItemUserData())
     override suspend fun favorite(account: Account, id: String, value: Boolean) = ClientResult.Success(ItemUserData())
 }

@@ -1797,7 +1797,7 @@ class CatalogDetailViewModel(
         }
         action = viewModelScope.launch {
             val result = session.call(account) {
-                if (watched) played(account, episode.id, !old.played) else favorite(account, episode.id, !old.isFavorite)
+                if (watched) played(account, episode.id, !old.played, markedNow()) else favorite(account, episode.id, !old.isFavorite)
             }
             when (result) {
                 is ClientResult.Failure -> mutableState.update {
@@ -1826,7 +1826,7 @@ class CatalogDetailViewModel(
         }
         action = viewModelScope.launch {
             val result = session.call(account) {
-                if (watched) played(account, item.id, !old.played) else favorite(account, item.id, !old.isFavorite)
+                if (watched) played(account, item.id, !old.played, markedNow()) else favorite(account, item.id, !old.isFavorite)
             }
             when (result) {
                 is ClientResult.Failure -> mutableState.update { it.copy(item = item, busy = false, error = result.error.message) }
@@ -1849,7 +1849,7 @@ class CatalogDetailViewModel(
         }
         action = viewModelScope.launch {
             val result = session.call(account) {
-                if (watched) played(account, sibling.id, !old.played) else favorite(account, sibling.id, !old.isFavorite)
+                if (watched) played(account, sibling.id, !old.played, markedNow()) else favorite(account, sibling.id, !old.isFavorite)
             }
             when (result) {
                 is ClientResult.Failure -> mutableState.update {

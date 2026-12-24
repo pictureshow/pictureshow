@@ -36,7 +36,8 @@ data class OfflineConflict(
 /**
  * positionTicks and played are dirty when non-null. phase: dirty|writing|conflict|synced. writing holds what the POST in flight carries, so a
  * viewing that lands during the write isn't mistaken for a write that didn't hold. watchedAt is when the viewing happened (ISO 8601, UTC):
- * without it the server has a place but no date, and sorts the title last in Continue watching.
+ * without it the server has a place but no date, and sorts the title last in Continue watching. sent holds the places an online viewing
+ * reported without an answer: the server may have any of them, and they are this device's own.
  */
 @Serializable
 data class OfflineOutboxEntry(
@@ -50,7 +51,11 @@ data class OfflineOutboxEntry(
     val phase: String = "dirty",
     val conflict: OfflineConflict? = null,
     val writing: OfflineUserDataWrite? = null,
-    val watchedAt: String? = null
+    val watchedAt: String? = null,
+    val sent: List<
+        @Serializable(with = DecimalLongSerializer::class)
+        Long
+        > = emptyList()
 )
 
 data class OfflineOutboxEvent(
@@ -116,10 +121,18 @@ private fun localChange(
                 conflict = null,
                 positionTicks = null,
                 played = null,
-                watchedAt = null
+                watchedAt = null,
+                sent = emptyList()
             )
         }
-        SYNCED -> record.copy(base = event.base ?: record.base, phase = DIRTY, positionTicks = null, played = null, watchedAt = null)
+        SYNCED -> record.copy(
+            base = event.base ?: record.base,
+            phase = DIRTY,
+            positionTicks = null,
+            played = null,
+            watchedAt = null,
+            sent = emptyList()
+        )
         else -> record
     }
     return OfflineOutboxResult(apply(restarted.copy(sequence = sequence)))
@@ -133,6 +146,20 @@ private fun OfflineOutboxEntry.dateOver(current: OfflineUserData): String? {
     return watchedAt.takeIf { watched > server }
 }
 
+/**
+ * OFF-08: whether a title the server calls watched stays watched, against a place waiting here. The newer of the two wins: this device's
+ * stop, or the server's date. A title that became watched while its date stood still was marked by a client that sends no time, so nobody
+ * can say when, and watched stands. The server's date is when a playback started, not when it ended: one that began elsewhere before this
+ * stop and finished after it loses here. That is known and accepted, because a finished title that shows as half seen is a smaller loss
+ * than a place that is gone.
+ */
+private fun OfflineOutboxEntry.watchedStands(current: OfflineUserData): Boolean {
+    val server = current.lastPlayedDate?.let(Instant::parseOrNull)
+    val stopped = watchedAt?.let(Instant::parseOrNull)
+    if (server != null && stopped != null && server > stopped) return true
+    return !base.played && (server == null || stopped == null || server == base.lastPlayedDate?.let(Instant::parseOrNull))
+}
+
 private fun serverState(entry: OfflineOutboxEntry, current: OfflineUserData): OfflineOutboxResult {
     if (entry.phase == CONFLICT) return entry.ignore(CONFLICT)
     val conflicts = mutableListOf<String>()
@@ -141,11 +168,13 @@ private fun serverState(entry: OfflineOutboxEntry, current: OfflineUserData): Of
     entry.positionTicks?.let { desired ->
         when {
             current.positionTicks == desired -> Unit
-            // Watched to its end since, elsewhere or with its whole season: an older place would bring it back as half seen.
-            entry.played == null && current.played && !entry.base.played -> conflicts += "position"
+            entry.played == null && current.played && entry.watchedStands(current) -> conflicts += "position"
+            // Marked before this viewing: the viewer has gone on with it since, so the place is the newer word.
+            entry.played == null && current.played && !entry.base.played -> writePosition = desired
             // A write whose answer was lost may have landed: the server then holds this device's own value, not someone else's.
             current.positionTicks == entry.base.positionTicks -> writePosition = desired
             current.positionTicks == entry.writing?.positionTicks -> writePosition = desired
+            current.positionTicks in entry.sent -> writePosition = desired
             else -> conflicts += "position"
         }
     }
@@ -196,7 +225,7 @@ private fun readback(entry: OfflineOutboxEntry, current: OfflineUserData): Offli
         // Only the date went out, because the rest already matched. It never holds a record back.
         written.positionTicks == null && written.played == null && entry.holds(current) -> OfflineOutboxResult(null, "ack")
         // A viewing landed during the write: the written part holds, the newer values go through a fresh read.
-        else -> OfflineOutboxResult(entry.copy(phase = DIRTY, base = current, writing = null), "read")
+        else -> OfflineOutboxResult(entry.copy(phase = DIRTY, base = current, writing = null, sent = emptyList()), "read")
     }
 }
 

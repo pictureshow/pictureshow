@@ -871,7 +871,12 @@ internal class OfflineEngine(
     suspend fun syncAll() {
         val remote = OfflineApiProgressRemote(api())
         lastAccountKeys.mapNotNull(::account).filterNot(Account::expired).forEach { current ->
-            runCatching { progressStore(current).sync(remote) }
+            runCatching {
+                val store = progressStore(current)
+                store.sync(remote)
+                // Another device has gone further since. Only a download has a place to say so.
+                store.conflicts.value.keys.filterNot { downloaded(current, it) }.forEach { store.dismissConflict(it) }
+            }
         }
         runCatching { sessions().reconnect() }
         watchRevocations()

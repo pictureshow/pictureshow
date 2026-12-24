@@ -62,6 +62,9 @@ internal interface PlaybackGateway {
     suspend fun keepEncoding(sessionId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun played(): ClientResult<Unit> = ClientResult.Success(Unit)
 
+    /** The viewing ends at [positionTicks], and its last reports follow. [ended] is a playback that ran to its end. */
+    suspend fun leaving(positionTicks: Long, ended: Boolean) = Unit
+
     /** The viewing is over and never played, so there is no stop to report. */
     suspend fun leftUnstarted() = Unit
 
@@ -1052,7 +1055,7 @@ internal class PlaybackSession(
                 closed = true
                 ticker?.cancel()
                 cancelBuffering()
-                val stopped = finishDecision()
+                val stopped = finishDecision(completed = ending || completing && shouldAdvance())
                 // Back/Stop can cancel a switch while the final Stop request is suspended.
                 if (stopped && completing && shouldAdvance()) {
                     val completion = owner.launch { reportPlayed() }
@@ -1300,7 +1303,7 @@ internal class PlaybackSession(
         current?.let { closeLive(it) }
     }
 
-    private suspend fun finishDecision(failed: Boolean = false, releaseOutput: Boolean = true): Boolean {
+    private suspend fun finishDecision(failed: Boolean = false, releaseOutput: Boolean = true, completed: Boolean = ending): Boolean {
         cancelBuffering()
         ticker?.cancel()
         val current = decision ?: reportingDecision ?: return false
@@ -1310,8 +1313,15 @@ internal class PlaybackSession(
         pickedAtMs = null
         audioPickOwed = false
         subtitleBeforePick = null
+        val reports = PlaybackStops.reports(started, failed, current.isLive)
+        if (reports) {
+            gateway.leaving(
+                PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed).positionTicks,
+                completed
+            )
+        }
         if (ready) reportProgress()
-        val stopped = if (PlaybackStops.reports(started, failed, current.isLive)) {
+        val stopped = if (reports) {
             reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed))
         } else {
             trace("stop-unstarted", "positionMs=${lastPosition.milliseconds}")

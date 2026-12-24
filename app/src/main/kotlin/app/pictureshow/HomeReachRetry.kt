@@ -51,6 +51,7 @@ internal fun HomeReachRetry(unreachable: Boolean, serverAnswers: suspend () -> B
                 reads = 0
             } else if (reads < REACH_READS) {
                 reads++
+                sendKeptPlaces()
                 retry()
             }
         }

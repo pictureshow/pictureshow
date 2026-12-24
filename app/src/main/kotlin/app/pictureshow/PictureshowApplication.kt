@@ -550,7 +550,8 @@ internal class PersistentIdentityService(
         call(account.deviceId) { it.episodes(account, seriesId, seasonId) }
     override suspend fun episodesAfter(account: Account, seriesId: String, seasonId: String, itemId: String, limit: Int) =
         call(account.deviceId) { it.episodesAfter(account, seriesId, seasonId, itemId, limit) }
-    override suspend fun played(account: Account, id: String, value: Boolean) = call(account.deviceId) { it.played(account, id, value) }
+    override suspend fun played(account: Account, id: String, value: Boolean, at: String?) =
+        call(account.deviceId) { it.played(account, id, value, at) }
     override suspend fun favorite(account: Account, id: String, value: Boolean) = call(account.deviceId) { it.favorite(account, id, value) }
     override suspend fun resumePoint(account: Account, id: String, positionTicks: Long) =
         call(account.deviceId) { it.resumePoint(account, id, positionTicks) }
