@@ -28,7 +28,7 @@ internal class StopKeepingGateway(
     private val recorded: (positionTicks: Long) -> ReportedStop,
     private val keep: suspend (held: OfflineUserData?, before: OfflineUserData, place: ReportedStop) -> Unit,
     /** The viewing is over and its last report didn't land. */
-    private val send: suspend () -> Unit,
+    private val send: suspend (held: OfflineUserData?, before: OfflineUserData, place: ReportedStop) -> Unit,
     private val landed: suspend () -> Unit
 ) : PlaybackGateway by delegate {
     private var held: OfflineUserData? = null
@@ -73,7 +73,7 @@ internal class StopKeepingGateway(
     private suspend fun ending(info: PlaybackStopInfo, report: suspend () -> ClientResult<Unit>): ClientResult<Unit> {
         write(info.positionTicks)
         val result = report()
-        quietly { if (result is ClientResult.Success) landed() else send() }
+        quietly { if (result is ClientResult.Success) landed() else send(held, before(), recorded(info.positionTicks)) }
         if (result is ClientResult.Success) written = null
         return result
     }

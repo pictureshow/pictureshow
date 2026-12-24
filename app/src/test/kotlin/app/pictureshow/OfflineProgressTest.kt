@@ -110,7 +110,7 @@ class OfflineProgressTest {
             before = { OfflineUserData(positionTicks = 100) },
             recorded = { ReportedStop(it, ended = false) },
             keep = { held, before, place -> store.keepPlace("i", held, before, place) },
-            send = {},
+            send = { held, before, place -> store.keepPlace("i", held, before, place) },
             landed = { store.forget("i") }
         )
         gateway.start(PlaybackProgressInfo(itemId = "i", playMethod = PlayMethod.DirectPlay, positionTicks = 100))

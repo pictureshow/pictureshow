@@ -220,12 +220,14 @@ internal fun stopKeepingGateway(
         recorded = recorded,
         keep = { held, before, place ->
             val store = engine.progressStore(account)
-            if (ours || held != null || store.unsentTicks(item.id) == null || !engine.downloaded(account, item.id)) {
+            if (ours || store.unsentTicks(item.id) == null || !engine.downloaded(account, item.id)) {
                 store.keepPlace(item.id, held, before, place)
                 ours = true
             }
         },
-        send = {
+        send = { held, before, place ->
+            engine.progressStore(account).keepPlace(item.id, held, before, place)
+            ours = true
             engine.sendStop(account, item.id) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSettled() }
             }
