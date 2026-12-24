@@ -201,6 +201,48 @@ class PlaybackReconnectTest {
     }
 
     @Test
+    fun askingAgainWhileReconnectingDoesNotWaitForTheNextTry() = runTest {
+        val session = playing()
+        output.snapshot = PlaybackPosition(750_000, false)
+        gateway.failure = offline
+        session.failed(true, reason = CONNECTION_LOST)
+        runCurrent()
+        assertTrue(session.state.value.reconnecting)
+        val asked = gateway.requests.size
+        gateway.failure = null
+        session.startOver()
+        runCurrent()
+        assertEquals(asked + 1, gateway.requests.size)
+        assertEquals(750_000, gateway.requests.last().startPosition.inWholeMilliseconds)
+        session.plays()
+        runCurrent()
+        // The try that was due never comes on top of it.
+        advanceTimeBy(60_000)
+        assertEquals(asked + 1, gateway.requests.size)
+    }
+
+    @Test
+    fun aSlowStartIsAskedForAgainFromTheSamePlace() = runTest {
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(600_000)
+        runCurrent()
+        // Nothing is slow yet, so there is nothing to start over.
+        session.startOver()
+        runCurrent()
+        assertEquals(1, gateway.requests.size)
+        session.buffering(true)
+        advanceTimeBy(11_000)
+        runCurrent()
+        assertTrue(session.state.value.bufferingSlow)
+        session.startOver()
+        runCurrent()
+        assertEquals(2, gateway.requests.size)
+        assertEquals(600_000, gateway.requests.last().startPosition.inWholeMilliseconds)
+        assertFalse(session.state.value.bufferingSlow)
+        assertEquals(2, output.opens)
+    }
+
+    @Test
     fun leavingWhileReconnectingStopsAskingAndKeepsThePlace() = runTest {
         val session = playing()
         gateway.failure = offline

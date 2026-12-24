@@ -183,7 +183,7 @@ class CatalogOpenerRestorationTest {
             back()
             compose.mainClock.advanceTimeBy(100)
             compose.onNodeWithTag("recent:0").assertDoesNotExist()
-            compose.onNodeWithText("Recent searches").assertDoesNotExist()
+            compose.onNodeWithText("Recent").assertDoesNotExist()
             compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
             compose.mainClock.advanceTimeBy(100)
             compose.onNodeWithTag("search:field").assertIsFocused()

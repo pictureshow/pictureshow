@@ -118,13 +118,14 @@ class DetailFamilyTest {
     @Test fun theSeasonHeaderDescribesThePlayTargetThenTheFocusedEpisode() {
         showSeason()
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        compose.onNodeWithText("S1 E2 · Episode 2").assertIsDisplayed()
+        compose.onNodeWithText("2. Episode 2").assertIsDisplayed()
         compose.onNodeWithText("What happens in episode 2.").assertIsDisplayed()
+        key(Key.DirectionDown)
         key(Key.DirectionDown)
         compose.onNodeWithTag("detail:episodes:e2").assertIsFocused().assertIsDisplayed()
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
-        compose.onNodeWithText("S1 E3 · Episode 3").assertIsDisplayed()
+        compose.onNodeWithText("3. Episode 3").assertIsDisplayed()
         compose.onNodeWithText("What happens in episode 3.").assertIsDisplayed()
         // The page stays at its top: the header describing the focused episode is whole on screen above it.
         val title = compose.onNodeWithTag("detail:episode-title").getUnclippedBoundsInRoot()
@@ -135,6 +136,7 @@ class DetailFamilyTest {
         val played = mutableListOf<Pair<String, Boolean>>()
         val opened = mutableListOf<String>()
         showSeason(onPlay = { item, resume -> played += item.id to resume }, onOpen = { opened += it.id })
+        key(Key.DirectionDown)
         key(Key.DirectionDown)
         compose.onNodeWithTag("detail:episodes:e2").assertIsFocused()
         key(Key.DirectionCenter)
@@ -151,7 +153,7 @@ class DetailFamilyTest {
         val chosen = mutableListOf<String>()
         showSeason(onSeason = { chosen += it.id })
         compose.onNodeWithTag("detail:season-tabs").assertIsDisplayed()
-        key(Key.DirectionUp)
+        key(Key.DirectionDown)
         compose.onNodeWithTag("detail:season-tab:s1").assertIsFocused()
         key(Key.DirectionRight)
         key(Key.DirectionCenter)
@@ -187,17 +189,16 @@ class DetailFamilyTest {
             }
         }
         key(Key.DirectionDown)
+        key(Key.DirectionDown)
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
-        key(Key.DirectionUp)
         key(Key.DirectionUp)
         key(Key.DirectionRight)
         key(Key.DirectionCenter)
         compose.onNodeWithTag("detail:season-tab:s2").assertIsFocused()
         key(Key.DirectionDown)
-        key(Key.DirectionDown)
         val focused = other.single { runCatching { compose.onNodeWithTag("detail:episodes:${it.id}").assertIsFocused() }.isSuccess }
-        compose.onNodeWithText("S2 E${focused.indexNumber} · ${focused.name}").assertExists()
+        compose.onNodeWithText("${focused.indexNumber}. ${focused.name}").assertExists()
         compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf(focused.id), marked) }
     }
@@ -225,6 +226,7 @@ class DetailFamilyTest {
             }
         }
         key(Key.DirectionDown)
+        key(Key.DirectionDown)
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
         compose.runOnIdle {
@@ -235,7 +237,7 @@ class DetailFamilyTest {
         compose.runOnIdle { state = state.copy(loading = false) }
         compose.waitForIdle()
         compose.onNodeWithTag("detail:episodes:e1").assertIsFocused()
-        compose.onNodeWithText("S1 E1 · Episode 1").assertExists()
+        compose.onNodeWithText("1. Episode 1").assertExists()
         compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf("e1"), marked) }
     }
@@ -252,7 +254,7 @@ class DetailFamilyTest {
         assertTrue(card.bottom <= root.bottom, "The strip's cards end at ${card.bottom}, below the screen's ${root.bottom}")
     }
 
-    @Test fun aSeriesShowsSeasonsRightUnderItsActionsAndItsRun() {
+    @Test fun aShowOpensOnItsNextEpisodeWithItsSeasonsUnderTheActions() {
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CatalogDetail(
@@ -279,9 +281,15 @@ class DetailFamilyTest {
                 )
             }
         }
-        compose.onNodeWithText("2010 – 2018 · Invented Network", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("2. Episode 2").assertIsDisplayed()
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:seasons:s1").assertIsFocused()
+        compose.onNodeWithTag("detail:season-tab:s1").assertIsFocused()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("detail:episodes:e2").assertIsFocused().assertIsDisplayed()
+        key(Key.DirectionUp)
+        compose.onNodeWithTag("detail:season-tab:s1").assertIsFocused()
+        key(Key.DirectionUp)
+        compose.onNodeWithTag("detail:play").assertIsFocused()
     }
 
     @Test fun thePlayPillGrowsFromItsLeftEdgeSoItStaysOnTheTextColumn() {

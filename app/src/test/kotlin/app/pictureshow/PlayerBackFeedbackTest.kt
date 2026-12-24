@@ -336,7 +336,7 @@ class PlayerBackFeedbackTest {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             compose.onAllNodesWithTag("delay:later").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithText("Back to details").assertExists()
+        compose.onNodeWithText("Go back").assertExists()
     }
 
     /** PLAY-11: burned-in subtitles have no timing control or explanatory caption. */
