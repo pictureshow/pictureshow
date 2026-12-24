@@ -134,6 +134,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -5428,9 +5429,9 @@ internal fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.
         overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
         style = MaterialTheme.typography.titleSmall,
         modifier = if (focused) {
-            // The scrolling title fades out at the card's edges instead of being cut mid-letter there. It sits a fade's
-            // width in from each edge, about what the card's focus growth moves it out, so it starts whole and in place.
-            Modifier.marqueeEdges(MarqueeFade)
+            // The scrolling title fades out at the card's edges instead of being cut mid-letter there. The fades hang
+            // outside the card, so the title starts whole and where it stood.
+            Modifier.hangOut(MarqueeFade).marqueeEdges(MarqueeFade)
                 .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, repeatDelayMillis = 1_600)
                 .padding(horizontal = MarqueeFade)
         } else {
@@ -5441,6 +5442,13 @@ internal fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.
 
 /** The band at each end of a scrolling card title over which it fades out. */
 internal val MarqueeFade = 6.dp
+
+/** [by] wider on each side than its place, which stays as it was. */
+internal fun Modifier.hangOut(by: Dp) = layout { measurable, constraints ->
+    val out = by.roundToPx()
+    val placeable = measurable.measure(constraints.offset(horizontal = out * 2))
+    layout((placeable.width - out * 2).coerceAtLeast(0), placeable.height) { placeable.placeRelative(-out, 0) }
+}
 
 /** Fades a marquee's text out across [fade] at each end. One small offscreen layer, for the one focused title. */
 internal fun Modifier.marqueeEdges(fade: Dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {

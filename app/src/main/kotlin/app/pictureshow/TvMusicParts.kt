@@ -497,7 +497,7 @@ internal fun MusicMarquee(text: String, focused: Boolean, style: TextStyle, modi
         onTextLayout = { if (!focused) cut = it.hasVisualOverflow },
         modifier = modifier.then(
             if (moves) {
-                Modifier.marqueeEdges(MarqueeFade).basicMarquee(
+                Modifier.hangOut(MarqueeFade).marqueeEdges(MarqueeFade).basicMarquee(
                     iterations = Int.MAX_VALUE,
                     initialDelayMillis = 900,
                     repeatDelayMillis = 1_600
