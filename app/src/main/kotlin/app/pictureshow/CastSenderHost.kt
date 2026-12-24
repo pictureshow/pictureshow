@@ -400,8 +400,8 @@ internal class CastSenderHost(
         val stored = viewing ?: environment.viewing
         val leaving = stored?.takeIf { next == null || it.server != next.server.id || it.viewer != next.user.id }
         // With Google Cast turned off this app stays away from Cast devices: the session still goes, the receiver is left alone.
-        // A viewing that was handed over is proof enough where nothing has asked yet: this can't wait for the answer.
-        val mayJoin = environment.enabled && services == "ok"
+        // Where nothing has asked Google's services yet, the rejoin itself asks first.
+        val mayJoin = environment.enabled && (services ?: "ok") == "ok"
         val rejoined = when {
             active && state?.link == "connected" -> {
                 if (loadStarted || state.owner.owner.kind == "cast") link?.stop { }
@@ -468,13 +468,18 @@ internal class CastSenderHost(
     private fun rejoinToStop(record: CastViewingRecord) {
         retiring = record
         retireEmptySeen = false
-        val current = ensureLink()
-        current.startDiscovery()
         retireJob?.cancel()
         retireAnswer?.complete(null)
         val answer = CompletableDeferred<CastStatus?>()
         retireAnswer = answer
         retireJob = scope.launch {
+            if (askServices() != "ok") {
+                if (retiring === record) retiring = null
+                answer.complete(null)
+                return@launch
+            }
+            val current = ensureLink()
+            current.startDiscovery()
             val found = withTimeoutOrNull(CAST_SEARCH_MS) { current.routes.first { routes -> routes.any { it.id == record.route } } }
             val selected = found != null && current.select(record.route)
             current.stopDiscovery()
@@ -734,7 +739,9 @@ internal class CastSenderHost(
     }
 
     /** What Google's check last said. Until it has answered, Cast reads as usable and nothing is searched for. */
-    private var services = "ok"
+    private var services: String? = null
+
+    private suspend fun askServices(): String = services ?: environment.services().also { services = it }
     private var servicesJob: Job? = null
     private var openJob: Job? = null
 
@@ -745,7 +752,7 @@ internal class CastSenderHost(
             CastCapabilityInput(
                 surface = "touch",
                 osSupported = environment.osSupported,
-                services = services,
+                services = services ?: "ok",
                 viewerEnabled = environment.enabled,
                 localNetworkAllowed = environment.localNetworkAllowed(),
                 discovery = discovery,
@@ -769,6 +776,14 @@ internal class CastSenderHost(
 
     private fun startSearch() {
         discovery = "idle"
+        if (services == null) {
+            searchJob?.cancel()
+            searchJob = scope.launch {
+                askServices()
+                startSearch()
+            }
+            return
+        }
         if (!capability(0).canDiscover) return refreshCapability()
         discovery = "searching"
         ensureLink().startDiscovery()
