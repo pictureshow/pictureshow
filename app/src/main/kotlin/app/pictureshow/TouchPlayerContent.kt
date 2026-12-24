@@ -133,6 +133,7 @@ import app.pictureshow.ui.PlayerLook
 import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.look.OutlinedButton
 import app.pictureshow.ui.look.Slider
+import app.pictureshow.ui.titleStyle
 import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
