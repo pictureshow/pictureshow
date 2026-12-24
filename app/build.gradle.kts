@@ -56,6 +56,7 @@ android {
         }
         create("deviceTest") {
             initWith(getByName("release"))
+            applicationIdSuffix = ".hdrtest"
             isDebuggable = false
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
