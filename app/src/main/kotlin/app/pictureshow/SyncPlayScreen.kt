@@ -269,9 +269,12 @@ internal fun SyncPlayPanel(
                 if (target != null) {
                     snapshotFlow { target.placedQueue == queueRevision }.first { it }
                     target.focus.requestFocus()
-                    // The list is shorter now and may still be moving to where the lost focus went: look again once it is laid out.
-                    withFrameNanos { }
-                    target.reveal.bringIntoView()
+                    // Compose first gives the lost focus to the row above and starts scrolling there. This row is on screen when
+                    // asked at once, so nothing stops that scroll from carrying it off: ask again while it moves.
+                    repeat(3) {
+                        withFrameNanos { }
+                        target.reveal.bringIntoView()
+                    }
                 }
             } else if (usable) {
                 waitFocus.requestFocus()
