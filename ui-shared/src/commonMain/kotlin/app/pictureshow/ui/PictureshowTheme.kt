@@ -67,17 +67,24 @@ fun PictureshowTheme(
     }
 }
 
-/** Material's names for the look's few colours. The quiet fill is flattened here, because Material puts it over its own surfaces. */
+/**
+ * Material's names for the look's few colours. The quiet fill is flattened here, because Material puts it over its own surfaces.
+ *
+ * Material finds the ink for a surface by comparing colours, so a name with an ink of its own can't share the panel's exact
+ * colour: every panel would be written on in that ink. An error's box is tinted, and surfaceVariant is one step of blue off.
+ */
 private fun LookColors.scheme(light: Boolean): ColorScheme {
     val quietFill = quietButton.compositeOver(page)
+    val errorBox = error.copy(alpha = 0.12f).compositeOver(panel)
+    val variant = panel.copy(blue = panel.blue - 1f / 255f)
     return (if (light) lightColorScheme() else darkColorScheme()).copy(
         primary = main, onPrimary = onMain, primaryContainer = main, onPrimaryContainer = onMain, inversePrimary = onMain,
         secondary = second, onSecondary = page, secondaryContainer = quietFill, onSecondaryContainer = text,
         tertiary = amber, onTertiary = onAmber, tertiaryContainer = amber, onTertiaryContainer = onAmber,
         background = page, onBackground = text, surface = page, onSurface = text,
-        surfaceVariant = panel, onSurfaceVariant = second, surfaceTint = page,
+        surfaceVariant = variant, onSurfaceVariant = second, surfaceTint = page,
         inverseSurface = main, inverseOnSurface = onMain,
-        error = error, onError = page, errorContainer = panel, onErrorContainer = error,
+        error = error, onError = page, errorContainer = errorBox, onErrorContainer = error,
         outline = quiet, outlineVariant = raised, scrim = shadow,
         surfaceBright = raised, surfaceDim = page,
         surfaceContainerLowest = page, surfaceContainerLow = panel, surfaceContainer = panel,

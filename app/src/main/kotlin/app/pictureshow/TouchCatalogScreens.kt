@@ -353,7 +353,7 @@ private fun TouchHomeHero(
                 )
             }
             Text(
-                facts.joinToString(" · "),
+                touchFactsLine(facts),
                 Modifier.padding(top = 12.dp).then(open),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1,
@@ -852,8 +852,9 @@ internal fun TouchCatalogDetail(
             )
             TouchHeroStrip(list, logoLine)
         }
-        val heroWords = if (sideways) TOUCH_SIDEWAYS_WORDS else Dp.Unspecified
         val edge = touchMargin()
+        // Never past the middle of the picture, where its shade ends.
+        val heroWords = if (sideways) minOf(TOUCH_SIDEWAYS_WORDS, maxWidth * TOUCH_SIDEWAYS_END - edge) else Dp.Unspecified
         val episodeList = rememberTouchEpisodes(state)
         val episodeColumns = if (maxWidth >= TOUCH_EPISODES_TWO_ACROSS) 2 else 1
         LazyColumn(
@@ -882,7 +883,7 @@ internal fun TouchCatalogDetail(
                     // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
                     val summary: @Composable () -> Unit = {
                         app.pictureshow.core.nextCardOverview(item?.overview)?.let { text ->
-                            Box(Modifier.widthIn(max = if (sideways) TOUCH_SIDEWAYS_WORDS else 640.dp)) {
+                            Box(Modifier.widthIn(max = if (sideways) heroWords else 640.dp)) {
                                 TouchDetailSummary(text, if (sideways) 3 else TOUCH_SUMMARY_LINES)
                             }
                         }
@@ -1312,7 +1313,7 @@ private fun TouchDetailWording(wording: String, modifier: Modifier = Modifier, s
 }
 
 @Composable
-internal fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier) {
+internal fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier, side: Dp = 8.dp) {
     val icon = action.icon ?: "check".takeIf { action.requested }
     val content: @Composable RowScope.() -> Unit = {
         // The longest wording holds the button's size, so no label moves the row.
@@ -1333,7 +1334,7 @@ internal fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifi
         action.state?.let { stateDescription = it }
     }
     // Its two-line wait ("Play", "when ready") fits the height it has otherwise.
-    val padding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
+    val padding = PaddingValues(horizontal = side, vertical = 5.dp)
     val disabledLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     if (action.target == "primary") {
         Button(

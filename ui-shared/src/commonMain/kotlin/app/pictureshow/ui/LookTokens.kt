@@ -423,6 +423,6 @@ object Shade {
     val touchTopHeight = 112.dp
     /** The picture behind a title page once its rows have scrolled over it */
     val titleUnderRows = 0.8f
-    /** Against the brightest tenth of what is behind the text */
+    /** Against the brightest fiftieth of what is behind the text */
     val minimumTextContrast = 4.5f
 }

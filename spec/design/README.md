@@ -67,7 +67,7 @@ only in the player. **Empty**: one icon, one line, one button, in the middle.
 
 **Motion.** A new page fades in and rises. Pictures behind a title crossfade. Less motion is a short fade and nothing else.
 
-**Text over a picture.** Text holds `shade.minimumTextContrast` against the brightest tenth of what is behind it. The left shade is
+**Text over a picture.** Text holds `shade.minimumTextContrast` against the brightest fiftieth of what is behind it. The left shade is
 `shade.left.edge` at the edge, a strength worked out per picture where the text ends (the least that holds the contrast,
 between the minimum and the maximum), and nothing `shade.left.fade` of the width further on.
 

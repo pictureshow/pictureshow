@@ -55,11 +55,26 @@ internal fun TouchPlayChoiceLine(choice: PlayChoiceState, modifier: Modifier = M
             contentPadding = PaddingValues(horizontal = 12.dp)
         ) {
             FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                choice.parts.forEach {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                choice.parts.forEachIndexed { index, part ->
+                    // The arrow belongs to the last words, on whichever line they are.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            part,
+                            Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (index == choice.parts.lastIndex) {
+                            Icon(
+                                touchActionIcon("chevron-down"),
+                                contentDescription = null,
+                                modifier = Modifier.padding(start = 4.dp).size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
-            Icon(touchActionIcon("chevron-down"), contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(18.dp))
         }
     }
     if (open) rememberReadyChoice(choice)?.let { ready -> TouchPlayChoiceSheet(ready) { open = false } }
