@@ -36,6 +36,8 @@ class CorpusVectorsTest {
                     "frame-rate-match",
                     "picture-band",
                     "playback-engine",
+                    // Hdr10BaseVectorsTest executes PLAY-68.
+                    "hdr10-base",
                     "playback-settings-layout",
                     "playback-settings",
                     "playback-start",

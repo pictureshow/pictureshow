@@ -295,7 +295,7 @@ internal suspend fun opensWith(
     val settings = store.read()
     val capabilities = DeviceCapabilityProbe(context, settings.deviceSettings(network)).use { it.capture().capabilities }
     val engine = PlaybackEngineRule.first(PlaybackEngineContext(settings.tuning.engine, MpvAvailability.available))
-    val answer = PlaybackClient(http, identity).prepare(account, item.id, capabilities, PlaybackRequest(engine = engine))
+    val answer = PlaybackClient(http, identity).prepare(account, item.id, capabilities, PlaybackRequest(engine = engine, hdr10Base = true))
     val opened = ((answer as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision?.mediaSourceId
     item.mediaSources.firstOrNull { it.id == opened }
 } catch (cancelled: CancellationException) {
