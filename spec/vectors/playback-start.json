@@ -555,6 +555,184 @@
         "status": null
       },
       "expected": false
+    },
+    {
+      "id": "playback-start.reach-an-answer-however-late",
+      "operation": "server-reach",
+      "input": {
+        "connected": true,
+        "status": null,
+        "network": true
+      },
+      "expected": "Answers"
+    },
+    {
+      "id": "playback-start.reach-a-refusal-is-an-answer",
+      "operation": "server-reach",
+      "input": {
+        "connected": true,
+        "status": 403,
+        "network": true
+      },
+      "expected": "Answers"
+    },
+    {
+      "id": "playback-start.reach-a-proxy-without-its-server",
+      "operation": "server-reach",
+      "input": {
+        "connected": true,
+        "status": 503,
+        "network": true
+      },
+      "expected": "Unreachable"
+    },
+    {
+      "id": "playback-start.reach-nobody-takes-the-connection",
+      "operation": "server-reach",
+      "input": {
+        "connected": false,
+        "status": null,
+        "network": true
+      },
+      "expected": "Unreachable"
+    },
+    {
+      "id": "playback-start.reach-no-network",
+      "operation": "server-reach",
+      "input": {
+        "connected": false,
+        "status": null,
+        "network": false
+      },
+      "expected": "NoNetwork"
+    },
+    {
+      "id": "playback-start.reach-a-connection-counts-for-more-than-the-networks",
+      "operation": "server-reach",
+      "input": {
+        "connected": true,
+        "status": 200,
+        "network": false
+      },
+      "expected": "Answers"
+    },
+    {
+      "id": "playback-start.reach-text-slow",
+      "operation": "reach-text",
+      "input": {
+        "reach": "Answers",
+        "failed": false,
+        "played": true,
+        "watching": true,
+        "device": "this TV",
+        "serverName": "Attic"
+      },
+      "expected": "The server is slow to answer. Still trying…"
+    },
+    {
+      "id": "playback-start.reach-text-a-failure-the-server-answered-keeps-its-own",
+      "operation": "reach-text",
+      "input": {
+        "reach": "Answers",
+        "failed": true,
+        "played": true,
+        "watching": true,
+        "device": "this TV",
+        "serverName": "Attic"
+      },
+      "expected": null
+    },
+    {
+      "id": "playback-start.reach-text-unreachable-while-playing",
+      "operation": "reach-text",
+      "input": {
+        "reach": "Unreachable",
+        "failed": false,
+        "played": true,
+        "watching": true,
+        "device": "this TV",
+        "serverName": "Attic"
+      },
+      "expected": "Can't reach Attic. Playback continues when it's back."
+    },
+    {
+      "id": "playback-start.reach-text-unreachable-while-starting",
+      "operation": "reach-text",
+      "input": {
+        "reach": "Unreachable",
+        "failed": true,
+        "played": false,
+        "watching": true,
+        "device": "this TV",
+        "serverName": "Attic"
+      },
+      "expected": "Can't reach Attic. Playback starts when it's back."
+    },
+    {
+      "id": "playback-start.reach-text-no-network",
+      "operation": "reach-text",
+      "input": {
+        "reach": "NoNetwork",
+        "failed": false,
+        "played": true,
+        "watching": true,
+        "device": "this TV",
+        "serverName": "Attic"
+      },
+      "expected": "This TV has no network connection. Playback continues when it's back."
+    },
+    {
+      "id": "playback-start.reach-text-no-promise-once-it-stops-looking",
+      "operation": "reach-text",
+      "input": {
+        "reach": "NoNetwork",
+        "failed": true,
+        "played": true,
+        "watching": false,
+        "device": "this TV",
+        "serverName": "Attic"
+      },
+      "expected": "This TV has no network connection."
+    },
+    {
+      "id": "playback-start.look-again-soon-at-first",
+      "operation": "look-wait",
+      "input": {
+        "looks": 1,
+        "forMs": 0,
+        "network": true
+      },
+      "expected": 3000
+    },
+    {
+      "id": "playback-start.look-again-calmer-later",
+      "operation": "look-wait",
+      "input": {
+        "looks": 9,
+        "forMs": 120000,
+        "network": true
+      },
+      "expected": 15000
+    },
+    {
+      "id": "playback-start.look-often-without-a-network",
+      "operation": "look-wait",
+      "input": {
+        "looks": 9,
+        "forMs": 120000,
+        "network": false
+      },
+      "expected": 2000
+    },
+    {
+      "id": "playback-start.look-no-more-after-half-an-hour",
+      "operation": "look-wait",
+      "input": {
+        "looks": 130,
+        "forMs": 1800000,
+        "network": false
+      },
+      "expected": null
     }
   ]
 }

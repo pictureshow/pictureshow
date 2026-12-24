@@ -184,7 +184,15 @@ internal fun TouchCatalogHome(
         }
         return
     }
-    val notice = homeNotice(state.unreachable, state.error, rows.isNotEmpty(), onWatchDownloads != null, account.server.name)
+    val notice = homeNotice(
+        state.unreachable,
+        state.error,
+        rows.isNotEmpty(),
+        onWatchDownloads != null,
+        account.server.name,
+        rememberServerReach(state.unreachable, account.server),
+        thisDevice(touch = true)
+    )
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize()) {
         LazyColumn(
             state = rememberLazyListState(),
@@ -288,7 +296,15 @@ private fun TouchLibrariesGrid(
 ) {
     val shortWindow = isShortTouchWindow()
     val narrowPhone = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 360.dp }
-    val notice = homeNotice(state.unreachable, state.error, libraries.isNotEmpty(), onWatchDownloads != null, account.server.name)
+    val notice = homeNotice(
+        state.unreachable,
+        state.error,
+        libraries.isNotEmpty(),
+        onWatchDownloads != null,
+        account.server.name,
+        rememberServerReach(state.unreachable, account.server),
+        thisDevice(touch = true)
+    )
     val tablet = isRailTouchWindow() && !shortWindow
     val phoneCard = if (narrowPhone) 128.dp else 148.dp
     LazyVerticalGrid(

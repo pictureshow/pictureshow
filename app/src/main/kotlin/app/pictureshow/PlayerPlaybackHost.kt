@@ -35,6 +35,7 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.MediaSegment
 import app.pictureshow.core.PlaybackExtrasClient
+import app.pictureshow.core.ServerReach
 import app.pictureshow.core.UserConfiguration
 import app.pictureshow.core.UserConfigurationClient
 import app.pictureshow.core.playback.MediaSourceInfo
@@ -43,9 +44,11 @@ import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayOutcome
 import app.pictureshow.core.playback.PlaybackClient
 import app.pictureshow.core.playback.PlaybackNetwork
+import app.pictureshow.core.playback.PlaybackReconnect
 import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.PostCredits
 import app.pictureshow.core.playback.TrackCarry
+import app.pictureshow.core.playbackReachText
 import io.ktor.client.HttpClient
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
@@ -107,6 +110,15 @@ internal fun capabilityTrackedGateway(
 }
 
 /** A pending or failed optional lookup is not evidence that this is the last episode. */
+/** What the player is waiting for the server with. */
+internal enum class ServerWait { Preparing, Lowering, Stalled, Reconnecting, Failed }
+
+/** A wait shorter than this needs no reason. */
+private const val USUAL_WAIT_MS = 3_000L
+
+/** From here a server that answers is a slow one. */
+private const val LONG_WAIT_MS = 10_000L
+
 internal data class EpisodeLookup(val attempt: Int, val result: ClientResult<MediaItem?>)
 
 /**
@@ -247,14 +259,110 @@ internal class PlaybackHostState(
     private var loweringQuality by mutableStateOf(false)
 
     /** What the wait before a picture says. */
-    val preparingMessage: String get() = when {
+    val preparingMessage: String get() = reachWait ?: when {
         state.reconnecting -> PLAYBACK_RECONNECTING
-        loweringQuality -> "The connection is slow. Lowering the quality…"
+        // Bytes that stop coming look like a slow connection at first; only a server that answers makes it one.
+        loweringQuality && reach == ServerReach.Answers -> "The connection is slow. Lowering the quality…"
         else -> "Preparing playback…"
     }
 
+    /** What a wait says once it is longer than usual. */
+    val slowMessage: String get() = reachWait ?: slowPlaybackMessage(state)
+
     fun prepared() {
         loweringQuality = false
+    }
+
+    /** PLAY-66: why nothing comes, looked up while the player waits; null when it doesn't or isn't known yet. */
+    var reach by mutableStateOf<ServerReach?>(null)
+        private set
+
+    /** This wait has lasted long enough to call a server that answers slow. */
+    private var waitedLong by mutableStateOf(false)
+
+    /** A failure for want of the server is still being looked after. */
+    private var watching by mutableStateOf(true)
+    private var stalled by mutableStateOf(false)
+
+    /** The words for "this TV", set by the presentation. */
+    var device = CONVERSION_NOTICE_DEVICE
+    var serverName: String? = null
+
+    private fun reachText(failed: Boolean, watching: Boolean): String? = reach?.takeIf { it.lost || waitedLong }?.let {
+        playbackReachText(it, failed, controller?.hasPlayed == true, watching, device, serverName)
+    }
+
+    private val reachWait get() = reachText(failed = false, watching = !isLive).takeIf { setupError == null && state.error == null }
+
+    private val errorText: String? get() = state.error?.let { own ->
+        reachText(failed = true, watching = watching && retries)
+            ?: if (own == PLAYBACK_SERVER_UNREACHED && reach == ServerReach.Answers) PLAYBACK_SERVER_SLOW else own
+    }
+
+    fun buffering(waiting: Boolean) {
+        stalled = waiting
+    }
+
+    /** What the player waits for the server with, or null when it doesn't. A copy on this device never does. */
+    internal val serverWait: ServerWait? get() = when {
+        localCopy || setupError != null || exitRequested -> null
+        state.error != null -> ServerWait.Failed
+        state.reconnecting -> ServerWait.Reconnecting
+        loweringQuality -> ServerWait.Lowering
+        state.preparing -> ServerWait.Preparing
+        stalled -> ServerWait.Stalled
+        else -> null
+    }
+
+    /**
+     * PLAY-66: while [wait] lasts, looks for the server and tells the viewer which of the three it is. One that was gone and
+     * is back is asked at once, from the same place.
+     */
+    internal suspend fun watchServer(wait: ServerWait, look: suspend () -> ServerReach) {
+        waitedLong = false
+        watching = true
+        if (wait == ServerWait.Preparing || wait == ServerWait.Stalled) delay(USUAL_WAIT_MS)
+        val since = android.os.SystemClock.elapsedRealtime()
+        var looks = 0
+        var missed = 0
+        while (true) {
+            val before = reach
+            val now = look()
+            looks++
+            missed = if (now.lost) missed + 1 else 0
+            val waited = android.os.SystemClock.elapsedRealtime() - since
+            // One look that failed can be a busy server.
+            if (now != ServerReach.Unreachable || missed > 1 || wait == ServerWait.Failed || wait == ServerWait.Reconnecting) {
+                if (now != before) PlaybackDiagnostics.write("server-reach item=${item.id} reach=$now wait=$wait")
+                reach = now
+                if (now.lost) {
+                    when (wait) {
+                        // What was measured was the connection going, not its speed.
+                        ServerWait.Lowering -> {
+                            loweringQuality = false
+                            resetAutomaticQuality()
+                        }
+                        ServerWait.Stalled -> if (controller?.hasPlayed == true) controller?.failed(false, reason = CONNECTION_LOST)
+                        else -> Unit
+                    }
+                } else if (before?.lost == true) {
+                    if (wait == ServerWait.Failed && retries) controller?.retry(asLeft = true)
+                    if (wait == ServerWait.Reconnecting) controller?.serverBack()
+                }
+            }
+            if (waited >= LONG_WAIT_MS) waitedLong = true
+            val next = PlaybackReconnect.lookMs(looks, waited, network = now != ServerReach.NoNetwork)
+            if (next == null) {
+                watching = false
+                return
+            }
+            delay(next)
+        }
+    }
+
+    fun forgetReach() {
+        reach = null
+        waitedLong = false
     }
 
     /** PLAY-26: a paused viewer's reads say nothing about the connection; the next sample starts a fresh baseline. */
@@ -479,7 +587,7 @@ internal class PlaybackHostState(
     var onStopped: () -> Unit = {}
     val state get() = stateSource.value
     val player get() = playerSource.value
-    val error get() = setupError ?: state.error
+    val error get() = setupError ?: errorText
 
     /** The failure's Try again (PLAY-66); a channel is tuned again from the channels. */
     val retries get() = setupError == null && state.error != null && !isLive && !exitRequested
@@ -653,6 +761,7 @@ internal fun rememberPlaybackHostState(
         PlaybackHostState(item, startMs, output, { latestNext(it) }, { latestExit() }, remote, startOrigin, localCopy = offline != null)
     }
     val emptyState = remember { MutableStateFlow(PlaybackState()) }
+    host.serverName = account.server.name
     host.stateSource = (host.controller?.state ?: emptyState).collectAsState()
     host.playerSource = output.player.collectAsState()
     val player = host.player
@@ -676,6 +785,7 @@ internal fun rememberPlaybackHost(
     remote: RemoteTargetHost? = null
 ): PlaybackHostState {
     val host = rememberPlaybackHostState(account, item, startMs, onNext, onExit, providedOutput, remote)
+    host.device = thisDevice(touch = true)
     val paused by host.output.pauseIntent.collectAsState()
     PlaybackHostEffects(host, account, catalog, paused)
     return host
@@ -992,7 +1102,10 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.onSeek = { target, source -> session.seek(target, source) }
                 output.onReady = { source, position, target -> session.ready(source, position, target) }
                 output.onMoved = { session.moved(it) }
-                output.onBuffering = { waiting, source -> session.buffering(waiting, source) }
+                output.onBuffering = { waiting, source ->
+                    host.buffering(waiting)
+                    session.buffering(waiting, source)
+                }
                 output.onProgress = { session.progress(it) }
                 output.onFailure = { retry, source -> session.failed(retry, source) }
                 output.onConnectionLost = { retry, source -> session.failed(retry, source, CONNECTION_LOST) }
@@ -1122,6 +1235,13 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             if (seekPreview != null) {
                 delay(2_000)
                 seekPreview = null
+            }
+        }
+        val serverWait = host.serverWait
+        LaunchedEffect(serverWait, foreground) {
+            when {
+                serverWait == null -> host.forgetReach()
+                foreground -> host.watchServer(serverWait) { ServerLook.look(context, account.server) }
             }
         }
         LaunchedEffect(player) {

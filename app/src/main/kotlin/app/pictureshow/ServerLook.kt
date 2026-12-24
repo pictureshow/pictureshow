@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import android.content.Context
+import android.net.ConnectivityManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import app.pictureshow.core.Server
+import app.pictureshow.core.ServerReach
+import app.pictureshow.core.serverReach
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runInterruptible
+import okhttp3.Call
+import okhttp3.Connection
+import okhttp3.ConnectionPool
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/** One small question over a connection of its own: one kept from before can look open long after the server is gone. */
+internal object ServerLook {
+    private val client: OkHttpClient by lazy {
+        PlaybackMedia.createPlaybackHttpClient().newBuilder()
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(8, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .build()
+    }
+
+    private class Connected : EventListener() {
+        @Volatile var connected = false
+        override fun connectionAcquired(call: Call, connection: Connection) {
+            connected = true
+        }
+    }
+
+    suspend fun look(context: Context, server: Server): ServerReach = runInterruptible(Dispatchers.IO) {
+        val seen = Connected()
+        val status = runCatching {
+            val question = Request.Builder().url(server.url.trimEnd('/') + "/System/Ping").build()
+            client.newBuilder().eventListener(seen).build().newCall(question).execute().use { it.code }
+        }.getOrNull()
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        serverReach(seen.connected, status, connectivity == null || connectivity.activeNetwork != null)
+    }
+}
+
+/** HOME-09: why the page in front can't be read, while it can't. Null until the first look is in. */
+@Composable
+internal fun rememberServerReach(unreachable: Boolean, server: Server): ServerReach? {
+    val context = LocalContext.current
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val front = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    var reach by remember(server) { mutableStateOf<ServerReach?>(null) }
+    LaunchedEffect(unreachable, front, server) {
+        while (unreachable && front) {
+            reach = ServerLook.look(context, server)
+            delay(LOOK_AGAIN_MS)
+        }
+    }
+    return reach.takeIf { unreachable }
+}
+
+private const val LOOK_AGAIN_MS = 5_000L

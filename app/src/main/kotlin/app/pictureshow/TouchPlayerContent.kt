@@ -1212,7 +1212,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             host.switching -> "Starting ${nextTitleWord(host.nextEpisode).lowercase()}…"
             host.findingNext && !host.exitRequested -> "Finding next episode…"
             host.error != null -> host.error
-            host.state.bufferingSlow -> slowPlaybackMessage(host.state)
+            host.state.bufferingSlow -> host.slowMessage
             host.state.preparing || host.state.reconnecting -> host.preparingMessage
             else -> null
         }

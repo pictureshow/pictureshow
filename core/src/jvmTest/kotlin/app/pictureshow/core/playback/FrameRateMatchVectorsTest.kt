@@ -83,6 +83,26 @@ class FrameRateMatchVectorsTest {
                         input.getValue("played").jsonPrimitive.boolean,
                         input.getValue("live").jsonPrimitive.boolean
                     )?.let(::JsonPrimitive) ?: JsonNull
+                    "server-reach" -> JsonPrimitive(
+                        app.pictureshow.core.serverReach(
+                            input.getValue("connected").jsonPrimitive.boolean,
+                            input.getValue("status").takeUnless { it == JsonNull }?.jsonPrimitive?.int,
+                            input.getValue("network").jsonPrimitive.boolean
+                        ).name
+                    )
+                    "reach-text" -> app.pictureshow.core.playbackReachText(
+                        app.pictureshow.core.ServerReach.valueOf(input.getValue("reach").jsonPrimitive.content),
+                        input.getValue("failed").jsonPrimitive.boolean,
+                        input.getValue("played").jsonPrimitive.boolean,
+                        input.getValue("watching").jsonPrimitive.boolean,
+                        input.getValue("device").jsonPrimitive.content,
+                        input.getValue("serverName").jsonPrimitive.content
+                    )?.let(::JsonPrimitive) ?: JsonNull
+                    "look-wait" -> PlaybackReconnect.lookMs(
+                        input.getValue("looks").jsonPrimitive.int,
+                        input.getValue("forMs").jsonPrimitive.long,
+                        input.getValue("network").jsonPrimitive.boolean
+                    )?.let(::JsonPrimitive) ?: JsonNull
                     "unanswered" -> JsonPrimitive(
                         PlaybackReconnect.unanswered(
                             input.getValue("network").jsonPrimitive.boolean,

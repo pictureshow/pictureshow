@@ -155,6 +155,9 @@ internal class ServerPlaybackGateway(
 
 internal const val PLAYBACK_SERVER_UNREACHED = "Couldn't reach your server. Check your connection and try again."
 
+/** The same failure when the server turns out to be there. */
+internal const val PLAYBACK_SERVER_SLOW = "The server took too long to answer. Try again, or go back."
+
 /**
  * Why playback couldn't start, in the viewer's terms. A request that never got an answer says the server wasn't reached: blaming the
  * server's stream for a connection that never happened sends people looking in the wrong place (a downloaded title's own page plays its
@@ -322,6 +325,9 @@ internal class PlaybackSession(
     private var reconnectTries = 0
     private var streamBreaks = 0
     private var reconnectTimer: Job? = null
+
+    /** The viewer had it paused when the server went quiet, so it comes back paused. */
+    private var pausedWhenLost = false
     private var audioRecoveryRequest: PlaybackRequest? = null
     private var audioRecoveryStage = 0
     private var audioRecoveryCopiesVideo = false
@@ -410,6 +416,7 @@ internal class PlaybackSession(
         moving = source
         reconnectTries = 0
         streamBreaks = 0
+        pausedWhenLost = false
         if (ready && !started) reportStart()
     }
 
@@ -800,7 +807,7 @@ internal class PlaybackSession(
         val source = decision ?: reportingDecision
         val wait = PlaybackReconnect.waitMs(reconnectTries, started, source?.isLive == true)
         if (closing || wait == null) return false
-        reconnectTries++
+        if (reconnectTries++ == 0) pausedWhenLost = lastPosition.paused
         trace("reconnect", "reason=$reason try=$reconnectTries waitMs=$wait targetMs=${request.startPosition.inWholeMilliseconds}")
         mutable.value = mutable.value.copy(preparing = true, reconnecting = true, error = null)
         if (decision != null) retireStream(releaseOutput = false)
@@ -809,18 +816,32 @@ internal class PlaybackSession(
         reconnectTimer?.cancel()
         reconnectTimer = owner.launch {
             delay(wait)
-            enqueue {
-                if (decision == null && mutable.value.reconnecting && mutable.value.error == null) {
-                    negotiate(requested, lastPosition.paused)
-                }
-            }
+            askAgain()
         }
         return true
     }
 
+    /** The server is back before the next try was due. */
+    fun serverBack() {
+        reconnectTimer?.cancel()
+        askAgain()
+    }
+
+    private fun askAgain() = enqueue {
+        if (decision == null && mutable.value.reconnecting && mutable.value.error == null) {
+            negotiate(requested, lastPosition.paused)
+        }
+    }
+
+    /** Whether picture or sound of this viewing ever moved. */
+    val hasPlayed: Boolean get() = started
+
     /** The error's Try again: the same title, version and tracks from the place it stopped, as the original file first. */
-    fun retry() = enqueue {
+    fun retry(asLeft: Boolean = false) = enqueue {
         if (mutable.value.error == null || decision != null) return@enqueue
+        // Going on by itself ([asLeft]) keeps a pause; a viewer who asks wants it to play.
+        val paused = asLeft && pausedWhenLost
+        pausedWhenLost = false
         trace("retry", "targetMs=${lastPosition.milliseconds}")
         reconnectTries = 0
         streamBreaks = 0
@@ -843,7 +864,7 @@ internal class PlaybackSession(
                 allowAudioStreamCopy = true,
                 requireVideoStreamCopy = false
             ),
-            false
+            paused
         )
     }
 

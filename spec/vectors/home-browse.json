@@ -79,6 +79,82 @@
       ]
     },
     {
+      "id": "home-notice-no-network-keeps-page",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": true,
+        "hasDownloads": false,
+        "serverName": "Attic",
+        "reach": "NoNetwork",
+        "device": "this TV"
+      },
+      "expected": {
+        "kind": "ShowingEarlier",
+        "text": "This TV has no network connection. Showing what was loaded earlier.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
+      "id": "home-notice-slow-server-keeps-page",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": true,
+        "hasDownloads": false,
+        "serverName": "Attic",
+        "reach": "Answers",
+        "device": "this TV"
+      },
+      "expected": {
+        "kind": "ShowingEarlier",
+        "text": "The server is slow to answer. Showing what was loaded earlier.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
+      "id": "home-notice-no-network-leads-with-downloads",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": false,
+        "hasDownloads": true,
+        "serverName": "Attic",
+        "reach": "NoNetwork",
+        "device": "this TV"
+      },
+      "expected": {
+        "kind": "DownloadsFirst",
+        "text": "This TV has no network connection. Your downloads still play.",
+        "watchDownloads": true,
+        "retry": true
+      }
+    },
+    {
+      "id": "home-notice-nothing-left-says-which",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": false,
+        "hasDownloads": false,
+        "serverName": "Attic",
+        "reach": "Unreachable",
+        "device": "this TV"
+      },
+      "expected": {
+        "kind": "Error",
+        "text": "Can't reach Attic.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
       "id": "home-notice-unreachable-keeps-page-and-names-server",
       "operation": "home-notice",
       "input": {

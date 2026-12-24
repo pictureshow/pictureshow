@@ -469,10 +469,18 @@ internal fun CatalogHome(
     }
     // A new try after an error keeps the error's buttons while the remote is on one of them. Taken away under it, the
     // remote fell to the rail's first entry, the account, and Home took that for the viewer's choice (rc71, on a TV).
+    val reach = rememberServerReach(state.unreachable, account.server)
     val errorText = when {
-        // HOME-09: what the page still shows is from earlier, and it says so.
-        state.unreachable && rows.isNotEmpty() ->
-            app.pictureshow.core.homeNotice(true, state.error, true, onWatchDownloads != null, account.server.name).text
+        // HOME-09: why the server can't be read, and that what the page still shows is from earlier.
+        state.unreachable && (rows.isNotEmpty() || onHeaderSettings == null) -> app.pictureshow.core.homeNotice(
+            true,
+            state.error,
+            rows.isNotEmpty(),
+            onWatchDownloads != null,
+            account.server.name,
+            reach,
+            thisDevice(touch = false)
+        ).text
         onWatchDownloads != null && onHeaderSettings == null -> OFFLINE_UNREACHABLE_TEXT
         else -> state.error
     }

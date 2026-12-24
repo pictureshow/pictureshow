@@ -35,15 +35,34 @@ fun spokenServerName(name: String?): String {
  * so in one line, naming the server, with the way to downloads when this viewer has ready ones. With nothing left on
  * the page, ready downloads lead. Anything else is the read's own error.
  */
-fun homeNotice(unreachable: Boolean, error: String?, hasContent: Boolean, hasDownloads: Boolean, serverName: String?): HomeNotice = when {
+fun homeNotice(
+    unreachable: Boolean,
+    error: String?,
+    hasContent: Boolean,
+    hasDownloads: Boolean,
+    serverName: String?,
+    /** Why it is out of reach, once that is known. */
+    reach: ServerReach? = null,
+    device: String = "this device"
+): HomeNotice = when {
     unreachable && hasContent -> HomeNotice(
         HomeNoticeKind.ShowingEarlier,
-        "Can't reach ${spokenServerName(serverName)}. Showing what was loaded earlier.",
+        "${homeReachLead(reach ?: ServerReach.Unreachable, device, serverName)} Showing what was loaded earlier.",
         watchDownloads = hasDownloads,
         retry = true
     )
     unreachable && hasDownloads ->
-        HomeNotice(HomeNoticeKind.DownloadsFirst, HOME_UNREACHABLE_DOWNLOADS_TEXT, watchDownloads = true, retry = true)
+        HomeNotice(
+            HomeNoticeKind.DownloadsFirst,
+            if (reach == null || reach == ServerReach.Unreachable) {
+                HOME_UNREACHABLE_DOWNLOADS_TEXT
+            } else {
+                "${homeReachLead(reach, device, serverName)} Your downloads still play."
+            },
+            watchDownloads = true,
+            retry = true
+        )
+    unreachable && reach != null -> HomeNotice(HomeNoticeKind.Error, homeReachLead(reach, device, serverName), retry = true)
     error != null -> HomeNotice(HomeNoticeKind.Error, error, retry = true)
     else -> HomeNotice(HomeNoticeKind.None)
 }

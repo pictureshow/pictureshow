@@ -1078,7 +1078,7 @@ internal fun PlayerItemScreen(
             if (rebufferSpinner && !seekPaused) PlayerWaitIndicator(Modifier.align(Alignment.Center))
             if (state.bufferingSlow && error == null && !switching) {
                 Text(
-                    slowPlaybackMessage(state),
+                    host.slowMessage,
                     modifier = Modifier.align(Alignment.Center).background(Color(0xEE10131C)).padding(24.dp)
                 )
             }
@@ -1101,7 +1101,8 @@ internal fun PlayerItemScreen(
                         ) { Text("Back to details") }
                     }
                 }
-                LaunchedEffect(error) { errorFocus.requestFocus() }
+                // Its words can change while the remote is on a button.
+                LaunchedEffect(Unit) { errorFocus.requestFocus() }
             }
             SyncPlayerChip(
                 host.sync,

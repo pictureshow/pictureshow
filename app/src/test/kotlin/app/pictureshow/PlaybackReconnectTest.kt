@@ -216,6 +216,41 @@ class PlaybackReconnectTest {
     }
 
     @Test
+    fun aServerThatIsBackIsAskedAtOnceAndAPauseIsKept() = runTest {
+        val session = playing()
+        output.snapshot = PlaybackPosition(600_000, true)
+        gateway.failure = offline
+        session.failed(false, reason = CONNECTION_LOST)
+        advanceTimeBy(60.seconds)
+        runCurrent()
+        val asked = gateway.requests.size
+        gateway.failure = null
+        session.serverBack()
+        runCurrent()
+        assertEquals(asked + 1, gateway.requests.size)
+        assertEquals(PlaybackPosition(600_000, true), output.snapshot)
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aServerBackAfterThePlayerGaveUpGoesOnWhereItStoppedAsTheViewerLeftIt() = runTest {
+        val session = playing()
+        output.snapshot = PlaybackPosition(600_000, true)
+        gateway.failure = offline
+        session.failed(false, reason = CONNECTION_LOST)
+        advanceTimeBy(600.seconds)
+        runCurrent()
+        assertEquals(PLAYBACK_SERVER_UNREACHED, session.state.value.error)
+        gateway.failure = null
+        session.retry(asLeft = true)
+        runCurrent()
+        assertEquals(PlaybackPosition(600_000, true), output.snapshot)
+        session.close()
+        runCurrent()
+    }
+
+    @Test
     fun aTitleThatNeverPlayedFailsAtOnceAndCanBeTriedAgain() = runTest {
         gateway.failure = offline
         val session = PlaybackSession(gateway, output, backgroundScope, "en")
