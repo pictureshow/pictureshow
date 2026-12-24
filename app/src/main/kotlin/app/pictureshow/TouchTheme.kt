@@ -188,7 +188,14 @@ internal fun TouchBack(onBack: () -> Unit, overArt: Boolean = false) {
     // The platform's back arrow, as in an app bar, rather than a "‹ Back" text link; pulled out by the button's own
     // inset so the arrow lines up with the page margin. Over a picture its disc stands on that margin instead.
     IconButton(onClick = onBack, modifier = Modifier.offset(x = if (overArt) (-4).dp else (-12).dp).size(48.dp).testTag("touch:back")) {
-        if (overArt) TouchOverPicture(touchActionIcon("back"), tr("Back")) else Icon(touchActionIcon("back"), contentDescription = tr("Back"))
+        if (overArt) {
+            TouchOverPicture(
+                touchActionIcon("back"),
+                tr("Back")
+            )
+        } else {
+            Icon(touchActionIcon("back"), contentDescription = tr("Back"))
+        }
     }
 }
 

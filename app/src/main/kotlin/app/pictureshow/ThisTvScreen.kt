@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import app.pictureshow.core.playback.AudioCodec
 import app.pictureshow.core.tr
 import app.pictureshow.tv.Button
 import app.pictureshow.ui.DarkLook
