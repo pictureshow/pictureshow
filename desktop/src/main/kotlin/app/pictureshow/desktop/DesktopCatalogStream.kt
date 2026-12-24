@@ -9,6 +9,9 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 
+/** The rows of a library's Recommended tab, for whom and which library they were read. */
+data class DesktopRecommended(val account: String, val library: String, val rows: List<HomeRow>)
+
 /**
  * Stream C1 (catalog) state: what the Home layout, a library's filters and letter rail, a title's discovery rows and
  * the photo viewer show. It rides on [DesktopState], so Back restores a page with the filters and rows it had.
@@ -46,6 +49,8 @@ data class DesktopCatalogState(
     val listAt: Int? = null,
     /** The viewer may change the playlist that is open. */
     val listMine: Boolean = false,
+    /** A library's Recommended tab, kept with its page: Back shows it at once, and its cards follow what is watched. */
+    val recommended: DesktopRecommended? = null,
     /** BROWSE-11: wide pictures instead of posters, and how large. */
     val wideView: Boolean = false,
     val posterSize: PosterSize = PosterSize.Medium,

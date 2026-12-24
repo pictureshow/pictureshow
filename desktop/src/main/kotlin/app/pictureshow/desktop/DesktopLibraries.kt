@@ -154,9 +154,15 @@ internal fun genreStill(titles: List<MediaItem>, shown: Set<String>): MediaItem?
 
 @Composable
 private fun ColumnScope.Recommendations(state: DesktopState, account: Account, library: MediaItem, c: DesktopController, page: Dp) {
-    var shelves by remember(account, library.id) { mutableStateOf<List<HomeRow>?>(null) }
+    val shelves = state.catalog.recommended?.takeIf { it.account == account.key && it.library == library.id }?.rows
+    fun show(rows: List<HomeRow>?) = c.updateState { s ->
+        if (s.account?.key != account.key || s.library?.id != library.id) s
+        else s.copy(catalog = s.catalog.copy(recommended = rows?.let { DesktopRecommended(account.key, library.id, it) }))
+    }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(library.id, account, retry) {
+        // What Back brought is whole already, and gives way only to a whole new answer.
+        val kept = shelves != null
         val tv = library.collectionType == "tvshows"
         val resume = async { c.client.libraryResume(account, library.id).success()?.items.orEmpty() }
         val next = async { if (tv) c.client.nextUpRow(account, state.catalog.preferences?.nextUp ?: NextUpRule(), library.id).success()?.items.orEmpty() else emptyList() }
@@ -168,18 +174,19 @@ private fun ColumnScope.Recommendations(state: DesktopState, account: Account, l
             } }
         val first = listOf(HomeRow("resume", "Continue watching", resume.await(), wide = true),
             HomeRow("next", "Next up", nextUpBesideResume(resume.await(), next.await()), wide = true)).filter { it.items.isNotEmpty() }
-        if (first.isNotEmpty()) shelves = first
-        val known = first + personal.await() + titles.awaitAll().filter { it.items.isNotEmpty() }
-        shelves = known
+        if (first.isNotEmpty() && !kept) show(first)
+        var known = first + personal.await() + titles.awaitAll().filter { it.items.isNotEmpty() }
+        if (!kept) show(known)
         // The slower reads go below what is there already, so nothing moves under the mouse.
         fun shown(items: Deferred<List<MediaItem>>) = async<ClientResult<ItemPage>> { ClientResult.Success(ItemPage(items.await())) }
         val more = DesktopPersonalHome(account, c.client, state.catalog.preferences ?: HomePreferences(), this, shown(resume), shown(next), library) {}
         for (row in listOfNotNull("personal:continue-series".takeIf { tv }, "personal:top-genres", "personal:people").map { key -> async { more.row(key).let { (it as? ClientResult.Success)?.value } } })
-            row.await()?.let { shelves = shelves.orEmpty() + it }
+            row.await()?.let { known = known + it; if (!kept) show(known) }
+        if (kept && known.isNotEmpty()) show(known)
     }
     val rows = shelves
     if (rows == null) { Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return }
-    if (rows.isEmpty()) { TextButton({ shelves = null; retry++ }, Modifier.padding(horizontal = LocalPageInset.current - 12.dp).controlFocus()) { Text("Nothing to recommend yet · Try again") }; return }
+    if (rows.isEmpty()) { TextButton({ show(null); retry++ }, Modifier.padding(horizontal = LocalPageInset.current - 12.dp).controlFocus()) { Text("Nothing to recommend yet · Try again") }; return }
     val list = rememberLazyListState()
     Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {

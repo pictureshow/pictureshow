@@ -162,4 +162,13 @@ class DesktopPictureZoomTest {
         writer.place(zoomed)
         assertEquals(listOf("video-crop=", "await()", "video-zoom=1.695774", "video-pan-y=0.003906"), steps)
     }
+
+    /** A server converting over HLS lists the whole film: counted from the resume point, it played from the start and kept a wrong place. */
+    @Test fun aConvertedFilmBeginsWhereTheViewerLeftIt() {
+        val list = "http://server/videos/m/master.m3u8?VideoCodec=h264"
+        assertEquals(0.0, streamOffset(decision(PlayMethod.Transcode, list), 1800.0))
+        assertEquals(0.0, streamOffset(decision(PlayMethod.DirectStream, list), 1800.0))
+        assertEquals(1800.0, streamOffset(decision(PlayMethod.Transcode, "http://server/videos/m/stream.ts?StartTimeTicks=18000000000"), 1800.0))
+        assertEquals(0.0, streamOffset(decision(PlayMethod.DirectPlay, "http://server/videos/m/stream?static=true"), 1800.0))
+    }
 }

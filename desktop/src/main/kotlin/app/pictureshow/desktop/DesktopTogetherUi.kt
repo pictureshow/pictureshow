@@ -129,17 +129,27 @@ internal fun DesktopWatchTogetherPage(c: DesktopController) {
     val state by t.sync.state.collectAsState()
     val viewer = c.state.collectAsState().value.account?.user?.name.orEmpty()
     val inset = LocalPageInset.current
+    val nothingYet = state.groupId == null && state.groups.isEmpty() && !state.groupsFailed && state.accessAllowed
     Column(Modifier.fillMaxSize()) {
-    PageHeader("Watch together")
-    LazyColumn(Modifier.weight(1f).widthIn(max = 860.dp).fillMaxWidth().probe("together-page"), contentPadding = PaddingValues(start = inset, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (effectiveSyncNotice(state) != null) item { DesktopTogetherNotice(t, state) }
-        if (state.groupId != null) {
-            item { DesktopTogetherGroup(t, state) }
-        } else {
-            item { DesktopTogetherChooser(t, state, viewer) }
-            items(state.groups, key = { it.id }) { group -> DesktopTogetherJoin(t, state, group) }
+        PageHeader("Watch together")
+        if (nothingYet) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = inset, vertical = 24.dp).probe("together-page"),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (effectiveSyncNotice(state) != null) Box(Modifier.widthIn(max = 560.dp)) { DesktopTogetherNotice(t, state) }
+            val may = state.policy == "CreateAndJoinGroups"
+            EmptyPage(app.pictureshow.playerActionIcon("syncplay"), if (may) "Watch with someone else" else "No groups yet",
+                if (may) "Start a group. Whoever joins it sees the same picture at the same moment." else "A group shows here when someone on this server starts one.", Modifier.probe("together-empty"))
+            if (may) DesktopTogetherStart(t, state, viewer)
+            TextButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().probe("together-refresh")) { Text("Look for groups again") }
         }
-    }
+        else LazyColumn(Modifier.weight(1f).widthIn(max = 860.dp).fillMaxWidth().probe("together-page"), contentPadding = PaddingValues(start = inset, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (effectiveSyncNotice(state) != null) item { DesktopTogetherNotice(t, state) }
+            if (state.groupId != null) item { DesktopTogetherGroup(t, state) }
+            else {
+                item { DesktopTogetherHeading(t, state) }
+                items(state.groups, key = { it.id }) { group -> DesktopTogetherJoin(t, state, group) }
+                item { DesktopTogetherStart(t, state, viewer) }
+            }
+        }
     }
 }
 
@@ -183,44 +193,41 @@ internal fun DesktopTogetherInPlayer(c: DesktopController) {
             DesktopTogetherNotice(t, state)
             if (state.groupId != null) DesktopTogetherGroup(t, state)
             else {
-                DesktopTogetherChooser(t, state, c.state.value.account?.user?.name.orEmpty())
+                DesktopTogetherHeading(t, state)
                 state.groups.forEach { group -> DesktopTogetherJoin(t, state, group) }
+                DesktopTogetherStart(t, state, c.state.value.account?.user?.name.orEmpty())
             }
         }
     }
 }
 
+/** The groups there are, or why none can be shown. */
+@Composable
+private fun DesktopTogetherHeading(t: DesktopTogether, state: SyncPlayPresentation) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    state.accessNotice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-access")) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Groups", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
+        QuietButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-refresh")) { Text("Refresh") }
+    }
+    when {
+        state.groupsFailed -> Text("Couldn't reach the server, so groups can't be shown.", modifier = Modifier.probe("together-groups-failed"))
+        state.groups.isEmpty() && state.accessAllowed && !state.busy -> Text("No groups yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** A group needs no name from the viewer: it has one to start with, and one press makes it. */
 @Composable
-private fun DesktopTogetherChooser(t: DesktopTogether, state: SyncPlayPresentation, viewer: String) {
+private fun DesktopTogetherStart(t: DesktopTogether, state: SyncPlayPresentation, viewer: String) {
+    if (!state.accessAllowed) return
+    if (state.policy != "CreateAndJoinGroups") return
     var name by remember(viewer) { mutableStateOf(if (viewer.isBlank()) "" else "$viewer’s group".take(64)) }
     val canCreate = name.isNotBlank() && !state.busy
-    fun create() {
-        if (!canCreate) return
-        t.sync.action("create", name.trim())
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        state.accessNotice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-access")) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Groups", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
-            QuietButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-refresh")) { Text("Refresh") }
-        }
-        when {
-            state.groupsFailed -> Text("Couldn't reach the server, so groups can't be shown. Refresh to try again.", modifier = Modifier.probe("together-groups-failed"))
-            state.groups.isEmpty() && state.accessAllowed && !state.busy -> Text("No groups yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-empty"))
-        }
-        if (state.accessAllowed) {
-            if (state.policy == "CreateAndJoinGroups") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(name, { name = it.take(64) }, label = { Text("Group name") }, singleLine = true,
-                        modifier = Modifier.widthIn(max = 360.dp).weight(1f, fill = false).onEnter(::create).probe("together-name"))
-                    Button(onClick = ::create, enabled = canCreate,
-                        modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-create")) { Text("Start a group") }
-                }
-            } else {
-                Text("Your account can join existing groups. Ask your server admin about creating a group.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+    fun create() { if (canCreate) t.sync.action("create", name.trim()) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(name, { name = it.take(64) }, label = { Text("Group name") }, singleLine = true,
+            modifier = Modifier.width(280.dp).weight(1f, fill = false).onEnter(::create).probe("together-name"))
+        Button(onClick = ::create, enabled = canCreate,
+            modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-create")) { Text("Start a group") }
     }
 }
 
@@ -230,11 +237,10 @@ private fun DesktopTogetherGroup(t: DesktopTogether, state: SyncPlayPresentation
         Text(state.groupName ?: "Your group", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }.probe("together-group-name"))
         Text(syncPhaseText(state), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("together-phase"))
         state.syncQualityLabel()?.let { label ->
-            Text("$label · Sync is estimated from this device. Other devices may differ.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         if (state.participants.isNotEmpty()) {
             Text("People watching: ${state.participants.joinToString(", ")}", modifier = Modifier.probe("together-people"))
-            Text("Jellyfin shares names only, not who is ready.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         Text("This device: " + when (state.localPlayback) {
             SyncLocalPlayback.UNAVAILABLE -> "Playback status unavailable"
@@ -243,7 +249,6 @@ private fun DesktopTogetherGroup(t: DesktopTogether, state: SyncPlayPresentation
             SyncLocalPlayback.READY -> "Ready"
         }, modifier = Modifier.probe("together-local"))
         Text("Group playback", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        Text("Changes here apply to everyone. Audio, subtitles and quality stay personal.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         val usable = state.queue.isNotEmpty() && state.phase !in setOf("Error", "Reconnecting")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QuietButton(onClick = { t.sync.action("previous", null) }, enabled = usable, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-previous")) { Text("Previous") }
@@ -272,15 +277,11 @@ private fun DesktopTogetherGroup(t: DesktopTogether, state: SyncPlayPresentation
         }
         Text("Your settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Wait for this device")
-                Text("When off, the group does not wait for this device.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
+            Text("The group waits for this device", Modifier.weight(1f))
             Switch(!state.ignoreWait, { wait -> t.sync.action("ignore-wait", (!wait).toString()) },
-                modifier = Modifier.controlFocus().probe("together-wait").semantics { contentDescription = "Wait for this device" })
+                modifier = Modifier.controlFocus().probe("together-wait").semantics { contentDescription = "The group waits for this device" })
         }
         QuietButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-leave")) { Text("Leave group") }
-        Text("Leaving pauses this device.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -394,9 +395,13 @@ internal fun DesktopRemotePage(c: DesktopController) {
     val inset = LocalPageInset.current
     Column(Modifier.fillMaxSize()) {
     PageHeader("Remote")
+    if (target == null && ui.targets.isEmpty() && !ui.listing && remoteProblem(state?.phase) == null) {
+        EmptyPage(app.pictureshow.touchActionIcon("cast"), "No other device is on", "Open Pictureshow or another Jellyfin app on your TV or phone, on the same server. It shows here by itself.", Modifier.weight(1f).fillMaxWidth().probe("remote-none"))
+        return@Column
+    }
     Column(Modifier.weight(1f).widthIn(max = 860.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = inset, end = 24.dp, bottom = 32.dp).probe("remote-page"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (target == null) {
-            Text(remoteProblem(state?.phase) ?: "Control another device from this computer. Keep the other device signed in and its app open.")
+            remoteProblem(state?.phase)?.let { Text(it) }
             ui.targets.forEach { candidate ->
                 val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
                 Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 60.dp).controlFocus(shape, insetRing = true).probe("remote-choose:${candidate.session}").clip(shape).background(veil(.05f))
@@ -411,7 +416,6 @@ internal fun DesktopRemotePage(c: DesktopController) {
                     Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (ui.targets.isEmpty() && !ui.listing) Text("No other devices are available right now.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("remote-none"))
             return@Column
         }
         Text(desktopRemoteName(target), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.probe("remote-target"))

@@ -39,7 +39,7 @@ internal class DesktopOneWindow private constructor(private val file: RandomAcce
          * The claim on [directory], or null when an open window has come up instead. One that is closing is waited for.
          * [patienceMs] later, or where files can't be locked, the app opens all the same: [Claim.held] is null then.
          */
-        fun claim(directory: File, patienceMs: Long = 10_000): Claim? {
+        fun claim(directory: File, patienceMs: Long = 20_000): Claim? {
             val until = System.nanoTime() + patienceMs * 1_000_000
             directory.mkdirs()
             val port = File(directory, "window.port")
@@ -58,7 +58,7 @@ internal class DesktopOneWindow private constructor(private val file: RandomAcce
             try {
                 val lock = try { file.channel.tryLock() } catch (_: OverlappingFileLockException) { null } ?: return null
                 val door = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
-                port.writeText(door.localPort.toString())
+                try { port.writeText(door.localPort.toString()) } catch (e: Exception) { runCatching { door.close() }; throw e }
                 return DesktopOneWindow(file, lock, door).also { it.listen(); kept = true }
             } finally { if (!kept) runCatching { file.close() } }
         }

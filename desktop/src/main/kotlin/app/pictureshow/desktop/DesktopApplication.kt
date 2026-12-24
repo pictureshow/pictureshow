@@ -151,7 +151,8 @@ fun desktopMain(args: Array<String>) {
                     val (placement, position, size) = now ?: return@collectLatest
                     val at = DesktopWindowPlace(position.x.value.roundToInt(), position.y.value.roundToInt(), size.width.value.roundToInt(), size.height.value.roundToInt())
                     if (placement == WindowPlacement.Floating) floating = at
-                    places.keep((floating ?: at).copy(maximized = placement == WindowPlacement.Maximized))
+                    val kept = (floating ?: at).copy(maximized = placement == WindowPlacement.Maximized)
+                    withContext(Dispatchers.IO) { places.keep(kept) }
                 }
             }
             fun fullscreen() {
@@ -179,13 +180,16 @@ fun desktopMain(args: Array<String>) {
             }
             DisposableEffect(Unit) {
                 claim?.held?.show = {
-                    if (!closing) SwingUtilities.invokeLater {
+                    var up = false
+                    // Asked on the window's own thread, so it can't begin to close in between.
+                    SwingUtilities.invokeAndWait { if (!closing) {
+                        up = true
                         if (window.extendedState and java.awt.Frame.ICONIFIED != 0) window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
                         // Windows may keep the front for whoever has it; above the others it is seen either way.
                         val above = window.isAlwaysOnTop
                         window.isAlwaysOnTop = true; window.toFront(); window.isAlwaysOnTop = above; window.requestFocus()
-                    }
-                    !closing
+                    } }
+                    up
                 }
                 onDispose { claim?.held?.show = { false } }
             }

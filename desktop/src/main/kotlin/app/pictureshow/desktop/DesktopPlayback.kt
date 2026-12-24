@@ -104,6 +104,8 @@ data class EngineSnapshot(val positionSeconds: Double = 0.0, val durationSeconds
     val heard: Boolean? = null,
     /** False while the file of the chosen subtitle hasn't arrived. The title plays on without it. */
     val subtitleArrived: Boolean = true,
+    /** That file is still on its way. */
+    val subtitleLoading: Boolean = false,
     /** The player let go of the title without ever opening it. */
     val gaveUp: Boolean = false,
     /** PLAY-66: the server's side of the stream broke off, and all that had been loaded has played. */
@@ -126,6 +128,15 @@ private const val AWAKE_ANSWER_SECONDS = 20L
 /** A connection that goes away without a word sends nothing more, and says nothing either. */
 private const val SILENT_BODY_MS = 10_000L
 private const val TICKS_PER_SECOND = 10_000_000
+
+/**
+ * Where in the film the stream itself begins. An HLS playlist lists the whole film, converted or not, and the server converts
+ * from wherever the player goes; only a plain converted stream begins at the place that was asked for.
+ */
+internal fun streamOffset(decision: PlayDecision, position: Double): Double {
+    val listed = decision.mediaSource.transcodingSubProtocol == app.pictureshow.core.playback.MediaStreamProtocol.Hls || decision.url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+    return if (decision.method == PlayMethod.Transcode && !listed) position else 0.0
+}
 
 /** A per-viewing loopback capability. Every redirect and HLS reference is checked before credentials leave the process. */
 internal class DesktopMediaProxy(private val account: Account, private val decision: PlayDecision, private val silentBodyMs: Long = SILENT_BODY_MS) : AutoCloseable {
@@ -284,6 +295,11 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             audioIndex = selectedAudioIndex, subtitleIndex = selectedSubtitleIndex, received = received), informationQualityMbps)
     @Volatile private var pendingExternalSubtitle: String? = null
     @Volatile private var subtitleArrived = true
+    /** The viewer's own file, which every stream of this viewing gets again. */
+    private var ownSubtitle: File? = null
+    /** Counts what was asked of the subtitles, so a file that arrives late knows whether it is still wanted. */
+    private var subtitleAsk = 0
+    @Volatile private var subtitlesLoading = 0
     private var idleSince: Long? = null
     private var playedTo = 0.0
     /** The address just handed to the player; until it has taken it, what it says is about the stream before. */
@@ -407,7 +423,10 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         selectedAudioIndex = audio; selectedSubtitleIndex = subtitle
         pendingExternalSubtitle = null; subtitleArrived = true; reloadingAt = null; idleSince = null
         playedTo = position
+        subtitleAsk++
         load(player, account, decision, position, audio, subtitle, again = true)
+        if (offset > 0) ownSubtitle = null
+        ownSubtitle?.let { pendingExternalSubtitle = it.absolutePath }
         player.set("pause", if (paused) "yes" else "no")
     }
     private fun load(player: Mpv, account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, again: Boolean = false) {
@@ -417,8 +436,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         fun ordinal(index: Int, type: MediaStreamType) = streams.filter { it.type == type && !it.isExternal }
             .indexOfFirst { it.index == index }.takeIf { it >= 0 }?.plus(1)
         val localTracks = local?.let { desktopLocalTracks(streams, audio, subtitle) }
-        offset = if (decision.method == PlayMethod.Transcode) position else 0.0
-        val start = if (decision.method != PlayMethod.Transcode && position > 0) position.toString() else "none"
+        offset = streamOffset(decision, position)
+        val start = if (position > offset) (position - offset).toString() else "none"
         val aid = ordinal(audio, MediaStreamType.Audio)?.toString() ?: "auto"
         val sid = nativeSubtitleOrdinal(streams, subtitle)?.toString() ?: "no"
         if (again) {
@@ -467,7 +486,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         if (ready && zoomWrites.pending) reapplyPictureZoom()
         if (ready) pendingExternalSubtitle?.let { url ->
             pendingExternalSubtitle = null
-            subtitleArrived = runCatching { p.command("sub-add", url, "cached") }.isSuccess
+            loadSubtitle(p, url)
         }
         val duration = (p.get("duration")?.toDoubleOrNull() ?: 0.0) + offset
         // Read before the end is: the player pauses itself there.
@@ -485,6 +504,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             received = if (ready) receivedFormats(p::get, currentHdrOutput()) else DesktopReceivedFormats(),
             heard = proxy?.heard ?: true,
             subtitleArrived = subtitleArrived && pendingExternalSubtitle == null,
+            subtitleLoading = subtitlesLoading > 0,
             gaveUp = idleFor(p, ready) >= GAVE_UP_AFTER_NANOS,
             lost = brokeOff,
             buffering = ready && !eof && p.get("paused-for-cache") == "yes",
@@ -495,7 +515,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             // A seek queues behind a blocked demux read. Replace the input on the
             // same player and proxy so mpv can abandon that read and reopen at this frame.
             val url = requireNotNull(proxy).url()
-            selectSubtitle(selectedSubtitleIndex) // requeue external subtitles lost on loadfile
+            showChosenSubtitle() // requeue external subtitles lost on loadfile
             p.command("loadfile", url, "replace", "-1", "$options,sid=${p.get("sid") ?: "no"}")
             reloadingAt = frozen
         }
@@ -521,12 +541,34 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     }
     @Synchronized override fun subtitleFile(file: File): Boolean {
         val player = mpv?.takeIf { !stopped.get() && offset == 0.0 } ?: return false
-        return runCatching { player.command("sub-add", file.absolutePath, "select", file.name) }.isSuccess.also { if (it) selectedSubtitleIndex = -1 }
+        return runCatching { player.command("sub-add", file.absolutePath, "select", file.name) }.isSuccess.also { if (it) { ownSubtitle = file; subtitleAsk++; pendingExternalSubtitle = null; subtitleArrived = true } }
+    }
+    /** A subtitle file can take as long as the server does. The player's other calls, a pause or a seek, don't wait for it. */
+    private fun loadSubtitle(p: Mpv, url: String) {
+        val ask = subtitleAsk
+        subtitlesLoading++
+        Thread {
+            val came = runCatching { p.commandBeside("sub-add", url, "cached") }.isSuccess
+            synchronized(this) {
+                subtitlesLoading--
+                if (stopped.get()) return@Thread
+                if (ask == subtitleAsk) subtitleArrived = came
+                // The player shows what it was given last; something else was chosen in the meantime.
+                else if (came && pendingExternalSubtitle == null && subtitlesLoading == 0) runCatching { showChosenSubtitle() }
+            }
+        }.apply { isDaemon = true; name = "pictureshow-subtitles" }.start()
+    }
+    private fun showChosenSubtitle() {
+        val own = ownSubtitle
+        if (own == null) { selectSubtitle(selectedSubtitleIndex); return }
+        subtitleAsk++
+        mpv?.set("sid", "no")
+        pendingExternalSubtitle = own.absolutePath
     }
     @Synchronized override fun selectSubtitle(index: Int): Boolean {
         val d = sourceDecision ?: return false
         if (d.method == PlayMethod.Transcode) return false
-        pendingExternalSubtitle = null; subtitleArrived = true
+        pendingExternalSubtitle = null; subtitleArrived = true; subtitleAsk++; ownSubtitle = null
         if (index == -1) { mpv?.set("sid", "no"); selectedSubtitleIndex = index; return true }
         val stream = d.mediaSource.mediaStreams.firstOrNull { it.type == MediaStreamType.Subtitle && it.index == index } ?: return false
         if (d.localFile() != null) {
@@ -759,6 +801,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         if (!stopped.compareAndSet(false, true)) return
         var linuxReleased = linux == null
         val errors = runDesktopCleanupActions(
+            // The player ends only after a subtitle file it is waiting for; without its connection that is at once.
+            { if (subtitlesLoading > 0) proxy?.close() },
             { window?.let { w -> onEdt { listener?.let(w::removeComponentListener); listener = null } } },
             { linux?.close(); linux = null; linuxReleased = true },
             {

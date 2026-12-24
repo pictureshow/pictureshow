@@ -49,7 +49,9 @@ import androidx.compose.ui.window.PopupProperties
 import app.pictureshow.core.*
 import app.pictureshow.touchActionIcon
 import app.pictureshow.tvIcon
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val CARD_MENU_TYPES = setOf("Movie", "Episode", "Video", "Series", "Season")
 private val CARD_PLAY_TYPES = CARD_MENU_TYPES - "Season"
@@ -126,7 +128,6 @@ internal fun DesktopCardMenuHost(menus: DesktopCardMenus, account: Account?, c: 
     LaunchedEffect(account?.key) { menus.open = null }
     if (asked == null || account == null) return
     key(asked) {
-        val scope = rememberCoroutineScope()
         val focus = LocalFocusManager.current
         val first = remember { FocusRequester() }
         var item by remember { mutableStateOf(asked.item) }
@@ -135,21 +136,31 @@ internal fun DesktopCardMenuHost(menus: DesktopCardMenus, account: Account?, c: 
         var moved by remember { mutableStateOf(false) }
         var note by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
-        fun close() {
-            menus.open = null
-            if (moved) c.watchingChanged(item, takenOut) else if (changed) c.cardChanged(item)
+        var gone by remember { mutableStateOf(false) }
+        /** The page hears of the changes once, and only while this viewer is still the one watching. */
+        fun tell() {
+            val watching = moved; val any = changed
+            moved = false; changed = false
+            if (c.state.value.account?.key == account.key) if (watching) c.watchingChanged(item, takenOut) else if (any) c.cardChanged(item)
         }
+        fun close() { menus.open = null; gone = true; tell() }
+        // Another card's menu, or another page, ends this one too.
+        DisposableEffect(Unit) { onDispose { gone = true; tell() } }
         /** One change at a time: a second click while the server answers would undo the first. */
         fun <T> ask(send: suspend () -> ClientResult<T>, done: (T) -> Unit) {
             if (busy) return
             busy = true
-            scope.launch {
-                try {
-                    when (val answer = send()) {
+            // Not the menu's own scope: closing it a moment later must not leave a change half made.
+            c.scope.launch {
+                val answer = send()
+                withContext(Dispatchers.Main) {
+                    when (answer) {
                         is ClientResult.Failure -> note = answer.error.message
                         is ClientResult.Success -> done(answer.value)
                     }
-                } finally { busy = false }
+                    busy = false
+                    if (gone) tell()
+                }
             }
         }
         val keys = DesktopMenuRegistration(true, asked.opener, ::close)

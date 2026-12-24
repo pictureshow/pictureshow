@@ -16,6 +16,12 @@ class DesktopDragTest {
         assertEquals(3, at(3, 180f)); assertEquals(2, at(3, 179f)); assertEquals(0, at(3, -10f))
     }
 
+    @Test fun aRowCarriedFarFromItsPlaceStillLandsAmongTheRowsInSight() {
+        val top = (0..9).associateWith { 40f + it * 80f }
+        assertEquals(2, landing(25, 200f, 40f, top), "row 25 itself has scrolled away below")
+        assertEquals(27, landing(3, 200f, 40f, (25..34).associateWith { 40f + (it - 25) * 80f }), "and above")
+    }
+
     @Test fun onlyASubtitleIsTakenFromWhatWasDropped() {
         val folder = File(System.getProperty("java.io.tmpdir"), "a film (2010)")
         val film = File(folder, "film.mkv").toURI().toString(); val words = File(folder, "film.en.SRT")

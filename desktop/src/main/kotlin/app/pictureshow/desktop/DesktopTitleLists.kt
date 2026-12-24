@@ -101,23 +101,29 @@ private fun DesktopController.changePlaylist(at: Int, put: (MutableList<MediaIte
     val a = s.account ?: return
     val list = s.library?.takeIf { it.type == "Playlist" && s.catalog.listMine && s.sortBy.isBlank() && !s.busy } ?: return
     val title = s.items.getOrNull(at) ?: return
-    updateState { now -> now.items.toMutableList().let { titles -> put(titles, titles.removeAt(at)); now.copy(items = titles, total = (now.total + titles.size - now.items.size).coerceAtLeast(0)) } }
+    val failuresBefore = playlistFailures.get()
+    updateState { now -> if (now.items.getOrNull(at)?.id != title.id) now else now.items.toMutableList().let { titles -> put(titles, titles.removeAt(at)); now.copy(items = titles, total = (now.total + titles.size - now.items.size).coerceAtLeast(0)) } }
     val g = generation.get()
-    scope.launch {
+    // In line at once: two quick changes reach the server in the order they were made.
+    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
         val done = playlistChanges.withLock {
+            // Its place was counted from a change the server didn't take, so it would hit another title.
+            if (playlistFailures.get() != failuresBefore) return@launch
             // A title can stand in a playlist twice, so a change names its entry; the server gives those only here.
             val entry = (client.music(a, musicPlaylistItemsRequest(list.id, at, 1)) as? ClientResult.Success)?.value?.items?.firstOrNull()?.takeIf { it.id == title.id }?.playlistItemId
-            entry != null && write(a, list.id, entry).outcome == "ok"
+            (entry != null && write(a, list.id, entry).outcome == "ok").also { if (!it) playlistFailures.incrementAndGet() }
         }
         if (done || generation.get() != g) return@launch
         readTitleList(list, "", false, remember = false)
+        val again = generation.get()
         pageJobNow()?.join()
-        updateState { it.copy(error = "Couldn’t change the playlist. Try again.", errorKind = ErrorKind.SERVER) }
+        publish(again) { it.copy(error = "Couldn’t change the playlist. Try again.", errorKind = ErrorKind.SERVER) }
     }
 }
 
 /** One change after the other: the next one counts its places from the last one's. */
 private val playlistChanges = kotlinx.coroutines.sync.Mutex()
+private val playlistFailures = java.util.concurrent.atomic.AtomicInteger()
 
 /** The list from [from] on, as the page shows it, or all of it shuffled. */
 internal fun DesktopController.playTitleList(from: Int = 0, shuffle: Boolean = false) {

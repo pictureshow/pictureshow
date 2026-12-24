@@ -27,7 +27,9 @@ import kotlin.math.roundToInt
 
 /** Where the row that was at [from] lands when its middle is at [middle]: past every row whose own middle its nearer edge, [half] a row on, has crossed. */
 internal fun landing(from: Int, middle: Float, half: Float, middles: Map<Int, Float>): Int {
-    val crossed = if (middle >= (middles[from] ?: middle)) middles.filter { (i, at) -> i > from && middle + half > at }.keys.maxOrNull()
+    // Carried so far that its own place is out of sight, it goes the way the rows in sight lie from there.
+    val down = middles[from]?.let { middle >= it } ?: middles.keys.any { it > from }
+    val crossed = if (down) middles.filter { (i, at) -> i > from && middle + half > at }.keys.maxOrNull()
         else middles.filter { (i, at) -> i < from && middle - half < at }.keys.minOrNull()
     return crossed ?: from
 }
@@ -98,7 +100,10 @@ internal fun Modifier.dragRow(order: DragOrder, index: Int, enabled: Boolean): M
         .then(if (!enabled) Modifier else Modifier.pointerInput(order) {
             var kept: androidx.compose.ui.layout.PinnableContainer.PinnedHandle? = null
             fun end(keep: Boolean) { order.drop(keep); kept?.release(); kept = null }
-            detectVerticalDragGestures(onDragStart = { kept = pin?.pin(); order.take(at) }, onDragEnd = { end(true) }, onDragCancel = { end(false) }) { change, by -> change.consume(); order.pull(by) }
+            // The list can be locked, or its page left, in the middle of a drag: the row is let go of then too.
+            try {
+                detectVerticalDragGestures(onDragStart = { kept = pin?.pin(); order.take(at) }, onDragEnd = { end(true) }, onDragCancel = { end(false) }) { change, by -> change.consume(); order.pull(by) }
+            } finally { end(false) }
         })
 }
 

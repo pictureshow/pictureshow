@@ -213,7 +213,7 @@ private fun PasswordForm(failed: Boolean, submit: (String) -> Unit) {
 private fun StorageRow(s: DesktopOfflineState, owner: DesktopOffline) {
     val sections = s.sections
     FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Text(listOfNotNull("${offlineBytes(sections.usedBytes)} used", sections.capBytes?.let { "limit ${offlineBytes(it)}" }).joinToString(" of "),
+        Text("${offlineBytes(sections.usedBytes)} used",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("downloads:used"))
         val choices = remember(sections.capBytes) { owner.capChoices() }
         Choice("Storage limit", choices.map { it to offlineBytes(it) }, sections.capBytes ?: choices.lastOrNull() ?: 0L, "downloads:cap",

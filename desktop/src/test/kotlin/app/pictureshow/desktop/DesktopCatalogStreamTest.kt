@@ -329,8 +329,16 @@ class DesktopCatalogStreamTest {
                 c.removeFromPlaylist(1)
                 kept("e3", "e2", "e4")
                 assertEquals(3, c.state.value.total)
+                // Two at once arrive in the order they were made.
+                c.moveInPlaylist(2, 0); c.moveInPlaylist(2, 0)
+                kept("e2", "e4", "e3")
+                c.moveInPlaylist(2, 0); c.moveInPlaylist(2, 1)
+                kept("e3", "e4", "e2"); c.moveInPlaylist(2, 1)
+                kept("e3", "e2", "e4")
                 s.refuseMoves = true
                 c.moveInPlaylist(0, 2)
+                // Counted from a move that was refused, this one would take another title out.
+                c.removeFromPlaylist(0)
                 val refused = c.await { it.error != null && !it.busy }
                 assertEquals(listOf("p2", "p1", "p3"), refused.items.map { it.id }, "back in the server's order")
             }
@@ -355,6 +363,7 @@ class DesktopCatalogStreamTest {
                 c.browse(Json.decodeFromJsonElement<MediaItem>(s.items.getValue("movies")))
                 c.await { it.route == DesktopRoute.Library && !it.busy && it.items.size == 3 }
                 c.watchedElsewhere(message("someone-else", "m1", 100_000_000))
+                c.watchedElsewhere(message("viewer", "m1", 100_000_000), from = "another server|viewer")
                 c.watchedElsewhere(message("viewer", "m3", 200_000_000))
                 assertEquals(listOf(0L, 200_000_000L), listOf("m1", "m3").map { id -> c.state.value.items.first { it.id == id }.userData.playbackPositionTicks })
             }

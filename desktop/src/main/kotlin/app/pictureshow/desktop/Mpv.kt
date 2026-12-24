@@ -140,12 +140,18 @@ class Mpv(val out: File, val probe: Boolean = true) : AutoCloseable {
     fun initialize() = check(api.mpv_initialize(handle))
     @Synchronized fun set(name: String, value: String) { if (!closed) check(api.mpv_set_property_string(handle, name, value)) }
     @Synchronized fun command(vararg args: String) { if (!closed) check(api.mpv_command(handle, arrayOf(*args, null))) }
+    /** A command that may wait for a file. It doesn't hold this object's monitor, so the player's other calls aren't queued behind it. */
+    fun commandBeside(vararg args: String) {
+        val lock = inFlight.readLock()
+        lock.lock()
+        try { if (!closed) check(api.mpv_command(handle, arrayOf(*args, null))) } finally { lock.unlock() }
+    }
     @Synchronized fun get(name: String): String? {
         if (closed) return null
         val p = api.mpv_get_property_string(handle, name) ?: return null
         return try { p.getString(0) } finally { api.mpv_free(p) }
     }
-    /** Native calls that run without this object's monitor (a frame copy) hold this, so [close] waits for them. */
+    /** Native calls that run without this object's monitor (a frame copy, a file being loaded) hold this, so [close] waits for them. */
     private val inFlight = java.util.concurrent.locks.ReentrantReadWriteLock()
 
     /**

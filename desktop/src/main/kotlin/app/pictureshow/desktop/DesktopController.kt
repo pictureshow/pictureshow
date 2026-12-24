@@ -196,6 +196,7 @@ class DesktopController(
         val s = store.snapshots.value; updateState { it.copy(accounts = s.accounts, rememberedServers = s.rememberedServers) }
         scope.launch { kept.retain(s.privateStateOwners.map(Account::key).toSet()) }
         searchTitles.keys.retainAll(s.accounts.filter { it.signedIn }.toSet())
+        watching.retain(s.accounts.filter { it.signedIn }.map { it.key }.toSet())
         pins.retain(s.accounts.map { it.key }.toSet()); seerr.retain(s.accounts.filter { !it.signedOut }.map { it.key }.toSet())
     }
     /** The player's last opening, for "Try again" when it never got as far as a viewing. */
@@ -207,7 +208,7 @@ class DesktopController(
         pageJob?.cancel()
         if (route == DesktopRoute.Player) opened = block
         if (route !in setOf(DesktopRoute.SignIn, DesktopRoute.QuickConnect)) { pendingQuick = null; quickOwner = null }
-        updateState { it.copy(route = route, busy = true, error = null, errorKind = null, root = desktopRootFor(route, it.root), finished = null) }
+        updateState { it.copy(route = route, busy = true, error = null, errorKind = null, root = desktopRootFor(route, it.root), finished = null, opening = it.opening.takeIf { before.route == DesktopRoute.Player && route == DesktopRoute.Player }) }
         pageJob = scope.launch {
             try {
                 if (before.route == DesktopRoute.Player && route != DesktopRoute.Player) {
@@ -350,7 +351,8 @@ class DesktopController(
         identityClient().quickConnect(server, pendingQuick) { pendingQuick = it }.collect { q ->
             when (q) {
                 is QuickConnectState.Code -> { updateState { it.copy(quickCode = q.code) }; emit(q.code) }
-                is QuickConnectState.Authorized -> if (mutable.value.route == DesktopRoute.SignIn && !mutable.value.busy) page(DesktopRoute.SignIn) { g -> acceptAccount(g, q.account) }
+                // The code is used up: it waits for what the page is doing, and only a sign-in that worked goes before it.
+                is QuickConnectState.Authorized -> if (state.first { it.route != DesktopRoute.SignIn || !it.busy }.route == DesktopRoute.SignIn) page(DesktopRoute.SignIn) { g -> acceptAccount(g, q.account) }
                 else -> Unit
             }
         }
@@ -469,6 +471,8 @@ class DesktopController(
             val a = mutable.value.account ?: return@page
             // Music always stands below the rest, so films, shows and people needn't wait for it.
             var results = searchAll(a, term) { first ->
+                // Back on a page that shows its music already, nothing goes away for a moment.
+                if (retainResults) return@searchAll
                 val rows = searchRows(first, term)
                 if (rows.isNotEmpty() && first.values.all { it is ClientResult.Success }) publish(g) { it.copy(search = it.search.copy(rows = rows, showingFor = null)) }
             }
@@ -817,9 +821,9 @@ class DesktopController(
      * PLAY-62: the open pages follow what this viewer does on another device. What plays here keeps this computer's own
      * account of it. Home reads itself again once, a moment later, when Continue watching may have changed with it.
      */
-    internal fun watchedElsewhere(change: UserDataChange) {
+    internal fun watchedElsewhere(change: UserDataChange, from: String? = null) {
         val a = mutable.value.account ?: return
-        if (normalizedItemId(a.user.id) != change.userId || pins.gated()) return
+        if (from != null && from != a.key || normalizedItemId(a.user.id) != change.userId || pins.gated()) return
         val here = viewing?.item?.id?.let(::normalizedItemId)
         val news = change.items.filterKeys { it != here }
         if (news.isEmpty()) return
@@ -827,7 +831,10 @@ class DesktopController(
         val moved = news.any { (id, data) -> shown[id]?.let { it.userData.played != data.played || it.userData.playbackPositionTicks != data.playbackPositionTicks }
             ?: (data.played || data.playbackPositionTicks > 0) }
         patchCards { card -> news[normalizedItemId(card.id)]?.let { card.copy(userData = it) } ?: card }
-        if (here != null || !moved) return
+        if (!moved) return
+        // Home reads the shows' last days again when it comes back, also from another page.
+        catalogSession.showDatesRevision.incrementAndGet()
+        if (here != null) return
         elsewhereJob?.cancel()
         elsewhereJob = scope.launch {
             delay(1500)
@@ -836,10 +843,13 @@ class DesktopController(
         }
     }
     private fun patchCards(patch: (MediaItem) -> MediaItem) {
+        fun row(r: HomeRow) = r.copy(items = r.items.map(patch))
         fun whole(s: DesktopState) = s.copy(detail = s.detail?.let(patch), library = s.library?.let(patch), seasonEpisode = s.seasonEpisode?.let(patch), selectedSeason = s.selectedSeason?.let(patch), seriesNext = s.seriesNext?.let(patch),
-            seriesUpcoming = s.seriesUpcoming.map(patch), catalog = s.catalog.copy(similar = s.catalog.similar.map(patch), extras = s.catalog.extras.map(patch)), items = s.items.map(patch),
+            seriesUpcoming = s.seriesUpcoming.map(patch), catalog = s.catalog.copy(similar = s.catalog.similar.map(patch), extras = s.catalog.extras.map(patch),
+                availableRows = s.catalog.availableRows.map(::row), recommended = s.catalog.recommended?.let { it.copy(rows = it.rows.map(::row)) },
+                pendingWatching = s.catalog.pendingWatching?.let { it.copy(original = row(it.original), replacement = it.replacement?.let(::row)) }), items = s.items.map(patch),
             seasons = s.seasons.map(patch), episodes = s.episodes.map(patch),
-            homeRows = s.homeRows.map { it.copy(items = it.items.map(patch)) },
+            homeRows = s.homeRows.map(::row),
             search = s.search.copy(rows = s.search.rows.map { it.copy(items = it.items.map(patch)) }))
         updateState(::whole)
         synchronized(history) { history.indices.forEach { history[it] = whole(history[it]) } }
@@ -892,6 +902,8 @@ class DesktopController(
         catalogSession.queue = queue; catalogSession.queueAt = 0; catalogSession.queueName = queueName; catalogSession.returnToOpener = returnToOpener
         page(DesktopRoute.Player, remember = true) { g ->
             finishViewing()
+            // What the title before was waiting for isn't said of this one.
+            publish(g) { it.copy(playback = null, opening = null) }
             val a = mutable.value.account ?: return@page
             if (playLocalCopy(g, a, item, fromStart, startTicks)) return@page
             val fresh = attempt(g, a) { client.item(a, item.id) } ?: return@page
@@ -989,7 +1001,7 @@ class DesktopController(
     }
     private suspend fun prepareViewing(g: Long, a: Account, item: MediaItem, start: Double, audio: Int? = null, subtitle: Int? = null, sourceId: String? = null, audioChosen: Boolean = audio != null, subtitleChosen: Boolean = subtitle != null, subtitleCodec: String? = null, liveChannel: LiveChannel? = null, carry: DesktopViewingCarry? = null, local: DesktopLocalPlay? = null, saved: PlayChoice? = null, pick: TrackPick? = null, convert: Boolean = false) {
         music.beforeVideo() // MUS-04: a video start stops music, which resumes only by the viewer's Play.
-        publish(g) { it.copy(detail = item, playback = null, opening = if (carry?.lowered != null) LOWERING_QUALITY else it.playback?.waiting) }
+        publish(g) { it.copy(detail = item, playback = null, opening = it.playback?.waiting) }
         val player = try { playbackFactory(File(directory, "playback")) }
         catch (e: LinkageError) { recordDesktopPlayerFailure("factory", e); publish(g) { it.copy(error = "The desktop player is not installed correctly. Check libmpv and its native adapter.") }; return }
         val prefs = mutable.value.settings.preferences()
@@ -1242,7 +1254,7 @@ class DesktopController(
                             }
                         }
                     }
-                    if (snap.ready && v.pick?.let { kotlin.math.abs(snap.positionSeconds - it.at) >= 1 } == true) keepPick(v, snap.subtitleArrived)
+                    if (snap.ready && !snap.subtitleLoading && v.pick?.let { kotlin.math.abs(snap.positionSeconds - it.at) >= 1 } == true) keepPick(v, snap.subtitleArrived)
                     if (snap.ready && !snap.subtitleArrived && !subtitleMissed) say("These subtitles didn't arrive from ${if (v.local != null) "this download" else "the server"}. You can choose others.")
                     subtitleMissed = snap.ready && !snap.subtitleArrived
                     elapsed++
@@ -1348,7 +1360,7 @@ class DesktopController(
             v.again = PlayedClock()
             try {
                 v.engine.reopen(v.account, decision, lost.place, p.audioIndex, p.subtitleIndex, lost.paused)
-                updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(decision = decision)) else s }
+                updateState { s -> if (viewing === v) s.copy(playback = s.playback?.let { it.copy(decision = decision, ownSubtitles = it.ownSubtitles.takeIf { streamOffset(decision, lost.place) == 0.0 }) }) else s }
                 lost.opened = true
             } catch (e: Exception) {
                 recordDesktopPlayerFailure("reopen", e)
@@ -1619,8 +1631,14 @@ class DesktopController(
     /** A subtitle file dropped on the running picture shows at once, for this viewing. */
     fun showSubtitleFile(file: File) {
         val p = mutable.value.playback?.takeIf { it.ready && it.end == null } ?: return
-        if (engine?.subtitleFile(file) == true) updateState { it.copy(playback = it.playback?.copy(ownSubtitles = file.name, note = DesktopPlayerNote("Subtitles: ${file.name}"))) }
-        else say(if (p.decision.method == PlayMethod.Transcode) "These subtitles can't be shown while the server converts the video." else "Couldn’t read these subtitles.")
+        val v = viewing ?: return
+        // The file can lie on a slow disk, and the window doesn't wait for it.
+        scope.launch {
+            val shown = runCatching { v.engine.subtitleFile(file) }.getOrDefault(false)
+            if (viewing !== v) return@launch
+            if (shown) updateState { it.copy(playback = it.playback?.copy(ownSubtitles = file.name, note = DesktopPlayerNote("Subtitles: ${file.name}"))) }
+            else say(if (p.decision.method == PlayMethod.Transcode) "These subtitles can't be shown while the server converts the video." else "Couldn’t read these subtitles.")
+        }
     }
     private fun changeTrack(audio: Int?, subtitle: Int?) {
         val p = mutable.value.playback ?: return; val a = mutable.value.account ?: return
@@ -2030,10 +2048,10 @@ class DesktopController(
     /** Stream E: start being a remote target, a remote controller and a Watch-together member (DesktopTogether.kt). */
     fun startTogether(hostDispatcher: CoroutineDispatcher = Dispatchers.Main) {
         if (together != null) return
-        val t = DesktopTogether(togetherPlayback, http, identity, hostDispatcher, log = { events.log(it) }, admitted = { pins.admits(it.key) },
+        val t = DesktopTogether(togetherPlayback, http, identity, hostDispatcher, log = { events.log(it) }, look = Dispatchers.IO, admitted = { pins.admits(it.key) },
             allowed = { a -> mutable.value.account?.key == a.key && pins.admits(a.key) && !pins.gated() })
         t.lookups(item = { a, id -> client.item(a, id) }, items = { a, ids -> desktopItemsById(client, a, ids) })
-        t.remote.userData = ::watchedElsewhere
+        t.remote.userData = { owner, change -> watchedElsewhere(change, owner) }
         together = t
         t.scope.launch {
             t.start(state.map { it.account }.distinctUntilChanged(), state.map { it.settings.playback.remoteReceiver }.distinctUntilChanged())

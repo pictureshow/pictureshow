@@ -93,6 +93,8 @@ internal object DesktopWindowsFrame {
         frame = handle
         user.SetWindowLongPtr(handle, STYLE, Pointer(style or 0x00CF0000L))
         user.SetWindowPos(handle, null, 0, 0, 0, 0, 0x0037)
+        // Opened as large as the screen it lies over the taskbar, because it had no frame yet that knows better.
+        if (zoomed(handle)) workArea(handle)?.let { user.SetWindowPos(handle, null, it.x, it.y, it.width, it.height, 0x0034) }
         attribute(handle, 20, 1)
         round(true)
         true
@@ -138,6 +140,14 @@ internal object DesktopWindowsFrame {
         return right != style
     }
 
+    /** The screen the window is on, without the taskbar. */
+    private fun workArea(window: Pointer): Rectangle? {
+        val info = Memory(40).apply { setInt(0, 40) }
+        val monitor = user.MonitorFromWindow(window, 2) ?: return null
+        if (!user.GetMonitorInfo(monitor, info)) return null
+        return Rectangle(info.getInt(20), info.getInt(24), info.getInt(28) - info.getInt(20), info.getInt(32) - info.getInt(24))
+    }
+
     private fun part(window: Pointer, l: Pointer?): FramePart {
         val at = Pointer.nativeValue(l).toInt()
         val rect = Memory(16)
@@ -171,10 +181,7 @@ internal object DesktopWindowsFrame {
                 val changed = captionFor(window)
                 if (zoomed(window) && user.GetWindowRect(window, rect)) {
                     val at = Rectangle(rect.getInt(0), rect.getInt(4), rect.getInt(8) - rect.getInt(0), rect.getInt(12) - rect.getInt(4))
-                    val info = Memory(40).apply { setInt(0, 40) }
-                    val monitor = user.MonitorFromWindow(window, 2)
-                    if (monitor != null && user.GetMonitorInfo(monitor, info)) {
-                        val free = Rectangle(info.getInt(20), info.getInt(24), info.getInt(28) - info.getInt(20), info.getInt(32) - info.getInt(24))
+                    workArea(window)?.let { free ->
                         if (hangsOver(at, free)) user.SetWindowPos(window, null, free.x, free.y, free.width, free.height, 0x0034)
                     }
                 } else if (changed) user.SetWindowPos(window, null, 0, 0, 0, 0, 0x0037)

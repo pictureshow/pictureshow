@@ -23,6 +23,9 @@ internal class DesktopWatching(private val client: CatalogService, private val p
     private val mutableTakenOut = MutableStateFlow<Map<Pair<String, String>, MediaItem>>(emptyMap())
     val takenOut = mutableTakenOut.asStateFlow()
 
+    /** Whoever has signed out leaves nothing to put back. */
+    fun retain(accounts: Set<String>) = mutableTakenOut.update { kept -> kept.filterKeys { it.first in accounts } }
+
     /**
      * Forgets where the viewer stopped and nothing else: watched, the play count and the favorite stay. An episode's show stays
      * out with it, or its next episode would take the card's place at once.
@@ -82,18 +85,21 @@ internal class DesktopWatching(private val client: CatalogService, private val p
 internal fun DesktopController.cardChanged(item: MediaItem) {
     patchItemUserData(item.id) { item.userData }
     catalogSession.showDatesRevision.incrementAndGet()
-    if (mutable.value.route != DesktopRoute.Home) return
     catalogSession.settleWatching = true
+    if (mutable.value.route != DesktopRoute.Home) return
     refreshHome()
 }
 
 /** HOME-32: the card leaves at once, and Home then reads itself again. */
 internal fun DesktopController.watchingChanged(item: MediaItem, out: Boolean) {
-    if (out) updateState { s ->
-        s.copy(homeRows = s.homeRows.mapNotNull { row ->
-            if (row.key !in WATCHING_ROWS) row
-            else row.copy(items = row.items.filterNot { it.id == item.id || item.seriesId != null && it.seriesId == item.seriesId }).takeIf { it.items.isNotEmpty() }
-        }, catalog = s.catalog.copy(pendingWatching = null))
+    fun without(s: DesktopState) = s.copy(homeRows = s.homeRows.mapNotNull { row ->
+        if (row.key !in WATCHING_ROWS) row
+        else row.copy(items = row.items.filterNot { it.id == item.id || item.seriesId != null && it.seriesId == item.seriesId }).takeIf { it.items.isNotEmpty() }
+    }, catalog = s.catalog.copy(pendingWatching = null))
+    if (out) {
+        updateState(::without)
+        // Home as Back shows it, before it has read itself again.
+        synchronized(history) { history.replaceAll { if (it.route == DesktopRoute.Home) without(it) else it } }
     }
     cardChanged(item)
 }
