@@ -456,7 +456,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     }
     val waiting = !host.switching && !host.exitRequested && (host.error != null || coming && (stuck || !pictureSeen))
     val longWait = key(host.attempt) { rememberAfterDelay(waiting && host.error == null, PLAYER_LONG_WAIT_MS) }
-    val controlsVisible = ui.visible && !waiting &&
+    val controlsVisible = ui.visible &&
+        !waiting &&
         ui.sheet == null &&
         host.error == null &&
         !host.switching &&

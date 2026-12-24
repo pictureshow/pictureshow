@@ -1798,10 +1798,10 @@ fun CatalogGrid(
                 if (it.type != KeyEventType.KeyDown) {
                     false
                 } else if (it.key == Key.DirectionUp && underTabs != null && headFocus != null) {
-                        // On the tabs' own line, so Up goes to them as it does from a line of their own.
-                        dropWaitingMoves()
-                        headFocus.requestFocus()
-                    } else if (it.key == Key.DirectionDown &&
+                    // On the tabs' own line, so Up goes to them as it does from a line of their own.
+                    dropWaitingMoves()
+                    headFocus.requestFocus()
+                } else if (it.key == Key.DirectionDown &&
                     items.isNotEmpty() &&
                     sortBottoms[focusedSort] == sortBottoms.values.maxOrNull()
                 ) {
@@ -4043,7 +4043,8 @@ internal fun CatalogDetail(
                 sections.forEach { (section, items) ->
                     val discoveryRow = discoveryByKey[section]
                     val playsEpisodes = discoveryRow == null &&
-                        seasonPage && section == "episodes"
+                        seasonPage &&
+                        section == "episodes"
                     item(key = section) {
                         DetailRow(
                             title = discoveryRow?.title ?: when (section) {
@@ -5499,7 +5500,7 @@ internal fun CatalogCard(
                 val quiet = line ?: app.pictureshow.core.cardCaption(item)
                 if (caption != null && showText) {
                     caption()
-                } else if (!nameInArtwork && showText && !(nameOnArt && quiet.isNullOrBlank() && selected != true)) {
+                } else if (!nameInArtwork && showText && !(nameOnArt && quiet.isNullOrBlank())) {
                     val unbounded = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
                     Column(
                         Modifier.padding(top = TvLook.captionGap),

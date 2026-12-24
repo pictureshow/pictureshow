@@ -535,7 +535,8 @@ private fun TvKindRow(
                         Surface(
                             onClick = { onOpenKind(row.key) },
                             modifier = card(row.allKey).staysInRow(false, true).testTag("collection:all:${row.key}")
-                                .width(if (row.wide) TvLook.wideCardWidth else TvLook.posterWidth).aspectRatio(if (row.wide) 16f / 9f else 2f / 3f)
+                                .width(if (row.wide) TvLook.wideCardWidth else TvLook.posterWidth)
+                                .aspectRatio(if (row.wide) 16f / 9f else 2f / 3f)
                         ) {
                             Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
                                 Text(

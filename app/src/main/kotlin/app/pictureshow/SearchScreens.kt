@@ -504,8 +504,8 @@ fun SearchScreen(
                             },
                             modifier = Modifier.focusRequester(clearFocus).size(TvLook.fieldHeight)
                                 .testTag("search:clear-query").semantics {
-                                contentDescription = "Clear search"
-                            }
+                                    contentDescription = "Clear search"
+                                }
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(tvIcon("clear"), contentDescription = null, modifier = Modifier.size(18.dp))
