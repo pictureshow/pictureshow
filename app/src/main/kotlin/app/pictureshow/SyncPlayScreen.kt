@@ -269,6 +269,8 @@ internal fun SyncPlayPanel(
                 if (target != null) {
                     snapshotFlow { target.placedQueue == queueRevision }.first { it }
                     target.focus.requestFocus()
+                    // The list is shorter now and may still be moving to where the lost focus went: look again once it is laid out.
+                    withFrameNanos { }
                     target.reveal.bringIntoView()
                 }
             } else if (usable) {

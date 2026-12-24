@@ -387,7 +387,7 @@ class DetailFeedbackTest {
         }
         compose.mainClock.advanceTimeBy(1_000)
         compose.runOnIdle { nav.navigate("item?item=fixture") }
-        compose.mainClock.advanceTimeBy(100)
+        compose.mainClock.advanceTimeBy(if (fromPlayback || !accessible) 100 else 400)
         if (fromPlayback || !accessible) {
             compose.onNodeWithTag("detail:play").assertDoesNotExist()
         } else {

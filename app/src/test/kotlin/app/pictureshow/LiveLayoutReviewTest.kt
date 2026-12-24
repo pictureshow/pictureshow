@@ -573,7 +573,7 @@ class LiveLayoutReviewTest {
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         val y = ((row.top.value + row.bottom.value) / 2 - viewport.top.value).toInt()
         assertEquals(LiveBackground, pixels[202, y], "Scaled focus must leave a visible inset after the channel boundary")
-        assertTrue(pixels[206, y].red > .5f, "The complete leading focus edge must remain visible")
+        assertTrue(pixels[213, y].red > .5f, "The complete leading focus edge must remain visible")
         assertEquals(LiveBackground, pixels[250, (row.bottom - viewport.top).value.toInt()], "Focus may not spill into the next lane")
     }
 

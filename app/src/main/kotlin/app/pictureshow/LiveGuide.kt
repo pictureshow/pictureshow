@@ -217,7 +217,7 @@ internal fun LiveGuideContent(
                                         .width(width.dp).height(rowHeight - if (tv) 8.dp else 2.dp)
                                         .graphicsLayer {
                                             val shift = if (tv && isFocused) {
-                                                liveGuideFocusShift(x, width - 2, scroll.value / density.density, viewportWidth)
+                                                liveGuideFocusShift(x, width - 2, scroll.value / density.density, viewportWidth, growth = 0f)
                                             } else {
                                                 0f
                                             }
@@ -246,22 +246,18 @@ internal fun LiveGuideContent(
                                             viewportFocus = null
                                             onFocus(key)
                                         }.semantics { contentDescription = label }
-                                    // Surface owns the focus scale, while the outer layer owns its edge translation.
-                                    // Intersect the painted content bounds, then convert that interval back to local dp.
+                                    // The outer layer owns the focused cell's edge translation: the text keeps to what is painted in view.
                                     val textWindow by remember(scroll, x, width, tv, isFocused, viewportWidth, density.density) {
                                         derivedStateOf {
                                             val viewportStart = scroll.value / density.density
                                             val contentWidth = (width - 2).coerceAtLeast(0f)
-                                            val scale = if (tv && isFocused) 1.1f else 1f
                                             val shift = if (tv && isFocused) {
-                                                liveGuideFocusShift(x, contentWidth, viewportStart, viewportWidth)
+                                                liveGuideFocusShift(x, contentWidth, viewportStart, viewportWidth, growth = 0f)
                                             } else {
                                                 0f
                                             }
-                                            val paintedStart = x + 1 - contentWidth * (scale - 1) / 2 + shift
-                                            val visible =
-                                                liveGuideTextWindow(paintedStart, contentWidth * scale, viewportStart, viewportWidth)
-                                            LiveGuideTextWindow(visible.inset / scale, visible.width / scale)
+                                            val paintedStart = x + 1 + shift
+                                            liveGuideTextWindow(paintedStart, contentWidth, viewportStart, viewportWidth)
                                         }
                                     }
                                     val content: @Composable () -> Unit = {
@@ -361,8 +357,14 @@ internal fun LiveGuideContent(
 }
 
 /** Only the focus treatment shifts at a viewport edge; the broadcast/time coordinates stay exact. */
-internal fun liveGuideFocusShift(x: Float, width: Float, viewportLeft: Float, viewportWidth: Float): Float {
-    val growth = width.coerceAtLeast(0f) * .05f
+internal fun liveGuideFocusShift(
+    x: Float,
+    width: Float,
+    viewportLeft: Float,
+    viewportWidth: Float,
+    /** What focus adds on each side; the guide's cells only change colour, so it asks for none. */
+    growth: Float = width.coerceAtLeast(0f) * .05f
+): Float {
     val minimum = viewportLeft + 8 - (x - growth)
     val maximum = viewportLeft + viewportWidth - 8 - (x + width + growth)
     val requested = if (minimum <= maximum) 0f.coerceIn(minimum, maximum) else minimum

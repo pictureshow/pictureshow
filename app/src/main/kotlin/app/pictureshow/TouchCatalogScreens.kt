@@ -1687,8 +1687,11 @@ private fun TouchAccountMenu(
                     enabled = customizeReady,
                     text = { Text("Edit Home") },
                     onClick = {
-                        open = false
-                        onCustomize()
+                        // A screen reader can press a dimmed row: it stays open and does nothing until the layout is read.
+                        if (customizeReady) {
+                            open = false
+                            onCustomize()
+                        }
                     },
                     modifier = Modifier.testTag("touch:customize")
                 )
