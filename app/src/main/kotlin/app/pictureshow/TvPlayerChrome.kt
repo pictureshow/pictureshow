@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -74,6 +75,7 @@ import app.pictureshow.tv.Surface
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.Motion
 import app.pictureshow.ui.TvLook
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 /** Every TV player list (audio, subtitles, speed, settings, subtitle delay) is one right-hand sheet of this width. */
@@ -324,7 +326,9 @@ internal fun TvChromeButton(
     primary: Boolean = false,
     caption: Boolean = true,
     /** Its name stands beside the icon, always, instead of under it on focus. */
-    worded: Boolean = false
+    worded: Boolean = false,
+    /** The seconds a skip button moves by, said inside its arrow; back is negative. */
+    skipSeconds: Int? = null
 ) {
     if (worded) {
         // The caption's own room stays under it, so the row is as tall as its round neighbours and their middles line up.
@@ -365,7 +369,13 @@ internal fun TvChromeButton(
             shape = CircleShape
         ) {
             Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(if (primary) 30.dp else 24.dp))
+                if (skipSeconds != null) {
+                    CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides LocalContentColor.current) {
+                        LiveSeekMark(skipSeconds > 0, abs(skipSeconds), live = false, scale = .9f)
+                    }
+                } else {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(if (primary) 30.dp else 24.dp))
+                }
             }
         }
         Box(Modifier.height(TV_CHROME_CAPTION), contentAlignment = Alignment.BottomCenter) {

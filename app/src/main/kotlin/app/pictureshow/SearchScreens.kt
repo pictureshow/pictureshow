@@ -521,11 +521,11 @@ fun SearchScreen(
                         Text(
                             "Recent searches",
                             style = MaterialTheme.typography.headlineSmall,
-                            modifier = Modifier.catalogFocusTarget(!handoff).semantics { heading() }
+                            modifier = Modifier.padding(top = 4.dp).catalogFocusTarget(!handoff).semantics { heading() }
                         )
                         LazyRow(
-                            modifier = Modifier.catalogFocusTarget(!handoff) { !returning || (restored && !handoff) || interacted },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            modifier = Modifier.toScreenEdges().catalogFocusTarget(!handoff) { !returning || (restored && !handoff) || interacted },
+                            contentPadding = PaddingValues(horizontal = TvLook.margin),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             itemsIndexed(state.recent, key = { _, term -> term }) { index, term ->
@@ -899,7 +899,7 @@ private val SearchWideCardWidth = 200.dp
 
 /** Clear of a TV's overscan margin; the results strip puts its text on the same line. */
 private val SearchTopPadding = TvLook.marginTop
-private val SearchGap = 8.dp
+private val SearchGap = 16.dp
 
 /** Where the focused result card sits in its shelf, read when the list scrolls to it. */
 private class FocusedResult {

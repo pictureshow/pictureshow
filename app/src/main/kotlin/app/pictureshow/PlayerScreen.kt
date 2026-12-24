@@ -1516,7 +1516,8 @@ internal fun PlayerItemScreen(
                                         },
                                         modifier = remembersAction(rewindFocus).testTag("player:rewind")
                                             .then(readerOpenerOnly("player:rewind")),
-                                        caption = false
+                                        caption = false,
+                                        skipSeconds = -(host.skipBackMs / 1_000).toInt()
                                     )
                                     PlaybackToggle(
                                         paused,
@@ -1540,7 +1541,8 @@ internal fun PlayerItemScreen(
                                         },
                                         modifier = remembersAction(forwardFocus).testTag("player:forward")
                                             .then(readerOpenerOnly("player:forward")),
-                                        caption = false
+                                        caption = false,
+                                        skipSeconds = (host.skipForwardMs / 1_000).toInt()
                                     )
                                     val next = nextEpisode
                                     if (next != null && host.sync?.participating != true) {
