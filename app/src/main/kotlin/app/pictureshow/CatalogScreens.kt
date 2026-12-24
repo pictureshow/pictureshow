@@ -4479,6 +4479,10 @@ internal fun CatalogDetail(
                     targetId?.let {
                         selectedId = it
                         rowSelections = rowSelections + (selectedSection to it)
+                        // As in moveSection: Mark watched is about the card in focus, also when that isn't the one left.
+                        if (seasonPage && selectedSection == "episodes" && state.episodes.any { on -> on.id == it && !on.isMissing }) {
+                            shownEpisodeId = it
+                        }
                     }
                 }
             }

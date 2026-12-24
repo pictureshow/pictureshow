@@ -1106,7 +1106,14 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             } else if (!remoteQueueHoldsEnd(upcoming, remoteNext, remoteNextResolving)) {
                 when (val result = lookup?.result) {
                     is ClientResult.Failure -> if (lookup.attempt == 0) nextRetry = 1 else finish(reason = "natural-end")
-                    is ClientResult.Success -> if (result.value == null) finish(reason = "natural-end")
+                    is ClientResult.Success -> if (result.value == null) {
+                        // BROWSE-06: more of the list is still being read. What comes in time plays; else the viewer is told.
+                        if (list?.unread == true) {
+                            list.cutShort = true
+                            delay(ENGINE_FALLBACK_NOTICE_MS)
+                        }
+                        finish(reason = "natural-end")
+                    }
                     null -> Unit
                 }
             }

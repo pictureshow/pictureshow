@@ -132,7 +132,11 @@ internal data class MusicRemoved(
     fun place(ui: MusicUi): Int {
         val followed = ui.upNext.indexOfFirst { it.entry == follows }
         val now = ui.queue?.let { it.order.indexOf(it.current) } ?: -1
-        return (if (followed >= 0) followed + 1 else order - now - 1).coerceIn(0, ui.upNext.size)
+        return when {
+            ui.queue?.current == follows -> 0
+            followed >= 0 -> followed + 1
+            else -> (order - now - 1).coerceIn(0, ui.upNext.size)
+        }
     }
 }
 

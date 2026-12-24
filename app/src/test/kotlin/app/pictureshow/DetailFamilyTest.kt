@@ -5,6 +5,7 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -199,6 +200,44 @@ class DetailFamilyTest {
         compose.onNodeWithText("S2 E${focused.indexNumber} · ${focused.name}").assertExists()
         compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf(focused.id), marked) }
+    }
+
+    // The player went on into the next season, whose episode has no card here: the first card gets the focus instead.
+    @Test fun backFromAnEpisodeOfAnotherSeasonMarkWatchedIsAboutTheCardInFocus() {
+        val marked = mutableListOf<String>()
+        var leftOn by mutableStateOf<String?>(null)
+        var state by mutableStateOf(
+            CatalogDetailState(
+                account,
+                season1,
+                loading = false,
+                seasons = listOf(season1, season2),
+                selectedSeasonId = "s1",
+                episodes = episodes,
+                readSucceeded = true
+            )
+        )
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CompositionLocalProvider(LocalLeftOn provides leftOn) {
+                    CatalogDetail(state, {}, {}, {}, {}, {}, onEpisodeMark = { episode, _ -> marked += episode.id })
+                }
+            }
+        }
+        key(Key.DirectionDown)
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
+        compose.runOnIdle {
+            leftOn = "next-season-1"
+            state = state.copy(loading = true)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { state = state.copy(loading = false) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("detail:episodes:e1").assertIsFocused()
+        compose.onNodeWithText("S1 E1 · Episode 1").assertExists()
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(listOf("e1"), marked) }
     }
 
     @Test fun aSeasonWithNoSiblingsHasNoTabs() {

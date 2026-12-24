@@ -41,6 +41,9 @@ internal class PlayingList(titles: List<MediaItem>, val name: String? = null) {
 
     /** The server never gave the rest, so the list ends before its real end; true until the player has said so. */
     var cutShort by mutableStateOf(false)
+
+    /** More of it is still being read, or asked for again. */
+    var unread = false
     private var ids = titles.map(MediaItem::id)
 
     /** [all] begins with what is here already; anything else would move the place under the viewer, so it is ignored. */
@@ -48,6 +51,7 @@ internal class PlayingList(titles: List<MediaItem>, val name: String? = null) {
         val longer = all.map(MediaItem::id)
         if (longer.size <= ids.size || longer.subList(0, ids.size) != ids) return
         ids = longer
+        cutShort = false
         titles = all
     }
 
@@ -84,14 +88,18 @@ internal object PlayingLists {
         return ++newest
     }
 
-    /** The list being played that began as [first] now goes on to [all]. */
-    fun grow(first: List<MediaItem>, all: List<MediaItem>) {
-        held?.takeIf { it.began === first }?.grow(all)
+    /** The list being played that began as [first] now goes on to [all], with [more] still to read. */
+    fun grow(first: List<MediaItem>, all: List<MediaItem>, more: Boolean) {
+        val list = held?.takeIf { it.began === first } ?: return
+        list.unread = more
+        list.grow(all)
     }
 
     /** What follows in the list that began as [first] can't be read. */
     fun cutShort(first: List<MediaItem>) {
-        held?.takeIf { it.began === first }?.cutShort = true
+        val list = held?.takeIf { it.began === first } ?: return
+        list.unread = false
+        list.cutShort = true
     }
 
     fun find(key: Int): PlayingList? = held?.takeIf { key == newest && key > 0 }
@@ -189,6 +197,8 @@ internal class TitleListViewModel(private val account: Account, private val orig
 
     /** Back on the page: what was watched meanwhile shows on its rows. */
     fun resumed() {
+        // The player is closed, so nothing waits for the rest of its list.
+        growing?.cancel()
         if (readLifecycle.resumed()) refresher.refresh()
     }
 
@@ -298,9 +308,10 @@ internal class TitleListViewModel(private val account: Account, private val orig
     private suspend fun goOn(reader: ListReader, first: List<MediaItem>) {
         var had = 0
         var tries = 0
+        PlayingLists.grow(first, first, more = !reader.finished)
         while (true) {
             val all = reader.read(LIST_LONGEST)
-            PlayingLists.grow(first, listQueue(all, limit = LIST_LONGEST))
+            PlayingLists.grow(first, listQueue(all, limit = LIST_LONGEST), more = reader.stalled)
             if (!reader.stalled) return
             if (all.size > had) tries = 0
             had = all.size
