@@ -154,7 +154,7 @@ internal fun DetailShowHero(title: MediaItem, logo: ImageRef?, account: Account,
     ) {
         if (logo != null) HeroLogo(logo, account, TvLook.logo.within(ShowLogoHeight)) { logoShown = it }
         Text(
-            if (title.type == "Season") title.seriesName.orEmpty() else title.name,
+            title.seriesName?.takeIf { title.type == "Season" && it.isNotBlank() } ?: title.name,
             style = TvTitle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

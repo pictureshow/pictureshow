@@ -12,12 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
@@ -53,7 +51,7 @@ class CardFocusOutlineTest {
     private val seasons = (1..3).map {
         MediaItem("season-$it", "Season $it", "Season", userData = ItemUserData(unplayedItemCount = 3))
     }
-    private val outline = SelectedSeasonOutline.toArgb()
+    private val outline = app.pictureshow.ui.DarkLook.amber.toArgb()
     private var focusBorder = 0
 
     private fun show(content: @Composable () -> Unit) {
@@ -104,33 +102,6 @@ class CardFocusOutlineTest {
         } finally {
             bitmap.recycle()
         }
-    }
-
-    @Test
-    fun focusedSelectedSeasonDrawsOnlyItsFocusAndStillSaysItIsSelectedAtRest() {
-        show {
-            CatalogDetail(
-                CatalogDetailState(
-                    account,
-                    MediaItem("series", "A Series", "Series"),
-                    loading = false,
-                    seasons = seasons,
-                    selectedSeasonId = "season-2"
-                ),
-                {},
-                {},
-                {},
-                {},
-                {}
-            )
-        }
-        val selected = focus("detail:seasons:season-2")
-        innerEdges(selected).forEach {
-            assertFalse(close(it, outline), "second outline inside the focused selected season: ${Integer.toHexString(it)}")
-        }
-        // Unfocused, the selected season says so in words.
-        focus("detail:seasons:season-1")
-        compose.onNodeWithText("Selected", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

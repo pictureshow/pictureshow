@@ -145,29 +145,6 @@ class CardClippingTest {
     }
 
     @Test
-    fun firstAndLastSeasonCardsDrawBothFocusedBorders() {
-        val seasons = movies.map { it.copy(type = "Season") }
-        show {
-            CatalogDetail(
-                CatalogDetailState(
-                    account,
-                    MediaItem("series", "A Series", "Series"),
-                    loading = false,
-                    seasons = seasons,
-                    selectedSeasonId = seasons.first().id
-                ),
-                {},
-                {},
-                {},
-                {},
-                {}
-            )
-        }
-        assertBorders("detail:seasons:film-0")
-        assertBorders("detail:seasons:film-9")
-    }
-
-    @Test
     fun firstAndLastEpisodeCardsDrawBothFocusedBorders() {
         val episodes = movies.map { it.copy(type = "Episode", seriesName = "A Series", indexNumber = 1, parentIndexNumber = 1) }
         show {

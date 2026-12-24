@@ -192,7 +192,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal val CatalogBackground = DarkLook.page
 internal val CatalogMuted = DarkLook.second
-internal val SelectedSeasonOutline = DarkLook.amber
 private val HEADER_ROWS = setOf("account", "search", "favorites", "settings", "live-tv", "requests", "customize", "profile")
 
 /** The TV home header (account, Search, Settings, Requests, Downloads); it scrolls sideways when the actions outgrow the screen. */
@@ -3432,6 +3431,18 @@ internal fun CatalogDetail(
     }
     val platformBringIntoView = LocalBringIntoViewSpec.current
     val headerFocused by rememberUpdatedState(selectedSection == "header")
+
+    /** Where Up or Down goes between the actions, the season tabs and the strip; null leaves the press to the page. */
+    fun pageStep(down: Boolean): String? {
+        val moving = movingTo.takeIf { movement?.isActive == true }?.let { if (it == "header") "actions" else it }
+        val from = moving ?: when {
+            tabsFocused -> "tabs"
+            headerFocused -> "actions"
+            else -> selectedSection
+        }
+        // Actions on two lines: the second line comes before the tabs.
+        return showPageStep(from, down).takeUnless { it == "tabs" && moving == null && headerFocused && actionsWrapped }
+    }
     val seasonStripFocused by rememberUpdatedState(seasonPage && selectedSection == "episodes")
     val cardFocusMargin = with(LocalDensity.current) { FocusedCardMargin.toPx() }
     val reveal = Modifier.revealFocusAfterFontChange(list)
@@ -3599,34 +3610,24 @@ internal fun CatalogDetail(
                             if (!focusManager.moveFocus(FocusDirection.Up)) textFocus.requestFocus()
                             true
                         } else if (it.type == KeyEventType.KeyDown &&
+                            it.key in listOf(Key.DirectionUp, Key.DirectionDown) &&
                             seasonTabs.isNotEmpty() &&
                             !recoveryActive &&
-                            movement?.isActive != true &&
-                            showPageStep(
-                                when {
-                                    tabsFocused -> "tabs"
-                                    headerFocused -> "actions"
-                                    else -> selectedSection
-                                },
-                                down = it.key == Key.DirectionDown
-                            ).let { step ->
-                                it.key in listOf(Key.DirectionUp, Key.DirectionDown) && step != null &&
-                                    // Actions on two lines: the second line comes before the tabs.
-                                    !(step == "tabs" && headerFocused && actionsWrapped)
-                            }
+                            pageStep(it.key == Key.DirectionDown) != null
                         ) {
                             // CAT-06b: the actions, the season tabs, the strip.
-                            when {
-                                !tabsFocused -> {
+                            when (pageStep(it.key == Key.DirectionDown)) {
+                                "tabs" -> {
                                     movement?.cancel()
+                                    movingTo = "tabs"
                                     movement = scope.launch {
                                         list.jumpTo(0)
                                         tabsFocus.requestFocus()
                                     }
                                 }
-                                it.key == Key.DirectionUp -> initial.requestFocus()
+                                "actions" -> moveSection(-1)
                                 // While another season is read there is no strip to go to yet.
-                                sections.firstOrNull()?.first == "episodes" -> moveSection(0)
+                                else -> if (sections.firstOrNull()?.first == "episodes") moveSection(0)
                             }
                             true
                         } else if (it.type == KeyEventType.KeyDown &&
@@ -5174,7 +5175,6 @@ private fun DetailRow(
     rowState: LazyListState,
     requests: MutableMap<String, FocusRequester>,
     onFocus: (MediaItem) -> Unit,
-    selectedId: String? = null,
     /** A line under a card in place of its year, read with it (a trailer's source, an extra's kind and length). */
     subtitles: Map<String, String>? = null,
     /** A card's title in place of its item's own ("4. Code of Honor"). */
@@ -5253,7 +5253,6 @@ private fun DetailRow(
                                 wide,
                                 onClick = { onOpen(item) },
                                 width = cardWidth ?: if (wide) TvLook.wideCardWidth else TvLook.posterWidth,
-                                selected = selectedId?.let { item.id == it },
                                 subtitle = subtitles?.get(item.id),
                                 name = names?.get(item.id),
                                 announceSubtitle = subtitles != null,
@@ -5348,7 +5347,6 @@ internal fun CatalogCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     width: Dp? = if (wide) TvLook.wideCardWidth else TvLook.posterWidth,
-    selected: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
     caption: (@Composable () -> Unit)? = null,
     artworkProgress: Float? = null,
@@ -5384,7 +5382,6 @@ internal fun CatalogCard(
     val line = subtitle ?: app.pictureshow.core.missingItemLabel(item, localToday())
     val selection = Modifier.semantics {
         role = Role.Button
-        if (selected != null) this.selected = selected
         contentDescription = if (announceSubtitle && !subtitle.isNullOrBlank()) {
             "${catalogAnnouncement(item)}, $subtitle"
         } else {
@@ -5525,15 +5522,6 @@ internal fun CatalogCard(
                                 overflow = TextOverflow.Ellipsis,
                                 color = CatalogMuted,
                                 style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                        // The chosen season keeps a visible mark when focus moves on to its episodes (T-13).
-                        if (selected == true) {
-                            Text(
-                                "Selected",
-                                modifier = Modifier.testTag("card:selected-mark"),
-                                color = SelectedSeasonOutline,
-                                style = MaterialTheme.typography.labelSmall
                             )
                         }
                     }

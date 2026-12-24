@@ -632,7 +632,7 @@ class CatalogDetailReadRecoveryTest {
         val episode = MediaItem("episode", "Invented episode", "Episode")
         val service = CatalogModelsTest.FakeCatalog().apply {
             detail = ClientResult.Success(series)
-            seasonItems = ClientResult.Success(ItemPage(listOf(season)))
+            seasonItems = ClientResult.Success(ItemPage(listOf(season, season.copy(id = "other", name = "Another season"))))
             episodeBlock = { _, _ -> ClientResult.Success(ItemPage(listOf(episode))) }
         }
         val accounts = AccountStore(object : TextPersistence {
@@ -649,8 +649,8 @@ class CatalogDetailReadRecoveryTest {
             PictureshowTheme { CatalogDetail(state, {}, vm::season, {}, {}, vm::reload, origin = series) }
         }
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        compose.onNodeWithTag("detail:seasons:season").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
+        compose.onNodeWithTag("detail:season-tab:season").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithTag("detail:season-tab:season").assertIsFocused()
         compose.runOnIdle {
             service.episodeBlock = { _, _ -> ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Episodes unavailable")) }
             vm.season(season)

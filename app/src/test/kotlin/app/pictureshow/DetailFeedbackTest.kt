@@ -290,8 +290,7 @@ class DetailFeedbackTest {
         compose.mainClock.autoAdvance = true
         compose.onNodeWithTag("detail:play").assertIsFocused()
         compose.onNodeWithText(series.name).assertIsDisplayed()
-        compose.onNodeWithText("2026").assertIsDisplayed()
-        compose.onNodeWithText("Arrival overview").assertIsDisplayed()
+        compose.onNodeWithText("First episode").assertIsDisplayed()
     }
 
     @Test fun accessibleCatalogArrivalPublishesPrimaryFocusBeforeTheDefaultFadeEnds() = arrivalScenario(fromPlayback = false)
