@@ -367,6 +367,7 @@ class MusicScreensTest {
         compose.onNodeWithTag("music:queue:undo").assertDoesNotExist()
     }
 
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
     @Test
     fun touchQueuePutsAClearedListBack() {
         queueOf("a", "b", "c", "d")
