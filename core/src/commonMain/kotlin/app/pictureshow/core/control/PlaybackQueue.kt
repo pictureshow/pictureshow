@@ -257,17 +257,19 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                 )
             )
         }
+        // [QueueEvent.index] is a place in the order that is heard and shown. Under Shuffle the list's own order stays, for when it goes off.
         "move" -> {
-            if (event.entry !in ids || event.index !in ids.indices) return invalid("invalid-move")
-            val entries = q.entries.toMutableList()
-            val moving = entries.removeAt(ids.indexOf(event.entry))
-            entries.add(event.index, moving)
-            // Reorder only upcoming when shuffled; the stored audible permutation remains authoritative.
+            val moving = event.entry?.takeIf { it in ids && event.index in ids.indices } ?: return invalid("invalid-move")
+            val order = q.order.toMutableList().also {
+                it.remove(moving)
+                it.add(event.index, moving)
+            }
+            val byId = q.entries.associateBy { it.id }
             changed(
                 q.copy(
-                    entries = entries,
-                    order = if (q.shuffled) q.order else entries.map { it.id },
-                    byHand = (q.byHand + moving.id).distinct()
+                    entries = if (q.shuffled) q.entries else order.map(byId::getValue),
+                    order = order,
+                    byHand = (q.byHand + moving).distinct()
                 )
             )
         }

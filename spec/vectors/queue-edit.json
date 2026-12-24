@@ -3917,6 +3917,128 @@
       ]
     },
     {
+      "id": "queue-edit.move-while-shuffled-changes-what-is-heard",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "c",
+          "a",
+          "b",
+          "d"
+        ],
+        "current": "c",
+        "paused": false,
+        "shuffled": true
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "move",
+            "revision": "0",
+            "entry": "d",
+            "index": 1
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "c",
+                "d",
+                "a",
+                "b"
+              ],
+              "entries": [
+                {
+                  "id": "a",
+                  "media": "a",
+                  "downloaded": true
+                },
+                {
+                  "id": "b",
+                  "media": "b",
+                  "downloaded": true
+                },
+                {
+                  "id": "c",
+                  "media": "c",
+                  "downloaded": true
+                },
+                {
+                  "id": "d",
+                  "media": "d",
+                  "downloaded": true
+                }
+              ],
+              "current": "c"
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "op": "unshuffle",
+            "revision": "1"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "c",
+                "a",
+                "b",
+                "d"
+              ],
+              "entries": [
+                {
+                  "id": "a",
+                  "media": "a",
+                  "downloaded": true
+                },
+                {
+                  "id": "b",
+                  "media": "b",
+                  "downloaded": true
+                },
+                {
+                  "id": "c",
+                  "media": "c",
+                  "downloaded": true
+                },
+                {
+                  "id": "d",
+                  "media": "d",
+                  "downloaded": true
+                }
+              ]
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
       "id": "queue-edit.by-hand-lists-what-the-viewer-placed",
       "operation": "queue",
       "state": {

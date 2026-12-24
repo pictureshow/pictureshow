@@ -276,7 +276,7 @@ increments revision once; a rejected/duplicate operation retains the queue. All 
 Edits: play-now replaces context/starts first entry; play-next inserts its block after current; append adds
 at end. With no current, insertion is at zero and remains stopped. remove uses entry ID and selects the
 successor at the removed current index, else final previous; move removes an ID and inserts at final index,
-preserving current/clock. During shuffle move changes canonical order while retaining the audible permutation.
+preserving current/clock. The index is a place in order, the audible permutation; during shuffle entries keep their canonical order.
 clear-upcoming keeps current/history; clear-all stops. Invalid IDs/blocks/indices are rejected.
 
 Queue state also has automatic (default []): entry IDs that only continue what was asked for. play-now, play-next and
