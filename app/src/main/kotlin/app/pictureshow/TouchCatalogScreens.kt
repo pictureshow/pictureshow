@@ -149,7 +149,7 @@ internal fun TouchCatalogHome(
     onWatchDownloads: (() -> Unit)? = null,
     onRefresh: () -> Unit = onRetry,
     onLibraries: (() -> Unit)? = null,
-    serverLabel: String = account.server.name,
+    serverLabel: String? = account.server.name,
     onSwitchUser: (() -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onHeaderSettings: (() -> Unit)? = null,
@@ -1651,7 +1651,7 @@ internal fun TouchCatalogError(message: String?, onRetry: () -> Unit) {
 @Composable
 private fun TouchAccountMenu(
     user: String,
-    server: String,
+    server: String?,
     busy: Boolean,
     onSwitchUser: () -> Unit,
     onSignOut: () -> Unit,
@@ -1683,7 +1683,7 @@ private fun TouchAccountMenu(
         DropdownMenu(open, { open = false }) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(user, style = MaterialTheme.typography.titleMedium)
-                Text("Signed in on $server", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (server != null) Text("Signed in on $server", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (onCustomize != null) {
                 DropdownMenuItem(

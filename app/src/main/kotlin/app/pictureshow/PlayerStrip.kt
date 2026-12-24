@@ -160,7 +160,7 @@ private fun EpisodeStrip(account: Account, playing: MediaItem, session: CatalogS
 private fun TitleStrip(account: Account, playing: MediaItem, list: PlayingList, onTitle: (MediaItem) -> Unit) {
     val current = remember(playing.id) { list.placeOf(playing.id) }
     StripHeading(playerStripName(PlayerStrip.Titles, list))
-    StripRow(remember(list) { list.titles.withIndex().toList() }, current, { it.index }) { (place, title), modifier ->
+    StripRow(remember(list.titles) { list.titles.withIndex().toList() }, current, { it.index }) { (place, title), modifier ->
         val now = place == current
         CatalogCard(
             item = title,

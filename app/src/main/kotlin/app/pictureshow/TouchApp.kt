@@ -41,7 +41,6 @@ import app.pictureshow.core.JellyfinService
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.serverDisplayName
-import app.pictureshow.core.serverLabel
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.Json
 import org.koin.androidx.compose.koinViewModel
@@ -402,7 +401,7 @@ internal fun TouchPictureshow(
                         SavedServerHeadersDialog(
                             headersStore,
                             target,
-                            state.snapshot.serverLabel(target),
+                            state.snapshot.serverDisplayName(target),
                             tv = false,
                             onDismiss = { headersForServer = null }
                         )
@@ -507,7 +506,13 @@ internal fun TouchPictureshow(
                 val screen by vm.state.collectAsStateWithLifecycle()
                 LaunchedEffect(vm) { vm.start() }
                 SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
-                TouchQuickConnect(screen, server, vm::start, { nav.popBackStack() }, state.snapshot.serverLabel(server))
+                TouchQuickConnect(
+                    screen,
+                    server,
+                    vm::start,
+                    { nav.popBackStack() },
+                    state.snapshot.serverDisplayName(server) ?: "Jellyfin"
+                )
             }
             composable("live-tv") {
                 state.snapshot.currentAccount?.takeUnless { it.expired }?.let { account ->
@@ -524,10 +529,11 @@ internal fun TouchPictureshow(
                         val vm = homeModel(account, catalog)
                         val screen by vm.state.collectAsStateWithLifecycle()
                         val profileState by profile.state.collectAsStateWithLifecycle()
-                        val headerRecovery = homeHeaderRecovery(account.server, state.snapshot.serverLabel(account.server), tv = false) {
-                            profile.verify()
-                            vm.reload()
-                        }
+                        val headerRecovery =
+                            homeHeaderRecovery(account.server, state.snapshot.serverDisplayName(account.server), tv = false) {
+                                profile.verify()
+                                vm.reload()
+                            }
                         var editing by remember { mutableStateOf(false) }
                         // Not while the viewer is rearranging Home: a reload would replace the rows in their hands.
                         HomeReachRetry(!editing && (screen.unreachable || profileState.unverified), profile::serverAnswers) {
@@ -585,7 +591,7 @@ internal fun TouchPictureshow(
                             onWatchDownloads = watchDownloads,
                             downloads = if (destination == "libraries") rememberDownloadsCard(account) else null,
                             onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true } },
-                            serverLabel = state.snapshot.serverLabel(account.server),
+                            serverLabel = state.snapshot.serverDisplayName(account.server),
                             onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
                             onSignOut = profile::signOut,
                             onPlay = { nav.navigate(playerRoute(it, resumesOnPress(it))) }
@@ -766,7 +772,7 @@ internal fun TouchPictureshow(
                             viewModel(key = "titles:${account.key}:${item.id}") { TitleListViewModel(account, item, catalog) }
                         val screen by vm.state.collectAsStateWithLifecycle()
                         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
-                        val nothing = rememberNothingToPlay()
+                        val nothing = rememberListFailure()
                         val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles, name = item.name)) }
                         val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }, nothing) }
                         val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
@@ -1008,7 +1014,7 @@ internal fun TouchPictureshow(
                     val service: JellyfinService = koinInject()
                     TouchQuickConnectApproval(
                         account,
-                        state.snapshot.serverLabel(account.server),
+                        serverPhrase(state.snapshot, account.server),
                         service::authorizeQuickConnect
                     ) { nav.popBackStack() }
                 }

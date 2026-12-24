@@ -50,11 +50,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -720,6 +722,22 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        ui.removed?.let { removed ->
+            // It stays while the list is open: going on a timer, it slid a song under the finger on its way to Undo.
+            DisposableEffect(host) { onDispose { host.forgetRemoved() } }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                        androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                    )
+                    .padding(start = 12.dp).testTag("music:queue:removed").semantics { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Removed ${removed.row.track.title}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(host::putBack, Modifier.heightIn(min = 48.dp).testTag("music:queue:undo")) { Text("Undo") }
+            }
+        }
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(pull).testTag("music:queue"),
             state = list,
@@ -727,7 +745,9 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
         ) {
             itemsIndexed(order, key = { _, it -> it.entry }) { index, upcoming ->
                 val up = held == upcoming.entry
-                val dismiss = rememberSwipeToDismissBoxState()
+                // Not the saved kind: a song put back came back already swiped away, and removed itself again.
+                val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+                val dismiss = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
                 LaunchedEffect(dismiss.currentValue) {
                     if (dismiss.currentValue != SwipeToDismissBoxValue.Settled) host.remove(upcoming.entry)
                 }

@@ -314,6 +314,52 @@ class CatalogFocusTest {
         compose.onNodeWithTag("detail:episodes:episode-season-3").assertIsFocused().assertIsDisplayed()
     }
 
+    // Two presses closer together than one move: the second counted from the row still being left, and was lost.
+    @Test
+    fun twoQuickPressesMoveTwoShelvesAndKeepTheChosenSeason() {
+        val seasons = (1..7).map { MediaItem("season-$it", "Season $it", "Season") }
+        val selected = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CatalogDetail(
+                    CatalogDetailState(
+                        account,
+                        MediaItem(
+                            "series",
+                            "An Invented Series",
+                            "Series",
+                            people = listOf(app.pictureshow.core.MediaPerson("actor", "An Actor", "Actor", "Someone"))
+                        ),
+                        loading = false,
+                        seasons = seasons,
+                        selectedSeasonId = "season-3",
+                        episodes = listOf(MediaItem("episode", "An Invented Episode", "Episode"))
+                    ),
+                    {},
+                    { selected += it.id },
+                    {},
+                    {},
+                    {}
+                )
+            }
+        }
+        fun twice(press: Key) {
+            compose.mainClock.autoAdvance = false
+            key(press)
+            key(press)
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+        }
+        compose.onNodeWithTag("detail:play").assertIsFocused()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("detail:seasons:season-3").assertIsFocused()
+        twice(Key.DirectionDown)
+        compose.onNodeWithTag("detail:people:actor").assertIsFocused()
+        twice(Key.DirectionUp)
+        compose.onNodeWithTag("detail:seasons:season-3").assertIsFocused()
+        compose.runOnIdle { assertEquals(emptyList<String>(), selected.filter { it != "season-3" }) }
+    }
+
     @Test
     fun seasonWithoutSeasonPickerInitiallyFocusesHeaderThenFirstEpisode() {
         compose.setContent {

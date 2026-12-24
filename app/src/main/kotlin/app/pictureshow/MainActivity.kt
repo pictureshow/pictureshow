@@ -1593,7 +1593,7 @@ internal fun Pictureshow(
                         viewModel(key = "titles:${account.key}:${item.id}") { TitleListViewModel(account, item, catalog) }
                     val screen by vm.state.collectAsStateWithLifecycle()
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
-                    val nothing = rememberNothingToPlay()
+                    val nothing = rememberListFailure()
                     val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles, name = item.name)) }
                     val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }, nothing) }
                     val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }

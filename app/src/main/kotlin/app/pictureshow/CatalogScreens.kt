@@ -215,6 +215,24 @@ private val DETAIL_HERO_LARGE_TYPE = 140.dp
 private val DETAIL_TITLE_WIDTH = 600.dp
 private val HOME_INSET = TvLook.marginBesideMenu - RailCollapsedWidth
 
+private const val LIBRARY_HERO = "LibraryHero"
+
+/**
+ * CAT-20: a library over the wide picture its tile shows, which came from this viewer's own read; the server's picture of a
+ * library stays withheld (ACCESS-01). Null for anything else, and for a library whose tile has no wide picture (yet).
+ */
+internal fun libraryHero(item: MediaItem, account: Account): MediaItem? {
+    if (app.pictureshow.core.libraryArtQuery(item) == null) return null
+    val art = app.pictureshow.ui.CollageCache.get(account.key, item.id)?.firstOrNull { it.type == "Backdrop" } ?: return null
+    return MediaItem(
+        item.id,
+        item.name,
+        type = LIBRARY_HERO,
+        parentBackdropItemId = art.itemId,
+        parentBackdropImageTags = listOf(art.tag)
+    )
+}
+
 /** Holds the focused Home card outside CatalogHome's composition scope so D-pad travel doesn't recompose every shelf. */
 private class HomeHeroState {
     var candidate by mutableStateOf<MediaItem?>(null)
@@ -232,7 +250,9 @@ private class HomeHeroState {
 @Composable
 private fun rememberHomeHeroShown(heroState: HomeHeroState, rows: List<app.pictureshow.core.HomeRow>, fallback: MediaItem?): MediaItem? {
     ReportDrawnWhen { heroState.candidate != null }
-    return heroState.hero.shown?.let { shown -> rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
+    return heroState.hero.shown?.let { shown ->
+        if (shown.type == LIBRARY_HERO) shown else rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
+    }
         ?: fallback
 }
 
@@ -665,6 +685,9 @@ internal fun CatalogHome(
 
     // Switch user and Sign out stand under an empty Home only; with shelves the account in the rail and Settings have them.
     suspend fun focusFooter(requester: FocusRequester): Boolean = rows.isEmpty() && focusAction("profile", headerItems, requester)
+    // The row a second quick press counts from: where the first one is still going, or it would be lost.
+    var movingTo by remember { mutableStateOf<Pair<Job?, Int>?>(null) }
+    fun leavingFrom(row: Int): Int = movingTo?.takeIf { (move, _) -> move?.isActive == true && move === movement }?.second ?: row
     fun moveRow(index: Int) {
         // Nothing is below the last shelf.
         if (rows.isNotEmpty() && index >= rows.size) return
@@ -682,6 +705,7 @@ internal fun CatalogHome(
                 }
             }
         }
+        movingTo = movement to index
     }
     // Back below the first shelf returns to the top of home, where it opened. Along the first shelf it returns to that
     // shelf's first card: twenty cards into Continue watching, one press used to close the app. Back there leaves it.
@@ -1007,7 +1031,10 @@ internal fun CatalogHome(
                                                         .onFocusChanged {
                                                             // A face keeps the hero on the title its caption names.
                                                             if (it.isFocused) {
-                                                                heroState.focus(row.heroItems[item.id] ?: item, heroFallback)
+                                                                heroState.focus(
+                                                                    row.heroItems[item.id] ?: libraryHero(item, account) ?: item,
+                                                                    heroFallback
+                                                                )
                                                                 if (!firstCardFocused) {
                                                                     StartupProbe.first("home:first-focus")
                                                                     firstCardFocused = true
@@ -1033,12 +1060,12 @@ internal fun CatalogHome(
                                                             if (it.type != KeyEventType.KeyDown) {
                                                                 false
                                                             } else if (it.key == Key.DirectionDown) {
-                                                                moveRow(rowIndex + 1)
+                                                                moveRow(leavingFrom(rowIndex) + 1)
                                                                 true
                                                             } else if (it.key == Key.DirectionUp) {
                                                                 // The hero takes no focus: Up from the first shelf
                                                                 // opens the rail on Search.
-                                                                moveRow(rowIndex - 1)
+                                                                moveRow(leavingFrom(rowIndex) - 1)
                                                                 true
                                                             } else {
                                                                 false
@@ -3315,8 +3342,11 @@ internal fun CatalogDetail(
         val whole = shown != null && shown.offset >= 0 && shown.offset + shown.size <= strip.layoutInfo.viewportEndOffset
         if (place >= 0 && !whole) strip.jumpTo(place)
     }
+    // As on Home: a second quick press counts from the row the first is still going to ("header" above them all).
+    var movingTo by remember { mutableStateOf<String?>(null) }
     fun moveSection(index: Int) {
         movement?.cancel()
+        movingTo = if (index == sections.size) ABOUT_SECTION else sections.getOrNull(index)?.first ?: "header"
         movement = scope.launch {
             if (index < 0) {
                 list.jumpTo(0)
@@ -3324,7 +3354,9 @@ internal fun CatalogDetail(
                 restored = initial.requestFocus()
             } else if (index in sections.indices) {
                 val (section, items) = sections[index]
-                val target = rowSelections[section] ?: state.selectedSeasonId.takeIf { section == "seasons" }
+                // A card remembered from another season isn't in this row.
+                val target = rowSelections[section]?.takeIf { id -> items.any { it.id == id } }
+                    ?: state.selectedSeasonId.takeIf { section == "seasons" }
                     ?: playItem?.id?.takeIf { seasonPage && section == "episodes" }
                 val itemIndex = items.indexOfFirst { it.id == target }.coerceAtLeast(0)
                 // A visible shelf heading does not mean its lazy cards are attached. A Season page's strip sits whole under
@@ -3335,6 +3367,8 @@ internal fun CatalogDetail(
                 selectedSection = section
                 selectedId = items[itemIndex].id
                 rowSelections = rowSelections + (section to selectedId)
+                // As for a card the viewer goes to: the header, Favorite and Mark watched are about the one in focus.
+                if (seasonPage && section == "episodes" && !items[itemIndex].isMissing) shownEpisodeId = selectedId
                 restored = requestAttached(requests, "$section:$selectedId")
             } else if (aboutShown) {
                 // The foot of the page: nothing to press, but the remote has to reach it to read it.
@@ -3533,13 +3567,16 @@ internal fun CatalogDetail(
                             !playbackWaiting &&
                             !recoveryActive
                         ) {
-                            val index = if (selectedSection == ABOUT_SECTION) {
+                            val moving = movingTo.takeIf { movement?.isActive == true }
+                            val from = moving ?: selectedSection
+                            val index = if (from == ABOUT_SECTION) {
                                 sections.size
                             } else {
-                                sections.indexOfFirst { section -> section.first == selectedSection }
+                                sections.indexOfFirst { section -> section.first == from }
                             }
                             val target = index + if (it.key == Key.DirectionUp) -1 else 1
                             if (headerFocused &&
+                                moving == null &&
                                 focusManager.moveFocus(if (it.key == Key.DirectionDown) FocusDirection.Down else FocusDirection.Up)
                             ) {
                                 true
@@ -4028,7 +4065,8 @@ internal fun CatalogDetail(
                             rowState = rowStates.getValue(section),
                             requests = requests,
                             onFocus = { focused ->
-                                if (trackSelection) {
+                                // While the page itself moves focus, a card can hold it for a moment on the way: not the viewer's.
+                                if (trackSelection && movement?.isActive != true) {
                                     selectedSection = section
                                     selectedId = focused.id
                                     rowSelections = rowSelections + (section to focused.id)
@@ -4421,6 +4459,10 @@ internal fun CatalogDetail(
                     targetId?.let {
                         selectedId = it
                         rowSelections = rowSelections + (selectedSection to it)
+                        // As in moveSection: Mark watched is about the card in focus, also when that isn't the one left.
+                        if (seasonPage && selectedSection == "episodes" && state.episodes.any { on -> on.id == it && !on.isMissing }) {
+                            shownEpisodeId = it
+                        }
                     }
                 }
             }
@@ -5082,7 +5124,7 @@ private fun DetailRow(
         ShelfWithEnds(title, rowState, items.lastIndex) { endCard, rowSemantics ->
             LazyRow(
                 state = rowState,
-                modifier = Modifier.toScreenEdges().fillMaxWidth().then(rowSemantics).focusRestorer(),
+                modifier = Modifier.toScreenEdges().fillMaxWidth().then(rowSemantics).remembersCard(),
                 horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap),
                 contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, bottom = 12.dp)
             ) {
@@ -5165,6 +5207,20 @@ private fun DetailRow(
                 }
             }
         }
+    }
+}
+
+/**
+ * A row entered with the remote goes on at the card left last. Unlike `focusRestorer`, a card that code asks for by name gets
+ * the focus itself: the restorer sent such a request to whichever card had held focus last, so Back from a season's page
+ * landed on another season.
+ */
+@Composable
+internal fun Modifier.remembersCard(): Modifier {
+    val row = remember { FocusRequester() }
+    return focusRequester(row).focusProperties {
+        onExit = { row.saveFocusedChild() }
+        onEnter = { if (requestedFocusDirection != FocusDirection.Enter) row.restoreFocusedChild() }
     }
 }
 
