@@ -2,6 +2,12 @@ name: Apple CI
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Which Macs to use (macos-26-intel when the usual ones have no room)
+        type: choice
+        options: [xcode-27, macos-26-intel]
+        default: xcode-27
   push:
     paths:
       - apple/**
@@ -22,7 +28,7 @@ concurrency:
 
 jobs:
   apple:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
