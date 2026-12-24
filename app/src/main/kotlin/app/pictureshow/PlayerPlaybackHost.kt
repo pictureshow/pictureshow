@@ -244,7 +244,8 @@ internal class PlaybackHostState(
     )
 
     /** From the moment automatic quality asks for a smaller stream until it plays: the picture is gone, so the wait says why. */
-    private var loweringQuality by mutableStateOf(false)
+    var loweringQuality by mutableStateOf(false)
+        private set
 
     /** What the wait before a picture says. */
     val preparingMessage: String get() = when {
@@ -486,6 +487,19 @@ internal class PlaybackHostState(
 
     fun retry() {
         if (retries) controller?.retry()
+    }
+
+    /** A wait the viewer can end by asking again: a slow start, a stalled picture, a server that went away. */
+    val startsOver get() = error == null && !isLive && !exitRequested && (state.reconnecting || state.bufferingSlow)
+
+    /** Counts Try again, so the wait after it is a new one. */
+    var attempt by mutableIntStateOf(0)
+        private set
+
+    fun tryAgain() {
+        if (!retries && !startsOver) return
+        attempt++
+        if (retries) retry() else controller?.startOver()
     }
     val nextEpisode get() = remoteNext ?: (nextLookup?.result as? ClientResult.Success)?.value
     val findingNext get() = ended && (nextLookup == null || nextLookup?.result is ClientResult.Failure)

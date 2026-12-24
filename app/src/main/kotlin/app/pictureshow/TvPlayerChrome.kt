@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -58,6 +60,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -123,6 +126,26 @@ internal val TV_CHROME_PRIMARY = 56.dp
 
 /** Space under the row for the focused button's name, reserved so the row never moves when focus does. */
 internal val TV_CHROME_CAPTION = 22.dp
+private val TV_CHROME_WORD_GAP = 8.dp
+private val TV_CHROME_WORD_ICON = 20.dp
+
+/** Whether [labels] fit as words beside their icons in one end of the control row, with the transport whole in the middle. */
+@Composable
+internal fun tvChromeWorded(labels: List<String>, icons: Int = 0): Boolean {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val width = LocalWindowInfo.current.containerSize.width
+    return remember(labels, icons, style, density, width) {
+        with(density) {
+            val words = labels.sumOf { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } +
+                labels.size * (30.dp + TV_CHROME_WORD_GAP + TV_CHROME_WORD_ICON).roundToPx() +
+                icons * TV_CHROME_BUTTON.roundToPx() + (labels.size + icons - 1) * 12.dp.roundToPx()
+            val transport = (TV_CHROME_BUTTON * 3 + TV_CHROME_PRIMARY + 20.dp * 3).roundToPx()
+            words <= width / 2 - TvLook.margin.roundToPx() - transport / 2 - 16.dp.roundToPx()
+        }
+    }
+}
 
 /** The selected-choice marker: the settings pickers' own radio, at the row's end. */
 @Composable
@@ -299,8 +322,38 @@ internal fun TvChromeButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     primary: Boolean = false,
-    caption: Boolean = true
+    caption: Boolean = true,
+    /** Its name stands beside the icon, always, instead of under it on focus. */
+    worded: Boolean = false
 ) {
+    if (worded) {
+        // The caption's own room stays under it, so the row is as tall as its round neighbours and their middles line up.
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = modifier.height(TvLook.buttonHeight).semantics { text = AnnotatedString(label) },
+                shape = CircleShape
+            ) {
+                Row(
+                    Modifier.height(TvLook.buttonHeight).padding(start = 14.dp, end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(TV_CHROME_WORD_GAP)
+                ) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(TV_CHROME_WORD_ICON))
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
+                }
+            }
+            Spacer(Modifier.height(TV_CHROME_CAPTION))
+        }
+        return
+    }
     var focused by remember { mutableStateOf(false) }
     val size = if (primary) TV_CHROME_PRIMARY else TV_CHROME_BUTTON
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -375,14 +428,24 @@ internal fun TvVodControlRow(
     Box(
         modifier.fillMaxWidth().height(TV_CHROME_PRIMARY + TV_CHROME_CAPTION).focusGroup().testTag("player:transport")
     ) {
-        Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(16.dp), content = start)
+        Row(
+            Modifier.align(Alignment.CenterStart),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = start
+        )
         Row(
             Modifier.align(Alignment.Center),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = center
         )
-        Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(16.dp), content = end)
+        Row(
+            Modifier.align(Alignment.CenterEnd),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = end
+        )
     }
 }
 

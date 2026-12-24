@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -88,6 +89,7 @@ import app.pictureshow.core.fixedHeadInList
 import app.pictureshow.core.narrowedSearch
 import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.searchTypes
+import app.pictureshow.core.tr
 import app.pictureshow.tv.Button
 import app.pictureshow.tv.Surface
 import app.pictureshow.tv.toScreenEdges
@@ -342,7 +344,7 @@ fun SearchScreen(
                                     onUnavailable = { voiceNotice = "Voice search is not available on this TV." }
                                 )
                             },
-                            modifier = Modifier.focusRequester(voiceFocus).size(44.dp).testTag("search:voice")
+                            modifier = Modifier.focusRequester(voiceFocus).size(TvLook.fieldHeight).testTag("search:voice")
                                 .onFocusChanged { if (it.isFocused) headControl = voiceFocus }
                                 .onPreviewKeyEvent {
                                     when {
@@ -413,7 +415,7 @@ fun SearchScreen(
                                         if (fieldValue.text.isEmpty()) {
                                             // A hint for the eye only: the field's text stays what was typed, and its label speaks for it.
                                             Text(
-                                                "Search movies, shows, episodes and people",
+                                                tr("Films, shows, people, music"),
                                                 Modifier.clearAndSetSemantics {},
                                                 color = CatalogMuted,
                                                 style = TvType.body,
@@ -485,6 +487,7 @@ fun SearchScreen(
                                     if (fieldFocused) DarkLook.focus else DarkLook.quietButton,
                                     pillShape
                                 )
+                                .heightIn(min = TvLook.fieldHeight)
                                 .padding(horizontal = 20.dp, vertical = 10.dp)
                         )
                     }
@@ -499,7 +502,7 @@ fun SearchScreen(
                                 focusField()
                                 typeAgain++
                             },
-                            modifier = Modifier.focusRequester(clearFocus).size(44.dp).testTag("search:clear-query").semantics {
+                            modifier = Modifier.focusRequester(clearFocus).size(TvLook.fieldHeight).testTag("search:clear-query").semantics {
                                 contentDescription = "Clear search"
                             }
                         ) {
@@ -743,7 +746,7 @@ fun SearchScreen(
                                         modifier = Modifier.toScreenEdges().then(rowSemantics),
                                         state = rowStates.getValue(row.key),
                                         // Room for a focused card's scale.
-                                        contentPadding = PaddingValues(horizontal = TvLook.margin, vertical = 12.dp),
+                                        contentPadding = PaddingValues(horizontal = TvLook.margin, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap)
                                     ) {
                                         itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
@@ -893,8 +896,8 @@ fun SearchScreen(
 private val SearchPosterWidth = 104.dp
 private val SearchWideCardWidth = 200.dp
 
-/** The field's text centre sits near 38 dp, where the results strip puts its own, clear of a TV's overscan margin. */
-private val SearchTopPadding = 16.dp
+/** Clear of a TV's overscan margin; the results strip puts its text on the same line. */
+private val SearchTopPadding = TvLook.marginTop
 private val SearchGap = 8.dp
 
 /** Where the focused result card sits in its shelf, read when the list scrolls to it. */

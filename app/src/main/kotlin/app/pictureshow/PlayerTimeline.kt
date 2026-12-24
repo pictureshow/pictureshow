@@ -71,6 +71,8 @@ internal fun PlayerTimeline(
     onGoLive: () -> Unit = {},
     /** The clocks under the bar; music sets them larger, for a player read from across the room. */
     timeStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium,
+    /** What stands over the bar's right end, with the position over its left; null keeps the clocks under it. */
+    over: String? = null,
     onOpenSeek: () -> Unit = {}
 ) {
     if (live) {
@@ -128,6 +130,40 @@ internal fun PlayerTimeline(
         } else {
             Modifier.clearAndSetSemantics {}
         }
+        val times: @Composable () -> Unit = {
+            TimelineClocks(timelinePosition, total, ended, timeStyle, over) {
+                Box(
+                    Modifier.testTag("player:position").focusProperties { canFocus = accessibleControls }
+                        .onFocusChanged { if (it.isFocused) spokenPosition = timelinePosition }
+                        .clickable(onClickLabel = "Seek", onClick = onOpenSeek).semantics {
+                            role = Role.Button
+                            // Late screen-reader recovery after Done encounters the position before the title.
+                            traversalIndex = -1f
+                            contentDescription = "Playback position"
+                            onClick(label = "Seek") {
+                                onOpenSeek()
+                                true
+                            }
+                            stateDescription =
+                                if (total !=
+                                    null
+                                ) {
+                                    "${playerTime(spokenTimelinePosition)} of ${playerTime(total)}"
+                                } else {
+                                    playerTime(spokenTimelinePosition)
+                                }
+                        }
+                ) {
+                    Text(
+                        playerTime(timelinePosition),
+                        style = timeStyle,
+                        color = if (over == null) DarkLook.second else DarkLook.text,
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
+                }
+            }
+        }
+        if (over != null) times()
         Canvas(Modifier.fillMaxWidth().height(20.dp).then(track)) {
             drawSeekBar(
                 played = fraction,
@@ -141,48 +177,33 @@ internal fun PlayerTimeline(
                 knobShown = total != null && total > 0L
             )
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // The clock's compact bounds align with the controls below; a full-width bar target is
-            // skipped by TV TalkBack's directional distance scoring.
-            Box(
-                Modifier.testTag("player:position").focusProperties { canFocus = accessibleControls }
-                    .onFocusChanged { if (it.isFocused) spokenPosition = timelinePosition }
-                    .clickable(onClickLabel = "Seek", onClick = onOpenSeek).semantics {
-                        role = Role.Button
-                        // Late screen-reader recovery after Done encounters the position before the title.
-                        traversalIndex = -1f
-                        contentDescription = "Playback position"
-                        onClick(label = "Seek") {
-                            onOpenSeek()
-                            true
-                        }
-                        stateDescription =
-                            if (total !=
-                                null
-                            ) {
-                                "${playerTime(spokenTimelinePosition)} of ${playerTime(total)}"
-                            } else {
-                                playerTime(spokenTimelinePosition)
-                            }
-                    }
-            ) {
-                Text(
-                    playerTime(timelinePosition),
-                    style = timeStyle,
-                    color = DarkLook.second,
-                    modifier = Modifier.clearAndSetSemantics {}
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            if (total != null && !ended) {
-                val remaining = (total - timelinePosition).coerceAtLeast(0L)
-                Text(
-                    "-${playerTime(remaining)}",
-                    style = timeStyle,
-                    color = DarkLook.second,
-                    modifier = Modifier.clearAndSetSemantics {}
-                )
-            }
+        if (over == null) times()
+    }
+}
+
+/** The position, its button for a screen reader included ([position]), and at the other end [over] or what is left. */
+@Composable
+private fun TimelineClocks(
+    at: Long,
+    total: Long?,
+    ended: Boolean,
+    style: androidx.compose.ui.text.TextStyle,
+    over: String?,
+    position: @Composable () -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // The clock's compact bounds align with the controls below; a full-width bar target is
+        // skipped by TV TalkBack's directional distance scoring.
+        position()
+        Spacer(Modifier.weight(1f))
+        val end = over ?: total?.takeUnless { ended }?.let { "-${playerTime((it - at).coerceAtLeast(0L))}" }
+        if (end != null) {
+            Text(
+                end,
+                style = style,
+                color = if (over == null) DarkLook.second else DarkLook.text,
+                modifier = Modifier.testTag("player:ends-at").clearAndSetSemantics {}
+            )
         }
     }
 }

@@ -29,6 +29,7 @@ import app.pictureshow.core.playback.PlaybackStopInfo
 import app.pictureshow.core.playback.PlaybackStops
 import app.pictureshow.core.playback.SeekSteps
 import app.pictureshow.core.playback.TranscodeSeek
+import app.pictureshow.core.tr
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -240,9 +241,9 @@ internal const val CONNECTION_LOST = "connection-lost"
 
 /** What a slow wait says; a server that hasn't sent anything yet is a different wait from a stalled one. */
 internal fun slowPlaybackMessage(state: PlaybackState): String = if (state.serverSilent) {
-    "Waiting for the server to send this title. You can go back and try again."
+    tr("The server hasn't sent any of this title yet")
 } else {
-    "Still waiting for playback. You can go back and try again."
+    tr("This is taking a while")
 }
 
 /**
@@ -845,6 +846,23 @@ internal class PlaybackSession(
             ),
             false
         )
+    }
+
+    /**
+     * PLAY-02: the viewer doesn't wait any longer for a slow start, a stalled picture or the next try at a lost server: the
+     * same request again, now, from the same place.
+     */
+    fun startOver() = enqueue {
+        val waiting = mutable.value
+        val asked = decision == null && waiting.reconnecting
+        if (closing || waiting.error != null || !asked && (decision == null || !waiting.bufferingSlow)) return@enqueue
+        reconnectTimer?.cancel()
+        if (decision != null) {
+            capture()
+            trace("start-over", "targetMs=${lastPosition.milliseconds}")
+            retireStream(releaseOutput = false)
+        }
+        negotiate(requested.copy(startPosition = lastPosition.milliseconds.milliseconds), lastPosition.paused)
     }
 
     fun audioFailed(source: PlayDecision? = decision, retryLocally: Boolean = false) = handleFailure(

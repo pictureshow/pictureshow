@@ -80,8 +80,12 @@ fun detailPillTimeLeft(item: MediaItem): String? {
     val position = item.userData.playbackPositionTicks
     if (position <= 0 || item.isMissing) return null
     val ticks = item.runTimeTicks?.takeIf { it in 1..864_000_000_000L } ?: return null
-    val left = (ticks - position.coerceAtMost(ticks)).coerceAtLeast(0)
-    val minutes = ((left + 599_999_999L) / 600_000_000L).coerceAtLeast(1)
+    return timeLeft((ticks - position.coerceAtMost(ticks)) / 10_000)
+}
+
+/** The same words for the player's bar: "1h 54m left" ([detailPillTimeLeft]). */
+fun timeLeft(milliseconds: Long): String {
+    val minutes = ((milliseconds.coerceAtLeast(0) + 59_999L) / 60_000L).coerceAtLeast(1)
     val h = minutes / 60
     val m = minutes % 60
     val words = when {

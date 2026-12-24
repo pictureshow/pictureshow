@@ -126,6 +126,7 @@ import app.pictureshow.core.playback.pictureInPictureAllowed
 import app.pictureshow.core.playback.pictureOrientation
 import app.pictureshow.core.playback.sleepTimerLabel
 import app.pictureshow.core.playback.touchPlayerBack
+import app.pictureshow.core.tr
 import app.pictureshow.core.trickplayTile
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.PlayerLook
@@ -444,7 +445,16 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             wake()
         }
     }
-    val controlsVisible = ui.visible &&
+    // PLAY-02: with nothing to watch the title's own picture stands here, and no controls.
+    var pictureSeen by remember(host) { mutableStateOf(false) }
+    val stuck = host.state.reconnecting || host.state.bufferingSlow
+    val coming = host.state.preparing || stuck
+    LaunchedEffect(host.player != null && !coming && host.error == null) {
+        if (host.player != null && !coming && host.error == null) pictureSeen = true
+    }
+    val waiting = !host.switching && !host.exitRequested && (host.error != null || coming && (stuck || !pictureSeen))
+    val longWait = key(host.attempt) { rememberAfterDelay(waiting && host.error == null, PLAYER_LONG_WAIT_MS) }
+    val controlsVisible = ui.visible && !waiting &&
         ui.sheet == null &&
         host.error == null &&
         !host.switching &&
@@ -1207,25 +1217,18 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 }
             }
         }
+        if (waiting) TouchPlayerWait(host, account, pictureSeen, longWait)
         val message = when {
             host.switching -> "Starting ${nextTitleWord(host.nextEpisode).lowercase()}…"
             host.findingNext && !host.exitRequested -> "Finding next episode…"
-            host.error != null -> host.error
-            host.state.bufferingSlow -> slowPlaybackMessage(host.state)
-            host.state.preparing || host.state.reconnecting -> host.preparingMessage
+            // A change of quality or sound mid-film: the picture stands still a moment, and only a reason is worth a sentence.
+            host.state.preparing && !waiting && host.loweringQuality -> host.preparingMessage
             else -> null
         }
         if (message != null) {
             Surface(Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 480.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(16.dp)) {
                     Text(message)
-                    if (host.error != null) {
-                        playbackReportError(host.state)?.let { Text("Could not save progress: $it") }
-                        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (host.retries) Button(onClick = host::retry) { Text("Try again") }
-                            TextButton(onClick = { host.finish(reason = "error-back") }) { Text("Back to details") }
-                        }
-                    }
                 }
             }
         }
@@ -1265,6 +1268,48 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     }
     // The picture-in-picture window just stops on its last picture; there is no touch to wake it with.
     if (asleep && !pip.active) TouchAsleepCover(wake)
+}
+
+/** PLAY-02 on touch: [PlayerWait] with a way out in the corner from the first moment. */
+@Composable
+private fun TouchPlayerWait(host: PlaybackHostState, account: Account, pictureSeen: Boolean, longWait: Boolean) {
+    val error = host.error
+    val offers = error != null || longWait || host.state.reconnecting || host.state.bufferingSlow
+    val leave = { host.finish(reason = if (error != null) "error-back" else "close-button") }
+    PlayerWait(
+        host.item,
+        account,
+        overPicture = pictureSeen && error == null,
+        moving = error == null,
+        words = listOfNotNull(
+            playerWaitWords(host, longWait),
+            if (error != null) playbackReportError(host.state)?.let { "Could not save progress: $it" } else null
+        ).joinToString("\n").ifEmpty { null },
+        spoken = host.preparingMessage,
+        nameStyle = titleStyle(),
+        wordStyle = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
+        leave = {
+            IconButton(
+                onClick = leave,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = DarkLook.text),
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp).testTag("touch:wait-close")
+            ) { Icon(touchActionIcon("back"), stringResource(R.string.player_close), Modifier.size(24.dp)) }
+        },
+        buttons = if (offers) {
+            {
+                if (host.retries || host.startsOver) {
+                    Button(onClick = host::tryAgain, modifier = Modifier.testTag("player:try-again")) {
+                        Icon(tvIcon("restart"), contentDescription = null, modifier = Modifier.size(20.dp))
+                        Text(tr("Try again"), Modifier.padding(start = 8.dp))
+                    }
+                }
+                app.pictureshow.ui.look.OutlinedButton(onClick = leave, modifier = Modifier.testTag("player:go-back")) { Text(tr("Go back")) }
+            }
+        } else {
+            null
+        }
+    )
 }
 
 /** PLAY-34: the timer has fired. Dark enough to sleep by, and the first touch anywhere only brings the controls back. */
