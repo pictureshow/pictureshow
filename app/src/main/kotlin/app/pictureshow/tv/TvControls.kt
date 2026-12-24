@@ -214,7 +214,7 @@ fun RoundButton(
     icon: @Composable (focused: Boolean) -> Unit
 ) = RoundButton({
     // "Mark watched" is a little wider than its cell, which grows for it: two labels side by side never touch.
-    val widest = (TvLook.roundButtonCell + 12.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val widest = (TvLook.roundButtonCell + 20.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Text(
         label,
         labelModifier.widthIn(max = widest).padding(horizontal = 4.dp),
