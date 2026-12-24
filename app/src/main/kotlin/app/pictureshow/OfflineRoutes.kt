@@ -208,6 +208,7 @@ internal fun stopKeepingGateway(
     if (item.type == "TvChannel") return server
     // A download's own unsent place goes only once a read of the server shows this viewing got through ([offlineAwareGateway]).
     var ours = fromDownload
+    val viewing = engine.nextViewing()
 
     // A download's own page carries no server data; what its last sync read does.
     suspend fun known(before: app.pictureshow.core.offline.OfflineUserData) =
@@ -228,27 +229,29 @@ internal fun stopKeepingGateway(
         keep = { held, before, place, sent ->
             val store = engine.progressStore(account)
             if (ours || store.unsentTicks(item.id) == null || !engine.downloaded(account, item.id)) {
-                store.keepPlace(item.id, held, known(before), place, sent)
+                store.keepPlace(item.id, held, known(before), place, sent, viewing)
                 ours = true
             }
         },
         send = { held, before, place, sent ->
-            engine.progressStore(account).keepPlace(item.id, held, known(before), place, sent)
-            ours = true
-            engine.sendStop(account, item.id) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSettled() }
+            if (engine.progressStore(account).keepPlace(item.id, held, known(before), place, sent, viewing)) {
+                ours = true
+                engine.sendStop(account, item.id) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSettled() }
+                }
             }
         },
         landed = {
-            if (ours || !engine.downloaded(account, item.id)) engine.stopLanded(account, item.id)
+            if (ours || !engine.downloaded(account, item.id)) engine.stopLanded(account, item.id, viewing)
             ours = false
-        }
+        },
+        began = { adopt -> engine.ownStart(account, item.id, adopt) }
     )
 }
 
-/** The server is back: places kept for it go now, not at the next try. */
+/** The server answers: places kept for it go now, not at the next try. Asks it nothing when there are none. */
 internal fun sendKeptPlaces() {
-    GlobalContext.getOrNull()?.getOrNull<OfflineEngine>()?.syncSoon()
+    GlobalContext.getOrNull()?.getOrNull<OfflineEngine>()?.sendPlaces()
 }
 
 /** Where a title starts whose last stop the server hasn't taken, also after the app was closed ([OfflineEngine.keptStart]). */

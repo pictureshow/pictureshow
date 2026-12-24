@@ -467,7 +467,8 @@ Operations: `job`, `admit`, `budget`, `default-cap`, `range-header`, `decision`,
 
 Fixed behaviour worth reading before porting: Ready is reachable only through `committed`, and `commit` checks blockers first.
 Reconcile lists only safe paths under no entry's directory, never touches a file directly in the root, and recomputes used bytes
-from what it kept. A cap below used bytes evicts nothing and answers `used-over-cap`. An outbox entry's `sent` lists the
+from what it kept. A cap below used bytes evicts nothing and answers `used-over-cap`. The outbox event `started` carries what the server
+says after a start from this device landed. An outbox entry's `sent` lists the
 places reported online without an answer: a server that holds one of them holds this device's own. The outbox checks `current == desired`
 before `current == base`, so a replay never writes, and a read always precedes a retry. An index placeholder is `free` then
 `sidx`, because `first_offset` counts from the end of the sidx and 0 must land on the first moof. The placeholder moves every later byte, so file positions the server wrote move with it (`shift-offsets`: tfhd

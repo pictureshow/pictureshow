@@ -147,17 +147,19 @@ private fun OfflineOutboxEntry.dateOver(current: OfflineUserData): String? {
 }
 
 /**
- * OFF-08: whether a title the server calls watched stays watched, against a place waiting here. The newer of the two wins: this device's
- * stop, or the server's date. A title that became watched while its date stood still was marked by a client that sends no time, so nobody
- * can say when, and watched stands. The server's date is when a playback started, not when it ended: one that began elsewhere before this
+ * OFF-08: whether a title the server calls watched stays watched, against a place waiting here. A date that stands where this device last
+ * knew it, its own start included, is no news: a title that became watched all the same was marked by a client that sends no time, so
+ * nobody can say when, and watched stands; one that was watched before is being watched again. Otherwise the newer of the two wins: this
+ * device's stop, or the server's date. The server's date is when a playback started, not when it ended: one that began elsewhere before this
  * stop and finished after it loses here. That is known and accepted, because a finished title that shows as half seen is a smaller loss
  * than a place that is gone.
  */
 private fun OfflineOutboxEntry.watchedStands(current: OfflineUserData): Boolean {
     val server = current.lastPlayedDate?.let(Instant::parseOrNull)
     val stopped = watchedAt?.let(Instant::parseOrNull)
-    if (server != null && stopped != null && server > stopped) return true
-    return !base.played && (server == null || stopped == null || server == base.lastPlayedDate?.let(Instant::parseOrNull))
+    val known = base.lastPlayedDate?.let(Instant::parseOrNull)
+    if (server == null || stopped == null || server == known) return !base.played
+    return server > stopped
 }
 
 private fun serverState(entry: OfflineOutboxEntry, current: OfflineUserData): OfflineOutboxResult {
@@ -215,7 +217,11 @@ private fun readback(entry: OfflineOutboxEntry, current: OfflineUserData): Offli
         "position".takeIf { written.positionTicks != null && written.positionTicks != current.positionTicks },
         "played".takeIf { written.played != null && written.played != current.played }
     )
+    // A report of the viewing going on now landed after the write: this device's own word again, so it is compared afresh.
+    val own = current.positionTicks in entry.sent || current.positionTicks == entry.positionTicks
     return when {
+        entry.conflict == null && failed == listOf("position") && own ->
+            OfflineOutboxResult(entry.copy(phase = DIRTY, writing = null), "read")
         failed.isNotEmpty() -> OfflineOutboxResult(
             entry.copy(phase = CONFLICT, writing = null, conflict = entry.conflictRecord(current, held + failed)),
             CONFLICT
@@ -265,6 +271,17 @@ fun reduceOfflineOutbox(entry: OfflineOutboxEntry?, event: OfflineOutboxEvent): 
         entry == null -> OfflineOutboxResult(null, ignored = "no-entry")
         entry.phase != WRITING -> entry.ignore("wrong-phase")
         else -> readback(entry, requireNotNull(event.current) { "readback needs current" })
+    }
+    // A playback of this title began here and the server took it, which moves its date. That date is this device's own, not news.
+    "started" -> {
+        val current = requireNotNull(event.current) { "started needs current" }
+        when {
+            entry == null -> OfflineOutboxResult(null, ignored = "no-entry")
+            entry.phase == CONFLICT -> entry.ignore(CONFLICT)
+            // Watched since, by somebody else: then the date may be theirs.
+            current.played && !entry.base.played -> entry.ignore("watched-since")
+            else -> OfflineOutboxResult(entry.copy(base = entry.base.copy(lastPlayedDate = current.lastPlayedDate)))
+        }
     }
     "process-restart" -> if (entry?.phase == WRITING) OfflineOutboxResult(entry, "read") else OfflineOutboxResult(entry)
     // A viewing online on this device is newer than anything held here. A server that didn't move means it reported nothing, so an unsent

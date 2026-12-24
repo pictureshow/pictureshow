@@ -867,8 +867,19 @@ internal class OfflineEngine(
         scope.launch { if (networkState() != OfflineNetwork.none) syncAll() }
     }
 
+    /** Only the places waiting here, for a server that has just answered something else. */
+    fun sendPlaces() {
+        scope.launch { if (networkState() != OfflineNetwork.none) syncPlaces() }
+    }
+
     /** Dirty progress only, with the viewer's own session. */
     suspend fun syncAll() {
+        syncPlaces()
+        runCatching { sessions().reconnect() }
+        watchRevocations()
+    }
+
+    private suspend fun syncPlaces() {
         val remote = OfflineApiProgressRemote(api())
         lastAccountKeys.mapNotNull(::account).filterNot(Account::expired).forEach { current ->
             runCatching {
@@ -878,8 +889,6 @@ internal class OfflineEngine(
                 store.conflicts.value.keys.filterNot { downloaded(current, it) }.forEach { store.dismissConflict(it) }
             }
         }
-        runCatching { sessions().reconnect() }
-        watchRevocations()
     }
 
     /**
@@ -1374,9 +1383,31 @@ internal class OfflineEngine(
     }
 
     /** The server has something newer about this title from this device: a later stop, or the viewer's own choice. */
-    suspend fun stopLanded(account: Account, itemId: String) {
+    suspend fun stopLanded(account: Account, itemId: String, viewing: Long? = null) {
+        if (!progressStore(account).forget(itemId, viewing)) return
         synchronized(keptStops) { keptStops.remove("${account.key}|$itemId") }?.cancel()
-        progressStore(account).forget(itemId)
+    }
+
+    private val viewingCount = java.util.concurrent.atomic.AtomicLong()
+
+    /** Counts viewings online, so the late answer of one doesn't touch what a later one keeps. */
+    fun nextViewing(): Long = viewingCount.incrementAndGet()
+
+    /** OFF-08: the server took a start from here. Its date is read once, so it isn't taken for another device's later. */
+    fun ownStart(account: Account, itemId: String, adopt: (OfflineUserData) -> Unit) {
+        scope.launch {
+            try {
+                val remote = OfflineApiProgressRemote(api())
+                if (!remote.sameViewer(account)) return@launch
+                val data = remote.read(account, itemId)
+                adopt(data)
+                progressStore(account).started(itemId, data)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                android.util.Log.w("PictureshowOffline", "Start date not read: ${e.javaClass.simpleName}")
+            }
+        }
     }
 
     fun placeReplaced(account: Account, itemId: String) {

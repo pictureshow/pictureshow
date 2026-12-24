@@ -30,7 +30,9 @@ internal class StopKeepingGateway(
     private val keep: suspend (held: OfflineUserData?, before: OfflineUserData, place: ReportedStop, sent: List<Long>) -> Unit,
     /** The viewing is over and its last report didn't land. */
     private val send: suspend (held: OfflineUserData?, before: OfflineUserData, place: ReportedStop, sent: List<Long>) -> Unit,
-    private val landed: suspend () -> Unit
+    private val landed: suspend () -> Unit,
+    /** The server took this playback's start, which dates the title: reads what it says now. */
+    private val began: ((OfflineUserData) -> Unit) -> Unit = {}
 ) : PlaybackGateway by delegate {
     private var held: OfflineUserData? = null
     private var written: Pair<ReportedStop, Int>? = null
@@ -39,7 +41,14 @@ internal class StopKeepingGateway(
     private val sent = mutableListOf<Long>()
 
     /** This viewing ran to its end. */
-    private var ended = false
+    private var ended: () -> Boolean = { false }
+
+    /** What the server said after this viewing's start: its date is this device's own. */
+    @Volatile private var dated: OfflineUserData? = null
+
+    private fun OfflineUserData.asBase() = dated?.let { copy(lastPlayedDate = it.lastPlayedDate) } ?: this
+
+    private fun readStart() = began { if (!it.played || before().played) dated = it }
 
     private fun ReportedStop.ticks() = if (this.ended) 0 else positionTicks
 
@@ -53,11 +62,11 @@ internal class StopKeepingGateway(
     }
 
     private suspend fun write(positionTicks: Long) {
-        val place = recorded(positionTicks, ended)
+        val place = recorded(positionTicks, ended())
         val now = place to sent.size
         if (written == now) return
         quietly {
-            keep(held, before(), place, sent.toList())
+            keep(held?.asBase(), before().asBase(), place, sent.toList())
             written = now
         }
     }
@@ -68,7 +77,7 @@ internal class StopKeepingGateway(
     }
 
     /** On disk before anything is sent: the server may be slow to answer, and the app may be gone by then. */
-    override suspend fun leaving(positionTicks: Long, ended: Boolean) {
+    override suspend fun leaving(positionTicks: Long, ended: () -> Boolean) {
         this.ended = ended
         write(positionTicks)
         delegate.leaving(positionTicks, ended)
@@ -86,6 +95,7 @@ internal class StopKeepingGateway(
                 played = place.ended || (held ?: before()).played
             )
             sent.clear()
+            if (dated == null) readStart()
             if (first || written != null) quietly { landed() }
             written = null
         } else {
@@ -104,10 +114,16 @@ internal class StopKeepingGateway(
             written = null
         } else {
             unanswered(info.positionTicks)
-            quietly { send(held, before(), recorded(info.positionTicks, ended), sent.toList()) }
+            quietly { send(held?.asBase(), before().asBase(), recorded(info.positionTicks, ended()), sent.toList()) }
         }
         return result
     }
+
+    private fun starting(result: ClientResult<Unit>) = result.also { if (it is ClientResult.Success) readStart() }
+
+    override suspend fun start(info: PlaybackProgressInfo) = starting(delegate.start(info))
+
+    override suspend fun start(info: PlaybackProgressInfo, observe: (PlaybackHttpOutcome) -> Unit) = starting(delegate.start(info, observe))
 
     override suspend fun progress(info: PlaybackProgressInfo) = during(info) { delegate.progress(info) }
 

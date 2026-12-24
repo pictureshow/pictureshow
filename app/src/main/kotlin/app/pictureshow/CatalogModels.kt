@@ -956,6 +956,7 @@ class CatalogHomeViewModel internal constructor(
                 }
                 var fullest = customized
                 if (!unreachable) {
+                    sendKeptPlaces()
                     // HOME-32: a show watched again is an ordinary show from then on.
                     val back = app.pictureshow.core.showsWatchedAgain(rows, preferences.preferences, dated(evidence))
                     if (back.isNotEmpty()) session.homePreferences.change(account) { it.copy(putAway = it.putAway - back) }

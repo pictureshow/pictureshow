@@ -202,8 +202,10 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
         held: OfflineUserData?,
         before: OfflineUserData,
         stop: app.pictureshow.core.ReportedStop,
-        sent: List<Long> = emptyList()
-    ) = mutex.withLock {
+        sent: List<Long> = emptyList(),
+        viewing: Long? = null
+    ): Boolean = mutex.withLock {
+        if (!newest(itemId, viewing)) return@withLock false
         val saved = load()
         val previous = saved.outbox[itemId]
         val older = previous?.takeIf { held == null && it.phase != "conflict" && it.phase != "synced" }
@@ -236,10 +238,45 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
                 outbox = saved.outbox.withEntry(itemId, kept)
             )
         )
+        true
+    }
+
+    private val viewings = mutableMapOf<String, Long>()
+
+    /** A slow answer to an earlier viewing says nothing about the record of a later one. */
+    private fun newest(itemId: String, viewing: Long?): Boolean {
+        if (viewing == null) return true
+        if (viewing < (viewings[itemId] ?: 0)) return false
+        viewings[itemId] = viewing
+        return true
+    }
+
+    /** OFF-08: a playback began here and the server took it. [data] is what it says now, dated by that start. */
+    suspend fun started(itemId: String, data: OfflineUserData) = mutex.withLock {
+        val saved = load()
+        val entry = saved.outbox[itemId]
+        val result = reduceOfflineOutbox(entry, OfflineOutboxEvent("started", current = data))
+        val known = saved.lastKnown[itemId]?.takeIf { it.played || !data.played }
+        if (known == null && result.entry == entry) return@withLock
+        save(
+            saved.copy(
+                lastKnown = if (known == null) {
+                    saved.lastKnown
+                } else {
+                    saved.lastKnown + (itemId to known.copy(lastPlayedDate = data.lastPlayedDate))
+                },
+                outbox = saved.outbox.withEntry(itemId, result.entry)
+            )
+        )
     }
 
     /** A later viewing online has told the server where it stopped, which is newer than anything kept here. */
-    suspend fun forget(itemId: String) = mutex.withLock { if (itemId in load().outbox) persist(itemId, null) }
+    /** False when a later viewing has the record now. */
+    suspend fun forget(itemId: String, viewing: Long? = null): Boolean = mutex.withLock {
+        if (!newest(itemId, viewing)) return@withLock false
+        if (itemId in load().outbox) persist(itemId, null)
+        true
+    }
 
     suspend fun dismissConflict(itemId: String) = mutex.withLock {
         val saved = load()

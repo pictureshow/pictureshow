@@ -199,7 +199,7 @@ class OfflineProgressTest {
         takes = false
         at(400)
         onDisk.clear()
-        gateway.leaving(500, ended = false)
+        gateway.leaving(500) { false }
         at(500)
         gateway.stopped(PlaybackStopInfo(itemId = "i", positionTicks = 500))
         assertEquals("on disk before either report leaves", listOf<Long?>(500, 500), onDisk)
@@ -208,7 +208,7 @@ class OfflineProgressTest {
         assertEquals(500L, remote.data.positionTicks)
 
         // A film that ran to its end short of its listed length is watched, not half seen.
-        gateway.leaving(600, ended = true)
+        gateway.leaving(600) { true }
         gateway.stopped(PlaybackStopInfo(itemId = "i", positionTicks = 600))
         assertEquals(OfflineSettleResult.Settled, store().settle("i", remote))
         assertEquals(true, remote.data.played)

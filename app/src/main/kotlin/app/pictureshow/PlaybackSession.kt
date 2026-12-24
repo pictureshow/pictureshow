@@ -63,8 +63,11 @@ internal interface PlaybackGateway {
     suspend fun keepEncoding(sessionId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun played(): ClientResult<Unit> = ClientResult.Success(Unit)
 
-    /** The viewing ends at [positionTicks], and its last reports follow. [ended] is a playback that ran to its end. */
-    suspend fun leaving(positionTicks: Long, ended: Boolean) = Unit
+    /** The viewing ends at [positionTicks], and its last reports follow. [ended] is a playback that ran to its end, asked again when needed. */
+    suspend fun leaving(positionTicks: Long, ended: () -> Boolean) = Unit
+
+    /** The decoder stopped partway with data enough: a file offered to it on trust isn't offered again (PLAY-68). */
+    fun decoderHung() = Unit
 
     /** The viewing is over and never played, so there is no stop to report. */
     suspend fun leftUnstarted() = Unit
@@ -90,6 +93,11 @@ internal class ServerPlaybackGateway(
     private val diagnostic: (String) -> Unit = {},
     private val markPlayed: suspend () -> ClientResult<Unit>
 ) : PlaybackGateway {
+    @Volatile private var hung = false
+    override fun decoderHung() {
+        hung = true
+    }
+
     override suspend fun prepare(request: PlaybackRequest): ClientResult<PlayOutcome> {
         val snapshot = capabilities()
         val context = engine().let { it.copy(audio = it.audio || request.audio) }
@@ -127,7 +135,7 @@ internal class ServerPlaybackGateway(
     }
 
     private suspend fun prepare(snapshot: DeviceCapabilities, request: PlaybackRequest): ClientResult<PlayOutcome> {
-        val prepared = client.prepare(account, itemId, snapshot, request.copy(hdr10Base = true))
+        val prepared = client.prepare(account, itemId, snapshot, request.copy(hdr10Base = !hung))
         // Explicit player choices, including Off, survive seeks, route changes and decoder fallback.
         if (captionLanguage == null || request.subtitleStreamIndex != null) return prepared
         val decision = ((prepared as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision ?: return prepared
@@ -142,7 +150,7 @@ internal class ServerPlaybackGateway(
             account,
             itemId,
             snapshot,
-            request.copy(mediaSourceId = sourceId, subtitleStreamIndex = index, hdr10Base = true)
+            request.copy(mediaSourceId = sourceId, subtitleStreamIndex = index, hdr10Base = !hung)
         )
     }
     override suspend fun start(info: PlaybackProgressInfo) = client.reportStart(account, info)
@@ -496,6 +504,7 @@ internal class PlaybackSession(
                 if (source !== decision || generation != bufferingGeneration || closing) return@launch
                 capture()
                 val reason = if (tried) "buffering-timeout" else "server-silent"
+                if (tried && !output.taking()) gateway.decoderHung()
                 trace("failure", "reason=$reason positionMs=${lastPosition.milliseconds}")
                 // Detach immediately, even while the command consumer awaits a slow report.
                 mutable.value = mutable.value.copy(
@@ -1072,7 +1081,7 @@ internal class PlaybackSession(
                 closed = true
                 ticker?.cancel()
                 cancelBuffering()
-                val stopped = finishDecision(completed = ending || completing && shouldAdvance())
+                val stopped = finishDecision(completed = { ending || completing && shouldAdvance() })
                 // Back/Stop can cancel a switch while the final Stop request is suspended.
                 if (stopped && completing && shouldAdvance()) {
                     val completion = owner.launch { reportPlayed() }
@@ -1320,7 +1329,13 @@ internal class PlaybackSession(
         current?.let { closeLive(it) }
     }
 
-    private suspend fun finishDecision(failed: Boolean = false, releaseOutput: Boolean = true, completed: Boolean = ending): Boolean {
+    private suspend fun finishDecision(
+        failed: Boolean = false,
+        releaseOutput: Boolean = true,
+        completed: () -> Boolean = {
+            ending
+        }
+    ): Boolean {
         cancelBuffering()
         ticker?.cancel()
         val current = decision ?: reportingDecision ?: return false
