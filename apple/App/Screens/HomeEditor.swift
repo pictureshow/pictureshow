@@ -103,14 +103,16 @@ struct HomeEditor: View {
         }
         .onAppear { app.editingHome = true }
         .onDisappear { app.editingHome = false }
-        .navigationTitle("Customize Home")
+        .navigationTitle("Edit Home")
         .disabled(app.homeLayoutSaving)
         .task { await load() }
         .confirmationDialog("Restore Home defaults?", isPresented: $reset) {
             Button("Restore defaults", role: .destructive) { Task { await app.editHomeLayout {
-                let libraries = $0.libraries
-                $0 = HomePreferences()
-                $0.libraries = libraries
+                // How each library is drawn stays, and what was taken out of Continue watching doesn't come back (HOME-32).
+                var fresh = HomePreferences()
+                fresh.libraries = $0.libraries
+                fresh.putAway = $0.putAway
+                $0 = fresh
             } } }
         }
     }

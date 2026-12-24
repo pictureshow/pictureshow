@@ -187,6 +187,7 @@ buttons. A title playing in a playlist or collection gets that list's titles ins
 playing: that is where Next goes. OK on another, before or after it, plays it and the list goes on from there; a film's
 chapters stay on their own button there. Where the strip holds the chapters, the bar has no chapter button beside it. Which of the three: `player-strip-*` in `detail-family.json`. On web a button on the bar, named for what it holds, opens it with one click as well as Down; a wheel turns the row, a click on the picture closes it, and a chapter
 chosen there leaves the keys on the picture. Android and web done; every other platform owes it.
+chapters stay on their own button there. Where the strip holds the chapters, the bar has no chapter button beside it. Which of the three: `player-strip-*` in `detail-family.json`. Apple done, with Apple's own player: a tab beside Info and Chapters on Apple TV, a row in Options on touch. Web and desktop owe it.
 
 **PLAY-66 (a lost connection comes back, Android, desktop, web and Apple).** A title that was playing when the server
 stopped answering isn't over. The player says "Lost the connection. Reconnecting…" and asks for the same file, version and

@@ -20,11 +20,13 @@ extension MediaItem {
         }
     }
 
-    public enum CardBadge: Equatable { case watched, unplayed(String) }
+    public enum CardBadge: Equatable { case watched, unplayed(String), titles(String) }
 
     public var cardBadge: CardBadge? {
         if isEmptyContainer { return nil }
         if isWatched { return .watched }
+        // The server's unplayed count for a collection counts every episode of the shows in it, which its page doesn't.
+        if type == "BoxSet" { return childCount.flatMap { $0 > 0 ? .titles($0 > 999 ? "999+" : String($0)) : nil } }
         guard let count = userData.unplayedItemCount, count > 0 else { return nil }
         return .unplayed(count > 999 ? "999+" : String(count))
     }

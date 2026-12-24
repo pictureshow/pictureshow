@@ -25,6 +25,8 @@ public struct LibraryQuery: Equatable, Sendable {
     public var sort: Sort = .name
     public var descending = false
     public var facets = LibraryFilters()
+    /// The page is one kind of a collection's titles (BROWSE-12).
+    public var types: [String]?
 
     public init(parentID: String, collectionType: String?) {
         self.parentID = parentID; self.collectionType = collectionType
@@ -33,6 +35,7 @@ public struct LibraryQuery: Equatable, Sendable {
     /// Movie and show libraries list their titles recursively, so folders on disk don't leak into the grid.
     /// Anything else browses its direct children.
     public var itemTypes: String? {
+        if let types { return types.joined(separator: ",") }
         switch collectionType {
         case "musicvideos": return "MusicVideo"
         case "homevideos": return "Video,Photo"
@@ -52,7 +55,7 @@ public struct LibraryQuery: Equatable, Sendable {
             URLQueryItem(name: "fields", value: fields),
         ]
         if let itemTypes {
-            items.append(URLQueryItem(name: "recursive", value: "true"))
+            items.append(URLQueryItem(name: "recursive", value: types == nil ? "true" : "false"))
             items.append(URLQueryItem(name: "includeItemTypes", value: itemTypes))
         }
         return items + facets.query(shows: collectionType == "tvshows")

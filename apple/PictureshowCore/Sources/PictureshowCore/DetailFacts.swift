@@ -64,6 +64,16 @@ extension CatalogRules {
         return max(0, ticks - item.userData.playbackPositionTicks)
     }
 
+    /// "1h 51m left" of a started title; nil when it isn't started or its length isn't known.
+    public static func timeLeft(_ item: MediaItem) -> String? {
+        ticksLeft(item).map { ticks in
+            let minutes = max(1, (ticks + 599_999_999) / 600_000_000)
+            let hours = minutes / 60, remainder = minutes % 60
+            if hours == 0 { return "\(minutes)m left" }
+            return remainder == 0 ? "\(hours)h left" : "\(hours)h \(remainder)m left"
+        }
+    }
+
     public static func resumeProgress(_ item: MediaItem) -> ResumeProgress? {
         guard item.isResumable, !item.isMissing else { return nil }
         let remaining = runtimeLabel(ticksLeft(item)).nilIfEmpty.map { $0 + " left" }
@@ -73,12 +83,7 @@ extension CatalogRules {
     public static func detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Bool = false) -> String {
         let base = detailPlayLabel(item: item, playItem: playItem, finished: finished)
         guard !item.isMissing, let playItem, playItem.type == "Episode", ["Series", "Season"].contains(item.type) else { return base }
-        let left = ticksLeft(playItem).map { ticks -> String in
-            let minutes = max(1, (ticks + 599_999_999) / 600_000_000)
-            let hours = minutes / 60, remainder = minutes % 60
-            if hours == 0 { return "\(minutes)m left" }
-            return remainder == 0 ? "\(hours)h left" : "\(hours)h \(remainder)m left"
-        }
+        let left = timeLeft(playItem)
         if item.type == "Season" {
             return [playItem.isResumable ? "Resume" : "Play", left].compactMap { $0 }.joined(separator: " · ")
         }
@@ -185,14 +190,24 @@ private extension MediaStream {
         }
     }
 
-    var detailRange: String? {
-        switch videoRangeType {
+    var detailRange: String? { CatalogRules.dynamicRangeName(videoRangeType, transfer: colorTransfer) }
+}
+
+extension CatalogRules {
+    /// The dynamic range from VideoRangeType. Dolby Vision outside Dolby's own rules (`DOVIInvalid`, profile 8.6 among it) is
+    /// named by the picture under it, which its transfer tells; that and unknown values otherwise say nothing.
+    static func dynamicRangeName(_ range: String?, transfer: String?) -> String? {
+        switch range {
         case "DOVI", "DOVIWithHDR10", "DOVIWithHLG", "DOVIWithSDR", "DOVIWithEL", "DOVIWithHDR10Plus", "DOVIWithELHDR10Plus": return "Dolby Vision"
         case "HDR10Plus": return "HDR10+"
-        case "HDR10", "HLG", "SDR": return videoRangeType
+        case "HDR10", "HLG", "SDR": return range
+        case "DOVIInvalid": return ["smpte2084": "HDR10", "arib-std-b67": "HLG"][transfer?.lowercased() ?? ""]
         default: return nil
         }
     }
+}
+
+private extension MediaStream {
 
     var detailSpatial: String? {
         switch audioSpatialFormat?.lowercased() {

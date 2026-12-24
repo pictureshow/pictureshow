@@ -91,7 +91,13 @@ struct RootView: View {
         }
         .sheet(item: $app.signingInAgain) { account in
             NavigationStack {
-                PasswordView(server: account.server, username: account.username, deviceID: account.deviceID)
+                Group {
+                    #if os(tvOS)
+                    UserPickerView(server: account.server, name: account.username, userID: account.userId, deviceID: account.deviceID)
+                    #else
+                    PasswordView(server: account.server, username: account.username, deviceID: account.deviceID)
+                    #endif
+                }
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { app.signingInAgain = nil } } }
             }
             .environmentObject(app)
@@ -201,7 +207,7 @@ struct MainShell: View {
                 SearchView()
             }
             #else
-            Tab("Customize Home", systemImage: "slider.horizontal.3", value: MainTab.customize) { RoutedStack { HomeEditor() } }
+            Tab("Edit Home", systemImage: "slider.horizontal.3", value: MainTab.customize) { RoutedStack { HomeEditor() } }
             #endif
             Tab("Settings", systemImage: "gearshape", value: MainTab.settings) {
                 SettingsTab()
@@ -225,6 +231,7 @@ struct MainShell: View {
             app.liveTVOffered = LiveInfo.offered(info, to: account.userId)
         }
         .modifier(MusicChrome(music: app.music))
+        .modifier(WatchingNoteOverlay())
     }
 
     private func receiveLayout(_ layout: HomePreferences, _ views: [MediaItem]) {
@@ -285,6 +292,7 @@ struct RoutedStack<Root: View>: View {
                         case .library(let library):
                             LibraryDestination(library: library)
                         case .genre(let library, let genre): LibraryView(library: library, genre: genre)
+                        case .kind(let collection, let kind): LibraryView(library: collection, kind: kind)
                         case .person(let id, let name): PersonView(personID: id, name: name)
                         case .photo(let photo, let sortBy, let descending): PhotoViewer(photo: photo, sortBy: sortBy, descending: descending)
                         case .liveTV: LiveTVRoute()

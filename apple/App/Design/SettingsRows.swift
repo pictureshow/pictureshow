@@ -531,6 +531,8 @@ struct TVTabs<Value: Hashable>: View {
     var page: Namespace.ID?
     /// What a long press on a tab offers.
     var menu: ((Value) -> AnyView)?
+    /// Resting on a tab opens it. Not where each one is a read from the server: there OK does.
+    var follows = true
     let choose: (Value) -> Void
     @FocusState private var focused: Value?
     @Namespace private var alone
@@ -551,6 +553,12 @@ struct TVTabs<Value: Hashable>: View {
         .defaultFocus($focused, open, priority: .userInitiated)
         // Up from the page lands on the nearest tab; the one that is open is where the viewer was.
         .onChange(of: focused) { before, now in if before == nil, let now, now != open { focused = open } }
+        // Going past a tab doesn't open it.
+        .task(id: focused) {
+            guard follows, let focused, focused != open else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { choose(focused) }
+        }
     }
 }
 

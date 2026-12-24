@@ -9,6 +9,8 @@ enum Route: Hashable {
     case library(MediaItem)
     /// One genre of a library, on a page of its own.
     case genre(MediaItem, String)
+    /// All of one kind in a collection (BROWSE-12).
+    case kind(MediaItem, TitleKind)
     case person(id: String, name: String)
     /// PHOTO-01: a photo opens full screen among its folder's photos, in the grid's order.
     case photo(MediaItem, sortBy: String, descending: Bool)
@@ -17,6 +19,8 @@ enum Route: Hashable {
     /// MUS-01, MUS-02: a music library or an album, artist, genre, playlist or song page.
     case music(MusicRoute)
 }
+
+struct TitleKind: Hashable { let id, title: String; let types: [String] }
 
 extension MediaItem: @retroactive Hashable {
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -78,12 +82,9 @@ struct WatchBadge: View {
         if !ticks {
             EmptyView()
         } else if case .unplayed(let unplayed) = item.cardBadge, item.musicRoute == nil {
-            Text("\(unplayed)")
-                .font(.caption.weight(.bold)).monospacedDigit()
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .foregroundStyle(Theme.onAccent)
-                .background(Capsule().fill(Theme.accent))
-                .accessibilityLabel("\(unplayed) unwatched")
+            count(unplayed).accessibilityLabel("\(unplayed) unwatched")
+        } else if case .titles(let titles) = item.cardBadge {
+            count(titles).accessibilityLabel(titles == "1" ? "1 title" : "\(titles) titles")
         } else if item.cardBadge == .watched, item.musicRoute == nil {
             // A played song or album isn't "watched"; music cards carry no watched mark.
             Image(systemName: "checkmark")
@@ -93,6 +94,14 @@ struct WatchBadge: View {
                 .background(Circle().fill(Theme.accent))
                 .accessibilityLabel("Watched")
         }
+    }
+
+    private func count(_ label: String) -> some View {
+        Text(label)
+            .font(.caption.weight(.bold)).monospacedDigit()
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .foregroundStyle(Theme.onAccent)
+            .background(Capsule().fill(Theme.accent))
     }
 }
 
@@ -230,6 +239,7 @@ struct CardLink<Label: View, Below: View>: View {
 /// Card for any item, choosing poster or wide art.
 struct ItemCard: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.inContinueWatching) private var inWatching
     let item: MediaItem
     var wide = false
     var width: CGFloat?
@@ -249,7 +259,7 @@ struct ItemCard: View {
         } below: {
             CardCaption(item: item, wide: wide, width: width ?? (wide ? Theme.wideWidth : Theme.posterWidth), compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome)
         }
-        .contextMenu { ItemActions(item: item) }
+        .contextMenu { ItemActions(item: item, inWatching: inWatching) }
         #else
         NavigationLink(value: route ?? item.route) {
             if item.type == "Person" {
@@ -261,7 +271,7 @@ struct ItemCard: View {
             } else if wide { WideCard(item: item, width: width ?? Theme.wideWidth, compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome) } else { PosterCard(item: item, width: width ?? Theme.posterWidth, homeSubtitle: homeSubtitle, isHome: isHome, aspect: square ? 1 : 1.5) }
         }
         .buttonStyle(.plain)
-        .contextMenu { ItemActions(item: item) }
+        .contextMenu { ItemActions(item: item, inWatching: inWatching) }
         #endif
     }
 }
@@ -317,29 +327,46 @@ struct CardCaption: View {
     }
 }
 
-/// Long-press / context actions shared by every card.
+private struct InContinueWatching: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// The card stands in Continue watching, the one place it can be taken out of.
+    var inContinueWatching: Bool {
+        get { self[InContinueWatching.self] }
+        set { self[InContinueWatching.self] = newValue }
+    }
+}
+
+/// CAT-40: what holding a title's card opens, the same few rows in the same order everywhere.
 struct ItemActions: View {
     @EnvironmentObject private var app: AppModel
     let item: MediaItem
+    /// A menu is built outside its card's own surroundings, so the card says where it stands.
+    var inWatching = false
+    /// False where the row's own press already opens the title.
+    var opens = true
+
     var body: some View {
         // Music opens its own screens and plays through the music queue, never the video player; it keeps Favorite.
         if item.musicRoute != nil {
             favoriteButton
-        } else {
-            videoActions
-            favoriteButton
-        }
-    }
-
-    @ViewBuilder private var videoActions: some View {
-        if CatalogPresentation.offersPlayback(item) {
-            Button { app.play(item) } label: { Label(item.userData.playbackPositionTicks > 0 ? "Resume" : "Play", systemImage: "play.fill") }
-            if CatalogPresentation.offersRestart(item) {
-                Button { app.play(item, fromStart: true) } label: { Label("Play from beginning", systemImage: "backward.end.fill") }
+        } else if ["Movie", "Episode", "Video", "MusicVideo", "Series", "Season", "Recording"].contains(item.type) {
+            if CatalogPresentation.offersPlayback(item) || (item.type == "Series" && !item.isEmptyContainer) {
+                Button { app.play(item) } label: { Label(item.isResumable ? "Resume" : "Play", systemImage: "play.fill") }
             }
-        }
-        Button { Task { await toggleWatched() } } label: {
-            Label(item.isWatched ? "Mark as unwatched" : "Mark as watched", systemImage: item.isWatched ? "eye.slash" : "checkmark.circle")
+            if opens { NavigationLink(value: item.route) { Label("Open", systemImage: "info.circle") } }
+            if !item.isMissing, !item.isEmptyContainer {
+                Button { Task { await toggleWatched() } } label: {
+                    Label(item.isWatched ? "Mark unwatched" : "Mark watched", systemImage: item.isWatched ? "eye.slash" : "checkmark.circle")
+                }
+            }
+            favoriteButton
+            if inWatching {
+                Button { Task { await app.takeOutOfWatching(item) } } label: { Label("Remove from Continue watching", systemImage: "minus.circle") }
+            } else if app.isTakenOut(item) {
+                Button { Task { await app.putBackInWatching(item) } } label: { Label("Put back in Continue watching", systemImage: "arrow.uturn.backward") }
+            }
+        } else if ["BoxSet", "Playlist"].contains(item.type) {
+            favoriteButton
         }
     }
 
@@ -385,6 +412,8 @@ struct Shelf: View {
         return isHome && !wide ? platformValue(tv: 224, touch: Theme.posterWidth) : nil
     }
 
+    /// The row goes on elsewhere: a last card that opens all of it.
+    var all: (Route, String)?
     var onBrowse: ((Bool) -> Void)?
     @Environment(\.layoutDirection) private var direction
     #if os(tvOS)
@@ -409,6 +438,7 @@ struct Shelf: View {
                             .focused($focusedID, equals: item.id)
                             #endif
                     }
+                    if let all { allCard(all.0, all.1) }
                 }
                 .padding(.horizontal, Theme.gutter)
                 #if os(tvOS)
@@ -437,5 +467,26 @@ struct Shelf: View {
             }
             #endif
         }
+    }
+
+    private func allCard(_ route: Route, _ words: String) -> some View {
+        let across = cardWidth ?? (wide ? Theme.wideWidth : Theme.posterWidth)
+        return NavigationLink(value: route) {
+            VStack(spacing: 10) {
+                Image(systemName: "square.grid.2x2").font(.title3)
+                Text(words).font(.subheadline.weight(.semibold))
+            }
+            .frame(width: across, height: across * (wide ? 9 / 16 : square ? 1 : 1.5))
+            .background(Theme.surface)
+            #if os(iOS)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            #endif
+        }
+        #if os(tvOS)
+        .buttonStyle(.card)
+        #else
+        .buttonStyle(.plain)
+        #endif
+        .accessibilityLabel("\(words) \(title)")
     }
 }

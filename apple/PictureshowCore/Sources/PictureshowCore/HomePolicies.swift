@@ -37,8 +37,10 @@ public struct HomePreferences: Codable, Equatable, Sendable {
     public var libraries: [String: LibraryDisplay] = [:]
     /// SET-29: which episodes Next up offers.
     public var nextUp = NextUpRule()
+    /// HOME-32: shows taken out of Continue watching, by series id, with the date each had last been watched by then.
+    public var putAway: [String: String] = [:]
     public init(mergeWatching: Bool = true) { self.mergeWatching = mergeWatching }
-    enum CodingKeys: String, CodingKey { case order, optionalRows, hidden, pins, mergeWatching, hiddenSeries, landing, libraries, nextUp }
+    enum CodingKeys: String, CodingKey { case order, optionalRows, hidden, pins, mergeWatching, hiddenSeries, landing, libraries, nextUp, putAway }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         order = try c.decodeIfPresent([String].self, forKey: .order) ?? []
@@ -50,18 +52,22 @@ public struct HomePreferences: Codable, Equatable, Sendable {
         landing = try c.decodeIfPresent(String.self, forKey: .landing) ?? "home"
         libraries = try c.decodeIfPresent([String: LibraryDisplay].self, forKey: .libraries) ?? [:]
         nextUp = try c.decodeIfPresent(NextUpRule.self, forKey: .nextUp) ?? .init()
+        putAway = try c.decodeIfPresent([String: String].self, forKey: .putAway) ?? [:]
     }
 }
 
 extension Catalog {
     public static func customizedHome(rows: [HomeRow], preferences p: HomePreferences, evidence: HomeWatchingEvidence = .init()) -> [HomeRow] {
-        let resume = rows.first { $0.id == "resume" }?.items ?? []
-        let next = (rows.first { $0.id == "nextup" }?.items ?? []).filter { !p.hiddenSeries.contains($0.seriesId ?? "") }
+        let resume = (rows.first { $0.id == "resume" }?.items ?? []).filter { !$0.isPutAway(p, evidence) }
+        let next = (rows.first { $0.id == "nextup" }?.items ?? []).filter { !p.hiddenSeries.contains($0.seriesId ?? "") && !$0.isPutAway(p, evidence) }
         var prepared: [HomeRow]
         if p.mergeWatching {
             prepared = [mergedWatching(resume: resume, next: next, evidence: evidence)] + rows.filter { !["resume", "nextup"].contains($0.id) }
         } else {
-            prepared = rows.map { $0.id == "nextup" ? HomeRow(id: $0.id, title: $0.title, items: next, library: $0.library, wide: $0.wide, captions: $0.captions, libraryNames: $0.libraryNames) : $0 }
+            prepared = rows.map { row in
+                guard let items = ["resume": resume, "nextup": next][row.id] else { return row }
+                return HomeRow(id: row.id, title: row.title, items: items, library: row.library, wide: row.wide, captions: row.captions, libraryNames: row.libraryNames)
+            }
         }
         return prepared.enumerated().filter { p.isHomeRowVisible($0.element.id) && !$0.element.items.isEmpty }.sorted {
             let a = homeRowSlot($0.element.id, p.order), b = homeRowSlot($1.element.id, p.order)
@@ -121,10 +127,21 @@ extension Catalog {
         let available = episodes.filter { !$0.isMissing }
         switch item?.type {
         case "Series": return nextUp.first { !$0.isMissing } ?? available.first { !$0.userData.played } ?? available.first
-        case "Season": return available.first { !$0.userData.played } ?? available.first
+        case "Season": return seasonPlayItem(nextUp: nextUp, available: available)
         case "Movie", "Episode", "Video", "MusicVideo": return item.flatMap { $0.isMissing ? nil : $0 }
         default: return nil
         }
+    }
+    /// CAT-06b: where the viewer is in a season: the episode their show's Play names when it is in this one, else the one they
+    /// started and watched last, else the first not watched, else the first.
+    private static func seasonPlayItem(nextUp: [MediaItem], available: [MediaItem]) -> MediaItem? {
+        let next = nextUp.first { !$0.isMissing }?.id
+        var started: MediaItem?
+        for episode in available where episode.isResumable && !episode.userData.played {
+            if let best = started, (best.userData.lastPlayedDate ?? "") >= (episode.userData.lastPlayedDate ?? "") { continue }
+            started = episode
+        }
+        return available.first { $0.id == next } ?? started ?? available.first { !$0.userData.played } ?? available.first
     }
     public static func missingItemLabel(item: MediaItem, today: String) -> String? {
         guard item.isMissing else { return nil }
@@ -137,17 +154,25 @@ extension Catalog {
     public static func homePreferencesDocument(before: [String: JSONValue], preferences: HomePreferences) throws -> [String: JSONValue] {
         var result = before, custom: [String: JSONValue] = [:]
         if case .object(let value) = before["CustomPrefs"] { custom = value }
+        // HOME-32: beside the layout, not in it. An app that doesn't know these shows writes the whole layout back without
+        // them, and leaves a key it doesn't know alone.
+        if !preferences.putAway.isEmpty || custom[putAwayKey] != nil {
+            custom[putAwayKey] = .string(String(decoding: try JSONEncoder().encode(preferences.putAway), as: UTF8.self))
+        }
         // Preserve layout fields from newer clients when updating the fields this version knows.
         let encoder = JSONEncoder()
         var layout = custom["pictureshow.home.v1"]?.string.flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: Data($0.utf8)) } ?? [:]
         var changed = try JSONDecoder().decode([String: JSONValue].self, from: encoder.encode(preferences))
-        // A library's own entry holds choices this version doesn't know either, such as how large it draws its posters.
+        changed["putAway"] = nil
+        // A library's own entry holds choices this version doesn't know either, such as how large it draws its posters. An
+        // entry that is gone was taken away (a playlist back in its own order) and stays gone.
         if case .object(let old) = layout["libraries"], case .object(let new) = changed["libraries"] {
-            changed["libraries"] = .object(old.merging(new) { before, after in
-                guard case .object(let before) = before, case .object(let after) = after else { return after }
-                return .object(before.merging(after) { $1 })
+            changed["libraries"] = .object(new.reduce(into: [:]) { kept, entry in
+                guard case .object(let before) = old[entry.key], case .object(let after) = entry.value else { kept[entry.key] = entry.value; return }
+                kept[entry.key] = .object(before.merging(after) { $1 })
             })
         }
+        layout["putAway"] = nil
         layout.merge(changed) { _, new in new }
         custom["pictureshow.home.v1"] = .string(String(decoding: try encoder.encode(layout), as: UTF8.self))
         result["CustomPrefs"] = .object(custom); result["Client"] = .string("pictureshow")
@@ -155,8 +180,12 @@ extension Catalog {
     }
     public static func readHomePreferences(document: [String: JSONValue]) -> HomePreferences? {
         guard case .object(let custom) = document["CustomPrefs"], let raw = custom["pictureshow.home.v1"]?.string else { return nil }
-        return try? JSONDecoder().decode(HomePreferences.self, from: Data(raw.utf8))
+        guard var home = try? JSONDecoder().decode(HomePreferences.self, from: Data(raw.utf8)) else { return nil }
+        // An unreadable list only brings shows back; it doesn't cost the viewer their layout.
+        if let shows = custom[putAwayKey]?.string.flatMap({ try? JSONDecoder().decode([String: String].self, from: Data($0.utf8)) }) { home.putAway = shows }
+        return home
     }
+    private static let putAwayKey = "pictureshow.putAway.v1"
     public static func editableHomeKeys(keys: [String], preferences p: HomePreferences) -> [String] {
         let inactive = p.mergeWatching ? ["resume", "nextup"] : ["watching"]
         var seen = Set<String>()

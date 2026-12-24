@@ -239,5 +239,52 @@ extension SharedPorts {
         unwatched-genre-picks-excludes-played-resumed-missing-and-excluded|personal-discovery/unwatched-genre-picks
         voice-search-query.empty-list-returns-null|search-presentation/voice-search-query
         voice-search-query.takes-first-normalized-transcript|search-presentation/voice-search-query
+        title-lists.season-page.first-unwatched|title-lists/season-page-episode
+        title-lists.season-page.the-one-rested-on|title-lists/season-page-episode
+        title-lists.season-page.keeps-the-one-just-marked|title-lists/season-page-episode
+        title-lists.season-page.all-watched|title-lists/season-page-episode
+        title-lists.season-page.missing-episode|title-lists/season-page-episode
+        title-lists.season-page.shown-from-another-season|title-lists/season-page-episode
+        title-lists.season-page.nothing-to-play|title-lists/season-page-episode
+        title-lists.season-page.not-a-season|title-lists/season-page-episode
+        title-lists.series-next-up.leaves-out-plays-episode|title-lists/series-next-up
+        title-lists.series-next-up.only-plays-episode|title-lists/series-next-up
+        title-lists.series-next-up.nothing-plays|title-lists/series-next-up
+        title-lists.next-up.leaves-out-shows-in-progress|title-lists/next-up-beside-resume
+        title-lists.next-up.leaves-out-another-episode-of-that-show|title-lists/next-up-beside-resume
+        title-lists.next-up.a-film-in-progress-changes-nothing|title-lists/next-up-beside-resume
+        title-lists.next-up.keeps-a-later-started-episode|title-lists/next-up-beside-resume
+        title-lists.collection.rows-by-kind-in-own-order|title-lists/collection-rows
+        title-lists.collection.one-kind|title-lists/collection-rows
+        title-lists.collection.empty|title-lists/collection-rows
+        title-lists.queue.in-order|title-lists/list-queue
+        title-lists.queue.from-a-row|title-lists/list-queue
+        title-lists.queue.from-a-row-that-cannot-play|title-lists/list-queue
+        title-lists.queue.nothing-plays|title-lists/list-queue
+        title-lists.place.first|title-lists/list-place
+        title-lists.place.moves-on|title-lists/list-place
+        title-lists.place.a-title-listed-twice|title-lists/list-place
+        title-lists.place.a-title-from-elsewhere|title-lists/list-place
+        title-lists.place.never-back|title-lists/list-place
+        title-lists.count.one-kind|title-lists/list-count
+        title-lists.count.single|title-lists/list-count
+        title-lists.count.mixed|title-lists/list-count
+        title-lists.count.more-than-is-loaded|title-lists/list-count
+        title-lists.length.hours-and-minutes|title-lists/list-length
+        title-lists.length.under-an-hour|title-lists/list-length
+        title-lists.length.long-lists-in-hours|title-lists/list-length
+        title-lists.length.unknown|title-lists/list-length
+        title-lists.season-page.where-the-show-goes-on|title-lists/season-page-episode
+        title-lists.season-page.rested-on-beats-next-up|title-lists/season-page-episode
+        title-lists.season-page.next-up-in-another-season|title-lists/season-page-episode
+        title-lists.season-page.started-before-first-unwatched|title-lists/season-page-episode
+        title-lists.season-page.next-up-without-a-file|title-lists/season-page-episode
+        facts-dolby-vision-outside-its-rules-names-the-picture-under-it|detail-facts/detail-media-facts
+        player-strip-episode|detail-family/player-strip
+        player-strip-episode-in-a-group|detail-family/player-strip
+        player-strip-episode-in-a-playlist|detail-family/player-strip
+        player-strip-film|detail-family/player-strip
+        player-strip-one-chapter|detail-family/player-strip
+        player-strip-episode-without-season|detail-family/player-strip
         """)
 }

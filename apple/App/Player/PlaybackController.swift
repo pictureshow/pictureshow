@@ -95,8 +95,10 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     let account: Account
     let client: JellyfinClient
     private let fromStart: Bool
-    private var remainingTitles: [MediaItem]?
-    var nextHeading: String { remainingTitles == nil && nextEpisode?.type ?? "Episode" == "Episode" ? "Next episode" : "Next title" }
+    /// The playlist or collection this plays through; nil for a title by itself.
+    let list: PlayingList?
+    /// A film after a film isn't an episode.
+    var nextHeading: String { ["Movie", "Video", "MusicVideo"].contains(nextEpisode?.type) ? "Next title" : "Next episode" }
 
     private var nextLook = 0
 
@@ -104,7 +106,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // What a phone put after this comes first; one that can't be opened changes nothing.
         if app.activeController === self, let queued = app.remoteTarget.upcoming,
            let found = try? await client.item(account: account, id: queued) { return found }
-        if let remainingTitles { return remainingTitles.first }
+        if let list { return list.after(item.id) }
         return try? await client.nextEpisode(account: account, item: item)
     }
 
@@ -194,7 +196,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         pageTicks = request.item.userData.playbackPositionTicks
         self.fromStart = request.fromStart
         self.requestedStartTicks = request.startTicks
-        self.remainingTitles = request.remainingTitles
+        self.list = request.list
         self.local = request.local
         self.sync = request.local == nil ? request.sync : nil
         // SYN-10: AirPlay can't carry a group's timeline at launch; the viewer leaves the group to use it.
@@ -207,6 +209,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         }
         attachObservers()
         app.activeController = self
+        app.lastPlayed = item.id
         nowPlaying.attach(self)
         if sync != nil {
             let box = SyncRendererBox(self)
@@ -360,8 +363,18 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private var network = PlaybackNetwork.remote
     private var networkLooks = 0
 
+    /// PLAY-26: what Auto lowered to and why: a moment over the picture, and as long as it holds beside Quality.
+    @Published private(set) var lowered: String?
+    @Published private(set) var loweredShows = false
+    private func sayLowered(_ words: String?) {
+        guard let words, words != lowered else { return }
+        lowered = words; loweredShows = true
+        Task { try? await Task.sleep(for: .seconds(5)); if lowered == words { loweredShows = false } }
+    }
+
     private func resetAutomaticQuality() {
         loweredEstimate = nil
+        lowered = nil; loweredShows = false
         bandwidth = BandwidthGuard()
         interruptQualityReadings()
     }
@@ -410,6 +423,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         log.notice("Lowering the quality estimate=\(lower) stream=\(known ?? measured ?? 0) measured=\(known == nil)")
         loweredEstimate = lower
         loweringQuality = true
+        sayLowered(PlaybackQuality.adjustment(ceiling: ceiling, estimate: lower, stream: known ?? measured).notice)
         Task { await renegotiate(audio: selectedAudio, subtitle: selectedSubtitle) }
     }
 
@@ -1185,10 +1199,53 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         Task { await renegotiate(audio: selectedAudio, subtitle: selectedSubtitle) }
     }
 
-    func playNext() {
+    // MARK: What the viewer can pick without leaving the player (PLAY-67)
+
+    /// What the strip under the controls holds now; the system's own Chapters tab shows chapters on Apple TV.
+    var strip: Catalog.PlayerStrip? {
+        guard !isLive else { return nil }
+        return Catalog.playerStrip(item: item, chapters: chapters.count, alone: local == nil && !grouped, inList: (list?.titles.count ?? 0) > 1)
+    }
+    @Published private(set) var seasonEpisodes: [MediaItem] = []
+    private var seasonRead: String?
+    private var seasonRevision = -1
+
+    /// The titles to pick from, and which one plays.
+    var stripTitles: (name: String, titles: [MediaItem], now: Int?) {
+        switch strip {
+        case .titles: return (list?.name ?? "Titles", list?.titles ?? [], list?.place(of: item.id))
+        case .episodes:
+            let titles = seasonRead == item.seasonId ? seasonEpisodes : []
+            return (item.seasonName ?? "Episodes", titles, titles.firstIndex { $0.id == item.id })
+        default: return ("", [], nil)
+        }
+    }
+
+    /// Reads the season once, and again when something in it was watched since.
+    func readStrip() async {
+        guard strip == .episodes, let show = item.seriesId, let season = item.seasonId,
+              seasonRead != season || seasonRevision != app.catalogRevision else { return }
+        let revision = app.catalogRevision
+        guard let found = try? await client.episodes(account: account, seriesID: show, seasonID: season), item.seasonId == season else { return }
+        seasonEpisodes = found.filter { !$0.isMissing || $0.id == item.id }
+        seasonRead = season; seasonRevision = revision
+    }
+
+    /// Plays the title at `place` from where the viewer left it; a list goes on from there. False for the one already playing.
+    @discardableResult func pick(_ place: Int) -> Bool {
+        let shown = stripTitles
+        guard shown.titles.indices.contains(place), place != shown.now, !grouped, local == nil else { return false }
+        if strip == .titles { list?.choose(place) }
+        ViewerInput.shared.record()
+        playNext(shown.titles[place])
+        return true
+    }
+
+    /// The title that follows, or the one the viewer picked.
+    func playNext(_ picked: MediaItem? = nil) {
         if local != nil { playNextLocal(); return }
         if grouped { app.syncPlay.engine.requestNext(); return }
-        guard let next = nextEpisode else { return }
+        guard let next = picked ?? nextEpisode else { return }
         keepPicks(leaving: true)
         countdownTask?.cancel()
         let decision = self.decision.map(reportable)
@@ -1238,8 +1295,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         pictureZoom.release()
         cueTask?.cancel()
         videoSize = .zero
-        if remainingTitles?.first?.id == next.id { remainingTitles?.removeFirst() }
         item = next
+        app.lastPlayed = next.id
         nextEpisode = nil; nextCountdown = nil; nextCardDismissed = false; askingStillWatching = false; heldAtEnd = false
         segments = []; autoSkipped = []; skippable = nil; cues = []; cue = nil
         position = 0; duration = 0; triedTranscodeFallback = false

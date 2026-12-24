@@ -87,7 +87,7 @@ extension JellyfinClient {
         var slots: [@Sendable () async -> [HomeRow]] = [
             { [HomeRow(id: "rec:resume", title: "Continue watching", items: await resume.value, wide: true)] }
         ]
-        if shows { slots.append { [HomeRow(id: "rec:nextup", title: "Next up", items: await next.value, wide: true)] } }
+        if shows { slots.append { [HomeRow(id: "rec:nextup", title: "Next up", items: Catalog.nextUpBesideResume(resume: await resume.value, next: await next.value), wide: true)] } }
         slots.append { await because() }
         if shows {
             slots.append {

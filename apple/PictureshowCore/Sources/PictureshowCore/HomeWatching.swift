@@ -98,7 +98,90 @@ private func mergeByActivity(_ row: [MediaItem], _ joining: [MediaItem],
     return merged + joining.filter { dates[$0.id] == nil }
 }
 
+/// What "Remove from Continue watching" writes (HOME-32). Neither part touches played, the play count or the favorite.
+public struct WatchingRemoval: Encodable, Equatable, Sendable {
+    /// The new resume point, or nil when the title hadn't been started (a next episode).
+    public var positionTicks: Int64?
+    /// The show that stays out, and when it was last watched.
+    public var seriesId, lastWatched: String?
+
+    /// `showLastWatched` is the date of the show's most recently played episode; blank when it has none.
+    public init(_ item: MediaItem, showLastWatched: String?) {
+        positionTicks = item.isResumable ? 0 : nil
+        seriesId = item.watchingSeries
+        guard seriesId != nil else { return }
+        lastWatched = [item.userData.lastPlayedDate, showLastWatched].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .compactMap { text in parseWatchingDate(text).map { ($0, text) } }.max { $0.0 < $1.0 }?.1 ?? ""
+    }
+
+    /// The place Put back writes: the one that was taken out, and only while nothing has happened to the title since. One
+    /// watched to its end also has no place, and an old one would make it unfinished again.
+    public static func placeToPutBack(before: MediaItem, now: MediaItem) -> Int64? {
+        let place = before.userData.playbackPositionTicks
+        return place > 0 && now.userData.playbackPositionTicks <= 0 && !watchedSince(before.userData, now.userData) ? place : nil
+    }
+
+    /// Writing the place moves none of these: marking a title watched sets the mark, playing it moves the date and the count.
+    public static func watchedSince(_ before: ItemUserData, _ now: ItemUserData) -> Bool {
+        if now.played && !before.played || (now.playCount ?? 0) > (before.playCount ?? 0) { return true }
+        guard let latest = parseWatchingDate(now.lastPlayedDate) else { return false }
+        return parseWatchingDate(before.lastPlayedDate).map { latest > $0 } ?? true
+    }
+}
+
+extension MediaItem {
+    /// HOME-32: a show taken out of Continue watching stays out, its next episode and its other started episodes included, until
+    /// something of it is watched after that. Both dates are the server's, so no clock of ours can bring it back or lose it.
+    func isPutAway(_ preferences: HomePreferences, _ evidence: HomeWatchingEvidence) -> Bool {
+        guard let series = watchingSeries, let since = preferences.putAway[series] else { return false }
+        guard let watched = isResumable ? watchingDate : nextDate(evidence) else { return true }
+        guard let since = parseWatchingDate(since) else { return false }
+        return watched <= since
+    }
+
+    /// When the show a next episode belongs to was last watched.
+    fileprivate func nextDate(_ evidence: HomeWatchingEvidence) -> WatchingDate? {
+        guard let show = parseWatchingDate(evidence.showWatched[id]) else { return watchingDate }
+        if let own = watchingDate, own > show { return own }
+        return show
+    }
+}
+
 extension Catalog {
+    /// The put-away shows something has been watched of since, which Home then forgets.
+    public static func showsWatchedAgain(rows: [HomeRow], preferences: HomePreferences, evidence: HomeWatchingEvidence) -> Set<String> {
+        guard !preferences.putAway.isEmpty else { return [] }
+        return Set(rows.filter { ["resume", "nextup"].contains($0.id) }.flatMap(\.items)
+            .filter { !$0.isPutAway(preferences, evidence) }.compactMap(\.watchingSeries).filter { preferences.putAway[$0] != nil })
+    }
+
+    /// Where the two rows stand apart (a library's Recommended page): `next` without the shows `resume` already holds. As on Home,
+    /// a show whose resume is older than a later episode the viewer has started keeps that episode.
+    public static func nextUpBesideResume(resume: [MediaItem], next: [MediaItem]) -> [MediaItem] {
+        var latest: [String: MediaItem] = [:]
+        for item in resume {
+            guard let series = item.watchingSeries else { continue }
+            if let held = latest[series] {
+                guard let a = item.watchingDate, let b = held.watchingDate, a > b else { continue }
+            }
+            latest[series] = item
+        }
+        let ids = Set(resume.map(\.id))
+        return next.filter { item in
+            if ids.contains(item.id) { return false }
+            guard let held = item.watchingSeries.flatMap({ latest[$0] }) else { return true }
+            return HomeWatchingEvidence().supersedes(held, next: item)
+        }
+    }
+
+    /// HOME-33: the words under a card in place of its own: the row's caption ("Next · S1 E2"), else, in a row of started titles,
+    /// what is left of a film ("1h 51m left"). An episode keeps its code: with the time as well, a phone would cut it off.
+    public static func homeCardCaption(row: String, item: MediaItem, caption: String?) -> String? {
+        if let caption { return caption }
+        guard ["watching", "resume", "rec:resume"].contains(row), ["Movie", "Video", "MusicVideo"].contains(item.type) else { return nil }
+        return CatalogRules.timeLeft(item)
+    }
+
     static func mergedWatching(resume: [MediaItem], next: [MediaItem], evidence: HomeWatchingEvidence) -> HomeRow {
         let aliases = evidence.aliases()
         func key(_ item: MediaItem) -> String? { item.watchingSeries.map { aliases[$0] ?? $0 } }
@@ -134,10 +217,7 @@ extension Catalog {
             captions[item.id] = ["Next", item.type == "Episode" ? item.episodeMarker : nil].compactMap { $0 }.joined(separator: " · ")
         }
         let combined = mergeByActivity(resumed, upcoming) { item in
-            let own = item.watchingDate
-            guard let show = parseWatchingDate(evidence.showWatched[item.id]) else { return own }
-            if let own, own > show { return own }
-            return show
+            item.nextDate(evidence)
         }
         var seen = Set<String>()
         return HomeRow(id: "watching", title: "Continue watching", items: combined.filter { seen.insert($0.id).inserted }, wide: true, captions: captions)

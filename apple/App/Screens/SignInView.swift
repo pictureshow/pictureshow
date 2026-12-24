@@ -25,13 +25,7 @@ struct SignInFlowView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                header
-                if !app.accounts.isEmpty && !isAddingAccount { savedAccounts }
-                if !app.servers.isEmpty { rememberedServers }
-                addressForm
-            }
-            .frame(maxWidth: 640, alignment: .leading)
+            columns
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, 40)
             .frame(maxWidth: .infinity)
@@ -48,13 +42,40 @@ struct SignInFlowView: View {
         #endif
     }
 
+    /// On a TV what is known stands on the left and the address on the right, all in view at once.
+    @ViewBuilder private var columns: some View {
+        #if os(tvOS)
+        VStack(alignment: .leading, spacing: 48) {
+            header
+            HStack(alignment: .top, spacing: 96) {
+                if knowsSomething {
+                    VStack(alignment: .leading, spacing: 36) { known }.frame(maxWidth: 760, alignment: .leading).focusSection()
+                }
+                addressForm.frame(maxWidth: 760, alignment: .leading).focusSection()
+            }
+        }
+        .frame(maxWidth: knowsSomething ? 1640 : 760, alignment: .leading)
+        #else
+        VStack(alignment: .leading, spacing: 28) {
+            header
+            known
+            addressForm
+        }
+        .frame(maxWidth: 640, alignment: .leading)
+        #endif
+    }
+
+    private var knowsSomething: Bool { !app.servers.isEmpty || (!app.accounts.isEmpty && !isAddingAccount) }
+    @ViewBuilder private var known: some View {
+        if !app.accounts.isEmpty && !isAddingAccount { savedAccounts }
+        if !app.servers.isEmpty { rememberedServers }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             Wordmark(size: platformValue(tv: 64, touch: 40))
             Text(isAddingAccount ? "Add an account" : "Watch your Jellyfin library.")
                 .font(.title2.weight(.semibold))
-            Text("Enter the address of your Jellyfin server. It can be on your home network, a VPN, or a domain you run.")
-                .font(.body).foregroundStyle(Theme.muted)
         }
     }
 
@@ -121,10 +142,22 @@ struct SignInFlowView: View {
         }
     }
 
+    @ViewBuilder private var problem: some View {
+        if let error {
+            Label(error, systemImage: "exclamationmark.triangle.fill")
+                .font(.callout).foregroundStyle(Theme.warning)
+                .accessibilityAddTraits(.isStaticText)
+        }
+    }
+
     private var addressForm: some View {
         VStack(alignment: .leading, spacing: 14) {
             SectionHeader(title: app.servers.isEmpty ? "Server address" : "Another server")
-            TextField("jellyfin.example.com or its IP address and port", text: $address)
+            #if os(iOS)
+            // Above the field: below it the keyboard covers the words.
+            problem
+            #endif
+            TextField("jellyfin.example.com", text: $address)
                 .textContentType(.URL)
                 #if os(iOS)
                 .keyboardType(.URL)
@@ -138,13 +171,31 @@ struct SignInFlowView: View {
                 .onSubmit { Task { await connect() } }
                 .accessibilityLabel("Server address")
                 .onChange(of: address) {
+                    error = nil
                     pending = nil
                     headers = []
                     value = ""
                 }
-            Button(editingHeaders ? "Hide headers" : "Custom headers (\(headers.count))") {
+            #if os(tvOS)
+            problem
+            #endif
+            Button { Task { await connect() } } label: {
+                HStack(spacing: 10) {
+                    if connecting { ProgressView().tint(Theme.onAccent) }
+                    Text(connecting ? "Connecting…" : "Connect")
+                }
+                .frame(maxWidth: platformValue(tv: 420, touch: .infinity))
+            }
+            .primaryAction()
+            .disabled(connecting)
+            Button(editingHeaders ? "Hide headers" : headers.isEmpty ? "Custom headers" : "Custom headers (\(headers.count))") {
                 editingHeaders.toggle()
             }
+            #if os(tvOS)
+            .buttonStyle(TVQuietStyle())
+            #else
+            .font(.subheadline).foregroundStyle(Theme.muted).frame(minHeight: 44)
+            #endif
             if editingHeaders {
                 Text("Sent only to this HTTPS server. Saved in Keychain when you sign in.").font(.footnote)
                 ForEach(headers, id: \.name) { header in
@@ -167,25 +218,12 @@ struct SignInFlowView: View {
                     } catch { self.error = error.localizedDescription }
                 }
             }
-            if let error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(Theme.warning)
-                    .accessibilityAddTraits(.isStaticText)
-            }
-            Button { Task { await connect() } } label: {
-                HStack(spacing: 10) {
-                    if connecting { ProgressView().tint(Theme.onAccent) }
-                    Text(connecting ? "Connecting…" : "Connect")
-                }
-                .frame(maxWidth: platformValue(tv: 420, touch: .infinity))
-            }
-            .primaryAction()
-            .disabled(address.nilIfBlank == nil || connecting)
         }
     }
 
     private func connect() async {
-        guard let text = address.nilIfBlank, !connecting else { return }
+        guard !connecting else { return }
+        guard let text = address.nilIfBlank else { error = Self.typeAnAddress; addressFocused = true; return }
         connecting = true; error = nil
         defer { connecting = false }
         do {
@@ -197,10 +235,12 @@ struct SignInFlowView: View {
             pending = draft
             app.remember(found)
             server = found
-        } catch {
-            self.error = error.localizedDescription
-        }
+        } catch ClientError.invalidAddress { self.error = Self.typeAnAddress }
+        catch ClientError.network { self.error = "Couldn't reach a server at that address. Check the address, and that the server is on." }
+        catch { self.error = error.localizedDescription }
     }
+
+    private static let typeAnAddress = "Type your server's address, like jellyfin.example.com"
 }
 
 extension Server: @retroactive Hashable, @retroactive Identifiable {
@@ -208,82 +248,93 @@ extension Server: @retroactive Hashable, @retroactive Identifiable {
     public func hash(into hasher: inout Hasher) { hasher.combine(url) }
 }
 
-/// Step 2: who's watching on this server.
+/// Step 2: who's watching on this server. A TV goes straight to the Quick Connect code (AUTH-04): approving it on a phone beats
+/// typing a password with a remote. A phone lists the server's users, or asks for the name where the server doesn't list them.
 struct UserPickerView: View {
     @EnvironmentObject private var app: AppModel
     let server: Server
     var pending: SignInHeaders? = nil
+    /// A saved name that has to sign in again.
+    var name: String? = nil
+    var userID: String? = nil
     @State private var users: [PublicUser] = []
-    @State private var quickConnect = false
-    @State private var loaded = false
+    /// Nil until the server has said.
+    @State private var quickConnect: Bool?
     @State private var credentialsUser: String?
     @State private var showCredentials = false
-    @State private var deviceID = DeviceIdentity.make()
-    @FocusState private var onQuickConnect: Bool
+    @State private var showCode = false
+    /// A long list keeps the other ways in on the first screen until it is asked for.
+    @State private var everyone = false
+    @State private var deviceID: String
+
+    init(server: Server, pending: SignInHeaders? = nil, name: String? = nil, userID: String? = nil, deviceID: String = DeviceIdentity.make()) {
+        self.server = server; self.pending = pending; self.name = name; self.userID = userID
+        _deviceID = State(initialValue: deviceID)
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Who's watching?").font(.largeTitle.weight(.bold))
-                    Text(ServerLabels.label(server, all: [server])).font(.headline).foregroundStyle(Theme.muted)
-                }
-                VStack(alignment: .leading, spacing: 14) {
-                    if quickConnect {
-                        NavigationLink { QuickConnectView(server: server, deviceID: deviceID, pending: pending) } label: {
-                            Label("Use Quick Connect", systemImage: "qrcode").frame(maxWidth: platformValue(tv: 520, touch: .infinity))
-                        }
-                        .primaryAction()
-                        .focused($onQuickConnect)
-                    }
-                    Button { credentialsUser = nil; showCredentials = true } label: {
-                        Label("Sign in with username", systemImage: "person.badge.key").frame(maxWidth: platformValue(tv: 520, touch: .infinity))
-                    }
-                    .secondaryAction()
-                }
-                if !users.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 220, touch: 104)), spacing: platformValue(tv: 48, touch: 20))], alignment: .leading, spacing: 28) {
-                        ForEach(users) { user in
-                            Button { credentialsUser = user.name; showCredentials = true } label: {
-                                UserAvatar(server: server, user: user)
-                            }
-                            #if os(tvOS)
-                            .buttonStyle(.borderless)
-                            #else
-                            .buttonStyle(.plain)
-                            #endif
-                        }
-                    }
-                }
-                if loaded && users.isEmpty {
-                    Text("This server doesn't list its users. Sign in with your username, or approve this device with Quick Connect from another app where you're signed in.")
-                        .font(.callout).foregroundStyle(Theme.muted)
-                }
+        page
+            .pageBackground()
+            .navigationDestination(isPresented: $showCredentials) {
+                PasswordView(server: server, username: credentialsUser ?? "", deviceID: deviceID, pending: pending)
             }
-            .frame(maxWidth: platformValue(tv: 1500, touch: 900), alignment: .leading)
-            .padding(.horizontal, Theme.gutter).padding(.vertical, 32)
-            .frame(maxWidth: .infinity)
-        }
-        .pageBackground()
-        .navigationDestination(isPresented: $showCredentials) {
-            PasswordView(server: server, username: credentialsUser ?? "", deviceID: deviceID, pending: pending)
-        }
-        .task {
-            let client = AppModel.makeClient(deviceID: deviceID, pending: pending)
-            async let users = try? client.publicUsers(server: server)
-            async let qc = try? client.quickConnectEnabled(server: server)
-            self.users = await users ?? []
-            self.quickConnect = await qc ?? false
-            loaded = true
-            #if os(tvOS)
-            // AUTH-04: a code approved on a phone beats typing a password with a remote. Before the server had answered there
-            // was only the other button to stand on. The new one takes the focus once it is on the page.
-            guard quickConnect, !showCredentials else { return }
-            try? await Task.sleep(for: .milliseconds(100))
-            onQuickConnect = true
-            #endif
+            .navigationDestination(isPresented: $showCode) { QuickConnectView(server: server, deviceID: deviceID, pending: pending) }
+            .task {
+                guard quickConnect == nil else { return }
+                let client = AppModel.makeClient(deviceID: deviceID, pending: pending)
+                async let users = try? client.publicUsers(server: server)
+                async let offered = try? client.quickConnectEnabled(server: server)
+                #if os(iOS)
+                self.users = await users ?? []
+                #endif
+                quickConnect = await offered ?? false
+            }
+    }
+
+    #if os(tvOS)
+    @ViewBuilder private var page: some View {
+        switch quickConnect {
+        case false: PasswordView(server: server, username: name ?? "", deviceID: deviceID, pending: pending)
+        case true: VStack(spacing: 0) { QuickConnectView(server: server, deviceID: deviceID, pending: pending, name: name, userID: userID); usePassword }.padding(.bottom, 60)
+        default: VStack(spacing: 40) { ProgressView(); usePassword }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+
+    private var usePassword: some View {
+        Button("Use a password") { credentialsUser = name; showCredentials = true }.secondaryAction()
+    }
+    #else
+    @ViewBuilder private var page: some View {
+        if quickConnect == nil {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if users.isEmpty {
+            PasswordView(server: server, username: "", deviceID: deviceID, pending: pending, quickConnect: quickConnect == true ? { showCode = true } : nil)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Who's watching?").font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
+                        Text(ServerLabels.label(server, all: [server])).font(.headline).foregroundStyle(Theme.muted)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 20)], alignment: .leading, spacing: 28) {
+                        ForEach(everyone ? users : Array(users.prefix(9))) { user in
+                            Button { credentialsUser = user.name; showCredentials = true } label: { UserAvatar(server: server, user: user) }.buttonStyle(.plain)
+                        }
+                    }
+                    if !everyone, users.count > 9 { Button("Show all \(users.count) users") { everyone = true }.font(.subheadline.weight(.semibold)).tint(Theme.accent).frame(minHeight: 44) }
+                    VStack(spacing: 12) {
+                        Button { credentialsUser = nil; showCredentials = true } label: { Text("Someone else").frame(maxWidth: .infinity) }.secondaryAction()
+                        if quickConnect == true { Button { showCode = true } label: { Label("Use Quick Connect", systemImage: "qrcode").frame(maxWidth: .infinity) }.secondaryAction() }
+                    }
+                    .frame(maxWidth: 480)
+                }
+                .frame(maxWidth: 900, alignment: .leading)
+                .padding(.horizontal, Theme.gutter).padding(.vertical, 32)
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+    #endif
 }
 
 struct UserAvatar: View {
@@ -316,6 +367,8 @@ struct PasswordView: View {
     @State var username: String
     let deviceID: String
     var pending: SignInHeaders? = nil
+    /// Opens the Quick Connect code, where this form is the first thing a viewer sees.
+    var quickConnect: (() -> Void)?
     /// The name picked from the user list; nil when the viewer types one, so the field stays editable.
     private let pickedName: String?
     @State private var password = ""
@@ -324,7 +377,8 @@ struct PasswordView: View {
     @FocusState private var field: Field?
     enum Field { case username, password }
 
-    init(server: Server, username: String, deviceID: String, pending: SignInHeaders? = nil) {
+    init(server: Server, username: String, deviceID: String, pending: SignInHeaders? = nil, quickConnect: (() -> Void)? = nil) {
+        self.quickConnect = quickConnect
         self.pending = pending
         self.server = server
         self._username = State(initialValue: username)
@@ -371,6 +425,10 @@ struct PasswordView: View {
                 }
                 .primaryAction()
                 .disabled(username.nilIfBlank == nil || working)
+                if let quickConnect {
+                    Button(action: quickConnect) { Label("Use Quick Connect", systemImage: "qrcode").frame(maxWidth: platformValue(tv: 420, touch: .infinity)) }
+                        .secondaryAction()
+                }
             }
             .frame(maxWidth: 640, alignment: .leading)
             .padding(.horizontal, Theme.gutter).padding(.vertical, 32)
@@ -402,13 +460,18 @@ struct QuickConnectView: View {
     let server: Server
     let deviceID: String
     var pending: SignInHeaders? = nil
+    /// Who is signing in again.
+    var name: String? = nil
+    var userID: String? = nil
+    /// Who approved the last code, when it wasn't the one signing in again.
+    @State private var other: String?
     @State private var code: String?
     @State private var renewed = false
     @State private var error: String?
 
     var body: some View {
         VStack(spacing: 28) {
-            Text("Quick Connect").font(.largeTitle.weight(.bold))
+            Text(name.map { "Sign in as \($0)" } ?? "Quick Connect").font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
             if let code {
                 // AUTH-05: one sentence, before the code, says where it goes. On a TV the picture beside it does most of that.
                 Text(platformValue(
@@ -433,7 +496,7 @@ struct QuickConnectView: View {
                     #endif
                 }
                 ProgressView().padding(.top, 8)
-                Text(renewed ? "The last code expired. This is a new one." : "Waiting for approval…").font(.callout).foregroundStyle(Theme.muted)
+                Text(other.map { "\($0) approved that code. Approve this one as \(name ?? "yourself")." } ?? (renewed ? "The last code expired. This is a new one." : "Waiting for approval…")).font(.callout).foregroundStyle(Theme.muted)
             } else if let error {
                 MessageView(symbol: "exclamationmark.triangle", title: "Quick Connect isn't available", message: error)
             } else {
@@ -468,12 +531,20 @@ struct QuickConnectView: View {
                 catch ClientError.server(404) {
                     // The server forgets a code after some minutes.
                     state = try await client.initiateQuickConnect(server: server)
-                    code = state.code; renewed = true
+                    code = state.code; renewed = true; other = nil
                     AccessibilityNotification.Announcement("The last code expired. The new code is \(state.code.map(String.init).joined(separator: " "))").post()
                     continue
                 }
                 if status.authenticated {
                     let account = try await client.authenticateQuickConnect(server: server, secret: state.secret)
+                    if let userID, account.userId != userID {
+                        // Someone else's phone approved it. What is watched here would go to them, under this viewer's device.
+                        try? await client.logout(account: account)
+                        state = try await client.initiateQuickConnect(server: server)
+                        code = state.code; other = account.username
+                        AccessibilityNotification.Announcement("\(account.username) approved that code. The new code is \(state.code.map(String.init).joined(separator: " "))").post()
+                        continue
+                    }
                     try HeaderStore.save(pending, server: account.server)
                     app.signedIn(account)
                     return
