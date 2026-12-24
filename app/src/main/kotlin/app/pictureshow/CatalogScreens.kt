@@ -203,7 +203,7 @@ internal const val HOME_ACTIONS_TAG = "home:actions"
 internal const val HOME_HERO_SETTLE_MILLIS = 140L
 
 // HOME-22/25/28: logo, facts and two lines of summary, then room for a shelf of posters whole with its heading.
-private val HOME_HERO_HEIGHT = 208.dp
+private val HOME_HERO_HEIGHT = 212.dp
 private val HOME_HERO_TOP = 33.dp
 private val HOME_HERO_HEIGHT_LARGE_TYPE = 96.dp
 
@@ -3557,6 +3557,10 @@ internal fun CatalogDetail(
             ) {
                 item(key = "body") {
                     Box(Modifier.fillMaxWidth()) {
+                        // The time, where Home has it; it leaves with the picture. Season tabs take that corner.
+                        if (seasonTabs.isEmpty()) {
+                            HomeClock(Modifier.align(Alignment.TopEnd).offset(y = TvLook.marginTop - DETAIL_TOP))
+                        }
                         Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!playbackWaiting && state.loading && item == null) Text("Loading item…")
                             if (item != null && headerItem != null) {
@@ -4510,6 +4514,7 @@ private fun DetailActions(
     val bringIntoView = remember { BringIntoViewRequester() }
     val widePrimary = item.type in listOf("Series", "Season")
     var singleRowHeight by remember { mutableStateOf(0) }
+    var choiceHeight by remember { mutableStateOf(0) }
     // A label on two lines makes a row taller than its Play button, but never by a whole button.
     val secondRow = with(LocalDensity.current) { TvLook.buttonHeight.roundToPx() }
     val scope = rememberCoroutineScope()
@@ -4640,7 +4645,7 @@ private fun DetailActions(
             // or label wrapping that move the focused button without another focus event.
             if (!stableLayout && focused) revealFocusedBounds(coordinates, bringIntoView)
             // More than one line of actions: the caller gives the room back by shrinking the hero (T-8).
-            onWrapped(singleRowHeight > 0 && coordinates.size.height > singleRowHeight + secondRow)
+            onWrapped(singleRowHeight > 0 && coordinates.size.height - choiceHeight > singleRowHeight + secondRow)
         }.focusProperties {
             // Let the parent route a shelf exit to its remembered card, after spatial navigation
             // has exhausted the wrapped action rows. Programmatic requests remain unrestricted.
@@ -5023,7 +5028,9 @@ private fun DetailActions(
             }
             choice?.let {
                 // Its own line under the buttons, however few of them there are.
-                Box(Modifier.fillMaxWidth().underDetailActions()) { TvPlayChoiceLine(it, enabled = !blocked) }
+                Box(Modifier.onSizeChanged { size -> choiceHeight = size.height }.fillMaxWidth().underDetailActions()) {
+                    TvPlayChoiceLine(it, enabled = !blocked)
+                }
             }
         }
     }

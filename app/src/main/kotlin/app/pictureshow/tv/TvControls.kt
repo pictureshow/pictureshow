@@ -26,9 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -215,11 +213,11 @@ fun RoundButton(
     enabled: Boolean = true,
     icon: @Composable (focused: Boolean) -> Unit
 ) = RoundButton({
-    // "Mark watched" is a little wider than its cell; it may stand over the gap on both sides rather than break.
+    // "Mark watched" is a little wider than its cell, which grows for it: two labels side by side never touch.
     val widest = (TvLook.roundButtonCell + 12.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Text(
         label,
-        labelModifier.wrapContentWidth(unbounded = true).widthIn(max = widest),
+        labelModifier.widthIn(max = widest).padding(horizontal = 4.dp),
         textAlign = TextAlign.Center,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis
@@ -240,7 +238,7 @@ fun RoundButton(
     val larger = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Surface(onClick, modifier.semantics { role = Role.Button }, null, enabled, Rest.Bare, interactionSource = source) {
         Column(
-            Modifier.width(TvLook.roundButtonCell * larger),
+            Modifier.widthIn(min = TvLook.roundButtonCell * larger),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(TvLook.roundButtonLabelGap)
         ) {
