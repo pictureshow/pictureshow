@@ -248,7 +248,6 @@ internal class SeerrViewModel(private val account: Account, private val store: S
     }
 }
 
-@StringRes
 internal fun seerrErrorText(error: SeerrError): String = when (error) {
     SeerrError.UNREACHABLE -> tr("Can't reach Seerr. Check the address and that this device is on the same network, then try again.")
     SeerrError.PASSWORD -> tr("Seerr didn't accept that Jellyfin username and password.")

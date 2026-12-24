@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -91,6 +92,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -567,20 +569,22 @@ private fun TvSettingsChevron() {
     val color = LocalContentColor.current
     Canvas(Modifier.size(20.dp).clearAndSetSemantics {}) {
         val stroke = 2.dp.toPx()
-        drawLine(
-            color,
-            Offset(size.width * .38f, size.height * .25f),
-            Offset(size.width * .65f, size.height * .5f),
-            stroke,
-            StrokeCap.Round
-        )
-        drawLine(
-            color,
-            Offset(size.width * .65f, size.height * .5f),
-            Offset(size.width * .38f, size.height * .75f),
-            stroke,
-            StrokeCap.Round
-        )
+        scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
+            drawLine(
+                color,
+                Offset(size.width * .38f, size.height * .25f),
+                Offset(size.width * .65f, size.height * .5f),
+                stroke,
+                StrokeCap.Round
+            )
+            drawLine(
+                color,
+                Offset(size.width * .65f, size.height * .5f),
+                Offset(size.width * .38f, size.height * .75f),
+                stroke,
+                StrokeCap.Round
+            )
+        }
     }
 }
 

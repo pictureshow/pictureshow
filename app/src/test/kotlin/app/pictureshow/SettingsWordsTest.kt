@@ -135,8 +135,9 @@ abstract class SettingsWordsCheck {
     /** A sentence inside a sentence; an amount with its unit may stand in one. */
     private fun glued(text: String) = Regex("⟦[^⟧]*⟦([^⟧]*)⟧").findAll(text).any { !it.groupValues[1].first().isDigit() }
 
-    /** Names of things, and what the server or the viewer typed. */
+    /** Names of things, what the server or the viewer typed, and "Dialog", which Android says in the device's language. */
     private val notWords = setOf(
+        "Dialog",
         "Pictureshow", "Jellyfin", "Seerr", "Google Cast", "HDR", "HDR10", "HDR10+", "HLG", "Dolby Vision", "H.264", "HEVC", "AV1",
         "Dolby Digital", "Dolby Digital Plus", "Dolby TrueHD", "Dolby Digital Plus with Atmos", "DTS", "DTS-HD", "DTS-HD MA",
         "Den", "Ana", "Jellyfin 12.0", "robolectric", "media.example", "Aa", "Mozilla Public License 2.0", "Legitimate LLC",

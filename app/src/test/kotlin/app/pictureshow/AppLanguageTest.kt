@@ -11,6 +11,7 @@ import app.pictureshow.core.Words
 import java.util.Locale
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,5 +59,9 @@ class AppLanguageTest {
         assertEquals(0f, override.fontScale)
         AppLanguage.choose(context, null)
         assertNull(AppLanguage.override(context))
+    }
+
+    @Test fun arrowsTurnAroundWithTheReading() = listOf("back", "chevron-left", "chevron-right").forEach {
+        assertTrue(touchActionIcon(it).autoMirror, it)
     }
 }
