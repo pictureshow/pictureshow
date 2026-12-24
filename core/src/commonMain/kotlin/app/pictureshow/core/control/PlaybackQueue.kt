@@ -44,6 +44,7 @@ data class QueueEvent(
     val index: Int = 0,
     val follows: String? = null,
     val permutation: List<String> = emptyList(),
+    val list: List<String> = emptyList(),
     val repeat: String = "off",
     val ticks: Long = 0,
     val completion: Long = 0,
@@ -205,8 +206,9 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                 )
             )
         }
-        // Undoes a clear-upcoming: the same entries, in the order they were to play ([QueueEvent.permutation]), after whatever
-        // has come in since. [QueueEvent.entries] and [QueueEvent.automatic] hold them in the list's own order.
+        // Undoes a clear-upcoming. [QueueEvent.permutation] is the whole playing order from before it, [QueueEvent.entry] what played
+        // then and [QueueEvent.list] the list's own order. What stood before that entry goes back before it, the rest to where it
+        // stood, or after whatever has come in since. Without an entry the permutation holds only what comes back, all of it after.
         "put-back-upcoming" -> {
             val back = event.entries + event.automatic
             val backIds = back.map { it.id }
@@ -217,14 +219,34 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
             ) {
                 return invalid("invalid-entries")
             }
-            if (event.permutation.sorted() != backIds.sorted()) return invalid("invalid-permutation")
-            val order = q.order + event.permutation
+            val was = event.permutation
+            if (was.distinct().size != was.size || !was.containsAll(backIds) || event.entry == null && was.size != backIds.size) {
+                return invalid("invalid-permutation")
+            }
+            val turn = event.entry?.let(was::indexOf) ?: -1
+            val passed = was.take(turn.coerceAtLeast(0)).filter { it in backIds }
+            val order = if (event.entry != null && q.order == was.filter { it in ids }) {
+                was.filter { it in ids || it in backIds }
+            } else {
+                val next = q.order.toMutableList()
+                passed.asReversed().forEach { id ->
+                    val follower = was.drop(was.indexOf(id) + 1).firstOrNull { it in next }
+                    next.add(follower?.let(next::indexOf) ?: 0, id)
+                }
+                next + was.filter { it in backIds && it !in passed }
+            }
             val byId = (q.entries + back).associateBy { it.id }
             val automatic = (q.automatic + event.automatic.map { it.id }).toSet()
+            val place = event.list.withIndex().associate { (at, id) -> id to at }
             changed(
                 q.copy(
-                    entries = if (q.shuffled) q.entries + back else order.map(byId::getValue),
+                    entries = if (q.shuffled) {
+                        (q.entries + back).sortedBy { place[it.id] ?: Int.MAX_VALUE }
+                    } else {
+                        order.map(byId::getValue)
+                    },
                     order = order,
+                    visited = (q.visited + passed).distinct(),
                     automatic = order.filter { it in automatic }
                 )
             )

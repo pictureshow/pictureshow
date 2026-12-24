@@ -729,7 +729,7 @@ private const val MUSIC_UNDO = "undo"
 private fun musicRow(place: Int, undoAt: Int?): Int = if (undoAt != null && place > undoAt) place - 1 else place
 
 internal fun clearedWords(cleared: MusicCleared): String =
-    if (cleared.order.size == 1) "Cleared 1 song" else "Cleared ${cleared.order.size} songs"
+    if (cleared.coming.size == 1) "Cleared 1 song" else "Cleared ${cleared.coming.size} songs"
 
 /**
  * What plays next, over the player's right side. Only the song with focus shows Move and Remove. Move picks the song
@@ -903,7 +903,7 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
                         belowAlways = true,
                         label = "Undo. ${clearedWords(cleared)}.",
                         onClick = {
-                            back = cleared.order.first()
+                            back = cleared.coming.first()
                             spoken = "Up next is back."
                             host.putBackCleared()
                         },

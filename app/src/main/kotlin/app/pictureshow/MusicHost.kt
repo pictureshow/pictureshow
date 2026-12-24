@@ -103,11 +103,14 @@ import kotlinx.coroutines.launch
 /** A row of what the listener sees: the entry's identity and what to show for it. */
 internal data class MusicRow(val entry: String, val track: MusicTrack)
 
-/** What Clear took out of Up next: in the list's own order, and in the order it was to play. */
+/** What Clear took: [coming] of it was still to play. With the queue as it stood: its playing order, what played, the list's own order. */
 internal data class MusicCleared(
     internal val entries: List<QueueEntry>,
     internal val automatic: List<QueueEntry>,
-    internal val order: List<String>
+    internal val coming: List<String>,
+    internal val order: List<String>,
+    internal val current: String?,
+    internal val list: List<String>
 )
 
 /** After these the queue is another one, or in another order, and a removed song has no place to go back to. */
@@ -862,7 +865,7 @@ internal class MusicHost(
         }
     }
 
-    /** Puts back what Clear took, after whatever has come in since. */
+    /** Puts back what Clear took: the songs before this one too, and the coming ones after whatever has come in since. */
     fun putBackCleared() = enqueue {
         val gone = mutable.value.cleared ?: return@enqueue
         publish { it.copy(cleared = null) }
@@ -874,7 +877,9 @@ internal class MusicHost(
                 generation = it.generation,
                 entries = gone.entries,
                 automatic = gone.automatic,
-                permutation = gone.order
+                permutation = gone.order,
+                entry = gone.current,
+                list = gone.list
             )
         }
     }
@@ -908,13 +913,21 @@ internal class MusicHost(
             return@enqueue
         }
         val before = queue.committed
-        val order = before.order.drop(before.order.indexOf(before.current) + 1)
         val cleared = commit { QueueEvent("clear-upcoming", revision = it.revision, generation = it.generation) }
         // One heard already stays in the queue, wherever it stands.
-        val gone = order.toSet() - queue.committed.order.toSet()
-        if (!cleared || gone.isEmpty()) return@enqueue
+        val gone = before.order.toSet() - queue.committed.order.toSet()
+        val upcoming = before.order.drop(before.order.indexOf(before.current) + 1)
+        if (!cleared || upcoming.none { it in gone }) return@enqueue
         val (automatic, chosen) = before.entries.filter { it.id in gone }.partition { it.id in before.automatic }
-        publish { it.copy(cleared = MusicCleared(chosen, automatic, order.filter { id -> id in gone })) }
+        val taken = MusicCleared(
+            chosen,
+            automatic,
+            coming = upcoming.filter { it in gone },
+            order = before.order,
+            current = before.current,
+            list = before.entries.map { it.id }
+        )
+        publish { it.copy(cleared = taken) }
     }
 
     fun clear() = enqueue {
