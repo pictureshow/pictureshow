@@ -120,6 +120,9 @@ internal fun listPlayerRoute(titles: List<MediaItem>, shuffled: Boolean = false,
     return playerRoute(first, !shuffled && resumesOnPress(first)) + "&list=${PlayingLists.hold(PlayingList(titles, name))}"
 }
 
+/** The list with its first title as this device last left it ([CatalogSession.newest]); a page kept open can be older. */
+internal fun List<MediaItem>.newestFirst(catalog: CatalogSession): List<MediaItem> = take(1).map(catalog::newest) + drop(1)
+
 /** A playlist or collection of videos has a page of its own; music keeps the music pages. */
 internal fun isTitleList(item: MediaItem): Boolean = item.type in setOf("Playlist", "BoxSet") && !item.isMusic()
 

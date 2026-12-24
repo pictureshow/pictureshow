@@ -112,6 +112,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     ) {
         reportChoiceRevisions.getOrPut(itemId to report) { playedChoiceRevisions[itemId] ?: 0L }
         val affected = relatedIds + itemId
+        if (stop != null) lastStops[itemId] = stop else lastStops.remove(itemId)
         pendingReports = pendingReports + ((itemId to report) to affected)
         unresolvedPlayback = unresolvedPlayback + affected
         mutableChanges.update {
@@ -122,6 +123,25 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
             )
         }
     }
+
+    /**
+     * Where this device's player last stopped each title, until something newer is known. A page kept from before that viewing
+     * still has the older place, or none.
+     */
+    private val lastStops = mutableMapOf<String, app.pictureshow.core.ReportedStop>()
+
+    /** PLAY-62: [item] as a Play press must take it, however old the card it was pressed on is. */
+    internal fun newest(item: MediaItem): MediaItem {
+        val stop = lastStops[item.id] ?: return item
+        return item.copy(userData = app.pictureshow.core.detailDisplayedUserData(item.userData, stop, reportPending = true))
+    }
+
+    internal fun lastStopTicks(itemId: String): Long? = lastStops[itemId]?.let { if (it.ended) 0 else it.positionTicks }
+
+    /** PLAY-62: the place of a stop the server hasn't taken yet: until then its own answer is an older one. */
+    internal fun unsavedStopMs(itemId: String): Long? = changes.value.let { now ->
+        now.reported[itemId]?.takeIf { itemId in now.pendingPlayback || itemId in now.unconfirmed }
+    }?.let { if (it.ended) 0 else it.positionTicks / 10_000 }
 
     /** What a page shows for [item] while its report is on its way; the server's own answer once it has landed. */
     internal fun displayed(item: MediaItem, changes: Changes = this.changes.value): MediaItem {
@@ -174,6 +194,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     internal fun playbackRead(itemId: String) {
         if (itemId !in changes.value.pendingPlayback) {
             unresolvedPlayback = unresolvedPlayback - itemId
+            if (itemId !in changes.value.unconfirmed) lastStops.remove(itemId)
         }
         settleCompletionIntent(itemId, freshRead = true)
     }
@@ -217,6 +238,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         // opened details cannot show pre-completion state while their fresh server read is pending.
         val confirmed = completedUsers
         completedUsers = emptyMap()
+        lastStops.keys.removeAll(confirmed.keys)
         val settled = confirmed.keys.filter { it !in pending && activeCompletions[it].isNullOrEmpty() }.toSet()
         unresolvedPlayback = unresolvedPlayback - settled
         settled.forEach(completionIntentOwners::remove)
@@ -235,6 +257,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     }
 
     fun changed(item: MediaItem) {
+        lastStops.remove(item.id)
         onRefresh()
         mutableChanges.update {
             it.copy(
@@ -261,6 +284,8 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
             ).mapTo(mutableSetOf()) { app.pictureshow.core.normalizedItemId(it) }
         val accepted = items.filterKeys { id -> app.pictureshow.core.normalizedItemId(id) !in settling }
         if (accepted.isEmpty()) return
+        val newer = accepted.keys.mapTo(mutableSetOf()) { app.pictureshow.core.normalizedItemId(it) }
+        lastStops.keys.removeAll { app.pictureshow.core.normalizedItemId(it) in newer }
         onRefresh()
         mutableChanges.update {
             // The server saying something newer about an unconfirmed stop (its outbox synced, or another device) ends it.

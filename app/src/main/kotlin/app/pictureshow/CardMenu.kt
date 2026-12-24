@@ -123,6 +123,8 @@ internal class CardMenuState(
             val next = session.call(account) { nextUp(account, item.id) }
             val first = (next as? ClientResult.Success)?.value?.items?.firstOrNull()
             val answer = if (first != null) ClientResult.Success(first) else firstEpisode()
+            // The viewer has closed the menu and gone on.
+            if (!isOpen) return@task
             when (answer) {
                 is ClientResult.Failure -> note = answer.error.message
                 is ClientResult.Success -> answer.value?.let {
@@ -200,7 +202,7 @@ internal fun CardMenuHost(account: Account?, session: CatalogSession, nav: NavHo
                         viewer,
                         current,
                         scope,
-                        onPlay = { nav.navigate(playerRoute(it, resumesOnPress(it))) },
+                        onPlay = { current.newest(it).let { now -> nav.navigate(playerRoute(now, resumesOnPress(now))) } },
                         onOpen = { nav.navigate(itemRoute(it)) },
                         onClosed = { open = null }
                     )

@@ -133,7 +133,8 @@ internal const val FRESH_START_TIMEOUT_MS = 2_500L
 /**
  * PLAY-62: where a viewing opened from a page starts. A saved resume reads the item's position from the server now, since
  * another device may have moved it while the page sat open; the route's value (the page's copy) is only the fallback when
- * that read fails or is slow. Exact positions, Live TV and this device's own downloads keep the route's value.
+ * that read fails or is slow. A stop of this device's own that the server hasn't taken yet is newer than both, and one it
+ * has taken is still newer than a page kept from before it. Exact positions, Live TV and this device's own downloads keep the route's value.
  */
 internal suspend fun freshStartPositionMs(
     account: Account,
@@ -145,6 +146,7 @@ internal suspend fun freshStartPositionMs(
     timeoutMs: Long = FRESH_START_TIMEOUT_MS
 ): Long {
     if (origin != PlaybackStartOrigin.SavedResume || localCopy || item.type == "TvChannel") return routeStartMs
+    catalog.unsavedStopMs(item.id)?.let { return it }
     val id = item.id
     val fresh = try {
         kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { catalog.call(account) { this.item(account, id) } }
@@ -156,7 +158,7 @@ internal suspend fun freshStartPositionMs(
     val freshTicks = ((fresh as? ClientResult.Success)?.value)
         ?.takeIf { it.id.equals(item.id, ignoreCase = true) }
         ?.userData?.playbackPositionTicks
-    return app.pictureshow.core.pressStartPositionMs(false, routeStartMs * 10_000, freshTicks)
+    return app.pictureshow.core.pressStartPositionMs(false, catalog.lastStopTicks(id) ?: (routeStartMs * 10_000), freshTicks)
 }
 
 internal class PlaybackHostState(
@@ -1159,7 +1161,9 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 val routeStartMs = startMs
                 chosen = chosenLoad?.await()
                 // Play from start stays zero; a resume uses the place of the version that plays, where the server keeps one.
-                startMs = chosen?.startMs ?: freshStart.await()
+                val unsavedMs = catalog.unsavedStopMs(item.id)
+                    .takeIf { startOrigin == PlaybackStartOrigin.SavedResume && !localCopy && handoff == null && !isLive }
+                startMs = unsavedMs ?: chosen?.startMs ?: freshStart.await()
                 if (startMs != routeStartMs) position = startMs
                 PlaybackDiagnostics.write("start-request item=${item.id} requestedMs=$startMs routeMs=$routeStartMs")
                 session.start(initialPositionMs, handoff?.tracks ?: chosen?.tracks)

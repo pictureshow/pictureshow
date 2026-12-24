@@ -307,6 +307,11 @@ internal fun playerRoute(item: MediaItem, resume: Boolean) = playerRoute(
 internal fun playerRoute(item: MediaItem, positionMs: Long, startOrigin: PlaybackStartOrigin = PlaybackStartOrigin.ExplicitPosition) =
     "player?item=${Uri.encode(Json.encodeToString(item))}&start=$positionMs&savedResume=${startOrigin == PlaybackStartOrigin.SavedResume}"
 
+/** A Play that had to ask the server first opens the player only while the page it was pressed on is still in front. */
+internal fun NavHostController.ifFront(entry: androidx.navigation.NavBackStackEntry, open: () -> Unit) {
+    if (currentBackStackEntry?.id == entry.id) open()
+}
+
 /** Pictureshow's own navigation only: these keys go to this activity, never to the system. */
 internal fun remoteKeyCode(name: String): Int? = when (name) {
     "MoveUp" -> android.view.KeyEvent.KEYCODE_DPAD_UP
@@ -1593,8 +1598,12 @@ internal fun Pictureshow(
                     val screen by vm.state.collectAsStateWithLifecycle()
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
                     val nothing = rememberListFailure()
-                    val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles, name = item.name)) }
-                    val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }, nothing) }
+                    val play = { titles: List<MediaItem> ->
+                        nav.ifFront(entry) { nav.navigate(listPlayerRoute(titles.newestFirst(catalog), name = item.name)) }
+                    }
+                    val shuffle = {
+                        vm.shuffle({ nav.ifFront(entry) { nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) } }, nothing)
+                    }
                     val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
                     val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
                     if (item.type == "Playlist") {
@@ -1617,7 +1626,7 @@ internal fun Pictureshow(
                                 nav.navigate(if (photo) photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
                             },
                             onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) },
-                            onShufflePlay = { playable -> nav.navigate(playerRoute(playable, false)) },
+                            onShufflePlay = { playable -> nav.ifFront(entry) { nav.navigate(playerRoute(playable, false)) } },
                             kind = entry.arguments?.getString("kind")
                         )
                     }
@@ -1698,7 +1707,7 @@ internal fun Pictureshow(
                             onEpisodeShown = vm::episodeShown,
                             onShuffle = {
                                 vm.shufflePlay(
-                                    onReady = { nav.navigate(playerRoute(it, false)) },
+                                    onReady = { nav.ifFront(entry) { nav.navigate(playerRoute(it, false)) } },
                                     onNothing = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                                 )
                             },

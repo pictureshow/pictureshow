@@ -224,6 +224,39 @@ class SeasonPlayTest {
         compose.runOnIdle { assertEquals(listOf("e3" to true), played) }
     }
 
+    /** Back from the player and Play at once: the stop is still on its way, and the server's place is the one from before it. */
+    @Test fun aPressRightAfterStoppingStartsWhereItStopped() {
+        val service = CatalogModelsTest.FakeCatalog()
+        val catalog = CatalogSession(
+            service,
+            AccountStore(object : TextPersistence {
+                override suspend fun read(): String? = null
+                override suspend fun write(value: String) = Unit
+            })
+        )
+        // Watched once before, so a kept card alone would start it from zero.
+        val kept = episode("e4", 4, ItemUserData(played = true))
+        service.detail = app.pictureshow.core.ClientResult.Success(kept)
+        fun start() = kotlinx.coroutines.runBlocking {
+            freshStartPositionMs(account, catalog, kept, 0, PlaybackStartOrigin.SavedResume, localCopy = false)
+        }
+        val report = Any()
+        catalog.playbackPending("e4", report, stop = app.pictureshow.core.ReportedStop(24_000_000_000L, ended = false))
+        assertEquals(2_400_000L, start())
+        val pressed = catalog.newest(kept)
+        assertEquals(true, resumesOnPress(pressed))
+        // It has landed, but Home hasn't been read again and the server is slow to say where the title stands.
+        catalog.refresh("e4", report, acknowledged = true)
+        service.detail = app.pictureshow.core.ClientResult.Failure(
+            app.pictureshow.core.ClientError(app.pictureshow.core.ErrorKind.NETWORK, "Offline")
+        )
+        assertEquals(2_400_000L, start())
+        assertEquals(true, resumesOnPress(catalog.newest(kept)))
+        // Something newer ends it.
+        catalog.changed(kept)
+        assertEquals(kept, catalog.newest(kept))
+    }
+
     /**
      * PLAY-62 (leg 205's reproduction): the page read E4 as not started; another device then watched 10 minutes of it.
      * OK on the card must start at the server's 10:00, not the page's 0:00, and fall back to the page's copy only

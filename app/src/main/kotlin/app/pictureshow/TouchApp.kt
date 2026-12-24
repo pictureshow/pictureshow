@@ -772,8 +772,14 @@ internal fun TouchPictureshow(
                         val screen by vm.state.collectAsStateWithLifecycle()
                         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
                         val nothing = rememberListFailure()
-                        val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles, name = item.name)) }
-                        val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }, nothing) }
+                        val play = { titles: List<MediaItem> ->
+                            nav.ifFront(entry) { nav.navigate(listPlayerRoute(titles.newestFirst(catalog), name = item.name)) }
+                        }
+                        val shuffle = {
+                            vm.shuffle({ titles ->
+                                nav.ifFront(entry) { nav.navigate(listPlayerRoute(titles, shuffled = true, name = item.name)) }
+                            }, nothing)
+                        }
                         val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
                         val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
                         if (item.type == "Playlist") {
@@ -814,7 +820,7 @@ internal fun TouchPictureshow(
                                 nav.navigate(if (photo) photoRoute(opened, grid.sortBy, grid.descending) else itemRoute(opened))
                             },
                             onOpenGenre = { nav.navigate(genreRoute(item, it)) },
-                            onShufflePlay = { nav.navigate(playerRoute(it, false)) },
+                            onShufflePlay = { nav.ifFront(entry) { nav.navigate(playerRoute(it, false)) } },
                             kind = entry.arguments?.getString("kind"),
                             onBack = { nav.popBackStack() }
                         )
