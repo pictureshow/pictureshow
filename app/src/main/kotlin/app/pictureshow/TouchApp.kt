@@ -266,7 +266,7 @@ internal fun TouchPictureshow(
         if (it == "home") landingApplied = true
         if (it == "settings" && litTab == "settings") settingsTaps++
         selectTouchTab(nav, it)
-    }, fullscreen = inPlayer, above = {
+    }, fullscreen = inPlayer, titlePage = route?.startsWith("item?") == true, above = {
         if (!inPlayer) TouchMusicBar(music, player) { player.open() }
         if (!inPlayer && route != "remote") TouchRemoteBar(remoteState, remote.now()) { nav.navigate("remote") { launchSingleTop = true } }
         if (!inPlayer && route != "cast") TouchCastBar(castState) { nav.navigate("cast") { launchSingleTop = true } }
@@ -587,7 +587,8 @@ internal fun TouchPictureshow(
                             onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true } },
                             serverLabel = state.snapshot.serverLabel(account.server),
                             onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
-                            onSignOut = profile::signOut
+                            onSignOut = profile::signOut,
+                            onPlay = { nav.navigate(playerRoute(it, resumesOnPress(it))) }
                         )
                     }
                 }

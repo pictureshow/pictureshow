@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -28,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.playback.StillWatching
 import app.pictureshow.core.stillWatchingDue
+import app.pictureshow.ui.DarkLook
 
 /**
  * When the viewer last pressed something, for "Are you still watching?" (PLAY-30) and the TV screensaver (SAVER-01).
@@ -61,28 +61,26 @@ internal fun TvStillWatchingPrompt(nextName: String, onContinue: () -> Unit, onS
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column(
-        modifier.width(420.dp).background(Color(0xF510131C)).padding(20.dp).focusGroup().testTag("still-watching"),
+        modifier.width(420.dp).background(DarkLook.panel).padding(20.dp).focusGroup().testTag("still-watching"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         androidx.tv.material3.Text(
             "Are you still watching?",
-            color = Color.White,
+            color = DarkLook.text,
             style = androidx.tv.material3.MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics {
                 heading()
                 liveRegion = LiveRegionMode.Assertive
             }
         )
-        androidx.tv.material3.Text("Next: $nextName", color = Color(0xFFDDDDDD))
+        androidx.tv.material3.Text("Next: $nextName", color = DarkLook.second)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.tv.material3.Button(
+            app.pictureshow.tv.Button(
                 onClick = onContinue,
-                scale = playerButtonScale(),
                 modifier = Modifier.focusRequester(focus).testTag("still-watching:continue")
             ) { androidx.tv.material3.Text("Keep watching") }
-            androidx.tv.material3.Button(
+            app.pictureshow.tv.Button(
                 onClick = onStop,
-                scale = playerButtonScale(),
                 modifier = Modifier.testTag("still-watching:stop")
             ) { androidx.tv.material3.Text("Stop") }
         }

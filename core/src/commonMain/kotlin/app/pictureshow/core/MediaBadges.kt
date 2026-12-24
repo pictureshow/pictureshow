@@ -69,7 +69,8 @@ fun detailPlaysAgain(item: MediaItem, finished: Boolean): Boolean = finished && 
  * only the verb and the time left ("Resume · 7m left", "Play"); a Series page names the episode by its code and name
  * ("Play S1 E1 · Slumber Party Panic") and, once it is in progress, by its code and the time left instead of the name
  * ("Resume S3 E6 · 7m left"), so the pill never ends in a cut-off name. The time is whole minutes rounded up
- * ([detailPillTimeLeft]). Every other page reads [detailPlayLabel].
+ * ([detailPillTimeLeft]). A film or an episode's own page says what is left too ("Resume · 1h 53m left"), and where it
+ * stopped only when its length is unknown.
  */
 /**
  * CAT-05d: the time left on a Detail pill in whole minutes, rounded up so the pill never promises less than is left
@@ -93,8 +94,10 @@ fun detailPillTimeLeft(item: MediaItem): String? {
 
 fun detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean = false): String {
     val base = detailPlayLabel(item, playItem, finished)
-    if (item.isMissing || detailPlaysAgain(item, finished) || playItem?.type != "Episode") return base
+    if (item.isMissing || detailPlaysAgain(item, finished) || playItem == null) return base
     val left = detailPillTimeLeft(playItem)
+    if (item.type !in setOf("Series", "Season")) return if (left == null) base else "Resume · $left"
+    if (playItem.type != "Episode") return base
     return when (item.type) {
         "Season" -> listOfNotNull(if (playItem.userData.playbackPositionTicks > 0) "Resume" else "Play", left).joinToString(" · ")
         // In progress, the time left replaces the episode's name: the name is what a narrow pill would cut.

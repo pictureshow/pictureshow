@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -95,7 +96,8 @@ class TouchPhoneHomeTest {
             state = state.copy(rows = listOf(HomeRow("watching", "Continue watching", listOf(just) + films, wide = true)))
         }
         compose.waitForIdle()
-        compose.runOnIdle { assertTrue(onScreen("Invented Film 30"), "What was just watched is in view at the row's start") }
+        compose.runOnIdle { assertTrue(onScreen("Invented Film 30"), "What was just watched is at the top") }
+        compose.runOnIdle { assertTrue(onScreen("Invented Film 0"), "What was at the top is first in the row") }
     }
 
     // rc67 use pass: the viewer had scrolled along the row to find their show, opened its page, watched, and came back.
@@ -114,9 +116,9 @@ class TouchPhoneHomeTest {
         fun onScreen(title: String) = compose.onAllNodesWithText(title, useUnmergedTree = true).fetchSemanticsNodes().any {
             it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= width && it.boundsInRoot.width > 0f
         }
-        repeat(2) { compose.onNodeWithTag("touch:card:film-${it * 2}").performTouchInput { swipeLeft() } }
+        repeat(2) { compose.onNodeWithTag("touch:card:film-${it * 2 + 1}").performTouchInput { swipeLeft() } }
         compose.waitForIdle()
-        compose.runOnIdle { assertTrue(!onScreen("Invented Film 0"), "The row was scrolled along") }
+        compose.runOnIdle { assertTrue(!onScreen("Invented Film 1"), "The row was scrolled along") }
 
         compose.runOnIdle { home = false }
         compose.waitForIdle()
@@ -127,7 +129,8 @@ class TouchPhoneHomeTest {
             state = state.copy(rows = listOf(HomeRow("watching", "Continue watching", listOf(just) + (films - just), wide = true)))
         }
         compose.waitForIdle()
-        compose.runOnIdle { assertTrue(onScreen("Invented Film 5"), "What was just watched is in view at the row's start") }
+        compose.runOnIdle { assertTrue(onScreen("Invented Film 5"), "What was just watched is at the top") }
+        compose.runOnIdle { assertTrue(onScreen("Invented Film 0"), "The row is back at its start, with what comes after it") }
     }
 
     @Test fun aViewerScrollingAlongContinueWatchingKeepsTheirPlace() {
@@ -139,14 +142,14 @@ class TouchPhoneHomeTest {
         compose.setContent { MaterialTheme { TouchCatalogHome(state, account, {}, {}) } }
         val width = compose.onRoot().fetchSemanticsNode().size.width
         fun shown() = (films + other).filter { film ->
-            compose.onAllNodesWithText(film.name, useUnmergedTree = true).fetchSemanticsNodes().any {
+            compose.onAllNodesWithTag("touch:card:${film.id}", useUnmergedTree = true).fetchSemanticsNodes().any {
                 it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= width && it.boundsInRoot.width > 0f
             }
         }.map { it.id }
-        repeat(2) { compose.onNodeWithTag("touch:card:film-${it * 2}").performTouchInput { swipeLeft() } }
+        repeat(2) { compose.onNodeWithTag("touch:card:film-${it * 2 + 1}").performTouchInput { swipeLeft() } }
         compose.waitForIdle()
         val before = compose.runOnIdle { shown() }
-        assertTrue("film-0" !in before, "The row was scrolled along")
+        assertTrue("film-1" !in before, "The row was scrolled along")
         // Something watched on another device arrives while they browse the row.
         compose.runOnIdle {
             state = state.copy(rows = listOf(HomeRow("watching", "Continue watching", listOf(other) + films, wide = true)))
@@ -157,7 +160,7 @@ class TouchPhoneHomeTest {
         // Back at the start by hand, the row follows what is first again.
         repeat(6) { compose.onNodeWithTag("touch:shelf-row:Continue watching").performTouchInput { swipeRight() } }
         compose.waitForIdle()
-        assertTrue("film-30" in compose.runOnIdle { shown() }, "The row is at its start")
+        assertTrue("film-0" in compose.runOnIdle { shown() }, "The row is at its start")
         val newest = films[7]
         compose.runOnIdle {
             state = state.copy(
@@ -165,7 +168,7 @@ class TouchPhoneHomeTest {
             )
         }
         compose.waitForIdle()
-        assertTrue("film-7" in compose.runOnIdle { shown() }, "What is now first is in view")
+        assertTrue("film-30" in compose.runOnIdle { shown() }, "What is now first in the row is in view")
     }
 
     @Test fun pullingHomeDownReadsAgain() {
@@ -200,7 +203,7 @@ class TouchPhoneHomeTest {
         compose.setContent { MaterialTheme { TouchCatalogHome(state, account, {}, { retries++ }, onWatchDownloads = { watched++ }) } }
         compose.onNodeWithText("Can't reach Pictureshow Demo. Showing what was loaded earlier.").assertIsDisplayed()
         compose.onNodeWithText(unreachable).assertDoesNotExist()
-        compose.onNodeWithTag("touch:card:movie").assertIsDisplayed()
+        compose.onNodeWithTag("touch:home:hero", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("home:watch-downloads").performClick()
         compose.onNodeWithTag("home:retry").performClick()
         compose.runOnIdle {
@@ -235,7 +238,7 @@ class TouchPhoneHomeTest {
         var opened: MediaItem? = null
         val state = CatalogHomeState(
             rows = listOf(
-                HomeRow("resume", "Continue watching", listOf(movie), wide = true),
+                HomeRow("resume", "Continue watching", listOf(movie, movie.copy(id = "other")), wide = true),
                 HomeRow("libraries", "Libraries", listOf(movies), library = true),
                 HomeRow("latest:movies", "Latest in Movies", listOf(movie))
             ),

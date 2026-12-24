@@ -44,10 +44,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,7 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -109,7 +105,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -132,6 +127,10 @@ import app.pictureshow.core.playback.pictureOrientation
 import app.pictureshow.core.playback.sleepTimerLabel
 import app.pictureshow.core.playback.touchPlayerBack
 import app.pictureshow.core.trickplayTile
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.Slider
 import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -494,7 +493,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         }
     }
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color.Black).testTag("touch:player").onGloballyPositioned {
+        Modifier.fillMaxSize().background(PlayerLook.shade).testTag("touch:player").onGloballyPositioned {
             playerTop = it.positionInRoot().y.toInt()
             playerLeft = it.positionInRoot().x.toInt()
             playerBounds = it.boundsInWindow()
@@ -519,7 +518,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         } else {
             videoContent()
         }
-        if (controlsVisible) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)))
+        if (controlsVisible) Box(Modifier.fillMaxSize().background(PlayerLook.shade.copy(alpha = .35f)))
         // Skip and the next card sit at the top, so only the controls panel lifts the captions.
         val overlayTop = controlsTop.takeIf { controlsVisible }
         PlayerSubtitles(
@@ -598,7 +597,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         // rather than covering them. Measured as the card lays out: its width, the title and the line at this font.
         val noticeMeasurer = rememberTextMeasurer()
         val titleStyle = MaterialTheme.typography.titleMedium
-        val lineStyle = LocalTextStyle.current.copy(fontSize = 16.sp)
+        val lineStyle = MaterialTheme.typography.bodyLarge
         val noticeBottom = conversionNotice?.let { notice ->
             val cardWidth = minOf(480.dp, noticeCap ?: (maxWidth - safeSides - TOUCH_PLAYER_EDGE * 2))
             val text = Constraints(maxWidth = with(density) { (cardWidth - 24.dp).roundToPx() }.coerceAtLeast(0))
@@ -772,7 +771,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     Surface(
                         Modifier.testTag("touch:thumbnail"),
                         color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(TouchLook.pictureRadius)
                     ) {
                         if (pictureFits) {
                             // A long name ends with the picture it belongs to.
@@ -933,7 +932,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 sleepTimer.caption(sleepNow, movie = host.item.type != "Episode")?.let {
                     Text(
                         it,
-                        color = Color.White.copy(alpha = .74f),
+                        color = DarkLook.second,
                         style = if (locksOrientation) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
                         modifier = stepsAside.testTag("touch:sleep-caption")
                     )
@@ -947,7 +946,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     endsAt?.let {
                         Text(
                             it,
-                            color = Color.White.copy(alpha = .74f),
+                            color = DarkLook.second,
                             style = if (locksOrientation) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             modifier = modifier.testTag("touch:ends-at")
@@ -958,7 +957,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     // P-4: a visible way out, first in the row, leaving through Stop's cleanup and report.
                     IconButton(
                         onClick = { host.finish(reason = "close-button") },
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = DarkLook.text),
                         modifier = Modifier.offset(x = (sizes.icon - sizes.button) / 2).size(sizes.button).testTag("touch:close")
                     ) {
                         Icon(touchActionIcon("back"), stringResource(R.string.player_close), Modifier.size(sizes.icon))
@@ -972,7 +971,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                 episode -> host.item.seriesName.orEmpty()
                                 else -> app.pictureshow.core.episodeTitle(host.item)
                             },
-                            color = Color.White,
+                            color = DarkLook.text,
                             style = if (locksOrientation) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                             maxLines = if (episode) 1 else 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -984,7 +983,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     app.pictureshow.core.episodeCode(host.item),
                                     app.pictureshow.core.episodeTitle(host.item).takeIf(String::isNotBlank)
                                 ).joinToString(" · "),
-                                color = Color.White.copy(alpha = .8f),
+                                color = DarkLook.second,
                                 style = if (locksOrientation) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -1014,7 +1013,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 if (offlineQuality) {
                     Text(
                         downloadLabel,
-                        color = Color.White,
+                        color = DarkLook.text,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag("touch:quality-notice")
                     )
@@ -1026,7 +1025,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                             host.liveChannel?.name ?: host.item.name,
                             host.liveProgram?.let { time.range(it.startDate, it.endDate) }
                         ).joinToString(" · "),
-                        color = Color.White.copy(alpha = .74f),
+                        color = DarkLook.second,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -1079,7 +1078,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                         }
                     }
                 }
-                host.state.reportError?.let { Text("Could not save progress: $it", color = Color.White) }
+                host.state.reportError?.let { Text("Could not save progress: $it", color = DarkLook.text) }
             }
         }
         if (host.error == null && !host.switching) {
@@ -1259,7 +1258,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
 private fun TouchAsleepCover(onWake: () -> Unit) {
     val wake by rememberUpdatedState(onWake)
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = ASLEEP_DIM)).testTag("touch:asleep")
+        Modifier.fillMaxSize().background(PlayerLook.shade.copy(alpha = ASLEEP_DIM)).testTag("touch:asleep")
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
@@ -1354,7 +1353,7 @@ private fun TouchPlayerBar(sizes: TouchPlayerSizes, modifier: Modifier, onOpen: 
                     modifier = Modifier.offset(x = -inset).heightIn(min = sizes.button).widthIn(min = sizes.button)
                         .testTag("touch:open:$sheet").semantics { contentDescription = sheet.title },
                     contentPadding = PaddingValues(horizontal = inset),
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                    colors = ButtonDefaults.textButtonColors(contentColor = DarkLook.text)
                 ) {
                     Icon(playerActionIcon(icon), null, Modifier.size(sizes.icon))
                     if (named) {
@@ -1399,14 +1398,14 @@ internal fun TouchPlayerScrubber(
     val elapsedClock: @Composable () -> Unit = {
         Text(
             elapsed,
-            color = Color.White,
+            color = DarkLook.text,
             style = clockStyle,
             modifier = Modifier.testTag("touch:seek-time").clearAndSetSemantics {}
         )
     }
     val totalClock: @Composable () -> Unit = {
         total?.let {
-            Text(it, color = Color.White, style = clockStyle, modifier = Modifier.testTag("touch:total-time").clearAndSetSemantics {})
+            Text(it, color = DarkLook.text, style = clockStyle, modifier = Modifier.testTag("touch:total-time").clearAndSetSemantics {})
         }
     }
     val sliderInteraction = remember { MutableInteractionSource() }
@@ -1418,14 +1417,6 @@ internal fun TouchPlayerScrubber(
             valueRange = 0f..limit.toFloat(),
             enabled = duration > 0,
             interactionSource = sliderInteraction,
-            thumb = {
-                Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
-                    SliderDefaults.Thumb(
-                        interactionSource = sliderInteraction,
-                        enabled = duration > 0
-                    )
-                }
-            },
             modifier = modifier.heightIn(min = 48.dp).onGloballyPositioned {
                 onTrack(it.boundsInRoot())
             }.testTag("touch:scrubber").semantics {
@@ -1549,13 +1540,13 @@ internal fun TouchConversionNoticeCard(
                 true
             }
         },
-        color = Color(0xE610131C),
-        contentColor = Color.White,
+        color = DarkLook.panel,
+        contentColor = DarkLook.text,
         shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(notice.title, style = MaterialTheme.typography.titleMedium)
-            Text(touchConversionNoticeLine(notice), fontSize = 16.sp)
+            Text(touchConversionNoticeLine(notice), style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

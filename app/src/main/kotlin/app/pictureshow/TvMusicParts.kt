@@ -73,16 +73,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.TvType
 import coil3.compose.AsyncImage
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.delay
@@ -92,32 +91,30 @@ import kotlinx.coroutines.delay
  * Text here is never under 15 sp and a song's title is 18 to 21 sp, so it reads across a room from a projector.
  */
 
-internal val MusicInk = Color(0xFF10131C)
-internal val MusicSoft = Color(0xFFCDD3E1)
-internal val MusicPanel = Color(0xFF161A26)
+internal val MusicInk = DarkLook.page
+internal val MusicSoft = DarkLook.second
+internal val MusicPanel = DarkLook.panel
 
 /** The focused control: white, with dark words, on every music screen. */
-internal val MusicFocus = Color(0xFFF6F7FB)
+internal val MusicFocus = DarkLook.focus
 
+/** What the music screens call the look's sizes. */
 internal object MusicType {
-    private fun style(size: TextUnit, weight: FontWeight, line: Float = 1.25f) =
-        TextStyle(fontSize = size, fontWeight = weight, lineHeight = line.em, letterSpacing = 0.sp)
-
-    val song = style(19.sp, FontWeight.Medium)
-    val songDetail = style(16.sp, FontWeight.Normal)
-    val time = style(16.sp, FontWeight.Normal)
-    val facts = style(16.sp, FontWeight.Normal)
-    val line = style(20.sp, FontWeight.Medium)
-    val heading = style(25.sp, FontWeight.SemiBold)
-    val button = style(18.sp, FontWeight.SemiBold)
-    val caption = style(15.sp, FontWeight.Medium)
-    val lyric = style(26.sp, FontWeight.Medium, 1.35f)
+    val song = TvType.body
+    val songDetail = TvType.facts
+    val time = TvType.facts
+    val facts = TvType.facts
+    val line = TvType.body
+    val heading = TvType.rowHeading
+    val button = TvType.button
+    val caption = TvType.small
+    val lyric = TvType.pageName
 
     /** A short name is the biggest thing on the page; one of 149 letters still shows whole. */
-    fun title(text: String, largest: TextUnit = 42.sp): TextStyle = when {
-        text.length <= 24 -> style(largest, FontWeight.Bold, 1.1f)
-        text.length <= 52 -> style((largest.value * .74f).sp, FontWeight.Bold, 1.14f)
-        else -> style(21.sp, FontWeight.Bold, 1.2f)
+    fun title(text: String, small: Boolean = false): TextStyle = when {
+        text.length <= 24 && !small -> TvTitle
+        text.length <= 52 -> TvPageName
+        else -> TvType.rowHeading
     }
 }
 
@@ -166,19 +163,19 @@ internal fun MusicCover(url: String?, name: String, size: Dp, modifier: Modifier
     var failed by remember(url) { mutableStateOf(false) }
     var last by remember { mutableStateOf<String?>(null) }
     Box(
-        modifier.size(size).clip(RoundedCornerShape(if (size < 80.dp) 6.dp else 10.dp)).background(placeholderTint(seed))
+        modifier.size(size).clip(RoundedCornerShape(TvLook.pictureRadius)).background(placeholderTint(seed))
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center
     ) {
         if (url == null || failed) {
             if (size < 80.dp) {
-                Icon(tvIcon("music"), null, Modifier.size(size / 2), tint = Color.White.copy(alpha = .7f))
+                Icon(tvIcon("music"), null, Modifier.size(size / 2), tint = DarkLook.second)
             } else {
                 Text(
                     name,
                     Modifier.padding(10.dp),
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp),
-                    color = Color.White,
+                    style = TvType.small,
+                    color = DarkLook.text,
                     maxLines = 5,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
@@ -305,19 +302,9 @@ internal fun MusicIconButton(
             onClick = onClick,
             enabled = enabled,
             modifier = modifier.size(size).onFocusChanged { focused = it.isFocused }.testTag(tag).semantics { contentDescription = label },
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (filled) Color(0x3DFFFFFF) else Color.Transparent,
-                contentColor = if (on) AppAccent else Color.White,
-                focusedContainerColor = MusicFocus,
-                focusedContentColor = MusicInk,
-                pressedContainerColor = MusicFocus,
-                pressedContentColor = MusicInk,
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = Color.White.copy(alpha = .35f)
-            ),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border.None)
+            rest = if (filled) Rest.Quiet else Rest.Clear,
+            on = on,
+            shape = CircleShape
         ) {
             Box(Modifier.size(size), contentAlignment = Alignment.Center) {
                 Icon(icon, null, Modifier.size(size * .54f))
@@ -333,7 +320,7 @@ internal fun MusicIconButton(
             Text(
                 label,
                 style = MusicType.caption,
-                color = Color.White,
+                color = DarkLook.text,
                 maxLines = 1,
                 // Laid out at no size and centred under the icon, so a long name never moves the row.
                 modifier = Modifier.offset(y = size + 5.dp).clearAndSetSemantics {}.layout { measurable, _ ->
@@ -358,19 +345,7 @@ internal fun MusicMainButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.musicRing().heightIn(min = 48.dp),
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0x4DFFFFFF),
-            contentColor = Color.White,
-            focusedContainerColor = Color.White,
-            focusedContentColor = MusicInk,
-            pressedContainerColor = Color.White,
-            pressedContentColor = MusicInk,
-            disabledContainerColor = Color(0x26FFFFFF),
-            disabledContentColor = Color.White.copy(alpha = .5f)
-        ),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border.None)
+        shape = CircleShape
     ) {
         Row(
             Modifier.heightIn(min = 48.dp).padding(horizontal = 20.dp),
@@ -425,9 +400,9 @@ internal fun MusicSongRow(
     var onSong by remember { mutableStateOf(false) }
     val ink = when {
         held -> MusicInk
-        !enabled -> Color.White.copy(alpha = .45f)
-        playing -> AppAccent
-        else -> Color.White
+        !enabled -> DarkLook.quiet
+        playing -> DarkLook.amber
+        else -> DarkLook.text
     }
     val under = below?.takeIf { held || belowAlways }
     val soft = if (held) {
@@ -441,12 +416,12 @@ internal fun MusicSongRow(
         outer.fillMaxWidth().onFocusChanged { held = it.hasFocus }
             .background(
                 when {
-                    moving -> AppAccent
+                    moving -> DarkLook.amber
                     held -> MusicFocus
-                    playing -> Color(0xFF2D2D42)
+                    playing -> DarkLook.raised
                     else -> Color.Transparent
                 },
-                RoundedCornerShape(8.dp)
+                RoundedCornerShape(TvLook.pictureRadius)
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -454,19 +429,6 @@ internal fun MusicSongRow(
             onClick = onClick,
             onLongClick = onHold,
             enabled = enabled,
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                contentColor = ink,
-                focusedContainerColor = Color.Transparent,
-                focusedContentColor = ink,
-                pressedContainerColor = Color.Transparent,
-                pressedContentColor = ink,
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = ink
-            ),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
             modifier = modifier.weight(1f).onFocusChanged { onSong = it.isFocused }.testTag(tag).semantics {
                 role = Role.Button
                 contentDescription = label ?: listOfNotNull(title, beside ?: below, time).joinToString(", ")
@@ -476,7 +438,8 @@ internal fun MusicSongRow(
                     stateDescription = if (sounding) "Playing" else "Paused"
                 }
                 if (readerActions.isNotEmpty()) customActions = readerActions
-            }
+            },
+            rest = Rest.Bare
         ) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = if (under != null) minHeight + 10.dp else minHeight)
@@ -510,19 +473,10 @@ private fun RowScope.MusicRowButtons(actions: List<MusicRowAction>, moving: Bool
     actions.forEach { action ->
         Surface(
             onClick = action.run,
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = MusicInk.copy(alpha = if (moving) 0f else .13f),
-                contentColor = MusicInk,
-                focusedContainerColor = MusicInk,
-                focusedContentColor = Color.White,
-                pressedContainerColor = MusicInk,
-                pressedContentColor = Color.White
-            ),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
             modifier = (action.focus?.let { Modifier.focusRequester(it) } ?: Modifier).size(38.dp).testTag(action.tag)
-                .semantics { contentDescription = action.label }
+                .semantics { contentDescription = action.label },
+            rest = Rest.OnWhite,
+            shape = CircleShape
         ) {
             Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { Icon(action.icon, null, Modifier.size(21.dp)) }
         }
@@ -557,7 +511,7 @@ internal fun MusicMarquee(text: String, focused: Boolean, style: TextStyle, modi
 
 @Composable
 internal fun MusicHeading(text: String, modifier: Modifier = Modifier, style: TextStyle = MusicType.heading) {
-    Text(text, modifier.semantics { heading() }, style = style, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, modifier.semantics { heading() }, style = style, color = DarkLook.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** A song's or a page's other actions, on the app's one side sheet. */

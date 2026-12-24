@@ -23,11 +23,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -78,11 +78,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.launch
 
 /** One place the TV rail goes. [avatar] replaces the icon with a lettered circle (the signed-in account). */
@@ -104,7 +106,7 @@ internal class RailEntry(
 )
 
 internal val RailCollapsedWidth = 72.dp
-private val RailExpandedWidth = 248.dp
+private val RailExpandedWidth = TvLook.menuOpen
 
 /**
  * HOME-24: TV Home's navigation, a rail of icons along the left edge that opens into labels while it holds focus and
@@ -177,14 +179,12 @@ internal fun TvNavRail(
                                 size = androidx.compose.ui.geometry.Size(edge, size.height)
                             )
                         }
-                    } else {
-                        drawRect(Brush.horizontalGradient(listOf(Color(0x99080A10), Color(0x00080A10))))
                     }
                 }.testTag("home:rail")
         ) {
             Column(
                 Modifier.fillMaxHeight().width(RailExpandedWidth)
-                    .padding(start = 12.dp, end = 16.dp, top = 28.dp, bottom = 20.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 27.dp, bottom = 21.dp)
                     .onFocusChanged {
                         focused = it.hasFocus
                         if (!it.hasFocus) used = false
@@ -201,7 +201,7 @@ internal fun TvNavRail(
                             false
                         }
                     }.focusGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(RailGap)
             ) {
                 // Fast presses can leave several bring-into-view requests in flight, and the strip can settle between entry
                 // edges (seen on the emulator: Home half under the account with Downloads focused). Once a scroll that a
@@ -325,7 +325,7 @@ internal fun TvNavRail(
     }
 }
 
-private val RailGap = 4.dp
+private val RailGap = 6.dp
 private val RailTopFade = 16.dp
 
 /** The icon column's centre, where the mark for more entries below sits. */
@@ -416,8 +416,8 @@ private fun Modifier.railTopFade(scroll: ScrollState): Modifier =
         }
     }
 
-private val RailPanel = Color(0xFF080A10)
-private val RailScrim = Color(0x8C000000)
+private val RailPanel = DarkLook.page
+private val RailScrim = DarkLook.sheetDim
 private val RailEdgeWidth = 56.dp
 
 @Composable
@@ -426,44 +426,33 @@ private fun RailItem(entry: RailEntry, labelAlpha: Float) {
     Surface(
         onClick = entry.onClick,
         enabled = entry.enabled,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = Color(0xFFC3C9D8),
-            focusedContainerColor = Color(0xFFF1F3F8),
-            focusedContentColor = Color(0xFF10131C),
-            pressedContainerColor = Color(0xFFDADFEA),
-            pressedContentColor = Color(0xFF10131C),
-            disabledContainerColor = Color.Transparent,
-            disabledContentColor = Color(0x80C3C9D8)
-        ),
-        modifier = entry.modifier.fillMaxWidth().height(44.dp).onFocusChanged { focused = it.isFocused }.testTag(entry.tag)
+        modifier = entry.modifier.fillMaxWidth().height(TvLook.menuRow).onFocusChanged { focused = it.isFocused }.testTag(entry.tag)
             .semantics {
                 contentDescription = entry.description
                 if (entry.selected) selected = true
-            }
+            },
+        rest = Rest.Clear
     ) {
-        Row(Modifier.fillMaxHeight().padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxHeight().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(TvLook.menuIcon), contentAlignment = Alignment.Center) {
                 if (entry.avatar != null) {
                     Box(
-                        Modifier.size(26.dp).background(if (focused) Color(0xFF3D4A80) else Color(0xFF5B6AA8), CircleShape),
+                        Modifier.requiredSize(28.dp).background(DarkLook.raised, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(entry.avatar, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        Text(entry.avatar, color = DarkLook.text, style = MaterialTheme.typography.labelMedium)
                     }
                 } else if (entry.icon != null) {
                     Icon(
                         entry.icon,
                         contentDescription = null,
                         // The current place keeps the accent colour, so the closed rail still says where the viewer is.
-                        tint = if (entry.selected && !focused) Color(0xFFB8C4FF) else androidx.tv.material3.LocalContentColor.current,
-                        modifier = Modifier.size(22.dp)
+                        tint = if (entry.selected && !focused) DarkLook.amber else androidx.tv.material3.LocalContentColor.current,
+                        modifier = Modifier.size(TvLook.menuIcon)
                     )
                 }
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(14.dp))
             Text(
                 entry.label,
                 maxLines = 1,

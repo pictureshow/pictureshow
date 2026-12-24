@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,11 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -55,9 +51,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.get
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -69,6 +62,10 @@ import app.pictureshow.core.chapterFallbackBackdrop
 import app.pictureshow.core.chooseTrickplay
 import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.trickplayTile
+import app.pictureshow.tv.PictureCard
+import app.pictureshow.tv.pictureFocus
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -79,8 +76,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Credits over the backdrop: near-white with a soft shadow, so they hold over bright art (rc44 judgement, view 09). */
-internal val DetailCreditText = Color(0xFFE4E8F2)
-internal val DetailTextShadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 6f)
+internal val DetailCreditText = DarkLook.second
 
 /** A chapter's card id on the Chapters row (CAT-33). */
 internal fun ChapterCard.chapterItemId() = "chapter:$index"
@@ -125,14 +121,13 @@ internal fun DetailSeasonTabs(
             )
         }
         TvTabBar(
-            modifier = Modifier.background(SeasonTabsScrim, RoundedCornerShape(50)),
+            modifier = Modifier.background(SeasonTabsScrim, CircleShape),
             tabs = tabs,
             selected = entry?.id.orEmpty(),
             onSelect = { id -> seasons.firstOrNull { it.id == id }?.let(onSelect) },
             focus = focus,
             selectOnFocus = false,
             rowTag = "detail:season-tabs",
-            inactiveContentColor = DetailCreditText,
             verticalPadding = 2.dp,
             // The capsule wraps the tabs up to the room it has; past that the end fades instead of cutting "Seas".
             horizontalPadding = 16.dp,
@@ -141,7 +136,7 @@ internal fun DetailSeasonTabs(
     }
 }
 
-private val SeasonTabsScrim = Color(0x99101420)
+private val SeasonTabsScrim = DarkLook.page.copy(alpha = .60f)
 
 /**
  * CAT-06b: a Season page's top line when the series has other seasons: the series' logo (its name until the logo loads, or
@@ -191,18 +186,10 @@ internal fun DetailSeasonHero(
 /** CAT-05c: a person on Detail: a round headshot (initials while it loads or when there is none), name, then role. */
 @Composable
 internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    var focused by remember { mutableStateOf(false) }
-    Card(
+    val focused = remember { mutableStateOf(false) }
+    PictureCard(
         onClick = onClick,
-        colors = CardDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = CardTitle,
-            focusedContainerColor = Color.Transparent,
-            focusedContentColor = Color.White
-        ),
-        scale = CardDefaults.scale(focusedScale = CARD_FOCUS_SCALE),
-        border = CardDefaults.border(border = Border.None, focusedBorder = Border.None),
-        modifier = modifier.onFocusChanged { focused = it.isFocused }.width(PersonCardWidth).semantics {
+        modifier = modifier.onFocusChanged { focused.value = it.isFocused }.width(PersonCardWidth).semantics {
             this.role = Role.Button
             contentDescription = listOfNotNull(person.name, role).joinToString(", ")
         }
@@ -210,18 +197,17 @@ internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?
         Column(
             Modifier.fillMaxWidth().clearAndSetSemantics {},
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Box(
-                Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape)
-                    .background(Color(0xFF242A3A))
-                    .then(if (focused) Modifier.border(CardRingWidth, Color.White, CircleShape) else Modifier),
+                Modifier.fillMaxWidth().aspectRatio(1f).pictureFocus(focused, round = true).clip(CircleShape)
+                    .background(DarkLook.raised),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     initials(person.name),
                     style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White.copy(alpha = .8f)
+                    color = DarkLook.second
                 )
                 CatalogArtwork(
                     person,
@@ -239,13 +225,13 @@ internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 6.dp)
+                modifier = Modifier.padding(top = TvLook.captionGap - 2.dp)
             )
             if (!role.isNullOrBlank()) {
                 Text(
                     role,
                     style = MaterialTheme.typography.labelMedium,
-                    color = DetailCreditText.copy(alpha = .78f),
+                    color = DarkLook.second,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
@@ -259,10 +245,10 @@ internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?
 @Composable
 internal fun BoxScope.TrailerPlayMark() {
     Box(
-        Modifier.align(Alignment.Center).size(44.dp).background(Color(0xB3101420), CircleShape),
+        Modifier.align(Alignment.Center).size(44.dp).background(DarkLook.page.copy(alpha = .70f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(tvIcon("play"), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Icon(tvIcon("play"), contentDescription = null, tint = DarkLook.text, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -330,8 +316,8 @@ internal fun BoxScope.ChapterFallbackTile(account: Account, title: MediaItem) {
     Box(
         Modifier
             .matchParentSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF1D2333), Color(0xFF121622))))
-            .border(1.dp, Color(0x1FFFFFFF), CardArtShape)
+            .background(Brush.verticalGradient(listOf(DarkLook.raised, DarkLook.panel)))
+            .border(1.dp, DarkLook.quietButton, CardArtShape)
             .testTag("chapter:quiet-tile")
     ) {
         if (backdropUrl != null) {
@@ -356,7 +342,6 @@ internal fun ChapterTimePill(chapter: ChapterCard, onClick: () -> Unit, modifier
     DetailPillButton(
         label = listOfNotNull(chapter.start, named).joinToString(" · "),
         icon = "play",
-        primary = false,
         enabled = true,
         onClick = onClick,
         modifier = modifier,

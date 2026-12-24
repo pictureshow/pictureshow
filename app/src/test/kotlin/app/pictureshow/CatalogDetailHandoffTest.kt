@@ -298,11 +298,11 @@ class CatalogDetailHandoffTest {
             val offered = compose.onNodeWithTag("detail:played-pending").fetchSemanticsNode()
             assertFalse(offered.config.contains(SemanticsProperties.HideFromAccessibility))
             // No reader ACK and less than its former timeout: the first move must have a target.
-            // CAT-05: Play from start sits beside Play on playback return, followed by Favorite; Mark watched is last.
+            // CAT-05: Play from start sits beside Play on playback return, followed by Mark watched.
             compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
             compose.onNodeWithTag("detail:from-start-pending").assertIsFocused()
             compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-            compose.onNodeWithTag("detail:favorite-pending").assertIsFocused()
+            compose.onNodeWithTag("detail:played-pending").assertIsFocused()
         } finally {
             compose.mainClock.autoAdvance = true
             org.robolectric.Shadows.shadowOf(manager).apply {

@@ -39,6 +39,8 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.screensaverArt
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
 import coil3.compose.AsyncImage
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.delay
@@ -157,19 +159,19 @@ private fun ScreensaverContent(account: Account, session: CatalogSession, maxAge
             delay(1_000)
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black).semantics { hideFromAccessibility() }.testTag("screensaver")) {
+    Box(Modifier.fillMaxSize().background(PlayerLook.shade).semantics { hideFromAccessibility() }.testTag("screensaver")) {
         Crossfade(art.getOrNull(index), animationSpec = tween(2000), label = "screensaver") { item ->
             if (item != null) {
                 Box(Modifier.fillMaxSize()) {
                     AsyncImage(backdropUrl(account, item), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xCC000000))
+                            Brush.verticalGradient(0.55f to Color.Transparent, 1f to PlayerLook.shade.copy(alpha = .80f))
                         )
                     )
                     Text(
                         item.name,
-                        color = Color(0xFFE6E6E6),
+                        color = DarkLook.text,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 58.dp, vertical = 40.dp)
                     )
@@ -179,12 +181,12 @@ private fun ScreensaverContent(account: Account, session: CatalogSession, maxAge
         Column(Modifier.align(Alignment.BottomEnd).padding(horizontal = 58.dp, vertical = 32.dp), horizontalAlignment = Alignment.End) {
             Text(
                 DateFormat.getTimeFormat(context).format(now),
-                color = Color.White,
+                color = DarkLook.text,
                 style = MaterialTheme.typography.displaySmall
             )
             Text(
                 DateFormat.format("EEEE, MMMM d", now).toString(),
-                color = Color(0xFFDDDDDD),
+                color = DarkLook.second,
                 style = MaterialTheme.typography.bodyLarge
             )
         }

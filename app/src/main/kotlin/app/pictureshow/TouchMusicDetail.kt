@@ -33,10 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,7 +64,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -80,6 +76,11 @@ import app.pictureshow.core.music.MusicListState
 import app.pictureshow.core.music.albumArtistLine
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.trackIsAvailable
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.OutlinedTextField
 
 internal fun musicFacts(state: MusicDetailState): String = listOfNotNull(
     state.item.productionYear?.toString(),
@@ -157,7 +158,7 @@ internal fun TouchMusicDetail(
                 }
                 .drawWithCache {
                     // The clock's and the buttons' shade, then the page's own ground, up past however tall the title stands.
-                    val shade = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent)
+                    val shade = Brush.verticalGradient(0f to PlayerLook.shade.copy(alpha = 0.35f), 0.3f to Color.Transparent)
                     val above = if (sideways) size.height else size.height - titleHeight - 40.dp.toPx()
                     val from = above.coerceIn(0f, size.height * 0.5f) / size.height.coerceAtLeast(1f)
                     val solid = from + (1f - from) * 0.5f
@@ -406,8 +407,7 @@ private fun MusicDetailTitle(
                 Modifier.testTag("music:detail:title").semantics { heading() },
                 fontSize = size,
                 lineHeight = size * 1.15f,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = DarkLook.text
             )
             val artist = albumArtistLine(state.item)
             if (artist.isNotBlank() && !state.isArtist) {
@@ -418,7 +418,7 @@ private fun MusicDetailTitle(
                         link?.let { onOpen(MediaItem(id = it.id, name = it.name, type = "MusicArtist"), ArtistRole.ALBUM_ARTIST) }
                     },
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = DarkLook.text,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -429,7 +429,7 @@ private fun MusicDetailTitle(
                 Modifier.padding(top = 2.dp).testTag("music:facts"),
                 minLines = 1,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.85f)
+                color = DarkLook.second
             )
         }
     }
@@ -464,8 +464,7 @@ private fun MusicDetailActions(
                     else -> "Play"
                 },
                 Modifier.padding(start = 10.dp),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleMedium
             )
         }
         val status = download?.status
@@ -525,7 +524,7 @@ private fun RowScope.MusicDetailIcon(
     tag: String,
     on: Boolean = false,
     onClick: () -> Unit
-) = TouchHeroIcon(remember(icon) { musicIcon(icon) }, caption, spoken, enabled, Modifier.weight(1f).testTag(tag), on, onClick)
+) = TouchHeroIcon(remember(icon) { musicIcon(icon) }, caption, spoken, enabled, Modifier.weight(1f).testTag(tag), on, onClick = onClick)
 
 /** What isn't there every time: how a download is going, the album's own words, and what went wrong. */
 @Composable

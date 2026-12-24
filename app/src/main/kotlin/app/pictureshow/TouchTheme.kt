@@ -4,7 +4,6 @@
 package app.pictureshow
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -29,12 +28,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,7 +37,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.FirstBaseline
@@ -63,6 +57,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.RadioButton
+import app.pictureshow.ui.look.Switch
 
 @Composable
 internal fun TouchTheme(content: @Composable () -> Unit) {
@@ -72,7 +70,7 @@ internal fun TouchTheme(content: @Composable () -> Unit) {
         AppTheme.System -> !isSystemInDarkTheme()
     }
     BarsFollow(light)
-    app.pictureshow.ui.PictureshowTheme(light) {
+    app.pictureshow.ui.PictureshowTheme(light, Fraunces) {
         // Shown between pages and behind the keyboard, where the window itself shows.
         val behind = MaterialTheme.colorScheme.background.toArgb()
         val window = LocalActivity.current?.window
@@ -87,7 +85,7 @@ internal fun AlwaysDark(content: @Composable () -> Unit) {
     val lightAround = MaterialTheme.colorScheme.background.luminance() > 0.5f
     if (!lightAround) return content()
     BarsFollow(false)
-    app.pictureshow.ui.PictureshowTheme { Surface(Modifier.fillMaxSize(), content = content) }
+    app.pictureshow.ui.PictureshowTheme(nameFont = Fraunces) { Surface(Modifier.fillMaxSize(), content = content) }
 }
 
 /** Dark clock and battery on a light page, light ones on a dark page; what was there returns when this page goes. */
@@ -129,7 +127,7 @@ internal fun TouchPage(title: String, onBack: (() -> Unit)? = null, content: @Co
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = if (shortWindow) 12.dp else 20.dp),
+                .padding(horizontal = TouchLook.margin, vertical = if (shortWindow) 12.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 16.dp)
         ) {
             if (shortWindow && onBack != null) {
@@ -183,27 +181,11 @@ internal fun TouchRemoveAction(label: String, enabled: Boolean = true, onClick: 
 @Composable
 internal fun TouchBack(onBack: () -> Unit, overArt: Boolean = false) {
     // The platform's back arrow, as in an app bar, rather than a "‹ Back" text link; pulled out by the button's own
-    // inset so the arrow lines up with the page margin.
-    // Over a picture it sits on its own dark disc.
-    IconButton(
-        onClick = onBack,
-        modifier = Modifier.offset(x = (-12).dp).size(48.dp).testTag("touch:back"),
-        colors = if (overArt) {
-            IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.35f), contentColor = Color.White)
-        } else {
-            IconButtonDefaults.iconButtonColors()
-        }
-    ) {
-        Icon(touchActionIcon("back"), contentDescription = "Back")
+    // inset so the arrow lines up with the page margin. Over a picture its disc stands on that margin instead.
+    IconButton(onClick = onBack, modifier = Modifier.offset(x = if (overArt) (-4).dp else (-12).dp).size(48.dp).testTag("touch:back")) {
+        if (overArt) TouchOverPicture(touchActionIcon("back"), "Back") else Icon(touchActionIcon("back"), contentDescription = "Back")
     }
 }
-
-/** The theme's outline, not its fainter variant: a secondary control has to read as a control beside a filled one. */
-@Composable
-internal fun touchOutlineBorder(enabled: Boolean = true) = BorderStroke(
-    1.dp,
-    if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-)
 
 /** A secondary action. A disabled one stays readable, since its label can be what the state has to say. */
 @Composable
@@ -211,9 +193,7 @@ internal fun TouchSecondaryAction(label: String, enabled: Boolean = true, onClic
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        border = touchOutlineBorder(enabled),
-        colors = ButtonDefaults.outlinedButtonColors(disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     ) { Text(label) }
 }
 
@@ -266,7 +246,7 @@ internal fun TouchValueSummary(title: String, value: String, modifier: Modifier 
             Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            color = if (changed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            color = if (changed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
         )
     }
 }
@@ -281,7 +261,7 @@ private fun RowScope.TouchSettingText(title: String, value: String?, supporting:
                 value,
                 modifier = Modifier.padding(top = 2.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = alpha)
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
             )
         }
         if (supporting != null) {

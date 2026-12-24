@@ -10,14 +10,13 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvType
 import kotlinx.coroutines.delay
 
 /** PLAY-61's notice, word for word on every platform with a second engine. */
@@ -39,7 +38,7 @@ internal fun EngineFallbackNotice(host: PlaybackHostState, shown: Boolean, modif
         ENGINE_FALLBACK_NOTICE,
         modifier.widthIn(max = 560.dp).testTag("player:engine-fallback-notice")
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .background(Color(0xE610131C)).padding(20.dp),
-        style = TextStyle(color = Color.White, fontSize = if (large) 20.sp else 16.sp)
+            .background(DarkLook.panel).padding(20.dp),
+        style = (if (large) TvType.rowHeading else TvType.body).copy(color = DarkLook.text)
     )
 }

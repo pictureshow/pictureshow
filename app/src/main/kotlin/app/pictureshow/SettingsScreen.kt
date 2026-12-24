@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.SettingsGroup
 import app.pictureshow.core.settingsGroups
+import app.pictureshow.ui.TouchLook
 
 /** Below this a second column would squeeze both; the groups and the open group take turns instead. */
 private val TWO_PANE_WIDTH = 640.dp
@@ -235,7 +236,7 @@ private fun TouchGroupRow(group: SettingsGroup, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Icon(settingsIcon(group), contentDescription = null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(settingsIcon(group), contentDescription = null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(group.title, style = MaterialTheme.typography.bodyLarge)
             Text(group.inside, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -254,7 +255,7 @@ private fun TouchGroupTab(group: SettingsGroup, selected: Boolean, onClick: () -
     val colors = MaterialTheme.colorScheme
     val ink = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(TouchLook.panelRadius))
             .background(if (selected) colors.secondaryContainer else Color.Transparent)
             .selectable(selected, role = Role.Tab, onClick = onClick).testTag("touch:settings:group:${group.name}")
             .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),

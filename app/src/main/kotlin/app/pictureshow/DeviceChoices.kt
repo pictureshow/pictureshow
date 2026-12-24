@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -33,6 +31,9 @@ import androidx.core.content.edit
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.cleanDeviceName
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.look.OutlinedTextField
 
 /** SET-32: what Pictureshow puts in the row a TV's own home screen keeps for things to watch. */
 internal enum class LauncherTitles { WatchingAndNext, Watching, Nothing }
@@ -84,13 +85,15 @@ internal fun DeviceNameDialog(current: String, touch: Boolean, onDone: () -> Uni
     }
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth(0.7f).background(Color(0xFF161B28), RoundedCornerShape(16.dp)).padding(28.dp),
+            Modifier.widthIn(
+                max = 560.dp
+            ).fillMaxWidth(0.7f).background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius)).padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
                 "Name of this TV",
                 style = MaterialTheme.typography.headlineSmall,
-                color = Color.White,
+                color = DarkLook.text,
                 modifier = Modifier.semantics { heading() }
             )
             RemoteField("Name", name, { name = it }, initial = true)

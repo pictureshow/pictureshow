@@ -23,13 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -48,6 +43,9 @@ import androidx.tv.material3.Text
 import app.pictureshow.core.Chapter
 import app.pictureshow.core.displayRuntimeMillis
 import app.pictureshow.core.playback.ObservedLiveWindow
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.look.drawSeekBar
 
 /** Only deliberate interactions update the spoken position, so a focused timeline never chatters on every tick. */
 @Composable
@@ -93,7 +91,7 @@ internal fun PlayerTimeline(
                     )
                 }
             }
-            LivePlayerTrack(liveWindow, positionMs, Color(0xFFB8C4FF), expired = liveExpired)
+            LivePlayerTrack(liveWindow, positionMs, DarkLook.amber, expired = liveExpired)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     liveTimelineVisualStatus(readout, liveWindow?.behindLiveMs(positionMs)),
@@ -130,68 +128,17 @@ internal fun PlayerTimeline(
             Modifier.clearAndSetSemantics {}
         }
         Canvas(Modifier.fillMaxWidth().height(20.dp).then(track)) {
-            val trackHeight = (
-                if (barFocused) {
-                    11.dp
-                } else if (seeking) {
-                    9.dp
-                } else {
-                    7.dp
-                }
-                ).toPx()
-            val top = (size.height - trackHeight) / 2f
-            val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.24f),
-                topLeft = Offset(0f, top),
-                size = Size(size.width, trackHeight),
-                cornerRadius = corner
+            drawSeekBar(
+                played = fraction,
+                marks = if (total == null || total <= 0L) emptyList() else chapters.map { it.startMs.toFloat() / total },
+                thickness = if (barFocused || seeking) TvLook.seekBarActive else TvLook.seekBar,
+                knob = TvLook.seekKnob,
+                gap = TvLook.chapterGap,
+                least = TvLook.chapterMinimum,
+                lit = barFocused,
+                rtl = rtl,
+                knobShown = total != null && total > 0L
             )
-            val fillWidth = (size.width * fraction).coerceIn(0f, size.width)
-            if (fillWidth > 0f) {
-                val fillLeft = if (rtl) size.width - fillWidth else 0f
-                drawRoundRect(
-                    color = Color(0xFFB8C4FF),
-                    topLeft = Offset(fillLeft, top),
-                    size = Size(fillWidth, trackHeight),
-                    cornerRadius = corner
-                )
-            }
-            if (total != null && total > 0L) {
-                val tickWidth = 2.dp.toPx()
-                for (chapter in chapters) {
-                    if (chapter.startMs in 1L until total) {
-                        val chapterFraction = chapter.startMs.toFloat() / total.toFloat()
-                        val x = if (rtl) size.width * (1f - chapterFraction) else size.width * chapterFraction
-                        drawRect(
-                            color = Color(0xB30A0D14),
-                            topLeft = Offset((x - tickWidth / 2f).coerceIn(0f, size.width - tickWidth), top),
-                            size = Size(tickWidth, trackHeight)
-                        )
-                    }
-                }
-                val thumbRadius = (
-                    if (barFocused) {
-                        10.dp
-                    } else if (seeking) {
-                        8.5.dp
-                    } else {
-                        7.dp
-                    }
-                    ).toPx()
-                val maxThumbX = (size.width - thumbRadius).coerceAtLeast(thumbRadius)
-                val thumbX = (if (rtl) size.width - fillWidth else fillWidth).coerceIn(thumbRadius, maxThumbX)
-                val centerY = size.height / 2f
-                if (barFocused) {
-                    drawCircle(
-                        Color.White.copy(alpha = 0.35f),
-                        radius = thumbRadius + 5.dp.toPx(),
-                        center = Offset(thumbX, centerY)
-                    )
-                }
-                drawCircle(Color(0x990A0D14), radius = thumbRadius + 1.5.dp.toPx(), center = Offset(thumbX, centerY))
-                drawCircle(Color.White, radius = thumbRadius, center = Offset(thumbX, centerY))
-            }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // The clock's compact bounds align with the controls below; a full-width bar target is
@@ -221,7 +168,7 @@ internal fun PlayerTimeline(
                 Text(
                     playerTime(timelinePosition),
                     style = timeStyle,
-                    color = Color(0xFFD0D5E2),
+                    color = DarkLook.second,
                     modifier = Modifier.clearAndSetSemantics {}
                 )
             }
@@ -231,7 +178,7 @@ internal fun PlayerTimeline(
                 Text(
                     "-${playerTime(remaining)}",
                     style = timeStyle,
-                    color = Color(0xFFD0D5E2),
+                    color = DarkLook.second,
                     modifier = Modifier.clearAndSetSemantics {}
                 )
             }
@@ -266,7 +213,7 @@ private class SeekCount {
 /** Status labels may appear over the last decoded frame while an output is replaced. */
 @Composable
 internal fun PlaybackStatus(label: String, modifier: Modifier = Modifier) {
-    Text(label, modifier = modifier.background(Color(0xEE10131C)).padding(16.dp))
+    Text(label, modifier = modifier.background(DarkLook.panel).padding(16.dp))
 }
 
 internal fun liveTimelineLabel(paused: Boolean, canTimeShift: Boolean, expired: Boolean, behindMs: Long? = null): String = when {

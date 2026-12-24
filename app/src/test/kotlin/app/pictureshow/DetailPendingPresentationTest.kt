@@ -75,7 +75,7 @@ class DetailPendingPresentationTest {
             val button = compose.onNodeWithTag("detail:$tag-pending").getBoundsInRoot()
             val label = compose.onNodeWithTag("detail:$tag-pending-label", useUnmergedTree = true).getBoundsInRoot()
             assertEquals(((button.left + button.right) / 2).value, ((label.left + label.right) / 2).value, 1f, "$tag across")
-            kotlin.test.assertTrue(label.top > button.top + DETAIL_ICON_CIRCLE_SIZE, "$tag caption sits below circle")
+            kotlin.test.assertTrue(label.top > button.top + app.pictureshow.ui.TvLook.roundButton, "$tag caption sits below circle")
         }
     }
 

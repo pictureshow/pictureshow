@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +49,8 @@ import app.pictureshow.core.nextCardOverview
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.ui.CatalogResumeBar
 import app.pictureshow.ui.CatalogWatchedBadge
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.OutlinedButton
 
 /** Two columns from here: a tablet held sideways, where one row per episode would leave half the page empty. */
 internal val TOUCH_EPISODES_TWO_ACROSS = 840.dp
@@ -178,7 +179,7 @@ private val TOUCH_EPISODE_EDGE = 8.dp
 
 @Composable
 private fun TouchEpisodesMore(label: String, tag: String, onClick: () -> Unit) {
-    OutlinedButton(onClick, Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp).testTag(tag)) { Text(label) }
+    OutlinedButton(onClick, Modifier.padding(horizontal = TouchLook.margin).heightIn(min = 48.dp).testTag(tag)) { Text(label) }
 }
 
 @Composable
@@ -199,7 +200,7 @@ private fun TouchEpisodeRow(item: MediaItem, account: Account, enabled: Boolean,
         ) {
             Box(Modifier.width(136.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)) {
                 TouchCatalogArtwork(item, account, true, Modifier.matchParentSize())
-                if (appearance().ticks) CatalogWatchedBadge(item, Modifier.align(Alignment.TopStart).padding(4.dp))
+                if (appearance().ticks) CatalogWatchedBadge(item, Modifier.align(Alignment.TopEnd))
                 CatalogResumeBar(item, modifier = Modifier.align(Alignment.BottomStart))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

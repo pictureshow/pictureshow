@@ -38,8 +38,8 @@ internal fun LiveTouchNavigation(tab: String, compact: Boolean = false, onTab: (
         }
     }
     if (compact || LocalDensity.current.fontScale > 1.1f) {
-        androidx.compose.material3.PrimaryScrollableTabRow(tabs.indexOf(tab), edgePadding = if (compact) 0.dp else 16.dp) { content() }
+        app.pictureshow.ui.look.PrimaryScrollableTabRow(tabs.indexOf(tab), edgePadding = if (compact) 0.dp else 16.dp) { content() }
     } else {
-        androidx.compose.material3.PrimaryTabRow(tabs.indexOf(tab)) { content() }
+        app.pictureshow.ui.look.PrimaryTabRow(tabs.indexOf(tab)) { content() }
     }
 }

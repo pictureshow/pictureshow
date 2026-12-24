@@ -42,7 +42,8 @@ internal fun TouchPlayChoiceLine(choice: PlayChoiceState, modifier: Modifier = M
     var open by rememberSaveable { mutableStateOf(false) }
     TextButton(
         onClick = { open = true },
-        modifier = modifier.heightIn(min = 48.dp).testTag("touch:detail:choice")
+        // The words stand on the page's edge; the target reaches past them.
+        modifier = modifier.offset(x = (-12).dp).heightIn(min = 48.dp).testTag("touch:detail:choice")
             .semantics(mergeDescendants = true) { contentDescription = "Plays ${choice.line}. Change" },
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
         contentPadding = PaddingValues(horizontal = 12.dp)
@@ -70,7 +71,6 @@ private fun TouchPlayChoiceSheet(choice: PlayChoiceState, onDismiss: () -> Unit)
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).semantics { heading() }
                 )
-                TextButton(onDismiss, Modifier.heightIn(min = 48.dp).offset(x = 12.dp)) { Text("Done") }
             }
             LazyColumn(state = rememberLazyListState(choice.opensAt)) {
                 choice.groups.forEach { group ->

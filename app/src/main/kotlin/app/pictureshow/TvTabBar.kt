@@ -12,19 +12,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -36,13 +38,15 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import app.pictureshow.tv.LocalOnWhite
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 
 /** One tab in [TvTabBar]. */
 internal data class TvTabItem<T>(val value: T, val label: String, val tag: String)
@@ -51,7 +55,7 @@ internal data class TvTabItem<T>(val value: T, val label: String, val tag: Strin
  * System fix 3: one shared TV tab bar used by the Library header, Music and Live TV.
  *
  * Tabs sit in a horizontally scrollable [Row] so every tab stays composed and focusable (including wide tab sets
- * like Music's Favorites tab), padded so the focus scale never clips at the container edge. Entering the row from
+ * like Music's Favorites tab) the row from
  * below lands on the currently selected tab.
  */
 @Composable
@@ -63,7 +67,6 @@ internal fun <T> TvTabBar(
     focus: Map<T, FocusRequester> = remember(tabs) { tabs.associate { it.value to FocusRequester() } },
     selectOnFocus: Boolean = true,
     rowTag: String? = null,
-    inactiveContentColor: Color = CatalogMuted,
     verticalPadding: Dp = 4.dp,
     /** Inset of the first and last tab inside the bar (and its scroll). */
     horizontalPadding: Dp = 6.dp,
@@ -71,7 +74,7 @@ internal fun <T> TvTabBar(
     fadeEdges: Boolean = false
 ) {
     val scroll = rememberScrollState()
-    val minHeight = (36 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
+    val minHeight = TvLook.tabHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Row(
         modifier = modifier
             .then(if (rowTag != null) Modifier.testTag(rowTag) else Modifier)
@@ -79,36 +82,18 @@ internal fun <T> TvTabBar(
             .focusGroup()
             .then(if (fadeEdges) Modifier.scrollEdgeFade(scroll) else Modifier)
             .horizontalScroll(scroll)
-            // Padding holds the 1.04x focus scale clear of the scroll viewport's edges (View 27).
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { tab ->
             val isSelected = tab.value == selected
-            var focused by remember { mutableStateOf(false) }
-            val textColor = when {
-                focused -> Color(0xFF10131C)
-                isSelected -> Color.White
-                else -> inactiveContentColor
-            }
             Surface(
                 onClick = { onSelect(tab.value) },
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = if (isSelected) Color(0x29FFFFFF) else Color.Transparent,
-                    contentColor = if (isSelected) Color.White else inactiveContentColor,
-                    focusedContainerColor = Color(0xFFF1F3F8),
-                    focusedContentColor = Color(0xFF10131C),
-                    pressedContainerColor = Color(0xFFDADFEA),
-                    pressedContentColor = Color(0xFF10131C)
-                ),
                 modifier = Modifier
                     .heightIn(min = minHeight)
                     .then(focus[tab.value]?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .onFocusChanged {
-                        focused = it.isFocused
                         if (it.isFocused && selectOnFocus && !isSelected) onSelect(tab.value)
                     }
                     .testTag(tab.tag)
@@ -116,25 +101,29 @@ internal fun <T> TvTabBar(
                         role = Role.Tab
                         this.selected = isSelected
                         stateDescription = if (isSelected) "Selected" else ""
-                    }
+                    },
+                rest = Rest.Clear,
+                tint = if (isSelected) DarkLook.text else null,
+                shape = CircleShape
             ) {
+                val onWhite = LocalOnWhite.current
                 Box(
-                    Modifier.heightIn(min = minHeight).padding(horizontal = 16.dp, vertical = 6.dp),
+                    Modifier.heightIn(min = minHeight).drawBehind {
+                        // The page being shown, wherever the remote is.
+                        if (isSelected && !onWhite) {
+                            val inset = TabPadding.toPx()
+                            val line = TvLook.chosenBar.toPx()
+                            drawRect(DarkLook.amber, Offset(inset, size.height - line), Size(size.width - inset * 2, line))
+                        }
+                    }.padding(horizontal = TabPadding, vertical = 6.dp),
                     contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        tab.label,
-                        maxLines = 1,
-                        color = textColor,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
+                ) { Text(tab.label, maxLines = 1, style = MaterialTheme.typography.titleSmall) }
             }
         }
     }
 }
 
+private val TabPadding = 14.dp
 private val TabEdgeFade = 32.dp
 
 /** Masks [TabEdgeFade] at whichever end of a horizontal scroll has more content beyond it. */

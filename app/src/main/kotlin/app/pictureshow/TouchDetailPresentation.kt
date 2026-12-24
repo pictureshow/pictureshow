@@ -75,6 +75,11 @@ internal const val DETAIL_STREAM_NOT_LOADED = "The server hasn't answered yet. T
 internal data class TouchDetailLocal(val startTicks: Long, val play: (fromStart: Boolean) -> Unit)
 
 /** Why a Play is disabled once another was accepted: the label keeps its plain name, so a reader hears the reason here. */
+/** What is left of a downloaded title from [startTicks], or where it stopped when its length is unknown. */
+private fun localResumeLabel(item: MediaItem?, startTicks: Long): String =
+    item?.let { app.pictureshow.core.detailPillTimeLeft(it.copy(userData = it.userData.copy(playbackPositionTicks = startTicks))) }
+        ?.let { "Resume · $it" } ?: resumeLabel(startTicks)
+
 private const val TOUCH_OTHER_PLAY_REQUESTED = "Disabled, another play is already requested"
 
 /** One slot of the action grid. [reserve] holds every wording it can take, so a label change never moves a neighbor. */
@@ -404,9 +409,13 @@ internal fun rememberTouchDetailPresentation(
     val primaryFresh = when {
         playsAgain -> "Play again"
         // A show's Play names the episode it starts, as on the TV; the page below shows that episode's title.
-        item?.type in setOf("Series", "Season") && playItem != null ->
-            keepEpisodeCodeTogether(app.pictureshow.core.detailPlayLabel(requireNotNull(item), playItem).substringBefore(" · "))
-        position > 0 -> resumeLabel(position)
+        playItem != null && (position > 0 || item?.type in setOf("Series", "Season")) ->
+            keepEpisodeCodeTogether(
+                app.pictureshow.core.detailPrimaryLabel(requireNotNull(item), playItem).let { label ->
+                    // What is left stays; the name of an episode nobody has started is too long for a phone's button.
+                    if ((playItem?.userData?.playbackPositionTicks ?: 0) > 0) label else label.substringBefore(" · ")
+                }
+            )
         else -> detailHeldActionLabel("primary")
     }
     val primaryPending = when {
@@ -512,7 +521,7 @@ internal fun rememberTouchDetailPresentation(
                 label = when {
                     local != null -> when {
                         playsAgain -> "Play again"
-                        local.startTicks > 0 -> resumeLabel(local.startTicks)
+                        local.startTicks > 0 -> localResumeLabel(item, local.startTicks)
                         else -> "Play"
                     }
                     !pendingEnabled -> if (groupPlay != null && primaryFresh == "Play") groupPlay else primaryFresh

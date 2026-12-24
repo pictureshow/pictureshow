@@ -38,7 +38,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
@@ -55,6 +54,7 @@ import app.pictureshow.core.playback.PictureBandWatch
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import app.pictureshow.core.playback.pictureZoomFrame
+import app.pictureshow.ui.PlayerLook
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -193,7 +193,7 @@ internal fun PictureSurface(
                 layout(width, height) { placeable.place(frame[0].roundToInt(), frame[1].roundToInt()) }
             }
         )
-        if (presentation.coverSurface) Box(Modifier.fillMaxSize().background(Color.Black))
+        if (presentation.coverSurface) Box(Modifier.fillMaxSize().background(PlayerLook.shade))
     }
     val view = surface
     if (view != null) {

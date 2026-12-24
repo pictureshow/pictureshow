@@ -38,14 +38,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -78,7 +75,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -95,6 +91,9 @@ import app.pictureshow.core.music.albumArtistLine
 import app.pictureshow.core.music.musicLetterAt
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.musicSorts
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.look.PrimaryScrollableTabRow
 import java.text.NumberFormat
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -141,7 +140,6 @@ internal fun TouchMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpe
                     state.library.name,
                     Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -153,14 +151,7 @@ internal fun TouchMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpe
                 selectedTabIndex = pager.currentPage,
                 modifier = Modifier.weight(1f),
                 edgePadding = 4.dp,
-                minTabWidth = 48.dp,
-                containerColor = Color.Transparent,
-                indicator = {
-                    TabRowDefaults.PrimaryIndicator(
-                        Modifier.tabIndicatorOffset(pager.currentPage, matchContentSize = true),
-                        width = Dp.Unspecified
-                    )
-                }
+                minTabWidth = 48.dp
             ) {
                 MusicTab.entries.forEach { tab ->
                     Tab(
@@ -384,8 +375,8 @@ internal fun MusicPill(
     on: Boolean = false,
     onClick: () -> Unit
 ) {
-    val container = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-    val content = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val container = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceContainerHigh
+    val content = if (on) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = onClick,
         modifier = modifier,
@@ -463,10 +454,9 @@ private fun MusicFilterSheet(
                     onFilter(MusicFilter(), if (tab == MusicTab.ARTISTS) MusicSection.ALBUM_ARTISTS else section)
                 }, Modifier.testTag("music:filter:clear")) { Text("Clear") }
             }
-            TextButton(onClose) { Text("Done") }
         }
         if (pickingGenre) {
-            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin)) {
                 item {
                     TouchRadioRow(filter.genreId == null, onClick = {
                         onFilter(filter.copy(genreId = null, genre = null), section)
@@ -484,7 +474,7 @@ private fun MusicFilterSheet(
             }
             return@ModalBottomSheet
         }
-        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin)) {
             item {
                 TouchSwitchRow("Favorites only", null, filter.favorites, "music:filter:favorites") {
                     onFilter(filter.copy(favorites = it), section)
@@ -704,8 +694,7 @@ internal fun MusicShelfHeading(title: String, modifier: Modifier = Modifier) {
     Text(
         title,
         modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
+        style = MaterialTheme.typography.titleMedium
     )
 }
 
@@ -752,6 +741,7 @@ private fun MusicSearch(
             singleLine = true,
             shape = CircleShape,
             colors = TextFieldDefaults.colors(
+                cursorColor = MaterialTheme.colorScheme.tertiary,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

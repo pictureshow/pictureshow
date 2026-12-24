@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import app.pictureshow.core.music.MusicService
 import app.pictureshow.core.music.artistPhoto
 import app.pictureshow.core.music.musicItemsByIdsRequest
 import app.pictureshow.core.music.musicPhotoArtists
+import app.pictureshow.ui.DarkLook
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -256,7 +258,7 @@ private fun MusicPhotoLayer(
     )
 }
 
-private val HeldNeutral = Color(0xFF1C2030)
+private val HeldNeutral = DarkLook.panel
 
 private fun heldColor(hash: String): Color? = BlurHash.averageColor(hash)?.let { argb ->
     val color = Color(argb or 0xFF000000.toInt())

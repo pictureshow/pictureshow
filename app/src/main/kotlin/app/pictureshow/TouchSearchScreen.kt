@@ -21,12 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +53,10 @@ import app.pictureshow.core.SearchType
 import app.pictureshow.core.narrowedSearch
 import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.searchTypes
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.AssistChip
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.look.OutlinedTextField
 
 @Composable
 internal fun TouchSearchScreen(
@@ -85,7 +86,7 @@ internal fun TouchSearchScreen(
     var voiceNotice by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().imePadding().testTag("touch:search")) {
         Column(
-            Modifier.padding(horizontal = 20.dp, vertical = if (shortInput) 8.dp else 16.dp),
+            Modifier.padding(horizontal = TouchLook.margin, vertical = if (shortInput) 8.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!shortInput) TouchCatalogHeading("Search")
@@ -137,7 +138,7 @@ internal fun TouchSearchScreen(
         }
         if (types.isNotEmpty()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
+                contentPadding = PaddingValues(horizontal = TouchLook.margin),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = if (shortInput) 4.dp else 12.dp).testTag("touch:search:types")
             ) {
@@ -161,7 +162,7 @@ internal fun TouchSearchScreen(
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             item(key = "status") {
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(horizontal = TouchLook.margin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (state.loading) TouchCatalogLoading("Searching…")
                     val failure = when {
                         state.allFailed -> "Could not search the server. Check your connection and try again."
@@ -187,7 +188,7 @@ internal fun TouchSearchScreen(
                             // One row, as on a TV: a list of words pushed the pictures under it off the screen.
                             LazyRow(
                                 Modifier.pastPadding(20.dp),
-                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                contentPadding = PaddingValues(horizontal = TouchLook.margin),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(state.recent, key = { it }) { recent ->

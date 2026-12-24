@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.encodeQrCode
+import app.pictureshow.ui.TvLook
 
 /**
  * AUTH-05: scannable QR code on the TV Quick Connect screen opening the server's Quick Connect approval page
@@ -34,7 +35,7 @@ internal fun QuickConnectQrCard(url: String, modifier: Modifier = Modifier, size
     Box(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(TvLook.panelRadius))
             .background(Color.White)
             .padding(10.dp)
             .testTag("quick-connect:qr")

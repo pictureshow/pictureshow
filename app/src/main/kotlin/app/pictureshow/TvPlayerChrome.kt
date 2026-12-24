@@ -40,7 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -58,21 +58,23 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.RowShape
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.Motion
+import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.delay
 
 /** Every TV player list (audio, subtitles, speed, settings, subtitle delay) is one right-hand sheet of this width. */
-internal val TV_SHEET_WIDTH = 420.dp
+internal val TV_SHEET_WIDTH = TvLook.sheetWidth
 
 /** Chapters carry a thumbnail, so their sheet is wider; the rows look the same. */
 internal val TV_CHAPTER_SHEET_WIDTH = 560.dp
@@ -80,17 +82,41 @@ internal val TV_CHAPTER_SHEET_WIDTH = 560.dp
 /** Playback info carries two-column technical facts on the same side-sheet surface. */
 internal val TV_INFO_SHEET_WIDTH = 480.dp
 
-/** One height for every sheet row, with or without a second line, so a list never looks ragged. */
-internal val TV_SHEET_ROW_HEIGHT = 56.dp
+/** The least height of every sheet row; larger type makes them taller. */
+internal val TV_SHEET_ROW_HEIGHT = TvLook.sheetRow
+
+/** A sheet's text stands this far in; a row's own white fill reaches [TV_SHEET_ROW_INSET] past it. */
+internal val TV_SHEET_ROW_INSET = 12.dp
+internal val TV_SHEET_EDGE = TvLook.sheetPadding - TV_SHEET_ROW_INSET
 internal val TV_CHAPTER_ROW_HEIGHT = 72.dp
 
 /** The app's one side-sheet look (TvSettingsPanel: Sort, Speed, genres, Quality), so the player's sheets match it. */
 @Composable
 internal fun tvSheetColor() = MaterialTheme.colorScheme.surface
 
+/** True once the open sheet is on its way out ([PlayerPanel]). */
+internal val LocalSheetLeaving = androidx.compose.runtime.compositionLocalOf { false }
+
+/** The sheet's surface; it slides in from the right as it opens and back as it closes. */
 @Composable
-internal fun Modifier.tvSheetSurface(width: androidx.compose.ui.unit.Dp): Modifier =
-    fillMaxHeight().width(width).background(tvSheetColor(), RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+internal fun Modifier.tvSheetSurface(width: androidx.compose.ui.unit.Dp): Modifier = then(
+    sheetSlide(LocalSheetLeaving.current)
+).fillMaxHeight().width(
+    width
+).background(tvSheetColor(), RoundedCornerShape(topStart = TvLook.panelRadius, bottomStart = TvLook.panelRadius))
+
+@Composable
+private fun sheetSlide(leaving: Boolean): Modifier {
+    val away = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(leaving) {
+        if (leaving) {
+            away.animateTo(1f, androidx.compose.animation.core.tween(Motion.sheetOut, easing = Motion.curve))
+        } else {
+            away.animateTo(0f, androidx.compose.animation.core.tween(Motion.sheetIn, easing = Motion.curve))
+        }
+    }
+    return Modifier.graphicsLayer { translationX = away.value * size.width }
+}
 
 /** Small round chrome buttons; Play/Pause is larger and anchors the transport. */
 internal val TV_CHROME_BUTTON = 44.dp
@@ -98,18 +124,6 @@ internal val TV_CHROME_PRIMARY = 56.dp
 
 /** Space under the row for the focused button's name, reserved so the row never moves when focus does. */
 internal val TV_CHROME_CAPTION = 22.dp
-
-@Composable
-internal fun tvSheetRowColors() = ButtonDefaults.colors(
-    containerColor = Color.Transparent,
-    contentColor = MaterialTheme.colorScheme.onSurface,
-    focusedContainerColor = MaterialTheme.colorScheme.inverseSurface,
-    focusedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
-    pressedContainerColor = MaterialTheme.colorScheme.inverseSurface,
-    pressedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
-    disabledContainerColor = Color.Transparent,
-    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-)
 
 /** The selected-choice marker: the settings pickers' own radio, at the row's end. */
 @Composable
@@ -162,7 +176,7 @@ internal fun TvSheetRowContent(
     trailing: String? = null,
     track: Boolean = false
 ) {
-    val nameStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (selected == true) FontWeight.SemiBold else FontWeight.Normal)
+    val nameStyle = MaterialTheme.typography.bodyLarge
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     var nameWidth by remember { mutableIntStateOf(0) }
     val column = LocalTrackNameFit.current
@@ -241,14 +255,13 @@ internal fun TvSheetLinkRow(
     indent: Boolean = false,
     chevron: Boolean = true
 ) {
-    androidx.tv.material3.Button(
+    app.pictureshow.tv.Button(
         onClick = onClick,
         enabled = enabled,
-        scale = ButtonDefaults.scale(focusedScale = 1f),
-        shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = tvSheetRowColors(),
         contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT)
+        modifier = modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT),
+        rest = Rest.Clear,
+        shape = RowShape
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT).padding(start = if (indent) 34.dp else 0.dp),
@@ -297,29 +310,7 @@ internal fun TvChromeButton(
             enabled = enabled,
             modifier = modifier.size(size).onFocusChanged { focused = it.isFocused }
                 .semantics { text = AnnotatedString(label) },
-            shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (primary) Color.White.copy(alpha = 0.22f) else Color.Transparent,
-                contentColor = Color(0xFFE6E9F0),
-                focusedContainerColor = Color.White,
-                focusedContentColor = Color(0xFF10131C),
-                pressedContainerColor = Color.White,
-                pressedContentColor = Color(0xFF10131C),
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = Color.White.copy(alpha = 0.3f)
-            ),
-            border = ClickableSurfaceDefaults.border(
-                border = if (primary) {
-                    androidx.tv.material3.Border(
-                        androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                        shape = CircleShape
-                    )
-                } else {
-                    androidx.tv.material3.Border.None
-                },
-                focusedBorder = androidx.tv.material3.Border.None
-            ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = if (rememberAssistiveServiceInUse()) 1f else 1.1f)
+            shape = CircleShape
         ) {
             Box(Modifier.size(size), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(if (primary) 30.dp else 24.dp))
@@ -330,7 +321,7 @@ internal fun TvChromeButton(
                 Text(
                     label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
+                    color = DarkLook.text,
                     maxLines = 1,
                     // Laid out at zero width and centred under the icon, so a long name never widens the row.
                     modifier = Modifier.testTag("player:caption").clearAndSetSemantics { }.layout { measurable, constraints ->
@@ -360,10 +351,10 @@ internal fun TvPlayerToast(message: String?, modifier: Modifier = Modifier, tag:
         Text(
             message.orEmpty(),
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White,
+            color = DarkLook.text,
             modifier = Modifier.widthIn(max = 520.dp)
-                .background(Color(0xF0161B27), RoundedCornerShape(12.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                .background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius))
+                .border(1.dp, DarkLook.quietButton, RoundedCornerShape(TvLook.panelRadius))
                 .padding(horizontal = 18.dp, vertical = 12.dp)
                 .testTag(tag)
                 .semantics { liveRegion = LiveRegionMode.Polite }
@@ -442,7 +433,7 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
     var returnPending by remember(returnFrom) { mutableStateOf(true) }
     Column(
         Modifier.tvSheetSurface(TV_SHEET_WIDTH)
-            .padding(horizontal = 20.dp, vertical = 28.dp)
+            .padding(horizontal = TV_SHEET_EDGE, vertical = TvLook.marginTop)
             .onPreviewKeyEvent {
                 returnPending = false
                 false
@@ -563,7 +554,9 @@ internal val TV_TRACKS_SHEET_WIDTH = 700.dp
 @Composable
 internal fun TvTracksSheet(audio: @Composable () -> Unit, subtitles: @Composable () -> Unit) {
     Row(
-        Modifier.tvSheetSurface(TV_TRACKS_SHEET_WIDTH).padding(horizontal = 20.dp, vertical = 28.dp).testTag("player:tracks-sheet"),
+        Modifier.tvSheetSurface(
+            TV_TRACKS_SHEET_WIDTH
+        ).padding(horizontal = TV_SHEET_EDGE, vertical = TvLook.marginTop).testTag("player:tracks-sheet"),
         horizontalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Box(Modifier.weight(1f).fillMaxHeight()) { audio() }
@@ -581,7 +574,7 @@ internal fun TvTracksEmptyColumn(title: String, notice: String?, actions: @Compo
             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).clearAndSetSemantics { }
         )
         notice?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB8BFCE), modifier = Modifier.padding(start = 12.dp))
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = DarkLook.second, modifier = Modifier.padding(start = 12.dp))
         }
         Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
     }

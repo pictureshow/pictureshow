@@ -25,6 +25,7 @@ import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
+import app.pictureshow.ui.TvLook
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.assertTrue
@@ -76,27 +77,27 @@ class CardClippingTest {
         val density = compose.activity.resources.displayMetrics.density
         val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         compose.runOnIdle { compose.activity.window.decorView.draw(Canvas(bitmap)) }
-        // CAT-02a (Round 4): the whole card scales CARD_FOCUS_SCALE about its centre and a 3dp white ring is drawn just inside
-        // its art. The art spans the card's width from its top; these grid cards are posters (2:3). Sample a band across
-        // each scaled art edge, so a container clipping at the unscaled bounds would cut the ring away.
-        val scale = CARD_FOCUS_SCALE
+        // CAT-02a: the art alone grows about its centre, and a white ring stands clear of it, outside the card's own bounds.
+        // These cards' art spans their width from the top; the grid's are posters (2:3). Sample across each ring, so a
+        // container clipping at the card's bounds would cut it away.
+        val scale = TvLook.focusCardScale
         val width = bounds.right.value - bounds.left.value
         val centreX = (bounds.left.value + bounds.right.value) / 2
-        val centreY = (bounds.top.value + bounds.bottom.value) / 2
+        val centreY = bounds.top.value + width * .75f
         fun scaledX(x: Float) = centreX + (x - centreX) * scale
         fun scaledY(y: Float) = centreY + (y - centreY) * scale
         val edges = if (vertical) {
-            listOf(scaledY(bounds.top.value) to 1, scaledY(bounds.top.value + width * 1.5f) to -1)
+            listOf(scaledY(bounds.top.value) to -1, scaledY(bounds.top.value + width * 1.5f) to 1)
         } else {
-            listOf(scaledX(bounds.left.value) to 1, scaledX(bounds.right.value) to -1)
+            listOf(scaledX(bounds.left.value) to -1, scaledX(bounds.right.value) to 1)
         }
         // Across: a quarter of the card's width down from its top, inside the art for posters and wide cards alike.
-        val cross = ((if (vertical) centreX else scaledY(bounds.top.value + width * .25f)) * density).roundToInt()
+        val cross = ((if (vertical) centreX else bounds.top.value + width * .25f) * density).roundToInt()
         try {
-            for ((edge, inward) in edges) {
+            for ((edge, outward) in edges) {
                 val axis = (edge * density).roundToInt()
-                val pixels = (-2..(CardRingWidth.value * density).toInt()).map { step ->
-                    val along = axis + step * inward
+                val pixels = (0..((TvLook.focusRingGap + TvLook.focusRingWidth).value * density).toInt() + 1).map { step ->
+                    val along = axis + step * outward
                     val x = if (vertical) cross else along
                     val y = if (vertical) along else cross
                     if (x in 0..1919 && y in 0..1079) bitmap.getPixel(x, y) else Color.TRANSPARENT

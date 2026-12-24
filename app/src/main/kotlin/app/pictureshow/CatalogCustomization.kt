@@ -39,14 +39,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -121,6 +117,10 @@ import app.pictureshow.core.resetHomeLayout
 import app.pictureshow.core.summary
 import app.pictureshow.core.toggleHomeRowVisibility
 import app.pictureshow.core.withWatchState
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.RadioButton
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.TopAppBar
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -437,29 +437,15 @@ private fun CatalogCommand(
 ) {
     if (usesTvInterface(LocalContext.current)) {
         if (primary) {
-            androidx.tv.material3.Button(
+            app.pictureshow.tv.Button(
                 onClick = action,
                 modifier = modifier.heightIn(min = 48.dp),
-                enabled = enabled,
-                colors = androidx.tv.material3.ButtonDefaults.colors(
-                    containerColor = androidx.compose.ui.graphics.Color.White,
-                    contentColor = CatalogBackground,
-                    focusedContainerColor = androidx.compose.ui.graphics.Color.White,
-                    focusedContentColor = CatalogBackground,
-                    pressedContainerColor = androidx.compose.ui.graphics.Color(0xFFE8EBF3),
-                    pressedContentColor = CatalogBackground
-                ),
-                border = androidx.tv.material3.ButtonDefaults.border(
-                    focusedBorder = androidx.tv.material3.Border(
-                        androidx.compose.foundation.BorderStroke(3.dp, SelectedSeasonOutline),
-                        inset = (-3).dp
-                    )
-                )
+                enabled = enabled
             ) {
                 androidx.tv.material3.Text(title)
             }
         } else {
-            androidx.tv.material3.OutlinedButton(onClick = action, modifier = modifier.heightIn(min = 48.dp), enabled = enabled) {
+            app.pictureshow.tv.Button(onClick = action, modifier = modifier.heightIn(min = 48.dp), enabled = enabled) {
                 androidx.tv.material3.Text(title)
             }
         }
@@ -573,14 +559,10 @@ internal fun CatalogSortPicker(
                     close()
                 },
                 trailing = {
-                    androidx.tv.material3.RadioButton(
+                    app.pictureshow.tv.RadioButton(
                         selected,
                         onClick = null,
-                        modifier = Modifier.testTag("tv-settings:radio:$index").clearAndSetSemantics {},
-                        colors = androidx.tv.material3.RadioButtonDefaults.colors(
-                            selectedColor = androidx.tv.material3.LocalContentColor.current,
-                            unselectedColor = androidx.tv.material3.LocalContentColor.current
-                        )
+                        modifier = Modifier.testTag("tv-settings:radio:$index").clearAndSetSemantics {}
                     )
                 }
             )

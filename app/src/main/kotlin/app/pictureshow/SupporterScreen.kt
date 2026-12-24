@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -42,9 +41,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 
 /** The activity and focus regression use the same route. */
 internal fun NavGraphBuilder.supporterScreen(nav: NavHostController, controller: SupporterController? = null) {
@@ -68,7 +69,7 @@ internal fun FireSupporterScreen(onBack: () -> Unit) {
     val first = remember { FocusRequester() }
     var browserUnavailable by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF10131C)).verticalScroll(rememberScrollState()).padding(48.dp),
+        Modifier.fillMaxSize().background(DarkLook.page).verticalScroll(rememberScrollState()).padding(48.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
@@ -120,7 +121,7 @@ internal fun SupporterScreen(state: SupporterState, onPurchase: () -> Unit, onBa
     val management = remember { supporterManagementIntent() }
     var canManage by remember { mutableStateOf(management.resolveActivity(context.packageManager) != null) }
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF10131C)).verticalScroll(rememberScrollState()).padding(48.dp),
+        Modifier.fillMaxSize().background(DarkLook.page).verticalScroll(rememberScrollState()).padding(48.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // TalkBack on TV moves by spatial search, scoring candidates by their horizontal center as well as distance.
@@ -206,7 +207,7 @@ private fun UnavailableReason(text: String, modifier: Modifier) {
     Text(
         text,
         modifier = modifier.onFocusChanged { focused = it.isFocused }.focusable()
-            .border(2.dp, if (focused) Color.White else Color(0xFF747A8E), RoundedCornerShape(8.dp))
+            .border(2.dp, if (focused) DarkLook.focus else DarkLook.quiet, RoundedCornerShape(TvLook.pictureRadius))
             .padding(16.dp).testTag("supporter:unavailable")
     )
 }

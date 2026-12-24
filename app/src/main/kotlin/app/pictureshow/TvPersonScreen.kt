@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.FilmographyRow
@@ -53,6 +52,8 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.filmographyRows
 import app.pictureshow.core.personFacts
 import app.pictureshow.core.summaryWithoutLinks
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.TvLook
 
 /**
  * CAT-17a: a person's page on TV. A large headshot beside the name, born/died and birthplace, and the biography clamped to a
@@ -192,7 +193,7 @@ private fun PersonList(
 private fun PersonHead(state: PersonState) {
     val person = state.person
     Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.width(PersonHeadshotWidth).height(PersonHeadshotWidth * 1.5f).clip(RoundedCornerShape(12.dp))) {
+        Box(Modifier.width(PersonHeadshotWidth).height(PersonHeadshotWidth * 1.5f).clip(RoundedCornerShape(TvLook.panelRadius))) {
             CatalogArtwork(person, state.grid.account, false, Modifier.fillMaxSize(), alignment = Alignment.TopCenter)
         }
         Column(Modifier.fillMaxWidth(.7f), verticalArrangement = Arrangement.spacedBy(10.dp)) {

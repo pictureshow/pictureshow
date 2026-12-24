@@ -6,12 +6,17 @@ package app.pictureshow
 import android.app.Application
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import app.pictureshow.core.Account
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
@@ -34,7 +39,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
-/** CAT-05a/05b on TV: the file facts, tagline and credits show, the Resume pill carries progress, and cast stays in view. */
+/** CAT-05a/05b on TV: the facts line, the file, tagline and credits at the foot, what is left on Resume, and cast in view. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -99,31 +104,43 @@ class DetailFactsHeaderTest {
         }
     }
 
-    private fun line() = compose.onNodeWithTag("detail:genres-credits", useUnmergedTree = true).fetchSemanticsNode()
-        .config[SemanticsProperties.Text].joinToString("") { it.text }
+    /** The foot of the page: Down goes through the rows to it. */
+    private fun about() {
+        repeat(4) {
+            if (compose.onAllNodesWithTagCount("detail:about") == 0 ||
+                compose.onNodeWithTag("detail:about").fetchSemanticsNode().config.getOrElseNullable(SemanticsProperties.Focused) {
+                    false
+                } !=
+                true
+            ) {
+                compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+                compose.mainClock.advanceTimeBy(1_000)
+                compose.waitForIdle()
+            }
+        }
+        compose.onNodeWithTag("detail:about").assertIsFocused()
+    }
 
-    /** Design review, Round 4, D2: the credits that fit whole, never a name cut by an ellipsis. */
+    /** The whole credits line, with nobody's name cut, and Up goes back to the row above. */
     @Test
-    fun creditsShowTheLongestLineThatFitsWhole() {
+    fun aboutAtTheFootTakesTheRemoteAndGivesItBack() {
         val writers = listOf(
             MediaPerson("d", "Jorge R. Gutierrez", type = "Director"),
             MediaPerson("w1", "Jorge R. Gutierrez", type = "Writer"),
-            MediaPerson("w2", "Doug Langdale", type = "Writer"),
-            MediaPerson("w3", "Another Longnamed Writer", type = "Writer")
+            MediaPerson("w2", "Doug Langdale", type = "Writer")
         )
         show(movie().copy(people = writers))
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        // The full line is too long for the row at 960 dp; the directors alone fit, so that is what shows.
-        assertEquals("Animation · Family · Fantasy · Directed by Jorge R. Gutierrez", line())
-    }
-
-    @Test
-    fun creditsThatCannotFitWholeLeaveTheGenresAlone() {
-        val genres = listOf("Animation", "Family", "Fantasy", "Adventure", "Comedy", "Romance", "Music", "Musical", "Drama")
-        val people = listOf(MediaPerson("d", "Jorge R. Gutierrez and Somebody With A Very Long Name Indeed", type = "Director"))
-        show(movie().copy(genres = genres, people = people))
+        about()
+        compose.onNodeWithText("Directed by Jorge R. Gutierrez · Written by Jorge R. Gutierrez and Doug Langdale").assertExists()
+        compose.onNodeWithText("Animation · Family · Fantasy").assertExists()
+        compose.onNodeWithTag("detail:ends-at", useUnmergedTree = true).assertExists()
+        repeat(2) {
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+        }
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        assertEquals(genres.joinToString(" · "), line())
     }
 
     /** Review of Round 4, finding 8: with the TV's captions on, the chip names the caption Play fills in (PLAY-10). */
@@ -131,27 +148,27 @@ class DetailFactsHeaderTest {
     fun systemCaptionsFillTheSubtitleChipAsThePlayerDoes() {
         val noServerChoice = movie().copy(mediaSources = listOf(source.copy(defaultSubtitleStreamIndex = null)))
         show(noServerChoice, captionLanguage = "es")
-        compose.onNodeWithTag("detail:play").assertIsFocused()
+        about()
         val facts = compose.onNodeWithTag("detail:facts").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
         assertTrue(facts.endsWith("Subtitles: Spanish, SRT, 1 more subtitle"), facts)
     }
 
     @Test
-    fun movieShowsFactsTaglineCreditsAndCastAboveTheFold() {
+    fun movieKeepsTheFileAtTheFootAndCastAboveTheFold() {
         show(movie())
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        val facts = compose.onNodeWithTag("detail:facts").fetchSemanticsNode()
+        // The line under the title ends with the resolution; an ordinary range says nothing.
+        compose.onNodeWithTag("detail:metadata").assertTextEquals("2014 · 1h 35m · 1080p")
+        val cast = compose.onNodeWithText("Cast & crew").getUnclippedBoundsInRoot()
+        // The heading and the top of the faces are in view, as other 10-foot clients show their cast.
+        assertTrue(cast.top.value < 490f, "Cast & crew too low to show the faces: $cast")
+        about()
+        val facts = compose.onNodeWithTag("detail:facts", useUnmergedTree = true).fetchSemanticsNode()
         assertEquals(
             listOf("1080p, HEVC, SDR. Audio: English, AC-3 5.1, 1 more audio track. Subtitles: English, SRT, 1 more subtitle"),
             facts.config[SemanticsProperties.ContentDescription]
         )
-        compose.onNodeWithTag("detail:tagline").assertExists()
-        compose.onNodeWithText("Animation · Family · Fantasy · Directed by Invented Director").assertExists()
-        // No progress, no bar.
-        assertTrue(compose.onAllNodesWithTagCount("detail:play-progress") == 0)
-        val cast = compose.onNodeWithText("Cast & crew").getUnclippedBoundsInRoot()
-        // The heading and the top of the cast cards are in view, as other 10-foot clients show their cast.
-        assertTrue(cast.top.value < 470f, "Cast & crew too low to show the cards: $cast")
+        compose.onNodeWithTag("detail:tagline", useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -160,9 +177,7 @@ class DetailFactsHeaderTest {
         try {
             show(movie(position = 18_000_000_000))
             compose.onNodeWithTag("detail:play").assertIsFocused()
-            // Large type gives up the tagline so the facts and actions land together.
-            assertEquals(0, compose.onAllNodesWithTagCount("detail:tagline"))
-            listOf("detail:facts", "detail:play", "detail:play-progress").forEach { tag ->
+            listOf("detail:metadata", "detail:play").forEach { tag ->
                 val b = compose.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
                 assertTrue(b.bottom.value <= 540f && b.top.value >= 0f, "$tag off screen at 1.3x: $b")
             }
@@ -172,12 +187,12 @@ class DetailFactsHeaderTest {
     }
 
     @Test
-    fun resumePillDrawsProgressAndSpeaksTimeLeft() {
+    fun resumeSaysWhatIsLeftOnce() {
         show(movie(position = 18_000_000_000))
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        compose.onNodeWithTag("detail:play-progress", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Resume · 1h 5m left").assertExists()
         val play = compose.onNodeWithTag("detail:play").fetchSemanticsNode()
-        assertEquals("1h 5m left", play.config[SemanticsProperties.StateDescription])
+        assertEquals(null, play.config.getOrElseNullable(SemanticsProperties.StateDescription) { null })
     }
 
     /** review-f1 #10: a Season pill that shows "7m left" is not read a second, second-accurate time left. */

@@ -34,13 +34,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.pictureshow.ui.DarkLook
 
 internal const val LIVE_DISABLED_FOCUS_BORDER_DP = 2
 
-internal val LiveBackground = Color(0xFF10131C)
-internal val LiveMuted = Color(0xFFC3C9D8)
-internal val LiveAccent = Color(0xFFB8C4FF)
-internal val LiveWarning = Color(0xFFFFCCB8)
+internal val LiveBackground = DarkLook.page
+internal val LiveMuted = DarkLook.second
+internal val LiveAccent = DarkLook.amber
+internal val LiveWarning = DarkLook.error
 internal val LiveWarningContainer = LiveWarning.copy(alpha = .18f).compositeOver(LiveBackground)
 
 @Composable
@@ -54,7 +55,7 @@ internal fun LiveText(
     maxLines: Int = Int.MAX_VALUE
 ) {
     val target = modifier.then(if (heading) Modifier.semantics { heading() } else Modifier)
-    val color = if (warning) Color(0xFFFFCCB8) else Color.Unspecified
+    val color = if (warning) DarkLook.error else Color.Unspecified
     if (tv) {
         androidx.tv.material3.Text(
             text,
@@ -133,21 +134,19 @@ internal fun LiveAction(
             androidx.tv.material3.Text(label)
         }
         if (primary) {
-            androidx.tv.material3.Button(
+            app.pictureshow.tv.Button(
                 onClick,
                 modifier.heightIn(min = 40.dp),
                 enabled = enabled,
                 contentPadding = PaddingValues(16.dp, 10.dp),
-                border = androidx.tv.material3.ButtonDefaults.border(focusedDisabledBorder = focusedDisabledBorder),
                 content = content
             )
         } else {
-            androidx.tv.material3.OutlinedButton(
+            app.pictureshow.tv.Button(
                 onClick,
                 modifier.heightIn(min = 40.dp),
                 enabled = enabled,
                 contentPadding = PaddingValues(16.dp, 10.dp),
-                border = androidx.tv.material3.OutlinedButtonDefaults.border(focusedDisabledBorder = focusedDisabledBorder),
                 content = content
             )
         }
@@ -157,7 +156,7 @@ internal fun LiveAction(
                 androidx.compose.material3.Text(label)
             }
         } else {
-            androidx.compose.material3.OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled) {
+            app.pictureshow.ui.look.OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled) {
                 androidx.compose.material3.Text(label)
             }
         }
@@ -179,7 +178,7 @@ internal fun LiveChip(
     if (tv) {
         // LIVE (TV review T-14): on TV the chip's only selected cue was a colour change that reads as focus; the same check
         // as touch says the filter is on, focused or not.
-        androidx.tv.material3.FilterChip(
+        app.pictureshow.tv.FilterChip(
             selected,
             onClick,
             modifier = target,
@@ -195,7 +194,7 @@ internal fun LiveChip(
             }
         }
     } else {
-        androidx.compose.material3.FilterChip(
+        app.pictureshow.ui.look.FilterChip(
             selected,
             onClick,
             label = {
@@ -217,7 +216,7 @@ internal fun LiveChip(
 internal fun LiveIcon(kind: String, description: String, tv: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val icon = remember(kind) { liveIcon(kind) }
     if (tv) {
-        androidx.tv.material3.IconButton(onClick, enabled = enabled) { androidx.tv.material3.Icon(icon, description, Modifier.size(22.dp)) }
+        app.pictureshow.tv.IconButton(onClick, enabled = enabled) { androidx.tv.material3.Icon(icon, description, Modifier.size(22.dp)) }
     } else {
         androidx.compose.material3.IconButton(onClick, enabled = enabled) {
             androidx.compose.material3.Icon(icon, description, Modifier.size(24.dp))
@@ -366,5 +365,5 @@ internal fun LiveFavorite(checked: Boolean, onClick: () -> Unit, enabled: Boolea
 
 @Composable
 internal fun LiveRecordingDot() {
-    Box(Modifier.size(6.dp).background(Color(0xFFFF6B6B), CircleShape).clearAndSetSemantics {})
+    Box(Modifier.size(6.dp).background(DarkLook.error, CircleShape).clearAndSetSemantics {})
 }

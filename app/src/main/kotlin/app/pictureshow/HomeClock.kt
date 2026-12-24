@@ -16,19 +16,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import java.util.Date
 import kotlinx.coroutines.delay
 
@@ -52,24 +51,18 @@ internal fun HomeClock(modifier: Modifier = Modifier) {
     val now by rememberMinute()
     Text(
         DateFormat.getTimeFormat(context).format(Date(now)),
-        style = MaterialTheme.typography.headlineSmall.copy(
-            shadow = Shadow(Color.Black.copy(alpha = 0.72f), Offset(0f, 1.5f), blurRadius = 8f)
-        ),
-        fontWeight = FontWeight.Medium,
-        color = Color(0xFFF2F5FA),
+        style = MaterialTheme.typography.labelLarge,
+        color = DarkLook.text,
         modifier = modifier.testTag("home:clock").clearAndSetSemantics {}
     )
 }
 
-/** Top-right clock with a subtle top scrim so the time stays legible over bright hero art on every browse page. */
+/**
+ * Top-right clock on every browse page. A hero's own shade already darkens that corner ([PictureShade]); a page with another
+ * picture behind it asks for a [scrim].
+ */
 @Composable
-internal fun BoxScope.BrowseClockOverlay(
-    topPadding: Dp = 18.dp,
-    endPadding: Dp = 48.dp,
-    scrim: Boolean = true,
-    /** Above what the page draws next. Home turns this off: its title starts inside the shade, which dimmed the name. */
-    scrimOver: Boolean = true
-) {
+internal fun BoxScope.BrowseClockOverlay(topPadding: Dp = TvLook.marginTop, endPadding: Dp = TvLook.margin, scrim: Boolean = false) {
     if (!appearance().clock) return
     if (scrim) {
         Box(
@@ -78,7 +71,7 @@ internal fun BoxScope.BrowseClockOverlay(
                 .fillMaxWidth()
                 .height(80.dp)
                 .background(Brush.verticalGradient(listOf(CatalogBackground.copy(alpha = 0.74f), Color.Transparent)))
-                .zIndex(if (scrimOver) 0.5f else 0f)
+                .zIndex(0.5f)
         )
     }
     HomeClock(Modifier.align(Alignment.TopEnd).padding(top = topPadding, end = endPadding).zIndex(1f))

@@ -49,7 +49,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -112,6 +111,10 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.music.ArtistRole
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.Slider
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -168,7 +171,7 @@ internal fun TouchMusicNow(
             }.drawWithContent {
                 drawContent()
                 if (dim > 0f) drawRect(ground.copy(alpha = dim))
-                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.2f to Color.Transparent))
+                drawRect(Brush.verticalGradient(0f to PlayerLook.shade.copy(alpha = 0.3f), 0.2f to Color.Transparent))
                 if (short) {
                     drawRect(Brush.horizontalGradient(0.35f to Color.Transparent, 0.8f to ground.copy(alpha = 0.82f), 1f to ground))
                 } else {
@@ -235,7 +238,7 @@ internal fun TouchMusicNow(
                     .padding(bottom = with(density) { footHeight.toDp() })
                     .onSizeChanged { wordsHeight = it.height }
                     .animateContentSize()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = TouchLook.margin)
             ) {
                 MusicNowSong(ui, row, catalog, short, coverHidden) { at ->
                     root?.takeIf { it.isAttached }?.let { onCover(it.localBoundingBoxOf(at)) }
@@ -248,7 +251,9 @@ internal fun TouchMusicNow(
             Box(
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(panelWidth)
                     .windowInsetsPadding(WindowInsets.statusBars).padding(top = 12.dp, end = 12.dp)
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clip(
+                        RoundedCornerShape(topStart = TouchLook.panelRadius, topEnd = TouchLook.panelRadius)
+                    ).background(MaterialTheme.colorScheme.surfaceContainer)
             ) {
                 MusicQueue(host, ui, sheet = null)
             }
@@ -371,7 +376,7 @@ private fun MusicNowSong(
                     lineHeight = size * 1.18f,
                     letterSpacing = 0.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = DarkLook.text,
                     maxLines = if (short) {
                         2
                     } else if (LocalDensity.current.fontScale > 1.4f) {
@@ -387,7 +392,7 @@ private fun MusicNowSong(
                     it,
                     Modifier.padding(top = 3.dp),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = DarkLook.second,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -446,16 +451,16 @@ private fun MusicNowSeek(host: MusicHost, ui: MusicUi, row: MusicRow, running: B
         },
         thumb = {
             Box(
-                Modifier.size(if (seeking == null) 16.dp else 22.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                Modifier.size(if (seeking == null) 16.dp else 22.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape)
             )
         },
-        track = { slider ->
-            val line = MaterialTheme.colorScheme.primary
-            val rest = Color.White.copy(alpha = 0.28f)
+        track = { at ->
+            val line = MaterialTheme.colorScheme.tertiary
+            val rest = DarkLook.track
             Box(
                 Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).drawWithContent {
                     drawRect(rest)
-                    drawRect(line, size = Size(size.width * slider.value, size.height))
+                    drawRect(line, size = Size(size.width * at, size.height))
                 }
             )
         }
@@ -521,7 +526,7 @@ private fun MusicNowControls(host: MusicHost, ui: MusicUi, short: Boolean) {
                 remember(ui.sounding) { musicIcon(if (ui.sounding) "pause" else "play") },
                 if (ui.sounding) "Pause" else "Play",
                 Modifier.size(if (short) 32.dp else 40.dp),
-                tint = Color(0xFF10131C)
+                tint = DarkLook.page
             )
         }
         MusicIconButton(
@@ -571,7 +576,7 @@ private fun BoxScope.MusicQueuePanel(
     Box(
         Modifier.align(Alignment.TopCenter).fillMaxWidth().height(full * (1f - top))
             .offset { IntOffset(0, lerp(full.toPx() - foot, full.toPx() * top, sheet.queue).roundToInt()) }
-            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(panel)
+            .clip(RoundedCornerShape(topStart = TouchLook.panelRadius, topEnd = TouchLook.panelRadius)).background(panel)
     ) {
         if (open) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((sheet.queue - 0.15f) / 0.5f).coerceIn(0f, 1f) }) {
@@ -711,7 +716,7 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
         if (order.isEmpty()) {
             Text(
                 "Nothing after this one",
-                Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                Modifier.padding(horizontal = TouchLook.margin, vertical = 12.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -736,7 +741,9 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
                     gesturesEnabled = held == null,
                     backgroundContent = {
                         Box(
-                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 20.dp),
+                            Modifier.fillMaxSize().background(
+                                MaterialTheme.colorScheme.errorContainer
+                            ).padding(horizontal = TouchLook.margin),
                             contentAlignment = if (dismiss.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
                                 Alignment.CenterStart
                             } else {

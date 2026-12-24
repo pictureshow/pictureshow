@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,7 +88,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
 import androidx.media3.ui.SubtitleView
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
@@ -110,6 +109,9 @@ import app.pictureshow.core.playback.SleepTimer
 import app.pictureshow.core.playback.TvPlayerBackAction
 import app.pictureshow.core.playback.tvPlayerBackAction
 import app.pictureshow.core.trickplayTile
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import org.koin.compose.koinInject
@@ -785,7 +787,7 @@ internal fun PlayerItemScreen(
 
     PlayerSeekHost((seekOpen || extraPanel != null) && error == null && !switching, player = {
         Box(
-            Modifier.fillMaxSize().background(Color.Black).testTag("player:frame")
+            Modifier.fillMaxSize().background(PlayerLook.shade).testTag("player:frame")
                 .onGloballyPositioned { playerTop = it.positionInRoot().y.toInt() }
                 // PLAY-34: asleep, the first key only wakes (Back included); the dim covers the picture and chrome.
                 .onPreviewKeyEvent { event ->
@@ -795,7 +797,7 @@ internal fun PlayerItemScreen(
                 }
                 .drawWithContent {
                     drawContent()
-                    if (asleep) drawRect(Color.Black.copy(alpha = ASLEEP_DIM))
+                    if (asleep) drawRect(PlayerLook.shade.copy(alpha = ASLEEP_DIM))
                 }
                 .playerTouchClick {
                     if (asleep) {
@@ -880,9 +882,9 @@ internal fun PlayerItemScreen(
                         // straight fade left the title and "Ends at" grey on light grey.
                         Brush.verticalGradient(
                             0f to Color.Transparent,
-                            .12f to Color(0xB80A0D14),
-                            .3f to Color(0xE00A0D14),
-                            1f to Color(0xF20A0D14)
+                            .12f to PlayerLook.shade.copy(alpha = .72f),
+                            .3f to PlayerLook.shade.copy(alpha = .88f),
+                            1f to PlayerLook.shade.copy(alpha = .95f)
                         )
                     )
                 )
@@ -1079,23 +1081,21 @@ internal fun PlayerItemScreen(
             if (state.bufferingSlow && error == null && !switching) {
                 Text(
                     slowPlaybackMessage(state),
-                    modifier = Modifier.align(Alignment.Center).background(Color(0xEE10131C)).padding(24.dp)
+                    modifier = Modifier.align(Alignment.Center).background(DarkLook.panel).padding(24.dp)
                 )
             }
             if (error != null) {
-                Column(Modifier.align(Alignment.Center).widthIn(max = 720.dp).background(Color(0xEE10131C)).padding(32.dp)) {
+                Column(Modifier.align(Alignment.Center).widthIn(max = 720.dp).background(DarkLook.panel).padding(32.dp)) {
                     Text(error)
                     playbackReportError(state)?.let { Text("Could not save progress: $it") }
                     Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (host.retries) {
                             Button(
-                                scale = playerButtonScale(),
                                 onClick = host::retry,
                                 modifier = Modifier.focusRequester(errorFocus)
                             ) { Text("Try again") }
                         }
                         Button(
-                            scale = playerButtonScale(),
                             onClick = { finish(reason = "error-back") },
                             modifier = if (host.retries) Modifier else Modifier.focusRequester(errorFocus)
                         ) { Text("Back to details") }
@@ -1323,7 +1323,6 @@ internal fun PlayerItemScreen(
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("audio"),
                                     onClick = {
                                         chooserRequest = PlayerTrackChooserRequest(
@@ -1338,7 +1337,6 @@ internal fun PlayerItemScreen(
                                 ) { Text("Audio", maxLines = 1, softWrap = false) }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("cc"),
                                     onClick = {
                                         chooserRequest = PlayerTrackChooserRequest(
@@ -1356,7 +1354,6 @@ internal fun PlayerItemScreen(
                                 if (chapterButton) {
                                     PlayerActionButton(
                                         liveStyle = host.isLive,
-                                        scale = playerButtonScale(),
                                         icon = if (host.isLive) null else playerActionIcon("chapters"),
                                         onClick = {
                                             chapterPanelOpen = true
@@ -1369,7 +1366,6 @@ internal fun PlayerItemScreen(
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("speed"),
                                     onClick = {
                                         openExtraPanel("Playback speed", speedFocus)
@@ -1387,7 +1383,6 @@ internal fun PlayerItemScreen(
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("info"),
                                     onClick = {
                                         openExtraPanel("Playback info", infoFocus)
@@ -1399,7 +1394,6 @@ internal fun PlayerItemScreen(
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("syncplay"),
                                     onClick = {
                                         host.sync?.show()
@@ -1410,7 +1404,6 @@ internal fun PlayerItemScreen(
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("quality"),
                                     onClick = {
                                         openExtraPanel("Quality", qualityFocus)
@@ -1437,7 +1430,6 @@ internal fun PlayerItemScreen(
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("stop"),
                                     onClick = { finish(reason = "stop-button") },
                                     modifier = remembersAction(stopFocus).then(readerOpenerOnly("player:stop"))
@@ -1574,14 +1566,14 @@ internal fun PlayerItemScreen(
                     Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = TV_PLAYER_SIDE_INSET, bottom = 36.dp)
-                        .background(Color(0xE6141926), RoundedCornerShape(999.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                        .background(DarkLook.panel, CircleShape)
+                        .border(1.dp, DarkLook.quietButton, CircleShape)
                         .padding(horizontal = 20.dp, vertical = 10.dp)
                         .testTag("player:back-hint")
                 ) {
                     Text(
                         "BACK again stops playback",
-                        color = Color(0xFFE8ECF4),
+                        color = DarkLook.text,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -1928,7 +1920,7 @@ internal fun PlayerItemScreen(
                                 selectedAudio = state.audioIndex
                             )
                         }
-                        Column(Modifier.background(Color(0xF510131C)).padding(32.dp).widthIn(max = 720.dp)) {
+                        Column(Modifier.background(DarkLook.panel).padding(32.dp).widthIn(max = 720.dp)) {
                             TvSubtitleDownloadContent(
                                 search,
                                 target,
@@ -2243,12 +2235,12 @@ internal fun playerRebuffering(buffering: Boolean, hasPlayer: Boolean, preparing
 
 @Composable
 internal fun PlayerWaitIndicator(modifier: Modifier = Modifier) {
-    androidx.compose.material3.CircularProgressIndicator(
+    app.pictureshow.ui.look.CircularProgressIndicator(
         modifier = modifier.size(48.dp).semantics { contentDescription = "Loading" },
-        color = Color.White,
+        color = DarkLook.text,
         strokeWidth = 4.dp
     )
 }
 
 /** The OSD's title line and end time: near white, so they read over a light picture through the scrim. */
-internal val OsdLineText = Color(0xFFE8EBF3)
+internal val OsdLineText = DarkLook.text

@@ -73,13 +73,11 @@ import androidx.compose.ui.semantics.isEditable
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setText
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -96,7 +94,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.AccountSnapshot
@@ -109,6 +106,10 @@ import app.pictureshow.core.discoveredServerLabel
 import app.pictureshow.core.playback.PassthroughEncoding
 import app.pictureshow.core.serverDisplayName
 import app.pictureshow.core.shortServerHost
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.TvType
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -1227,7 +1228,7 @@ internal fun Pictureshow(
                                 Text(
                                     androidx.compose.ui.res.stringResource(R.string.quick_connect_where_tv),
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = Color(0xFFC3C9D6)
+                                    color = DarkLook.second
                                 )
                                 QuickConnectCode(code)
                             }
@@ -1236,10 +1237,10 @@ internal fun Pictureshow(
                         if (screen.busy) {
                             StatusLine("Getting a code…", flushStart = true)
                         } else if (!screen.disabled && screen.error == null) {
-                            StatusLine("Waiting for approval", color = Color(0xFFC3C9D6), flushStart = true)
+                            StatusLine("Waiting for approval", color = DarkLook.second, flushStart = true)
                         }
                         if (screen.disabled) StatusLine("Quick Connect is disabled on this server.", flushStart = true)
-                        screen.error?.let { StatusLine(it, color = Color(0xFFFFCCB8), flushStart = true) }
+                        screen.error?.let { StatusLine(it, color = DarkLook.error, flushStart = true) }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
                             Action("Use a password", initial = screen.error == null || screen.code != null) {
@@ -1824,7 +1825,7 @@ internal fun Action(label: String, modifier: Modifier = Modifier, initial: Boole
 
 @Composable
 internal fun Message(message: String?) {
-    if (message != null) StatusLine(message, color = Color(0xFFFFCCB8))
+    if (message != null) StatusLine(message, color = DarkLook.error)
 }
 
 @Composable
@@ -1837,8 +1838,8 @@ internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null
     val label = "Quick Connect code ${code.toList().joinToString(" ")}"
     Text(
         code,
-        style = MaterialTheme.typography.displayLarge.copy(letterSpacing = 6.sp),
-        color = Color.White,
+        style = TvType.code,
+        color = DarkLook.text,
         modifier = if (published) {
             Modifier.semantics { contentDescription = label }
         } else {
@@ -1925,8 +1926,8 @@ internal fun RemoteField(
             enabled = enabled,
             readOnly = !editing,
             singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
-            cursorBrush = SolidColor(Color.White),
+            textStyle = TvType.body.copy(color = DarkLook.text),
+            cursorBrush = SolidColor(DarkLook.amber),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
                 autoCorrectEnabled = false,
@@ -1972,8 +1973,12 @@ internal fun RemoteField(
                         else -> false
                     }
                 }
-                .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0x33FFFFFF), RoundedCornerShape(8.dp))
-                .background(Color(0xFF202635), RoundedCornerShape(8.dp))
+                .border(
+                    if (focused) 2.dp else 1.dp,
+                    if (focused) DarkLook.focus else DarkLook.quietButton,
+                    RoundedCornerShape(TvLook.pictureRadius)
+                )
+                .background(DarkLook.raised, RoundedCornerShape(TvLook.pictureRadius))
                 .padding(16.dp)
                 .semantics {
                     contentDescription = label

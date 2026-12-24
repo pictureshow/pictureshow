@@ -63,6 +63,7 @@ import app.pictureshow.core.playback.PlaybackSettingsPresentation
 import app.pictureshow.core.playback.PostCredits
 import app.pictureshow.core.playback.SubtitleBurnIn
 import app.pictureshow.core.playback.SubtitleStyle
+import app.pictureshow.ui.TouchLook
 
 /** How subtitles look (SET-15), also opened from the player's subtitle menu. */
 internal const val SUBTITLE_APPEARANCE = "Subtitle appearance"
@@ -131,7 +132,7 @@ internal fun AdvancedPlaybackSettings(
                     androidx.compose.material3.Surface(
                         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().testTag("settings:touch-panel")
                             .semantics { paneTitle = picker?.title ?: group },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(TouchLook.panelRadius),
                         color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         val panelModifier = Modifier.fillMaxWidth().heightIn(max = 640.dp)
@@ -399,6 +400,7 @@ internal fun SubtitlePreview(appearance: SubtitleAppearance, touch: Boolean = fa
                 }
             },
             modifier = Modifier.fillMaxWidth().height(previewHeight).testTag("settings:subtitle-preview")
+                // look: bright and dark, to try the letters on
                 .background(Brush.horizontalGradient(listOf(Color(0xFF152438), Color(0xFFE6D8AD), Color(0xFF152438), Color(0xFFE6D8AD)))),
             update = {
                 // Normalize the sample height through the real caption resolver, preserving

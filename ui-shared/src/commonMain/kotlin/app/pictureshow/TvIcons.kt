@@ -33,6 +33,11 @@ fun tvIcon(kind: String): ImageVector {
             strokeLineJoin = StrokeJoin.Round
         ) {
             when (kind) {
+                "chevron-down" -> {
+                    moveTo(7f, 10f)
+                    lineTo(12f, 15f)
+                    lineTo(17f, 10f)
+                }
                 "restart" -> {
                     // An open circle turning back on itself, with its arrowhead at the top.
                     moveTo(5.5f, 9f)

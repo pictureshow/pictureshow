@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,7 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -66,6 +64,9 @@ import app.pictureshow.core.sortHasDirection
 import app.pictureshow.core.summaryWithoutLinks
 import app.pictureshow.ui.CatalogResumeBar
 import app.pictureshow.ui.CatalogWatchedBadge
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.CircularProgressIndicator
+import app.pictureshow.ui.look.TopAppBar
 
 /** A list's page on a phone or tablet: the bar takes the name once the page's own has scrolled under it. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -238,7 +239,7 @@ internal fun TouchPlaylistPage(
 }
 
 private val TOUCH_LIST_WIDTH = 840.dp
-private val RoundedShape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+private val RoundedShape = androidx.compose.foundation.shape.RoundedCornerShape(TouchLook.panelRadius)
 
 private fun LazyListScope.touchListNotice(state: TitleListState, empty: String, onRetry: () -> Unit) {
     if (state.error == null && (state.items.isNotEmpty() && !state.loading)) return
@@ -282,7 +283,7 @@ private fun TouchListRow(number: Int, item: MediaItem, account: Account, onPlay:
             )
             Box(Modifier.width(104.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)) {
                 TouchCatalogArtwork(item, account, true, Modifier.matchParentSize())
-                if (appearance().ticks) CatalogWatchedBadge(item, Modifier.align(Alignment.TopStart).padding(4.dp))
+                if (appearance().ticks) CatalogWatchedBadge(item, Modifier.align(Alignment.TopEnd))
                 CatalogResumeBar(item, modifier = Modifier.align(Alignment.BottomStart))
             }
             Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -359,7 +360,7 @@ internal fun TouchCollectionPage(
             if (isSidewaysTouchWindow() && art != null) {
                 // As a film's page does on its side: the words at the left, the picture beside them, the first row under both.
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin),
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -368,7 +369,7 @@ internal fun TouchCollectionPage(
                 }
             } else {
                 Column(
-                    Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp),
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = TouchLook.margin),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     art?.let { CollectionPicture(state.account, it, Modifier.fillMaxWidth()) }

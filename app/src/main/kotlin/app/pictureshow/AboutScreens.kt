@@ -40,10 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
 import org.json.JSONObject
 
 internal data class LicenseEntry(val id: String, val name: String, val version: String, val license: String, val text: String)
@@ -79,7 +79,7 @@ private fun AboutScreen(onLicenses: () -> Unit, onBack: () -> Unit) {
     val first = remember { FocusRequester() }
     val scroll = rememberScrollState()
     Column(
-        Modifier.revealFocusAfterFontChange(scroll).fillMaxSize().background(Color(0xFF10131C)).verticalScroll(scroll).padding(48.dp),
+        Modifier.revealFocusAfterFontChange(scroll).fillMaxSize().background(DarkLook.page).verticalScroll(scroll).padding(48.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Pictureshow", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
@@ -103,15 +103,13 @@ private fun LicenseListScreen(onOpen: (Int) -> Unit, onBack: () -> Unit) {
     val restoreIndex = remember { selected }
     val first = remember { FocusRequester() }
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = restoreIndex)
-    Column(Modifier.fillMaxSize().background(Color(0xFF10131C)).padding(48.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().background(DarkLook.page).padding(48.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Open-source licenses", style = MaterialTheme.typography.headlineLarge)
         Text("${libraries.size} libraries · Press center to read a license and notices. Back returns to About.")
         LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(libraries, key = { _, library -> library.id }) { index, library ->
                 Button(
                     onClick = { onOpen(index) },
-                    // Wide rows use the TV focus color without scaling beyond the list clip.
-                    scale = ButtonDefaults.scale(focusedScale = 1f),
                     modifier = Modifier.fillMaxWidth()
                         .then(if (index == restoreIndex) Modifier.focusRequester(first) else Modifier)
                         .onFocusChanged { if (it.isFocused) selected = index }
@@ -141,7 +139,7 @@ private fun LicenseTextScreen(library: LicenseEntry, onBack: () -> Unit) {
     val chunks = remember(library.id, fontScale) { licenseTextChunks(library.text, fontScale) }
     val scroll = rememberScrollState()
     Column(
-        Modifier.revealFocusAfterFontChange(scroll).fillMaxSize().background(Color(0xFF10131C)).verticalScroll(scroll).padding(48.dp),
+        Modifier.revealFocusAfterFontChange(scroll).fillMaxSize().background(DarkLook.page).verticalScroll(scroll).padding(48.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text("${library.name} ${library.version}", style = MaterialTheme.typography.headlineSmall)
@@ -154,7 +152,7 @@ private fun LicenseTextScreen(library: LicenseEntry, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
                     .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
-                    .border(2.dp, if (focused) Color.White else Color.Transparent)
+                    .border(2.dp, if (focused) DarkLook.focus else Color.Transparent)
                     .padding(12.dp)
                     .testTag("license:chunk:$index")
                     .focusable()

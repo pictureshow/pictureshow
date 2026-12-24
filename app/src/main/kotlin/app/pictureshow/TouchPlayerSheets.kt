@@ -37,8 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
@@ -81,6 +79,8 @@ import app.pictureshow.core.playback.PlaybackSpeeds
 import app.pictureshow.core.playback.SleepTimerChoice
 import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import app.pictureshow.core.playback.sleepTimerLabel
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.SegmentedButton
 import coil3.compose.AsyncImage
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
@@ -121,11 +121,6 @@ internal fun TouchPlayerSheetContent(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).semantics { heading() }
                 )
-                // Done's own padding would leave its word short of the margin the title starts on.
-                TextButton(
-                    onClick = onDismiss,
-                    Modifier.heightIn(min = 48.dp).offset(x = 12.dp).testTag("touch:sheet:done")
-                ) { Text("Done") }
             }
             when (sheet) {
                 TouchPlayerSheet.Chapters -> TouchChapterChoices(host, account, onDismiss, onSeek)
@@ -386,7 +381,7 @@ private fun TouchTracks(
             Text(
                 name,
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() }
             )
         }
@@ -714,8 +709,7 @@ private fun TouchPlaybackInformation(host: PlaybackHostState, onDismiss: () -> U
                     onDismiss()
                     host.chooseEngine(if (toMpv) PlaybackEngineChoice.Mpv else PlaybackEngineChoice.Automatic)
                 },
-                modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).testTag("touch:engine"),
-                border = touchOutlineBorder()
+                modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).testTag("touch:engine")
             ) { Text(stringResource(if (toMpv) R.string.engine_switch_mpv else R.string.engine_switch_automatic)) }
         }
         Text(PLAYBACK_INFORMATION_NOTE, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))

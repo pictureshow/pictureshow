@@ -75,21 +75,20 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.playback.SeekSteps
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,7 +137,7 @@ internal fun TvMusicNow(
     val row = ui.current
     if (row == null) {
         Box(Modifier.fillMaxSize().background(MusicInk), contentAlignment = Alignment.Center) {
-            Text("Nothing is playing.", style = MusicType.line, color = Color.White)
+            Text("Nothing is playing.", style = MusicType.line, color = DarkLook.text)
         }
         return
     }
@@ -283,7 +282,7 @@ internal fun TvMusicNow(
                 )
             }
         }
-        if (!queueOpen) BrowseClockOverlay()
+        if (!queueOpen) BrowseClockOverlay(scrim = true)
         // Beside the words the song's name has the width the queue leaves it, and as many lines as it needs.
         val beside = lyricsOpen && !queueOpen
         val small = queueOpen || beside
@@ -305,8 +304,8 @@ internal fun TvMusicNow(
                     Text(
                         track.title,
                         Modifier.testTag("music:now:title").semantics { heading() },
-                        style = MusicType.title(track.title, if (small) 30.sp else 36.sp),
-                        color = Color.White,
+                        style = MusicType.title(track.title, small),
+                        color = DarkLook.text,
                         maxLines = if (beside) {
                             8
                         } else if (track.title.length > 52) {
@@ -317,7 +316,7 @@ internal fun TvMusicNow(
                         overflow = TextOverflow.Ellipsis
                     )
                     track.artist?.takeIf(String::isNotBlank)?.let {
-                        Text(it, style = MusicType.line, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(it, style = MusicType.line, color = DarkLook.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     track.album?.takeIf(String::isNotBlank)?.let {
                         Text(it, style = MusicType.facts, color = MusicSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -473,7 +472,7 @@ private fun NextSong(ui: MusicUi, modifier: Modifier) {
         Text(
             next.track.title,
             style = MusicType.song,
-            color = Color.White,
+            color = DarkLook.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End
@@ -639,17 +638,7 @@ private fun MusicControls(
                 modifier = Modifier.musicRing().size(56.dp).then(Modifier.mark(marks, "music:toggle")).testTag("music:toggle").semantics {
                     contentDescription = if (sounding) "Pause" else "Play"
                 },
-                shape = ClickableSurfaceDefaults.shape(CircleShape),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.White.copy(alpha = .24f),
-                    contentColor = Color.White,
-                    focusedContainerColor = Color.White,
-                    focusedContentColor = MusicInk,
-                    pressedContainerColor = Color.White,
-                    pressedContentColor = MusicInk
-                ),
-                border = ClickableSurfaceDefaults.border(focusedBorder = Border.None)
+                shape = CircleShape
             ) {
                 Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
                     Icon(syncIcon(if (sounding) "pause" else "play"), null, Modifier.size(30.dp))
@@ -720,10 +709,10 @@ private fun BoxScope.MusicNote(text: String?, modifier: Modifier) {
     AnimatedVisibility(text != null, modifier, enter = fadeIn(), exit = fadeOut()) {
         Text(
             last,
-            Modifier.widthIn(max = 560.dp).background(Color(0xF0161A26), RoundedCornerShape(12.dp))
+            Modifier.widthIn(max = 560.dp).background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius))
                 .padding(horizontal = 18.dp, vertical = 12.dp).testTag("music:note").semantics { liveRegion = LiveRegionMode.Polite },
             style = MusicType.facts,
-            color = Color.White
+            color = DarkLook.text
         )
     }
 }
@@ -818,17 +807,8 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
             if (rows.isNotEmpty() && lift == null) {
                 Surface(
                     onClick = onClear,
-                    shape = ClickableSurfaceDefaults.shape(CircleShape),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = Color(0x2EFFFFFF),
-                        contentColor = Color.White,
-                        focusedContainerColor = MusicFocus,
-                        focusedContentColor = MusicInk,
-                        pressedContainerColor = MusicFocus,
-                        pressedContentColor = MusicInk
-                    ),
-                    modifier = Modifier.testTag("music:clear-upcoming").semantics { contentDescription = "Clear up next" }
+                    modifier = Modifier.testTag("music:clear-upcoming").semantics { contentDescription = "Clear up next" },
+                    shape = CircleShape
                 ) { Text("Clear", Modifier.padding(horizontal = 20.dp, vertical = 9.dp), style = MusicType.songDetail) }
             }
         }
@@ -841,7 +821,7 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
                 }.focusable(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Nothing after this song.", style = MusicType.song, color = Color.White)
+                Text("Nothing after this song.", style = MusicType.song, color = DarkLook.text)
                 Text("Hold OK on any song or album to put it here.", style = MusicType.songDetail, color = MusicSoft)
             }
         }

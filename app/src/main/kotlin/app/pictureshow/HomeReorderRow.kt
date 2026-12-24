@@ -159,7 +159,7 @@ internal fun HomeReorderRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (tv) {
-            androidx.tv.material3.IconButton(
+            app.pictureshow.tv.IconButton(
                 onClick = toggle,
                 enabled = secondaryEnabled,
                 modifier = Modifier.size(48.dp).testTag("home:visibility:$key")
@@ -182,7 +182,7 @@ internal fun HomeReorderRow(
                 }
             )
             if (unpin != null) {
-                androidx.tv.material3.IconButton(
+                app.pictureshow.tv.IconButton(
                     onClick = { overflow = !overflow },
                     enabled = secondaryEnabled,
                     modifier = Modifier.size(48.dp).focusRequester(overflowOpener).testTag("home:overflow:$key")

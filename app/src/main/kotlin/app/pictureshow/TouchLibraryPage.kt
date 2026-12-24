@@ -21,10 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +43,9 @@ import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.LibraryTab
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.withoutConstraint
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.PrimaryScrollableTabRow
+import app.pictureshow.ui.look.TopAppBar
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -215,7 +216,7 @@ private fun TouchRecommended(
     ) {
         if (state.rows.isEmpty()) {
             item("notice") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     TouchCatalogError(state.error, onRetry)
                     if (state.loading) {
                         TouchCatalogLoading("Finding something to watch…")

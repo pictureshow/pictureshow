@@ -21,9 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Tab
@@ -63,6 +60,10 @@ import app.pictureshow.core.seerr.seerrMovieRequestable
 import app.pictureshow.core.seerr.seerrRequestDisplay
 import app.pictureshow.core.seerr.seerrSelectableSeasons
 import app.pictureshow.core.seerr.seerrTakenSeasons
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.PrimaryTabRow
+import app.pictureshow.ui.look.SegmentedButton
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -145,7 +146,7 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
             when (tab) {
                 "discover" -> {
                     item(key = "status") {
-                        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = TouchLook.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (state.trendingLoading &&
                                 state.trending.isEmpty()
                             ) {
@@ -172,7 +173,7 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                 }
                 "search" -> {
                     item(key = "query") {
-                        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = TouchLook.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = state.query,
                                 onValueChange = { vm.search(it) },
@@ -221,7 +222,7 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                 }
                 else -> {
                     item(key = "status") {
-                        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = TouchLook.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (state.requestsLoading &&
                                 state.requests.isEmpty()
                             ) {
@@ -296,10 +297,10 @@ internal fun SeerrTouchShelf(
 ) {
     val shortWindow = isShortTouchWindow()
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
-        TouchCatalogHeading(title, Modifier.padding(horizontal = 20.dp), section = true)
+        TouchCatalogHeading(title, Modifier.padding(horizontal = TouchLook.margin), section = true)
         LazyRow(
             state = rememberLazyListState(),
-            contentPadding = PaddingValues(horizontal = 20.dp),
+            contentPadding = PaddingValues(horizontal = TouchLook.margin),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(items, key = MediaItem::id) { item ->

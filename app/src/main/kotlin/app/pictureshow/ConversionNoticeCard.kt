@@ -17,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -28,6 +27,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.playback.ConversionNotice
 import app.pictureshow.core.playback.PlayDecision
+import app.pictureshow.ui.DarkLook
 import kotlinx.coroutines.delay
 
 internal const val CONVERSION_NOTICE_MS = 10_000L
@@ -131,7 +131,7 @@ internal fun ConversionNoticeCard(
                 }
             }
             .playerTouchClick(onDetails)
-            .background(Color(0xE610131C)).padding(20.dp),
+            .background(DarkLook.panel).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(notice.title, style = MaterialTheme.typography.titleMedium)

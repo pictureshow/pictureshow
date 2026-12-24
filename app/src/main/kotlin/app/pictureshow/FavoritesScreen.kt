@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,7 +33,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -44,7 +43,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -57,6 +55,9 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.heroLogo
 import app.pictureshow.core.homeHeroShowsFacts
 import app.pictureshow.core.homeHeroSummary
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -216,7 +217,7 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                 heroShown,
                 account,
                 CatalogBackground,
-                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f),
+                Modifier.fillMaxSize(),
                 settleMillis = 0,
                 readyMillis = HERO_SWITCH_READY_MILLIS,
                 fadeMillis = HERO_SWITCH_FADE_MILLIS,
@@ -238,7 +239,7 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                     Modifier.padding(horizontal = 48.dp, vertical = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(state.error, color = Color(0xFFFFCCB8))
+                    Text(state.error, color = DarkLook.error)
                     Button(onClick = onRetry, modifier = Modifier.focusRequester(firstFocus).testTag("favorites:retry")) {
                         Text("Retry")
                     }
@@ -278,7 +279,7 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                                 showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
                                 logoReady = heroLogo(heroShown)?.let { hero.image(it) } != null,
                                 switch = hero,
-                                modifier = Modifier.fillMaxWidth(.56f)
+                                modifier = Modifier.width(TvLook.textWidth)
                             )
                         }
                     }

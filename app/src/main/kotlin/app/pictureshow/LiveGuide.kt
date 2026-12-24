@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.livetv.LiveChannel
 import app.pictureshow.core.livetv.LiveProgram
+import app.pictureshow.ui.DarkLook
 import kotlinx.coroutines.flow.collectLatest
 
 internal const val LIVE_GUIDE_WIDTH = 1080f
@@ -311,19 +312,14 @@ internal fun LiveGuideContent(
                                         }
                                     }
                                     val color = when {
-                                        liveInstant(show.endDate) <= now -> androidx.compose.ui.graphics.Color(0xFF1B202C)
-                                        app.pictureshow.core.livetv.canTune(show, now) -> androidx.compose.ui.graphics.Color(0xFF333C50)
-                                        else -> androidx.compose.ui.graphics.Color(0xFF252B39)
+                                        liveInstant(show.endDate) <= now -> DarkLook.panel
+                                        app.pictureshow.core.livetv.canTune(show, now) -> DarkLook.raised
+                                        else -> DarkLook.raised
                                     }
                                     if (tv) {
-                                        androidx.tv.material3.Surface(
+                                        app.pictureshow.tv.Surface(
                                             onClick = { onOpen(show) },
-                                            modifier = target.padding(horizontal = 1.dp),
-                                            shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(5.dp)),
-                                            colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
-                                                containerColor = color
-                                            ),
-                                            scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.1f)
+                                            modifier = target.padding(horizontal = 1.dp)
                                         ) { content() }
                                     } else {
                                         androidx.compose.material3.Surface(

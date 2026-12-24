@@ -18,7 +18,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -29,9 +28,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
 
 internal const val RECONNECT_STREAM = "Stream from the server"
 internal const val RECONNECT_STAY = "Stay on the download"
@@ -55,7 +55,7 @@ internal fun OfflineReconnectLifetime(reconnect: OfflineReconnect) {
 internal fun OfflineReconnectTvContent(state: OfflineReconnectState, title: String, onStream: () -> Unit, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
     val latest by rememberUpdatedState(state)
-    Column(Modifier.background(Color(0xF510131C)).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.background(DarkLook.panel).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.headlineSmall,

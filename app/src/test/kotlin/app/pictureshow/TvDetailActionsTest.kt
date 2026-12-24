@@ -113,13 +113,16 @@ class TvDetailActionsTest {
         compose.waitForIdle()
         compose.onNodeWithTag("detail:play").assertIsFocused().assertIsDisplayed()
         compose.onNodeWithTag("detail:from-start", useUnmergedTree = true).assertDoesNotExist()
-        val expected = listOf("detail:play", "detail:favorite", "detail:download", "detail:subtitles", "detail:trailer", "detail:played")
+        val expected = listOf("detail:play", "detail:played", "detail:favorite", "detail:download", "detail:subtitles", "detail:trailer")
         assertSingleRowInOrder(expected)
-        listOf("detail:favorite", "detail:download", "detail:subtitles", "detail:trailer", "detail:played").forEach { tag ->
+        listOf("detail:played", "detail:favorite", "detail:download", "detail:subtitles", "detail:trailer").forEach { tag ->
             val width = bounds(tag).right - bounds(tag).left
             assertTrue(width <= 84.dp, "$tag should be a compact round icon slot, was $width")
         }
-        // Every rc42 action plus Trailer is reachable by D-pad Right in order, with Mark watched last.
+        // Every action is reachable by D-pad Right, in the order it is drawn.
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("detail:played").assertIsFocused()
+        key(Key.DirectionCenter)
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:favorite").assertIsFocused()
         key(Key.DirectionCenter)
@@ -131,9 +134,6 @@ class TvDetailActionsTest {
         key(Key.DirectionCenter)
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:trailer").assertIsFocused()
-        key(Key.DirectionCenter)
-        key(Key.DirectionRight)
-        compose.onNodeWithTag("detail:played").assertIsFocused()
         key(Key.DirectionCenter)
         compose.runOnIdle {
             assertEquals(1, favorites)
@@ -177,11 +177,11 @@ class TvDetailActionsTest {
         val expected = listOf(
             "detail:play",
             "detail:from-start",
+            "detail:played",
             "detail:favorite",
             "detail:download",
             "detail:subtitles",
-            "detail:trailer",
-            "detail:played"
+            "detail:trailer"
         )
         assertSingleRowInOrder(expected)
         compose.onNodeWithTag("detail:play").assertIsFocused()
@@ -236,8 +236,8 @@ class TvDetailActionsTest {
         assertTrue(overview.bottom <= play.top, "Series overview must sit above actions like Movie detail: $overview / $play")
         compose.onNodeWithTag("detail:from-start", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("detail:subtitles", useUnmergedTree = true).assertDoesNotExist()
-        assertSingleRowInOrder(listOf("detail:play", "detail:favorite", "detail:download", "detail:trailer", "detail:played"))
-        repeat(3) { key(Key.DirectionRight) }
+        assertSingleRowInOrder(listOf("detail:play", "detail:played", "detail:favorite", "detail:download", "detail:trailer"))
+        repeat(4) { key(Key.DirectionRight) }
         compose.onNodeWithTag("detail:trailer").assertIsFocused()
         key(Key.DirectionCenter)
         compose.runOnIdle { assertEquals(1, trailers) }
@@ -271,7 +271,7 @@ class TvDetailActionsTest {
             }
         }
         compose.waitForIdle()
-        assertSingleRowInOrder(listOf("detail:play", "detail:from-start", "detail:favorite", "detail:download", "detail:played"))
+        assertSingleRowInOrder(listOf("detail:play", "detail:from-start", "detail:played", "detail:favorite", "detail:download"))
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:from-start").assertIsFocused()
         key(Key.DirectionCenter)
@@ -312,7 +312,7 @@ class TvDetailActionsTest {
         val play = bounds("detail:play")
         assertTrue(overview.bottom <= play.top, "Season overview must sit above actions like Movie detail: $overview / $play")
         compose.onNodeWithTag("detail:from-start", useUnmergedTree = true).assertDoesNotExist()
-        assertSingleRowInOrder(listOf("detail:play", "detail:favorite", "detail:download", "detail:played"))
+        assertSingleRowInOrder(listOf("detail:play", "detail:played", "detail:favorite", "detail:download"))
     }
 
     @Test
@@ -341,6 +341,6 @@ class TvDetailActionsTest {
             }
         }
         compose.waitForIdle()
-        assertSingleRowInOrder(listOf("detail:play", "detail:from-start", "detail:favorite", "detail:download", "detail:played"))
+        assertSingleRowInOrder(listOf("detail:play", "detail:from-start", "detail:played", "detail:favorite", "detail:download"))
     }
 }

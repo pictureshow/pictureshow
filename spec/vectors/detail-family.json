@@ -463,6 +463,28 @@
       "expected": "Play"
     },
     {
+      "id": "primary-label-movie-resume-says-time-left",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "m", "Type": "Movie" },
+        "playItem": {
+          "Id": "m", "Type": "Movie", "Name": "Afterglow", "RunTimeTicks": 86400000000,
+          "UserData": { "PlaybackPositionTicks": 18000000000 }
+        }
+      },
+      "expected": "Resume · 1h 54m left",
+      "note": "CAT-05b: a film's button says what is left, so nothing is drawn in it."
+    },
+    {
+      "id": "primary-label-movie-unknown-length-says-where",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "m", "Type": "Movie" },
+        "playItem": { "Id": "m", "Type": "Movie", "Name": "Afterglow", "UserData": { "PlaybackPositionTicks": 7540000000 } }
+      },
+      "expected": "Resume from 12:34"
+    },
+    {
       "id": "primary-label-series-resume-adds-time-left",
       "operation": "detail-primary-label",
       "input": {

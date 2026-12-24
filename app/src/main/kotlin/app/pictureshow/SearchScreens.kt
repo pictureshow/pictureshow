@@ -27,7 +27,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -51,7 +51,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -71,19 +70,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.tv.material3.Button
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
@@ -94,6 +88,10 @@ import app.pictureshow.core.fixedHeadInList
 import app.pictureshow.core.narrowedSearch
 import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.searchTypes
+import app.pictureshow.tv.Button
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvType
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -276,7 +274,7 @@ fun SearchScreen(
     }
     Column(
         Modifier.fillMaxSize().background(
-            Color(0xFF10131C)
+            DarkLook.page
         ).padding(start = 48.dp, end = 48.dp, top = SearchTopPadding).testTag("search").accessibilityGroup()
             // The first focus to enter a fresh visit lands on the field: geometry alone can pick the first card, as the field
             // starts right of the heading. Later entries (a reader turned on, the window back) keep what had focus.
@@ -318,7 +316,7 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // View 15: a clean TV pill search bar with leading voice mic (when available), search icon and trailing clear action.
-                val pillShape = RoundedCornerShape(50)
+                val pillShape = CircleShape
                 val clearFocus = remember { FocusRequester() }
                 val voiceFocus = remember { FocusRequester() }
                 val voiceController = rememberVoiceSearchController("Search movies, shows, episodes and people")
@@ -342,14 +340,6 @@ fun SearchScreen(
                                     onUnavailable = { voiceNotice = "Voice search is not available on this TV." }
                                 )
                             },
-                            shape = ClickableSurfaceDefaults.shape(pillShape),
-                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = Color(0xFF1A2030),
-                                contentColor = Color(0xFFDDE2EE),
-                                focusedContainerColor = Color(0xFFF1F3F8),
-                                focusedContentColor = Color(0xFF10131C)
-                            ),
                             modifier = Modifier.focusRequester(voiceFocus).size(44.dp).testTag("search:voice")
                                 .onFocusChanged { if (it.isFocused) headControl = voiceFocus }
                                 .onPreviewKeyEvent {
@@ -388,8 +378,8 @@ fun SearchScreen(
                             },
                             readOnly = !editing,
                             singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
-                            cursorBrush = SolidColor(Color(0xFFB8C4FF)),
+                            textStyle = TvType.body.copy(color = DarkLook.text),
+                            cursorBrush = SolidColor(DarkLook.amber),
                             keyboardOptions = KeyboardOptions(
                                 autoCorrectEnabled = false,
                                 imeAction = ImeAction.Search
@@ -414,7 +404,7 @@ fun SearchScreen(
                                     Icon(
                                         tvIcon("search"),
                                         contentDescription = null,
-                                        tint = if (fieldFocused) Color.White else CatalogMuted,
+                                        tint = if (fieldFocused) DarkLook.focus else CatalogMuted,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Box(Modifier.weight(1f)) {
@@ -424,7 +414,7 @@ fun SearchScreen(
                                                 "Search movies, shows, episodes and people",
                                                 Modifier.clearAndSetSemantics {},
                                                 color = CatalogMuted,
-                                                fontSize = 18.sp,
+                                                style = TvType.body,
                                                 maxLines = 1
                                             )
                                         }
@@ -487,10 +477,10 @@ fun SearchScreen(
                                         else -> false
                                     }
                                 }
-                                .background(if (fieldFocused) Color(0xFF232A3C) else Color(0xFF1A2030), pillShape)
+                                .background(if (fieldFocused) DarkLook.raised else DarkLook.panel, pillShape)
                                 .border(
                                     if (fieldFocused) 2.dp else 1.dp,
-                                    if (fieldFocused) Color.White else Color(0x33FFFFFF),
+                                    if (fieldFocused) DarkLook.focus else DarkLook.quietButton,
                                     pillShape
                                 )
                                 .padding(horizontal = 20.dp, vertical = 10.dp)
@@ -507,14 +497,6 @@ fun SearchScreen(
                                 focusField()
                                 typeAgain++
                             },
-                            shape = ClickableSurfaceDefaults.shape(pillShape),
-                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = Color(0xFF1A2030),
-                                contentColor = CatalogMuted,
-                                focusedContainerColor = Color(0xFFF1F3F8),
-                                focusedContentColor = Color(0xFF10131C)
-                            ),
                             modifier = Modifier.focusRequester(clearFocus).size(44.dp).testTag("search:clear-query").semantics {
                                 contentDescription = "Clear search"
                             }
@@ -549,14 +531,6 @@ fun SearchScreen(
                                         onRecent(term)
                                         focusField()
                                     },
-                                    shape = ClickableSurfaceDefaults.shape(pillShape),
-                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-                                    colors = ClickableSurfaceDefaults.colors(
-                                        containerColor = Color(0xFF1D2333),
-                                        contentColor = CardTitle,
-                                        focusedContainerColor = Color(0xFFF1F3F8),
-                                        focusedContentColor = Color(0xFF10131C)
-                                    ),
                                     modifier = (if (index == 0) Modifier.focusRequester(recentFirst) else Modifier)
                                         .catalogFocusTarget(!handoff) {
                                             !returning || (restored && !handoff) || interacted
@@ -603,14 +577,6 @@ fun SearchScreen(
                                         selections = emptyMap()
                                         onClear()
                                     },
-                                    shape = ClickableSurfaceDefaults.shape(pillShape),
-                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-                                    colors = ClickableSurfaceDefaults.colors(
-                                        containerColor = Color(0xFF1D2333),
-                                        contentColor = CatalogMuted,
-                                        focusedContainerColor = Color(0xFFF1F3F8),
-                                        focusedContentColor = Color(0xFF10131C)
-                                    ),
                                     modifier = Modifier.catalogFocusTarget(
                                         !handoff,
                                         { !returning || (restored && !handoff) || interacted }
@@ -964,7 +930,7 @@ private fun SearchTypeRow(
 ) {
     Row(modifier.testTag("search:types"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         types.forEachIndexed { index, type ->
-            androidx.tv.material3.FilterChip(
+            app.pictureshow.tv.FilterChip(
                 selected = type == chosen,
                 onClick = { onPick(type) },
                 modifier = (if (type == chosen) Modifier.focusRequester(focus) else Modifier).testTag("search:type:${type.name}")

@@ -5,7 +5,6 @@ package app.pictureshow
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,8 +46,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -59,10 +56,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
@@ -73,6 +68,11 @@ import app.pictureshow.core.music.albumArtistLine
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.trackArtistLine
 import app.pictureshow.core.music.trackIsAvailable
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.Surface
+import app.pictureshow.tv.pictureFocus
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.delay
 
 /** "54m", or "1h 37m" for a long one, as film lengths are written, to the nearest minute; null when the server gives no lengths. */
@@ -205,7 +205,7 @@ internal fun TvMusicDetail(
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (state.isPlaylist || state.isGenre) {
                     if (state.isPlaylist) {
-                        Box(Modifier.size(112.dp).clip(RoundedCornerShape(10.dp))) {
+                        Box(Modifier.size(112.dp).clip(RoundedCornerShape(TvLook.pictureRadius))) {
                             CatalogArtwork(item, account, false, Modifier.fillMaxSize())
                         }
                     }
@@ -219,7 +219,7 @@ internal fun TvMusicDetail(
                         item.name,
                         Modifier.testTag("music:title").semantics { heading() },
                         style = MusicType.title(item.name),
-                        color = Color.White,
+                        color = DarkLook.text,
                         maxLines = if (item.name.length > 52) 7 else 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -229,7 +229,7 @@ internal fun TvMusicDetail(
                         else -> ""
                     }
                     if (artist.isNotBlank()) {
-                        Text(artist, style = MusicType.line, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(artist, style = MusicType.line, color = DarkLook.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val facts = musicPageFacts(state)
                     if (facts.isNotBlank()) Text(facts, style = MusicType.facts, color = MusicSoft)
@@ -356,7 +356,7 @@ internal fun TvMusicDetail(
         TvDialog(item.name, { about = false }) {
             val ok = remember { FocusRequester() }
             Text(item.overview.orEmpty(), style = MusicType.facts, maxLines = 14, overflow = TextOverflow.Ellipsis)
-            androidx.tv.material3.Button({ about = false }, Modifier.focusRequester(ok)) { Text("OK") }
+            app.pictureshow.tv.Button({ about = false }, Modifier.focusRequester(ok)) { Text("OK") }
             LaunchedEffect(Unit) { ok.requestIfAttached() }
         }
     }
@@ -372,7 +372,7 @@ internal fun TvMusicDetail(
     download?.controller?.let { TvMusicDownloadAsk(it) }
 }
 
-internal val MusicWarm = Color(0xFFFFCCB8)
+internal val MusicWarm = DarkLook.error
 
 /** What holding OK on a song offers, wherever the song is listed. [page] is the page it's on, which needs no link to itself. */
 internal fun musicRowActions(
@@ -642,38 +642,28 @@ internal fun MusicCard(
     onHold: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
+    val focused = remember { mutableStateOf(false) }
     val round = item?.type == "MusicArtist"
     val shape = if (round) CircleShape else CardArtShape
     Surface(
         onClick = onClick,
         onLongClick = onHold,
-        shape = ClickableSurfaceDefaults.shape(RectangleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = CARD_FOCUS_SCALE),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = CardTitle,
-            focusedContainerColor = Color.Transparent,
-            focusedContentColor = Color.White,
-            pressedContainerColor = Color.Transparent,
-            pressedContentColor = Color.White
-        ),
-        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused.value = it.isFocused }
             .testTag(if (round) "music:artist:${item?.id}" else "music:card:${item?.id}")
-            .semantics { contentDescription = listOf(item?.name ?: "Loading", line).filter(String::isNotBlank).joinToString(", ") }
+            .semantics { contentDescription = listOf(item?.name ?: "Loading", line).filter(String::isNotBlank).joinToString(", ") },
+        rest = Rest.Bare
     ) {
         Column(horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start) {
             Box(
-                Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
-                    .background(Color.White.copy(alpha = .06f))
-                    .then(if (focused) Modifier.border(CardRingWidth, Color.White, shape) else Modifier)
+                Modifier.fillMaxWidth().aspectRatio(1f).pictureFocus(focused, round).clip(shape)
+                    .background(DarkLook.quietButton)
             ) { item?.let { CatalogArtwork(it, account, false, Modifier.fillMaxSize()) } }
-            Spacer(Modifier.height(8.dp))
-            MusicMarquee(item?.name.orEmpty(), focused, MusicType.songDetail, Modifier.padding(horizontal = 2.dp), strong = true)
+            Spacer(Modifier.height(TvLook.captionGap))
+            MusicMarquee(item?.name.orEmpty(), focused.value, MusicType.songDetail, Modifier, strong = true)
             if (line.isNotBlank() || item == null) {
                 Text(
                     line,
-                    Modifier.padding(horizontal = 2.dp),
+                    Modifier,
                     style = MusicType.caption,
                     color = MusicSoft,
                     maxLines = 1,
@@ -690,11 +680,11 @@ private fun TvRenamePlaylist(before: String, onSave: (String) -> Unit, onClose: 
     TvDialog("Rename playlist", onClose) {
         TvTextEntry(name, "Name", { name = it }, "music:rename-field")
         Row(Modifier.widthIn(max = 400.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.tv.material3.Button({
+            app.pictureshow.tv.Button({
                 onSave(name)
                 onClose()
             }, enabled = name.isNotBlank()) { Text("Save") }
-            androidx.tv.material3.Button(onClose) { Text("Cancel") }
+            app.pictureshow.tv.Button(onClose) { Text("Cancel") }
         }
     }
 }

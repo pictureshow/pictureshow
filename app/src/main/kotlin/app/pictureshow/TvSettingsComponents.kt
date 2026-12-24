@@ -95,14 +95,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.tv.material3.ListItem
-import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.RadioButton
-import androidx.tv.material3.RadioButtonDefaults
-import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import app.pictureshow.tv.ListItem
+import app.pictureshow.tv.RadioButton
+import app.pictureshow.tv.Switch
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 
 /** Optional visual metadata for the measured, non-lazy SyncPlay viewport only. */
 private val LocalTvSettingsVisuals = staticCompositionLocalOf<TvSettingsVisuals?> { null }
@@ -271,9 +271,8 @@ internal fun TvSettingsSectionHeader(title: String, modifier: Modifier = Modifie
                 heading()
             },
             // One style for every group header (leg 199): an accent label, so a header never reads as a row.
-            color = AppAccent,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+            color = DarkLook.amber,
+            style = MaterialTheme.typography.labelLarge
         )
         supportingText?.let {
             Text(
@@ -429,11 +428,7 @@ internal fun <T> TvSettingsChoicePicker(
                     RadioButton(
                         option == value,
                         onClick = null,
-                        modifier = Modifier.testTag("tv-settings:radio:$index").clearAndSetSemantics {},
-                        colors = RadioButtonDefaults.colors(
-                            selectedColor = LocalContentColor.current,
-                            unselectedColor = LocalContentColor.current
-                        )
+                        modifier = Modifier.testTag("tv-settings:radio:$index").clearAndSetSemantics {}
                     )
                 }
             )
@@ -558,7 +553,6 @@ private fun TvSettingsNativeRow(
         },
         modifier = modifier.tvSettingsItemBounds(visual).fillMaxWidth(),
         enabled = enabled,
-        scale = ListItemDefaults.scale(focusedScale = 1f),
         interactionSource = interaction
     )
 }
@@ -662,7 +656,10 @@ internal fun TvSettingsPanel(
         ) {
             Column(
                 modifier.then(focusRepair).widthIn(max = panelWidth).fillMaxWidth().fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+                    .background(
+                        MaterialTheme.colorScheme.surface,
+                        RoundedCornerShape(topStart = TvLook.panelRadius, bottomStart = TvLook.panelRadius)
+                    )
                     .testTag("tv-settings:panel").semantics {
                         paneTitle = title
                         testTagsAsResourceId = true

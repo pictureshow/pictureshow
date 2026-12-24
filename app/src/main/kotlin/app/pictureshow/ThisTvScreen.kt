@@ -29,16 +29,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.playback.AudioCodec
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -155,7 +155,7 @@ internal fun ThisTvScreen(
     }
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().background(Color(0xFF10131C)),
+        modifier = Modifier.fillMaxSize().background(DarkLook.page),
         contentPadding = PaddingValues(48.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {

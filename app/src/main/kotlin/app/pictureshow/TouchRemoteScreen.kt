@@ -25,9 +25,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +56,10 @@ import app.pictureshow.core.control.RemoteNowPlaying
 import app.pictureshow.core.control.RemoteTarget
 import app.pictureshow.core.control.RemoteTrack
 import app.pictureshow.core.control.remoteTrackSelected
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.Slider
 import java.text.NumberFormat
 
 internal fun remoteTargetLabel(target: RemoteTarget): String = buildString {
@@ -119,7 +120,7 @@ internal fun TouchRemoteBar(state: RemoteControllerUi, nowMs: Long, onOpen: () -
     ) {
         Box {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 48.dp),
+                Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin, vertical = 8.dp).heightIn(min = 48.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -336,7 +337,7 @@ private fun RemoteTrackButton(label: String, selected: Boolean, enabled: Boolean
                 this.selected = true
                 text = AnnotatedString(label)
             },
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary)
         ) { Text(label) }
     } else {
         OutlinedButton(
@@ -345,8 +346,7 @@ private fun RemoteTrackButton(label: String, selected: Boolean, enabled: Boolean
             modifier = Modifier.heightIn(min = 48.dp).semantics {
                 this.selected = false
                 stateDescription = "Not selected"
-            },
-            border = touchOutlineBorder(enabled)
+            }
         ) { Text(label) }
     }
 }
@@ -356,7 +356,6 @@ private fun RemoteButton(label: String, enabled: Boolean, tag: String, onClick: 
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        border = touchOutlineBorder(enabled),
         modifier = Modifier.heightIn(min = 48.dp).testTag(tag)
     ) { Text(label) }
 }
@@ -375,7 +374,6 @@ private fun RemoteCell(
         onClick = onClick,
         enabled = enabled,
         contentPadding = PaddingValues(0.dp),
-        border = touchOutlineBorder(enabled),
         modifier = modifier.heightIn(min = 48.dp).testTag(tag).semantics { contentDescription = name }
     ) { content() }
 }

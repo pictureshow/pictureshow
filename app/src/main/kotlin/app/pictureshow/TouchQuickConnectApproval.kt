@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +34,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.QuickConnectApprovalResult
 import app.pictureshow.core.normalizeQuickConnectCode
 import app.pictureshow.core.validQuickConnectCode
+import app.pictureshow.ui.look.OutlinedTextField
 import kotlinx.coroutines.launch
 
 /** The copy for each approval outcome (AUTH-15); never a raw HTTP status or server body. */

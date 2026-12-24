@@ -19,16 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +51,13 @@ import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.watchedPreview
+import app.pictureshow.ui.look.Checkbox
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.RadioButton
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.quietButtonColors
 import coil3.compose.AsyncImage
 import org.koin.compose.koinInject
 
@@ -124,9 +124,6 @@ internal fun OfflineDownloadsTouchScreen(
     }
 }
 
-@Composable
-internal fun offlineDestructiveTouchColors() = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OfflineRowTouch(account: Account, row: OfflineRow, controller: OfflineDownloadsController, onStorage: () -> Unit = {}) {
@@ -189,7 +186,7 @@ internal fun OfflineRowTouch(account: Account, row: OfflineRow, controller: Offl
                         }, modifier = Modifier.heightIn(min = 48.dp).testTag("downloads:cancel")) { Text("Cancel") }
                         OutlinedButton(
                             onClick = { controller.confirmed(emptyList()) },
-                            colors = offlineDestructiveTouchColors(),
+                            colors = quietButtonColors(MaterialTheme.colorScheme.error),
                             modifier = Modifier.heightIn(min = 48.dp).testTag("downloads:confirm")
                         ) { Text("Delete") }
                     }
@@ -283,10 +280,14 @@ internal fun OfflineStorageTouchScreen(account: Account, onBack: () -> Unit) {
             Text("This removes ${offlineBytes(preview.bytes)}: ${preview.titles.joinToString(", ")}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { showPreview = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
-                OutlinedButton(onClick = {
-                    showPreview = false
-                    controller.deleteEntries(preview.entryIds)
-                }, colors = offlineDestructiveTouchColors(), modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") }
+                OutlinedButton(
+                    onClick = {
+                        showPreview = false
+                        controller.deleteEntries(preview.entryIds)
+                    },
+                    colors = quietButtonColors(MaterialTheme.colorScheme.error),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Remove") }
             }
         } else {
             OutlinedButton(onClick = {
@@ -300,18 +301,26 @@ internal fun OfflineStorageTouchScreen(account: Account, onBack: () -> Unit) {
                 OutlinedButton(onClick = {
                     confirmAll = false
                 }, modifier = Modifier.heightIn(min = 48.dp).testTag("storage:cancel-all")) { Text("Cancel") }
-                OutlinedButton(onClick = {
-                    confirmAll = false
-                    controller.deleteEntries(manifest.entries.map(OfflineEntry::id))
-                }, colors = offlineDestructiveTouchColors(), modifier = Modifier.heightIn(min = 48.dp).testTag("storage:confirm-all")) {
+                OutlinedButton(
+                    onClick = {
+                        confirmAll = false
+                        controller.deleteEntries(manifest.entries.map(OfflineEntry::id))
+                    },
+                    colors = quietButtonColors(MaterialTheme.colorScheme.error),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("storage:confirm-all")
+                ) {
                     Text("Delete all")
                 }
             }
         } else if (manifest.entries.isNotEmpty()) {
             val deleteAll = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("storage:delete-all")
-            OutlinedButton(onClick = {
-                confirmAll = true
-            }, colors = offlineDestructiveTouchColors(), modifier = deleteAll) {
+            OutlinedButton(
+                onClick = {
+                    confirmAll = true
+                },
+                colors = quietButtonColors(MaterialTheme.colorScheme.error),
+                modifier = deleteAll
+            ) {
                 Text("Delete all downloads")
             }
         }

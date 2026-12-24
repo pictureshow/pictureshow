@@ -228,7 +228,7 @@ private fun pinDigit(key: Key): Char? = when (key) {
 private fun PinKey(label: String, tv: Boolean, enabled: Boolean, modifier: Modifier, primary: Boolean = false, onClick: () -> Unit) {
     val size = if (tv) Modifier.size(width = 80.dp, height = 44.dp) else Modifier.size(width = 80.dp, height = 56.dp)
     if (tv) {
-        androidx.tv.material3.Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size)) {
+        app.pictureshow.tv.Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.tv.material3.Text(label) }
         }
     } else if (primary) {
@@ -243,7 +243,7 @@ private fun PinKey(label: String, tv: Boolean, enabled: Boolean, modifier: Modif
 @Composable
 internal fun PinTextAction(label: String, tv: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     if (tv) {
-        androidx.tv.material3.OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp)) {
+        app.pictureshow.tv.Button(onClick = onClick, modifier = modifier.heightIn(min = 48.dp)) {
             androidx.tv.material3.Text(label)
         }
     } else {
