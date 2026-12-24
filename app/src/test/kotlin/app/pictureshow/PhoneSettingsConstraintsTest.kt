@@ -59,7 +59,10 @@ import org.robolectric.annotation.GraphicsMode
 class PhoneSettingsConstraintsTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun page(input: JsonObject) = input.getValue("group").jsonPrimitive.content.let { title -> SettingsPage.entries.first { it.title == title } }
+    private fun page(input: JsonObject): SettingsPage {
+        val title = input.getValue("group").jsonPrimitive.content
+        return SettingsPage.entries.first { it.title == title }
+    }
 
     @Test fun landscapeLargeFontShowsTheEntireFirstChoiceBelowItsPreview() {
         val case = vector("settings-first-row-visible")

@@ -117,8 +117,10 @@ abstract class SettingsWordsCheck {
     }.distinct()
 
     /** Centred text calls itself wider than its box, so only lines that were dropped or shortened count. */
-    private fun cut(text: TextLayoutResult) = text.didOverflowHeight || (0 until text.lineCount).any(text::isLineEllipsized) ||
-        text.didOverflowWidth && !text.layoutInput.softWrap
+    private fun cut(text: TextLayoutResult) = text.didOverflowHeight ||
+        (0 until text.lineCount).any(text::isLineEllipsized) ||
+        text.didOverflowWidth &&
+        !text.layoutInput.softWrap
 
     private fun plain(text: String): Boolean {
         var depth = 0
