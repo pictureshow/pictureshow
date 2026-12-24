@@ -4093,7 +4093,8 @@ internal fun CatalogDetail(
                             rowState = rowStates.getValue(section),
                             requests = requests,
                             onFocus = { focused ->
-                                if (trackSelection) {
+                                // While the page itself moves focus, a card can hold it for a moment on the way: not the viewer's.
+                                if (trackSelection && movement?.isActive != true) {
                                     selectedSection = section
                                     selectedId = focused.id
                                     rowSelections = rowSelections + (section to focused.id)
@@ -5113,7 +5114,7 @@ private fun DetailRow(
         ShelfWithEnds(title, rowState, items.lastIndex) { endCard, rowSemantics ->
             LazyRow(
                 state = rowState,
-                modifier = Modifier.fillMaxWidth().then(rowSemantics).focusRestorer(),
+                modifier = Modifier.fillMaxWidth().then(rowSemantics).remembersCard(),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(16.dp)
             ) {
@@ -5196,6 +5197,20 @@ private fun DetailRow(
                 }
             }
         }
+    }
+}
+
+/**
+ * A row entered with the remote goes on at the card left last. Unlike `focusRestorer`, a card that code asks for by name gets
+ * the focus itself: the restorer sent such a request to whichever card had held focus last, so Back from a season's page
+ * landed on another season.
+ */
+@Composable
+internal fun Modifier.remembersCard(): Modifier {
+    val row = remember { FocusRequester() }
+    return focusRequester(row).focusProperties {
+        onExit = { row.saveFocusedChild() }
+        onEnter = { if (requestedFocusDirection != FocusDirection.Enter) row.restoreFocusedChild() }
     }
 }
 

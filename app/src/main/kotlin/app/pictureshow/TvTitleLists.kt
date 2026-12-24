@@ -532,7 +532,7 @@ private fun TvKindRow(
             modifier = Modifier.semantics { heading() }.testTag("collection:row:${row.key}")
         )
         LazyRow(
-            modifier = Modifier.fillMaxWidth().focusRestorer(),
+            modifier = Modifier.fillMaxWidth().remembersCard(),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)
         ) {
