@@ -200,7 +200,9 @@ class TouchPhoneHomeTest {
             error = unreachable,
             unreachable = true
         )
-        compose.setContent { MaterialTheme { TouchCatalogHome(state, account, {}, { retries++ }, onWatchDownloads = { watched++ }, onPlay = {}) } }
+        compose.setContent {
+            MaterialTheme { TouchCatalogHome(state, account, {}, { retries++ }, onWatchDownloads = { watched++ }, onPlay = {}) }
+        }
         compose.onNodeWithText("Can't reach Pictureshow Demo. Showing what was loaded earlier.").assertIsDisplayed()
         compose.onNodeWithText(unreachable).assertDoesNotExist()
         compose.onNodeWithTag("touch:home:hero", useUnmergedTree = true).assertIsDisplayed()

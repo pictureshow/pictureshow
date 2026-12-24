@@ -216,7 +216,13 @@ fun RoundButton(
 ) = RoundButton({
     // "Mark watched" is a little wider than its cell; it may stand over the gap on both sides rather than break.
     val widest = (TvLook.roundButtonCell + 12.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    Text(label, labelModifier.wrapContentWidth(unbounded = true).widthIn(max = widest), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(
+        label,
+        labelModifier.wrapContentWidth(unbounded = true).widthIn(max = widest),
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
 }, onClick, modifier, enabled, icon)
 
 @Composable

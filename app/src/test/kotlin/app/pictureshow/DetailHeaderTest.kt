@@ -171,7 +171,8 @@ class DetailHeaderTest {
                 // CAT-05: the backdrop fills the page behind the header and keeps the image's upper half at the top of the
                 // screen. The page's shade lies over it, so it is red but no longer pure.
                 listOf(60, 300).map { bitmap.getPixel(1800, it) }.forEach {
-                    assertTrue(Color.red(it) > 80 && Color.red(it) > Color.blue(it) * 2, "the image's upper half: ${Integer.toHexString(it)}")
+                    val red = Color.red(it)
+                    assertTrue(red > 80 && red > Color.blue(it) * 2, "the image's upper half: ${Integer.toHexString(it)}")
                 }
             } finally {
                 bitmap.recycle()

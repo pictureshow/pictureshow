@@ -26,7 +26,6 @@ import app.pictureshow.core.User
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
