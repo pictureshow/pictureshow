@@ -266,12 +266,20 @@ internal class TitleListViewModel(private val account: Account, private val orig
         }
     }
 
+    /** Waits for the page's reading, also for the one another order started meanwhile. */
+    private suspend fun settle() {
+        do {
+            val reading = job
+            reading?.join()
+        } while (reading !== job)
+    }
+
     /** A page whose reading failed part way asks for the rest again; false while the server still can't give it. */
     private suspend fun readWhole(): Boolean {
         if (state.value.error != null) {
             mutableState.update { it.copy(loading = true, error = null) }
             job = viewModelScope.launch { readPages() }
-            job?.join()
+            settle()
         }
         return state.value.error == null
     }
@@ -292,12 +300,16 @@ internal class TitleListViewModel(private val account: Account, private val orig
     /** Everything from [from] (a place in the list as it is shown) to its end; [onFailure] gets what to say when it can't start. */
     fun play(from: Int = 0, onReady: (List<MediaItem>) -> Unit, onFailure: (String) -> Unit) {
         lateinit var reader: ListReader
+        // Another order can be chosen while this waits; the title pressed is still the one meant. Zero is the list's start.
+        val pressed = state.value.items.getOrNull(from)?.id?.takeIf { from > 0 }
         start("play", onReady, onFailure, rest = { first ->
             // The first titles are playing; the list goes on past them, however long a show inside it is.
             goOn(reader, first)
         }) {
             if (!readWhole()) return@start null
-            reader = listReader(state.value.items.drop(from))
+            val items = state.value.items
+            val place = if (pressed == null || items.getOrNull(from)?.id == pressed) from else items.indexOfFirst { it.id == pressed }
+            reader = listReader(items.drop(place.coerceAtLeast(0)))
             val first = listQueue(reader.read(QUEUE_LIMIT))
             // Another title than the one chosen never starts in place of one the server couldn't give.
             if (reader.failed) null else first
@@ -346,7 +358,7 @@ internal class TitleListViewModel(private val account: Account, private val orig
             mutableState.update { it.copy(starting = what) }
             try {
                 // Pressed before the whole list was read: it plays as the page shows it, so wait for the rest.
-                job?.join()
+                settle()
                 val queue = titles()
                 when {
                     queue == null -> onFailure(LIST_START_FAILED)
