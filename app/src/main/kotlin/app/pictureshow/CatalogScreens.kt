@@ -3926,6 +3926,12 @@ internal fun CatalogDetail(
                                 }
                                 if (seasonTabs.isNotEmpty()) {
                                     // CAT-06b: the seasons, over the episodes they fill.
+                                    DisposableEffect(Unit) {
+                                        onDispose {
+                                            if (tabsFocused) tabsLeft = true
+                                            tabsFocused = false
+                                        }
+                                    }
                                     DetailSeasonTabs(
                                         seasonTabs,
                                         state.selectedSeasonId,
