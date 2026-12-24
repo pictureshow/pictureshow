@@ -713,9 +713,9 @@ fun SearchScreen(
         CompositionLocalProvider(LocalBringIntoViewSpec provides resultsBringIntoView) {
             LazyColumn(
                 state = list,
-                modifier = reveal.weight(1f).toScreenEdges().testTag("search:results").onFocusChanged { resultsFocused = it.hasFocus }.semantics {
-                    traversalIndex = 1f
-                },
+                modifier = reveal.weight(1f).toScreenEdges().testTag("search:results")
+                    .onFocusChanged { resultsFocused = it.hasFocus }
+                    .semantics { traversalIndex = 1f },
                 // Room for the last row's focus scale, which this list would otherwise clip.
                 contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)

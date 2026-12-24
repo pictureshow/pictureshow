@@ -217,7 +217,8 @@ internal fun LiveGuideContent(
                                         .width(width.dp).height(rowHeight - if (tv) 8.dp else 2.dp)
                                         .graphicsLayer {
                                             val shift = if (tv && isFocused) {
-                                                liveGuideFocusShift(x, width - 2, scroll.value / density.density, viewportWidth, growth = 0f)
+                                                val from = scroll.value / density.density
+                                                liveGuideFocusShift(x, width - 2, from, viewportWidth, growth = 0f)
                                             } else {
                                                 0f
                                             }

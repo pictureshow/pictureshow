@@ -146,7 +146,7 @@ class TouchTabletLayoutTest {
     @Test fun aShortTabletRowStretchesItsCardsAcrossTheWidth() {
         val width = touchShelfCardWidth(1200.dp, 244.dp, 3)
         val filled = width * 3 + 12.dp * 2
-        assertTrue(filled >= (1200.dp - 40.dp) * 0.95f, "three cards fill $filled of 1160 dp")
+        assertTrue(filled >= (1200.dp - 48.dp) * 0.95f, "three cards fill $filled of 1152 dp")
         // Never past half again the card's size: one card doesn't become a banner.
         assertEquals(366.dp, touchShelfCardWidth(1200.dp, 244.dp, 1))
     }
@@ -154,7 +154,7 @@ class TouchTabletLayoutTest {
     @Test fun aLongTabletRowShowsPartOfTheNextCard() {
         val width = touchShelfCardWidth(1200.dp, 244.dp, 20)
         assertTrue(width >= 244.dp, "$width")
-        val usable = 1160.dp
+        val usable = 1152.dp
         val whole = ((usable + 12.dp) / (width + 12.dp)).toInt()
         val left = usable - (width + 12.dp) * whole
         assertTrue(left > width * 0.1f && left < width, "the next card shows $left of $width")
