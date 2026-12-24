@@ -1259,7 +1259,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             triggerMs: PlaybackExtras.nextTrigger(durationMs: durationMs, segments: segments, earlyNext: true),
             ended: reachedNaturalEnd)
         let token = viewingBegan ? decision.map { _ in
-            app.stopReported(itemID: finishing, type: item.type,
+            self.app.stopReported(itemID: finishing, type: item.type,
                              positionTicks: PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs) * 10_000,
                              runtimeTicks: durationMs > 0 ? durationMs * 10_000 : item.runTimeTicks, naturalEnd: completes, next: next)
         } : nil
