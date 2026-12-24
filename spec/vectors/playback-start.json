@@ -733,6 +733,293 @@
         "network": false
       },
       "expected": null
+    },
+    {
+      "id": "playback-start.wait-index-arrives-slowly",
+      "operation": "start-wait",
+      "note": "Seen on a TV: 8 s for the index of a 19 Mbit/s film from a disk that had been asleep, then the picture.",
+      "input": {
+        "neededKbps": 19500,
+        "seconds": [
+          {
+            "times": 1,
+            "answered": false,
+            "opened": false,
+            "taking": true,
+            "kbps": 0
+          },
+          {
+            "times": 8,
+            "answered": true,
+            "opened": false,
+            "taking": true,
+            "kbps": 2400
+          },
+          {
+            "times": 1,
+            "answered": false,
+            "opened": true,
+            "taking": true,
+            "kbps": 0
+          },
+          {
+            "times": 3,
+            "answered": true,
+            "opened": true,
+            "taking": true,
+            "kbps": 40000
+          }
+        ]
+      },
+      "expected": {
+        "next": "Wait",
+        "after": 13
+      }
+    },
+    {
+      "id": "playback-start.wait-less-than-the-film-needs",
+      "operation": "start-wait",
+      "note": "Bytes keep coming, only slowly: that is no decoder's fault.",
+      "input": {
+        "neededKbps": 19500,
+        "seconds": [
+          {
+            "times": 2,
+            "answered": true,
+            "opened": false,
+            "taking": true,
+            "kbps": 2400
+          },
+          {
+            "times": 40,
+            "answered": true,
+            "opened": true,
+            "taking": true,
+            "kbps": 4000
+          }
+        ]
+      },
+      "expected": {
+        "next": "Wait",
+        "after": 42
+      }
+    },
+    {
+      "id": "playback-start.wait-never-fast-enough",
+      "operation": "start-wait",
+      "note": "It can't arrive in time: converted.",
+      "input": {
+        "neededKbps": 19500,
+        "seconds": [
+          {
+            "times": 50,
+            "answered": true,
+            "opened": true,
+            "taking": true,
+            "kbps": 4000
+          }
+        ]
+      },
+      "expected": {
+        "next": "Convert",
+        "after": 45
+      }
+    },
+    {
+      "id": "playback-start.wait-index-never-ends",
+      "operation": "start-wait",
+      "note": "",
+      "input": {
+        "neededKbps": 19500,
+        "seconds": [
+          {
+            "times": 50,
+            "answered": true,
+            "opened": false,
+            "taking": true,
+            "kbps": 30000
+          }
+        ]
+      },
+      "expected": {
+        "next": "Convert",
+        "after": 45
+      }
+    },
+    {
+      "id": "playback-start.wait-decoder-hangs-with-a-full-buffer",
+      "operation": "start-wait",
+      "note": "The player has all it wants, so nothing arrives.",
+      "input": {
+        "neededKbps": 19500,
+        "seconds": [
+          {
+            "times": 2,
+            "answered": true,
+            "opened": false,
+            "taking": true,
+            "kbps": 30000
+          },
+          {
+            "times": 3,
+            "answered": true,
+            "opened": true,
+            "taking": true,
+            "kbps": 60000
+          },
+          {
+            "times": 20,
+            "answered": true,
+            "opened": true,
+            "taking": false,
+            "kbps": 0
+          }
+        ]
+      },
+      "expected": {
+        "next": "Convert",
+        "after": 12
+      }
+    },
+    {
+      "id": "playback-start.wait-sparse-index",
+      "operation": "start-wait",
+      "note": "It works its way from the beginning, as fast as data comes.",
+      "input": {
+        "neededKbps": 8000,
+        "seconds": [
+          {
+            "times": 1,
+            "answered": true,
+            "opened": false,
+            "taking": true,
+            "kbps": 30000
+          },
+          {
+            "times": 20,
+            "answered": true,
+            "opened": true,
+            "taking": true,
+            "kbps": 30000
+          }
+        ]
+      },
+      "expected": {
+        "next": "Convert",
+        "after": 11
+      }
+    },
+    {
+      "id": "playback-start.wait-silence-in-a-row",
+      "operation": "start-wait",
+      "note": "",
+      "input": {
+        "neededKbps": 19500,
+        "seconds": [
+          {
+            "times": 40,
+            "answered": false,
+            "opened": false,
+            "taking": true,
+            "kbps": 0
+          },
+          {
+            "times": 1,
+            "answered": true,
+            "opened": false,
+            "taking": true,
+            "kbps": 100
+          },
+          {
+            "times": 44,
+            "answered": false,
+            "opened": false,
+            "taking": true,
+            "kbps": 0
+          }
+        ]
+      },
+      "expected": {
+        "next": "Wait",
+        "after": 85
+      }
+    },
+    {
+      "id": "playback-start.wait-silence-ends-it",
+      "operation": "start-wait",
+      "note": "",
+      "input": {
+        "neededKbps": 19500,
+        "seconds": [
+          {
+            "times": 1,
+            "answered": true,
+            "opened": false,
+            "taking": true,
+            "kbps": 100
+          },
+          {
+            "times": 60,
+            "answered": false,
+            "opened": false,
+            "taking": true,
+            "kbps": 0
+          }
+        ]
+      },
+      "expected": {
+        "next": "Stop",
+        "after": 46
+      }
+    },
+    {
+      "id": "playback-start.wait-unknown-bitrate",
+      "operation": "start-wait",
+      "note": "Then only opening the file is held apart.",
+      "input": {
+        "neededKbps": null,
+        "seconds": [
+          {
+            "times": 8,
+            "answered": true,
+            "opened": false,
+            "taking": true,
+            "kbps": 2400
+          },
+          {
+            "times": 20,
+            "answered": true,
+            "opened": true,
+            "taking": true,
+            "kbps": 4000
+          }
+        ]
+      },
+      "expected": {
+        "next": "Convert",
+        "after": 18
+      }
+    },
+    {
+      "id": "playback-start.wait-player-that-cannot-tell",
+      "operation": "start-wait",
+      "note": "",
+      "input": {
+        "neededKbps": 19500,
+        "seconds": [
+          {
+            "times": 20,
+            "answered": true,
+            "opened": true,
+            "taking": false,
+            "kbps": null
+          }
+        ]
+      },
+      "expected": {
+        "next": "Convert",
+        "after": 10
+      }
     }
   ]
 }

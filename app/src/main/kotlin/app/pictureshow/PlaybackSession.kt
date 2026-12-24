@@ -28,6 +28,7 @@ import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.PlaybackStopInfo
 import app.pictureshow.core.playback.PlaybackStops
 import app.pictureshow.core.playback.SeekSteps
+import app.pictureshow.core.playback.StartPatience
 import app.pictureshow.core.playback.TranscodeSeek
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
@@ -206,6 +207,12 @@ internal interface PlaybackOutput {
 
     /** A request for picture or sound that the server hasn't answered yet: jumping inside a file takes several. */
     fun unanswered(): Boolean = false
+
+    /** The file's tracks and index are read, so what comes now is picture and sound; true when the output can't tell. */
+    fun opened(): Boolean = true
+
+    /** It still wants more data than it has; false when the output can't tell. */
+    fun taking(): Boolean = false
     fun pause()
 
     /** The app stopped it for its own reasons, not the viewer: a failure, or leaving. */
@@ -235,7 +242,6 @@ internal enum class ConvertedAfter { SlowStart, Failure, SoundFailure }
 
 private const val BUFFER_STEP_MS = 1_000L
 private const val SLOW_BUFFER_MS = 10_000L
-private const val SILENT_SERVER_MS = 45_000L
 
 /** How far playback moves on before a picked track counts as playing. */
 private const val PICK_PLAYED_MS = 1_000L
@@ -441,43 +447,47 @@ internal class PlaybackSession(
         } else if (bufferingTimer == null) {
             val generation = ++bufferingGeneration
             bufferingTimer = owner.launch {
-                // A server whose disks were asleep sends nothing for a while. That says nothing about the file, so the
-                // ten seconds a start gets begin with its first byte, however late it is, and stand still while a later
-                // request waits for its answer; only silence ends at the deadline.
+                // A server whose disks were asleep sends nothing for a while, and then slowly. That says nothing about the
+                // file, so an original's start goes by [StartPatience].
                 val original = source?.method != PlayMethod.Transcode
                 val silent = { !ready && original && output.received() == 0L }
                 val unanswered = { !ready && original && output.unanswered() }
+                val patience = StartPatience(source?.mediaSource?.bitrate?.toLong())
+                var next = StartPatience.Next.Wait
+                var received = output.received()
                 var waited = 0L
-                var arriving = 0L
-                var silence = 0L
                 var answered = !silent()
-                while (arriving < SLOW_BUFFER_MS && silence < SILENT_SERVER_MS) {
+                while (next == StartPatience.Next.Wait) {
                     delay(BUFFER_STEP_MS)
                     if (source !== decision || generation != bufferingGeneration || closing) return@launch
                     waited += BUFFER_STEP_MS
                     val first = !answered && !silent()
                     if (first) answered = true
-                    if (!answered || unanswered()) {
-                        silence += BUFFER_STEP_MS
-                    } else {
-                        silence = 0
-                        if (!first) arriving += BUFFER_STEP_MS
+                    val before = received
+                    received = output.received()
+                    val starting = !ready && original
+                    if (!first) {
+                        next = patience.second(
+                            answered = answered && !unanswered(),
+                            opened = !starting || output.opened(),
+                            taking = starting && output.taking(),
+                            bytes = received?.minus(before ?: 0)
+                        )
                     }
                     if (waited >= SLOW_BUFFER_MS) {
                         mutable.value = mutable.value.copy(bufferingSlow = true, serverSilent = silent() || unanswered())
                     }
                 }
-                val tried = arriving >= SLOW_BUFFER_MS
-                // A sparse sync-sample index can require decoding from the beginning. Let the
-                // server perform this initial seek once instead of waiting for the terminal timer.
+                val tried = next == StartPatience.Next.Convert
+                // Once: the conversion's own start waits for the terminal timer.
                 if (tried &&
                     !ready &&
-                    requested.startPosition.inWholeMilliseconds > 0 &&
+                    source?.isLive != true &&
                     source?.method != PlayMethod.Transcode &&
                     !fallbackUsed
                 ) {
                     enqueue {
-                        if (source === decision && !ready) recoverStart(requireNotNull(source), "initial-seek-timeout")
+                        if (source === decision && !ready) recoverStart(requireNotNull(source), "start-timeout")
                     }
                 }
                 if (tried) delay(35_000)
@@ -778,7 +788,7 @@ internal class PlaybackSession(
             fallbackUsed = true
             trace("fallback", "reason=$reason targetMs=$target")
             retireStream(releaseOutput = false)
-            converted(ConvertedAfter.SlowStart.takeIf { reason == "initial-seek-timeout" } ?: ConvertedAfter.Failure)
+            converted(ConvertedAfter.SlowStart.takeIf { reason == "start-timeout" } ?: ConvertedAfter.Failure)
             negotiate(
                 requested.copy(
                     mediaSourceId = source.mediaSourceId,

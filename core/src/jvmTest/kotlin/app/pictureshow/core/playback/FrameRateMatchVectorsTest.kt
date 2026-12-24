@@ -9,12 +9,15 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 
 class FrameRateMatchVectorsTest {
     @Test fun frameModesAndStartProvenanceMatchPortableRules() {
@@ -39,6 +42,27 @@ class FrameRateMatchVectorsTest {
                             PlaybackTuning(rewindSeconds = input.getValue("rewindSeconds").jsonPrimitive.int)
                         )
                     )
+                    "start-wait" -> {
+                        val patience = StartPatience(input["neededKbps"]?.jsonPrimitive?.longOrNull?.times(1_000))
+                        var next = StartPatience.Next.Wait
+                        var after = 0
+                        for (part in input.getValue("seconds").jsonArray.map { it.jsonObject }) {
+                            repeat(part.getValue("times").jsonPrimitive.int) {
+                                if (next != StartPatience.Next.Wait) return@repeat
+                                after++
+                                next = patience.second(
+                                    part.getValue("answered").jsonPrimitive.boolean,
+                                    part.getValue("opened").jsonPrimitive.boolean,
+                                    part.getValue("taking").jsonPrimitive.boolean,
+                                    part["kbps"]?.jsonPrimitive?.longOrNull?.times(125)
+                                )
+                            }
+                        }
+                        buildJsonObject {
+                            put("next", next.name)
+                            put("after", after)
+                        }
+                    }
                     "press-start" -> JsonPrimitive(
                         app.pictureshow.core.pressStartPositionMs(
                             when (val action = input.getValue("action").jsonPrimitive.content) {
