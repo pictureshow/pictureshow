@@ -9,6 +9,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -40,7 +41,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +56,8 @@ import app.pictureshow.core.PROFILE_PIN_MAX
 import app.pictureshow.core.PROFILE_PIN_MIN
 import app.pictureshow.core.ProfileLockStore
 import app.pictureshow.core.ProfilePinResult
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import app.pictureshow.core.validProfilePin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -111,12 +113,12 @@ internal fun ProfilePinPad(
         if (!busy && waitSeconds == 0 && !lockedOut && pin.isNotEmpty()) onSubmit(pin)
     }
     val noteText = when {
-        lockedOut -> stringResource(R.string.pin_locked_out)
-        waitSeconds >= 60 -> stringResource(R.string.pin_wait_minutes, (waitSeconds + 59) / 60)
-        waitSeconds > 0 -> stringResource(R.string.pin_wait, waitSeconds)
-        note == PinPadNote.WRONG -> stringResource(R.string.pin_wrong)
-        note == PinPadNote.TOO_SHORT -> stringResource(R.string.pin_rule, PROFILE_PIN_MIN, PROFILE_PIN_MAX)
-        note == PinPadNote.MISMATCH -> stringResource(R.string.pin_mismatch)
+        lockedOut -> tr("Too many wrong PINs, so the PIN is off. Sign in with the password, then set a new PIN in Settings.")
+        waitSeconds >= 60 -> tr("Too many tries. Try again in {n} min.", "n" to (waitSeconds + 59) / 60)
+        waitSeconds > 0 -> tr("Too many tries. Try again in {n} s.", "n" to waitSeconds)
+        note == PinPadNote.WRONG -> tr("That PIN didn't match. Try again.")
+        note == PinPadNote.TOO_SHORT -> tr("A PIN is {least} to {most} digits.", "least" to PROFILE_PIN_MIN, "most" to PROFILE_PIN_MAX)
+        note == PinPadNote.MISMATCH -> tr("Those PINs didn't match. Type the new PIN again.")
         else -> ""
     }
     Column(
@@ -151,7 +153,7 @@ internal fun ProfilePinPad(
             modifier = Modifier.semantics { heading() }
         )
         subtitle?.let { Text(it, textAlign = TextAlign.Center, color = palette.variant, minLines = 2) }
-        val entered = androidx.compose.ui.res.pluralStringResource(R.plurals.pin_entered, pin.length, pin.length)
+        val entered = trn(pin.length, "{n} digit entered", "{n} digits entered")
         Text(
             if (pin.isEmpty()) "–" else "●".repeat(pin.length),
             style = MaterialTheme.typography.headlineMedium,
@@ -192,8 +194,8 @@ internal fun ProfilePinPad(
                 }
             }
         }
-        val clearLabel = stringResource(R.string.pin_delete)
-        val okLabel = stringResource(R.string.pin_ok)
+        val clearLabel = tr("Delete last digit")
+        val okLabel = tr("OK")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val deleteModifier = Modifier.testTag("pin:delete").semantics { contentDescription = clearLabel }
                 .onFocusChanged { deleteFocused = it.isFocused }
@@ -226,15 +228,16 @@ private fun pinDigit(key: Key): Char? = when (key) {
 
 @Composable
 private fun PinKey(label: String, tv: Boolean, enabled: Boolean, modifier: Modifier, primary: Boolean = false, onClick: () -> Unit) {
+    // The key is as wide as it looks: the look's side padding would leave a longer "OK" no room.
     val size = if (tv) Modifier.size(width = 80.dp, height = 44.dp) else Modifier.size(width = 80.dp, height = 56.dp)
     if (tv) {
-        app.pictureshow.tv.Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size)) {
+        app.pictureshow.tv.Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size), contentPadding = PaddingValues()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.tv.material3.Text(label) }
         }
     } else if (primary) {
-        Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size)) { Text(label) }
+        Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size), contentPadding = PaddingValues()) { Text(label) }
     } else {
-        FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier.then(size)) {
+        FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier.then(size), contentPadding = PaddingValues()) {
             Text(label, style = MaterialTheme.typography.titleLarge)
         }
     }
@@ -348,7 +351,7 @@ internal fun ProfilePinDialog(
     onUnlocked: () -> Unit,
     onPassword: (() -> Unit)?,
     onCancel: () -> Unit,
-    title: String = stringResource(R.string.pin_enter_for, name),
+    title: String = tr("Enter the PIN for {user}", "user" to name),
     attempt: suspend (key: String, pin: String, now: Long) -> ProfilePinResult = store::verify
 ) {
     val (check, submit) = rememberPinCheck(store, key, onUnlocked, attempt)
@@ -365,8 +368,8 @@ internal fun ProfilePinDialog(
                 clearSignal = check.tries,
                 lockedOut = check.lockedOut
             ) {
-                onPassword?.let { PinTextAction(stringResource(R.string.pin_use_password), tv, Modifier.testTag("pin:password"), it) }
-                PinTextAction(stringResource(R.string.pin_cancel), tv, Modifier.testTag("pin:cancel"), onCancel)
+                onPassword?.let { PinTextAction(tr("Forgot the PIN? Sign in with the password"), tv, Modifier.testTag("pin:password"), it) }
+                PinTextAction(tr("Cancel"), tv, Modifier.testTag("pin:cancel"), onCancel)
             }
         }
     }
@@ -390,8 +393,8 @@ internal fun ProfileLockScreen(
     BackHandler(onBack = onSwitch)
     PinSurface(tv, Modifier.testTag("pin:lock")) {
         ProfilePinPad(
-            stringResource(R.string.pin_enter_for, name),
-            stringResource(R.string.pin_lock_subtitle),
+            tr("Enter the PIN for {user}", "user" to name),
+            tr("This viewer has a PIN on this device."),
             tv,
             check.busy,
             check.note,
@@ -400,8 +403,8 @@ internal fun ProfileLockScreen(
             clearSignal = check.tries,
             lockedOut = check.lockedOut
         ) {
-            PinTextAction(stringResource(R.string.pin_switch_viewer), tv, Modifier.testTag("pin:switch"), onSwitch)
-            PinTextAction(stringResource(R.string.pin_use_password), tv, Modifier.testTag("pin:password"), onPassword)
+            PinTextAction(tr("Switch user"), tv, Modifier.testTag("pin:switch"), onSwitch)
+            PinTextAction(tr("Forgot the PIN? Sign in with the password"), tv, Modifier.testTag("pin:password"), onPassword)
         }
     }
 }
@@ -415,12 +418,17 @@ internal fun ProfilePinSetup(tv: Boolean, name: String, onDone: (String) -> Unit
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PinSurface(tv, Modifier.testTag("pin:setup")) {
             ProfilePinPad(
-                stringResource(if (firstPin == null) R.string.pin_new_title else R.string.pin_confirm_title),
+                if (firstPin == null) tr("Choose a PIN") else tr("Type the PIN again"),
                 // Both steps keep a subtitle so the keys stay where they were.
                 if (firstPin == null) {
-                    stringResource(R.string.pin_new_subtitle, name, PROFILE_PIN_MIN, PROFILE_PIN_MAX)
+                    tr(
+                        "{least} to {most} digits. Pictureshow asks for it before anyone opens {user} on this device.",
+                        "user" to name,
+                        "least" to PROFILE_PIN_MIN,
+                        "most" to PROFILE_PIN_MAX
+                    )
                 } else {
-                    stringResource(R.string.pin_confirm_subtitle, name)
+                    tr("Type the same PIN again to turn it on for {user}.", "user" to name)
                 },
                 tv,
                 busy = false,
@@ -444,7 +452,7 @@ internal fun ProfilePinSetup(tv: Boolean, name: String, onDone: (String) -> Unit
                     }
                 }
             ) {
-                PinTextAction(stringResource(R.string.pin_cancel), tv, Modifier.testTag("pin:cancel"), onCancel)
+                PinTextAction(tr("Cancel"), tv, Modifier.testTag("pin:cancel"), onCancel)
             }
         }
     }
@@ -537,11 +545,20 @@ internal fun ProfilePinSettings(
     val lock = locks[account.key]
     val name = account.user.name
     row(
-        stringResource(if (lock == null) R.string.pin_set else R.string.pin_change),
+        if (lock == null) tr("Set a PIN") else tr("Change PIN"),
         if (tv) {
-            if (lock == null) "Off" else "On"
+            if (lock == null) tr("Off") else tr("On")
         } else {
-            stringResource(if (lock == null) R.string.pin_settings_off else R.string.pin_settings_on, name)
+            if (lock ==
+                null
+            ) {
+                tr("Off. Anyone using this device can open {user}.", "user" to name)
+            } else {
+                tr(
+                    "On. Asked when switching to {user}.",
+                    "user" to name
+                )
+            }
         },
         "settings:pin"
     ) { step = if (store.changeNeedsPin(account.key)) PinSettingsStep.CONFIRM_CHANGE else PinSettingsStep.SETUP }
@@ -549,8 +566,17 @@ internal fun ProfilePinSettings(
     fun askOnStart(value: Boolean) = scope.launch { runCatching { store.setAskOnStart(account.key, value) } }
     if (lock != null) {
         toggle(
-            stringResource(R.string.pin_ask_on_open),
-            if (tv) "" else stringResource(if (lock.askOnStart) R.string.pin_ask_on_open_on else R.string.pin_ask_on_open_off, name),
+            tr("Ask when Pictureshow opens"),
+            if (tv) {
+                ""
+            } else if (lock.askOnStart) {
+                tr("On: the PIN is asked every time Pictureshow starts on {user}.", "user" to name)
+            } else {
+                tr(
+                    "Off: asked only when someone switches to {user}.",
+                    "user" to name
+                )
+            },
             lock.askOnStart,
             "settings:pin-ask-on-open"
         ) { value ->
@@ -560,7 +586,17 @@ internal fun ProfilePinSettings(
                 else -> step = PinSettingsStep.CONFIRM_ASK_OFF
             }
         }
-        row(stringResource(R.string.pin_remove), if (tv) null else stringResource(R.string.pin_note), "settings:pin-remove") {
+        row(
+            tr("Turn off PIN"),
+            if (tv) {
+                null
+            } else {
+                tr(
+                    "The PIN stays on this device. Ratings, libraries and viewing hours are set for each user on your Jellyfin server."
+                )
+            },
+            "settings:pin-remove"
+        ) {
             if (store.changeNeedsPin(account.key)) step = PinSettingsStep.CONFIRM_REMOVE else remove()
         }
     }
@@ -590,7 +626,7 @@ internal fun ProfilePinSettings(
             },
             onPassword = null,
             onCancel = { step = PinSettingsStep.NONE },
-            title = stringResource(R.string.pin_confirm_current, name),
+            title = tr("Enter the current PIN for {user}", "user" to name),
             attempt = store::confirmForChange
         )
     }

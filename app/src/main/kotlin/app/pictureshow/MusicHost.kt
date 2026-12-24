@@ -103,6 +103,9 @@ import kotlinx.coroutines.launch
 /** A row of what the listener sees: the entry's identity and what to show for it. */
 internal data class MusicRow(val entry: String, val track: MusicTrack)
 
+/** After these the queue is another one, or in another order, and a removed song has no place to go back to. */
+private val REMOVAL_ENDS = setOf("play-now", "clear-upcoming", "clear-all", "shuffle", "unshuffle")
+
 /** A choice only the listener can make before a play replaces something. */
 internal data class MusicPrompt(val kind: String, val play: MusicPlay, val destination: String? = null)
 
@@ -115,6 +118,27 @@ internal data class MusicPlay(
     val contextName: String?,
     val shuffle: Boolean
 )
+
+/** A song taken out of Up next: where it stood in the order, and which entry it followed there and in the list. */
+internal data class MusicRemoved(
+    val row: MusicRow,
+    internal val entry: QueueEntry,
+    internal val order: Int,
+    internal val follows: String?,
+    internal val after: String?,
+    internal val automatic: Boolean
+) {
+    /** Where in Up next, as it is now, the song would go back. */
+    fun place(ui: MusicUi): Int {
+        val followed = ui.upNext.indexOfFirst { it.entry == follows }
+        val now = ui.queue?.let { it.order.indexOf(it.current) } ?: -1
+        return when {
+            ui.queue?.current == follows -> 0
+            followed >= 0 -> followed + 1
+            else -> (order - now - 1).coerceIn(0, ui.upNext.size)
+        }
+    }
+}
 
 internal data class MusicUi(
     val account: Account? = null,
@@ -131,7 +155,9 @@ internal data class MusicUi(
     val prompt: MusicPrompt? = null,
     val canRetrySave: Boolean = false,
     /** The viewer took this queue off Home (MUS-14). It stays under Music, and the next play clears this. */
-    val putAway: Boolean = false
+    val putAway: Boolean = false,
+    /** The last song taken out of Up next here, for as long as it can be put back. */
+    val removed: MusicRemoved? = null
 ) {
     val current: MusicRow? get() = queue?.current?.let(::row)
     val paused: Boolean get() = !isPlaying
@@ -789,8 +815,47 @@ internal class MusicHost(
             return@enqueue
         }
         if (groupEdit { host -> groupEntry(host, entry)?.let { syncRemove(listOf(it)) } }) return@enqueue
-        commit { QueueEvent("remove", revision = it.revision, generation = it.generation, entry = entry) }
+        val before = queue.committed
+        val upcoming = mutable.value.upNext
+        val index = upcoming.indexOfFirst { it.entry == entry }
+        val removed = commit { QueueEvent("remove", revision = it.revision, generation = it.generation, entry = entry) }
         if (queue.committed.current == null) endOutput("stop-clear")
+        val at = before.entries.indexOfFirst { it.id == entry }
+        if (!removed || index < 0 || at < 0) return@enqueue
+        val gone = MusicRemoved(
+            upcoming[index],
+            before.entries[at],
+            before.order.indexOf(entry),
+            before.order.getOrNull(before.order.indexOf(entry) - 1),
+            before.entries.getOrNull(at - 1)?.id,
+            entry in before.automatic
+        )
+        publish { it.copy(removed = gone) }
+    }
+
+    /** Puts the last removed song back where it stood. */
+    fun putBack() = enqueue {
+        val gone = mutable.value.removed ?: return@enqueue
+        publish { it.copy(removed = null) }
+        if (remoteMusic() != null || group() != null) return@enqueue
+        val back = listOf(gone.entry)
+        commit {
+            QueueEvent(
+                "put-back",
+                revision = it.revision,
+                generation = it.generation,
+                entries = if (gone.automatic) emptyList() else back,
+                automatic = if (gone.automatic) back else emptyList(),
+                entry = gone.after,
+                index = gone.order,
+                follows = gone.follows
+            )
+        }
+    }
+
+    /** The viewer has moved on from the list, so its Undo goes. */
+    fun forgetRemoved() {
+        if (mutable.value.removed != null) publish { it.copy(removed = null) }
     }
 
     fun move(entry: String, index: Int) = enqueue {
@@ -1122,6 +1187,7 @@ internal class MusicHost(
         }
         queue = next
         if (!commitPending(active)) return false
+        if (edit.op in REMOVAL_ENDS) forgetRemoved()
         when (outcome) {
             // The queue ran out: Play starts its last track again rather than landing on its final second.
             "stopped" -> endOutput("stop", 0)
@@ -1210,7 +1276,9 @@ internal class MusicHost(
                     outputActive = cast.cast?.owner?.phase == "active",
                     isPlaying = observed?.playerState == "playing",
                     buffering = observed?.playerState in listOf("loading", "buffering"),
-                    output = MusicOutput("Playing on ${cast.deviceName.orEmpty()}", false, false)
+                    output = MusicOutput("Playing on ${cast.deviceName.orEmpty()}", false, false),
+                    // Another list is played there, so a song taken out of this one has no Undo.
+                    removed = null
                 )
             }
             return
@@ -1233,7 +1301,9 @@ internal class MusicHost(
             }
         }
         mutable.update {
-            change(it).copy(
+            val changed = change(it)
+            changed.copy(
+                removed = changed.removed.takeIf { shared == null },
                 account = account,
                 queue = q.takeIf { account != null },
                 context = playContext,

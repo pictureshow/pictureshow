@@ -627,6 +627,29 @@
       }
     },
     {
+      "id": "viewer-settings.search-types.playlists-are-their-own-type",
+      "operation": "search-types",
+      "input": {
+        "titles": [
+          "Movies",
+          "Playlists",
+          "Albums"
+        ],
+        "chosen": "Playlists"
+      },
+      "expected": {
+        "types": [
+          "All",
+          "Movies",
+          "Playlists",
+          "Music"
+        ],
+        "rows": [
+          "Playlists"
+        ]
+      }
+    },
+    {
       "id": "viewer-settings.search-types.one-kind-needs-no-choice",
       "operation": "search-types",
       "input": {

@@ -25,8 +25,8 @@ android {
         applicationId = "app.pictureshow"
         minSdk = 23
         targetSdk = 36
-        versionCode = 80
-        versionName = "0.3.0-rc78"
+        versionCode = 81
+        versionName = "0.3.0-rc79"
         buildConfigField("boolean", "FIRE_TV", fireTv.toString())
         manifestPlaceholders["assistantSearchAction"] =
             if (fireTv) "android.intent.action.SEARCH" else "com.google.android.gms.actions.SEARCH_ACTION"
@@ -46,7 +46,13 @@ android {
         sourceSets.getByName("main").kotlin.srcDir("src/play/kotlin")
         sourceSets.getByName("test").kotlin.srcDir("src/testPlay/kotlin")
     }
+    // Play would otherwise leave out Android's own words for a language picked in the app but not on the device.
+    bundle.language.enableSplit = false
+    // One file per language, shared with the other apps (spec/words/README.md).
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("spec/words/po"))
     buildTypes {
+        // Android only turns to en-XA or ar-XB when the app has resources in them, so ar-XB stayed left to right without this.
+        getByName("debug") { isPseudoLocalesEnabled = true }
         getByName("release") {
             // Keep function names in bundle metadata; APK libraries are still stripped.
             ndk.debugSymbolLevel = "SYMBOL_TABLE"

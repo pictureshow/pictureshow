@@ -198,7 +198,7 @@ internal fun OfflineDownloadsTvScreen(
             }
         }
         if (view.library.recoverable) {
-            item(key = "recoverable") { Text(OFFLINE_RECOVERABLE_TEXT, color = OfflineMuted) }
+            item(key = "recoverable") { Text(offlineRecoverableText, color = OfflineMuted) }
         }
         if (passwordNeeded) item(key = "password") { OfflinePasswordTv(controller, initial = !viewerMoved) }
         view.conflicts.keys.forEach { itemId ->

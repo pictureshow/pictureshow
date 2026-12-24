@@ -895,6 +895,337 @@
       "expected": []
     },
     {
+      "id": "title-lists.read.a-show-plays-whole-in-its-place",
+      "operation": "list-read",
+      "input": {
+        "titles": [
+          {
+            "Id": "a",
+            "Name": "a",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "show",
+            "Name": "show",
+            "Type": "Series",
+            "IsFolder": true
+          },
+          {
+            "Id": "b",
+            "Name": "b",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "pages": {
+          "show": [
+            {
+              "items": [
+                {
+                  "Id": "e1",
+                  "Name": "e1",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                },
+                {
+                  "Id": "e2",
+                  "Name": "e2",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                }
+              ],
+              "total": 4
+            },
+            {
+              "items": [
+                {
+                  "Id": "e3",
+                  "Name": "e3",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                },
+                {
+                  "Id": "e4",
+                  "Name": "e4",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                }
+              ],
+              "total": 4
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ids": [
+          "a",
+          "e1",
+          "e2",
+          "e3",
+          "e4",
+          "b"
+        ],
+        "failed": false
+      }
+    },
+    {
+      "id": "title-lists.read.specials-only-when-nothing-else",
+      "operation": "list-read",
+      "input": {
+        "titles": [
+          {
+            "Id": "show",
+            "Name": "show",
+            "Type": "Series",
+            "IsFolder": true
+          },
+          {
+            "Id": "b",
+            "Name": "b",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "pages": {
+          "show": [
+            {
+              "items": [
+                {
+                  "Id": "s1",
+                  "Name": "s1",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 0
+                }
+              ],
+              "total": 2
+            },
+            {
+              "items": [
+                {
+                  "Id": "s2",
+                  "Name": "s2",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 0
+                }
+              ],
+              "total": 2
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ids": [
+          "s1",
+          "s2",
+          "b"
+        ],
+        "failed": false
+      }
+    },
+    {
+      "id": "title-lists.read.fails-at-the-start",
+      "operation": "list-read",
+      "input": {
+        "titles": [
+          {
+            "Id": "show",
+            "Name": "show",
+            "Type": "Series",
+            "IsFolder": true
+          },
+          {
+            "Id": "b",
+            "Name": "b",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "pages": {
+          "show": [
+            null
+          ]
+        }
+      },
+      "expected": {
+        "ids": [],
+        "failed": true
+      }
+    },
+    {
+      "id": "title-lists.read.fails-in-the-middle",
+      "operation": "list-read",
+      "input": {
+        "titles": [
+          {
+            "Id": "a",
+            "Name": "a",
+            "Type": "Movie",
+            "IsFolder": false
+          },
+          {
+            "Id": "show",
+            "Name": "show",
+            "Type": "Series",
+            "IsFolder": true
+          },
+          {
+            "Id": "b",
+            "Name": "b",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "pages": {
+          "show": [
+            null
+          ]
+        }
+      },
+      "expected": {
+        "ids": [
+          "a"
+        ],
+        "failed": false
+      }
+    },
+    {
+      "id": "title-lists.read.fails-on-a-shows-second-page",
+      "operation": "list-read",
+      "input": {
+        "titles": [
+          {
+            "Id": "show",
+            "Name": "show",
+            "Type": "Series",
+            "IsFolder": true
+          },
+          {
+            "Id": "b",
+            "Name": "b",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "pages": {
+          "show": [
+            {
+              "items": [
+                {
+                  "Id": "e1",
+                  "Name": "e1",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                },
+                {
+                  "Id": "e2",
+                  "Name": "e2",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                }
+              ],
+              "total": 4
+            },
+            null
+          ]
+        }
+      },
+      "expected": {
+        "ids": [
+          "e1",
+          "e2"
+        ],
+        "failed": false
+      }
+    },
+    {
+      "id": "title-lists.read.goes-on-from-where-it-stopped",
+      "operation": "list-read",
+      "input": {
+        "titles": [
+          {
+            "Id": "show",
+            "Name": "show",
+            "Type": "Series",
+            "IsFolder": true
+          },
+          {
+            "Id": "b",
+            "Name": "b",
+            "Type": "Movie",
+            "IsFolder": false
+          }
+        ],
+        "pages": {
+          "show": [
+            {
+              "items": [
+                {
+                  "Id": "e1",
+                  "Name": "e1",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                },
+                {
+                  "Id": "e2",
+                  "Name": "e2",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                }
+              ],
+              "total": 4
+            },
+            null,
+            {
+              "items": [
+                {
+                  "Id": "e3",
+                  "Name": "e3",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                },
+                {
+                  "Id": "e4",
+                  "Name": "e4",
+                  "Type": "Episode",
+                  "IsFolder": false,
+                  "ParentIndexNumber": 1
+                }
+              ],
+              "total": 4
+            }
+          ]
+        },
+        "again": 1
+      },
+      "expected": {
+        "ids": [
+          "e1",
+          "e2",
+          "e3",
+          "e4",
+          "b"
+        ],
+        "failed": false,
+        "asked": [
+          0,
+          2,
+          2
+        ]
+      }
+    },
+    {
       "id": "title-lists.place.first",
       "operation": "list-place",
       "input": {

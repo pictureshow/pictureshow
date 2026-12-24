@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -91,6 +92,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -98,6 +100,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.core.tr
 import app.pictureshow.tv.ListItem
 import app.pictureshow.tv.RadioButton
 import app.pictureshow.tv.Switch
@@ -334,8 +337,7 @@ internal fun <T> TvSettingsChoiceRow(
                     label(value),
                     Modifier.weight(1f, fill = false),
                     textAlign = TextAlign.End,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -378,8 +380,7 @@ internal fun TvSettingsValueRow(
                 value,
                 Modifier.weight(1f, fill = false),
                 textAlign = TextAlign.End,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -465,7 +466,7 @@ internal fun TvSettingsRow(
         if (!readOnly) role = if (checked != null) Role.Switch else Role.Button
         if (!readOnly && checked != null) {
             toggleableState = ToggleableState(checked)
-            stateDescription = if (checked) "On" else "Off"
+            stateDescription = if (checked) tr("On") else tr("Off")
         } else if (!readOnly && valueLabel != null) {
             stateDescription = valueLabel
         }
@@ -562,20 +563,22 @@ private fun TvSettingsChevron() {
     val color = LocalContentColor.current
     Canvas(Modifier.size(20.dp).clearAndSetSemantics {}) {
         val stroke = 2.dp.toPx()
-        drawLine(
-            color,
-            Offset(size.width * .38f, size.height * .25f),
-            Offset(size.width * .65f, size.height * .5f),
-            stroke,
-            StrokeCap.Round
-        )
-        drawLine(
-            color,
-            Offset(size.width * .65f, size.height * .5f),
-            Offset(size.width * .38f, size.height * .75f),
-            stroke,
-            StrokeCap.Round
-        )
+        scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
+            drawLine(
+                color,
+                Offset(size.width * .38f, size.height * .25f),
+                Offset(size.width * .65f, size.height * .5f),
+                stroke,
+                StrokeCap.Round
+            )
+            drawLine(
+                color,
+                Offset(size.width * .65f, size.height * .5f),
+                Offset(size.width * .38f, size.height * .75f),
+                stroke,
+                StrokeCap.Round
+            )
+        }
     }
 }
 
@@ -902,7 +905,7 @@ internal fun TvSettingsRowPlaceholder(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            "Loading",
+            tr("Loading"),
             Modifier.clearAndSetSemantics {
             },
             color = Color.Transparent,
@@ -910,7 +913,7 @@ internal fun TvSettingsRowPlaceholder(modifier: Modifier = Modifier) {
             maxLines = 1
         )
         Text(
-            "Loading",
+            tr("Loading"),
             Modifier.clearAndSetSemantics {
             },
             color = Color.Transparent,

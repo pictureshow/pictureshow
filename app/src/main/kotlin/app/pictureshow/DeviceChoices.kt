@@ -31,6 +31,7 @@ import androidx.core.content.edit
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.cleanDeviceName
+import app.pictureshow.core.tr
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.TvLook
 import app.pictureshow.ui.look.OutlinedTextField
@@ -53,6 +54,10 @@ internal class DeviceChoices(context: Context) {
 }
 
 @Composable
+internal fun nameOfThisDevice(touch: Boolean): String =
+    onThisDevice(touch, tr("Name of this TV"), tr("Name of this phone"), tr("Name of this tablet"))
+
+@Composable
 internal fun DeviceNameDialog(current: String, touch: Boolean, onDone: () -> Unit, onSave: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(current) }
     val save = {
@@ -62,23 +67,23 @@ internal fun DeviceNameDialog(current: String, touch: Boolean, onDone: () -> Uni
     if (touch) {
         AlertDialog(
             onDismissRequest = onDone,
-            title = { androidx.compose.material3.Text("Name of ${thisDevice(true)}") },
+            title = { androidx.compose.material3.Text(nameOfThisDevice(true)) },
             text = {
                 OutlinedTextField(
                     name,
                     { name = it },
                     singleLine = true,
-                    label = { androidx.compose.material3.Text("Name") },
+                    label = { androidx.compose.material3.Text(tr("Name")) },
                     modifier = Modifier.fillMaxWidth().testTag("device-name:field")
                 )
             },
             confirmButton = {
                 TextButton(onClick = save, modifier = Modifier.heightIn(min = 48.dp).testTag("device-name:save")) {
-                    androidx.compose.material3.Text("Save")
+                    androidx.compose.material3.Text(tr("Save"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text("Cancel") }
+                TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text(tr("Cancel")) }
             }
         )
         return
@@ -91,15 +96,15 @@ internal fun DeviceNameDialog(current: String, touch: Boolean, onDone: () -> Uni
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                "Name of this TV",
+                nameOfThisDevice(false),
                 style = MaterialTheme.typography.headlineSmall,
                 color = DarkLook.text,
                 modifier = Modifier.semantics { heading() }
             )
-            RemoteField("Name", name, { name = it }, initial = true)
+            RemoteField(tr("Name"), name, { name = it }, initial = true)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Action("Save", Modifier.testTag("device-name:save"), onClick = save)
-                Action("Cancel", onClick = onDone)
+                Action(tr("Save"), Modifier.testTag("device-name:save"), onClick = save)
+                Action(tr("Cancel"), onClick = onDone)
             }
         }
     }

@@ -159,7 +159,11 @@ private class FakeEnvironment(private val log: MutableList<String>) : CastEnviro
     var vpn = CastSenderVpn()
     override var tvInterface = false
     override val osSupported = true
-    override fun services() = servicesState
+    var servicesGate: CompletableDeferred<Unit>? = null
+    override suspend fun services(): String {
+        servicesGate?.await()
+        return servicesState
+    }
     override fun localNetworkAllowed() = true
     override fun senderVpn() = vpn
     override fun link(): CastLink {
@@ -1826,6 +1830,23 @@ class CastSenderHostTest {
         assertEquals(0, environment.linkBuilds)
     }
 
+    @Test fun aSlowServicesCheckHoldsNothingUpAndAClosedChooserSearchesNothing() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        environment.servicesGate = gate
+        val host = host()
+        host.openChooser(request())
+        runCurrent()
+        assertEquals(true, host.state.value.chooserOpen)
+        assertEquals(0, environment.linkBuilds)
+        host.closeChooser()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(0, environment.linkBuilds)
+        host.openChooser(request())
+        runCurrent()
+        assertTrue(link.discovering)
+    }
+
     @Test fun turnedOffMeansNoSearchAndNoReattachButLeavesTheReceiverPlaying() = runTest {
         val host = host()
         casting(host)
@@ -2337,6 +2358,7 @@ class CastSenderHostTest {
         val host = host()
         assertEquals(false, host.castEnabled.value)
         host.setEnabled(true)
+        runCurrent()
         assertEquals(true, host.castEnabled.value)
         assertEquals(true, environment.enabled)
         assertEquals("services-update-required", host.state.value.capability.state, "still needs the update")

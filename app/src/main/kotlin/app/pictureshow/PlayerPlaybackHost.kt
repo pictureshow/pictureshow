@@ -1077,7 +1077,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             if (isLive) return@LaunchedEffect
             segments = (client.segments(account, item.id) as? ClientResult.Success)?.value.orEmpty()
         }
-        LaunchedEffect(extras, metadata.id, metadata.type, metadata.seriesId, nextRetry) {
+        LaunchedEffect(extras, metadata.id, metadata.type, metadata.seriesId, nextRetry, list?.titles) {
             val client = extras ?: return@LaunchedEffect
             if (list != null) {
                 // BROWSE-06: in a playlist or collection the next title is the list's, and after its last there is none.
@@ -1106,7 +1106,14 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             } else if (!remoteQueueHoldsEnd(upcoming, remoteNext, remoteNextResolving)) {
                 when (val result = lookup?.result) {
                     is ClientResult.Failure -> if (lookup.attempt == 0) nextRetry = 1 else finish(reason = "natural-end")
-                    is ClientResult.Success -> if (result.value == null) finish(reason = "natural-end")
+                    is ClientResult.Success -> if (result.value == null) {
+                        // BROWSE-06: more of the list is still being read. What comes in time plays; else the viewer is told.
+                        if (list?.unread == true) {
+                            list.cutShort = true
+                            delay(ENGINE_FALLBACK_NOTICE_MS)
+                        }
+                        finish(reason = "natural-end")
+                    }
                     null -> Unit
                 }
             }
@@ -1245,7 +1252,7 @@ internal data class EndStall(val positionMs: Long? = null, val stillMs: Long = 0
 internal fun PlayerSubtitleAppearance(host: PlaybackHostState, touch: Boolean, onClose: () -> Unit) {
     val store: PlaybackPreferencesStore = koinInject()
     CompositionLocalProvider(LocalSettingsOverVideo provides true) {
-        AdvancedPlaybackSettings(SUBTITLE_APPEARANCE, host.localPreferences, touch, onLocal = { change ->
+        AdvancedPlaybackSettings(SettingsPage.SubtitleLook, host.localPreferences, touch, onLocal = { change ->
             host.localPreferences = change(host.localPreferences)
             host.output.setSubtitleAppearance(host.localPreferences.appearance)
             // Outlives the panel: closing it right after a change must not lose the change.

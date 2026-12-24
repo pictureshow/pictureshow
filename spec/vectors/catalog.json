@@ -1155,9 +1155,6 @@
               ],
               "fields": [
                 "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
-              ],
-              "mediaTypes": [
-                "Audio"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",

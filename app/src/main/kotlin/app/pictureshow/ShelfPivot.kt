@@ -86,7 +86,7 @@ internal fun ShelfPivot(list: LazyListState, pivots: (Any) -> Boolean = { true }
     CompositionLocalProvider(LocalShelfRowBringIntoView provides platform, LocalBringIntoViewSpec provides spec, content = content)
 }
 
-private val LocalShelfRowBringIntoView = androidx.compose.runtime.staticCompositionLocalOf<BringIntoViewSpec?> { null }
+internal val LocalShelfRowBringIntoView = androidx.compose.runtime.staticCompositionLocalOf<BringIntoViewSpec?> { null }
 
 /** A shelf's own (horizontal) scrolling keeps the platform's behaviour under a [ShelfPivot]. */
 @OptIn(ExperimentalFoundationApi::class)

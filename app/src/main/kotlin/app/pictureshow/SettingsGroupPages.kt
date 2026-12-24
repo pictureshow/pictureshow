@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pictureshow.core.Account
@@ -42,6 +41,9 @@ import app.pictureshow.core.playback.PlaybackTuning
 import app.pictureshow.core.playback.PostCredits
 import app.pictureshow.core.playback.StillWatching
 import app.pictureshow.core.playback.SubtitleBurnIn
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
 import kotlinx.coroutines.launch
 
 /** What Settings shows and where its rows lead. A null part is something this device or server doesn't have. */
@@ -81,10 +83,13 @@ internal data class SettingsEnv(
     val onAbout: () -> Unit = {}
 )
 
-/** "this TV", "this phone" or "this tablet", for the middle of a sentence. */
+/** The sentence for this kind of device. Three whole ones, because other languages bend "this TV" to fit its place. */
 @Composable
-internal fun thisDevice(touch: Boolean): String =
-    if (touch) touchDeviceName(LocalConfiguration.current.smallestScreenWidthDp).replaceFirstChar(Char::lowercase) else "this TV"
+internal fun onThisDevice(touch: Boolean, tv: String, phone: String, tablet: String): String = when {
+    !touch -> tv
+    isTablet(LocalConfiguration.current.smallestScreenWidthDp) -> tablet
+    else -> phone
+}
 
 /** SET-25: everything in one group, the same on every screen. */
 @Composable
@@ -107,9 +112,13 @@ private fun AccountSettings(env: SettingsEnv, touch: Boolean) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     val account = env.account
     if (account != null) {
-        SettingsNote(account.server?.let { "Signed in as ${account.user} on $it" } ?: "Signed in as ${account.user}", touch)
+        SettingsNote(
+            account.server?.let { tr("Signed in as {user} on {server}", "user" to account.user, "server" to it) }
+                ?: tr("Signed in as {user}", "user" to account.user),
+            touch
+        )
     }
-    SettingsNav("Switch user", touch, "settings:switch-user", enabled = !env.signingOut, onClick = env.onSwitchUser)
+    SettingsNav(tr("Switch user"), touch, "settings:switch-user", enabled = !env.signingOut, onClick = env.onSwitchUser)
     ProfilePinSettings(
         tv = !touch,
         row = { title, supporting, tag, onClick ->
@@ -129,16 +138,16 @@ private fun AccountSettings(env: SettingsEnv, touch: Boolean) {
     )
     env.onApproveSignIn?.let {
         SettingsNav(
-            stringResource(R.string.qc_approve_title),
+            tr("Approve a TV sign-in"),
             touch,
             "settings:approve-sign-in",
-            supporting = stringResource(R.string.qc_approve_row_supporting),
+            supporting = tr("Enter the code a TV shows to sign it in as you"),
             onClick = it
         )
     }
     if (account != null && account.address.isNotEmpty()) {
         SettingsNav(
-            "Your server",
+            tr("Your server"),
             touch,
             "settings:about-server",
             value = listOfNotNull(
@@ -152,7 +161,7 @@ private fun AccountSettings(env: SettingsEnv, touch: Boolean) {
     }
     if (account != null) {
         SettingsNav(
-            if (env.signingOut) "Signing out…" else "Sign out",
+            if (env.signingOut) tr("Signing out…") else tr("Sign out"),
             touch,
             "settings:sign-out",
             enabled = !env.signingOut,
@@ -177,14 +186,17 @@ private fun TouchSignOutConfirmation(user: String, onCancel: () -> Unit, onConfi
     AlertDialog(
         onDismissRequest = onCancel,
         title = { androidx.compose.material3.Text(signOutQuestion(user)) },
-        text = { androidx.compose.material3.Text(signOutConsequence(thisDevice(true).removePrefix("this "))) },
+        text = {
+            val tablet = isTablet(LocalConfiguration.current.smallestScreenWidthDp)
+            androidx.compose.material3.Text(signOutConsequence(if (tablet) "tablet" else "phone"))
+        },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp).testTag("sign-out:confirm-button")) {
-                androidx.compose.material3.Text("Sign out")
+                androidx.compose.material3.Text(tr("Sign out"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text("Cancel") }
+            TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text(tr("Cancel")) }
         }
     )
 }
@@ -192,15 +204,15 @@ private fun TouchSignOutConfirmation(user: String, onCancel: () -> Unit, onConfi
 @Composable
 private fun HomeSettings(env: SettingsEnv, touch: Boolean) {
     env.onEditHome?.let {
-        SettingsNav("Edit Home", touch, "settings:edit-home", supporting = "Choose the rows on Home and their order.", onClick = it)
+        SettingsNav(tr("Edit Home"), touch, "settings:edit-home", supporting = tr("Choose the rows on Home and their order."), onClick = it)
     }
     val home = env.home
     if (home == null) {
-        SettingsNote("Reading your Home…", touch)
+        SettingsNote(tr("Reading your Home…"), touch)
         return
     }
     SettingsToggle(
-        "Separate Next up row",
+        tr("Separate Next up row"),
         !home.mergeWatching,
         touch,
         "settings:separate-next-up",
@@ -208,69 +220,94 @@ private fun HomeSettings(env: SettingsEnv, touch: Boolean) {
     ) { value -> env.onHome { it.copy(mergeWatching = !value) } }
     val look = appearance()
     SettingsChoice(
-        "Open libraries on",
+        tr("Open libraries on"),
         look.libraryOpens,
         LibraryOpens.entries,
         touch,
         {
             when (it) {
-                LibraryOpens.Recommended -> "Recommended"
-                LibraryOpens.All -> "All titles"
-                LibraryOpens.LastUsed -> "Where I left it"
+                LibraryOpens.Recommended -> tr("Recommended")
+                LibraryOpens.All -> tr("All titles")
+                LibraryOpens.LastUsed -> tr("Where I left it")
             }
         },
         "settings:library-opens"
     ) { look.libraryOpens(it) }
     SettingsChoice(
-        "Drop shows from Next up",
+        tr("Drop shows from Next up"),
         home.nextUp.days,
         NextUpRule.DAYS,
         touch,
         ::nextUpDaysLabel,
         "settings:next-up-days",
-        supporting = "Clears out shows you gave up on. Watch one again and it comes back."
+        supporting = tr("Clears out shows you gave up on. Watch one again and it comes back.")
     ) { value -> env.onHome { it.copy(nextUp = it.nextUp.copy(days = value)) } }
     SettingsToggle(
-        "Next up for shows you watch again",
+        tr("Next up for shows you watch again"),
         home.nextUp.rewatches,
         touch,
         "settings:rewatches",
-        supporting = "Offers the next episode of a show you've finished and started over."
+        supporting = tr("Offers the next episode of a show you've finished and started over.")
     ) { value -> env.onHome { it.copy(nextUp = it.nextUp.copy(rewatches = value)) } }
     val configuration = env.state.configuration
     val ready = configuration != null && !env.state.loading && !env.state.saving
     SettingsToggle(
-        "Hide watched from Latest",
+        tr("Hide watched from Latest"),
         configuration?.hidePlayedInLatest ?: true,
         touch,
         "settings:hide-watched-latest",
-        supporting = "In every Jellyfin app you use.",
+        supporting = tr("In every Jellyfin app you use."),
         enabled = ready
     ) { env.onSwitch("HidePlayedInLatest", it) }
     SettingsToggle(
-        "Show missing episodes",
+        tr("Show missing episodes"),
         configuration?.displayMissingEpisodes ?: false,
         touch,
         "settings:missing-episodes",
-        supporting = "Lists the episodes your server doesn't have yet.",
+        supporting = tr("Lists the episodes your server doesn't have yet."),
         enabled = ready
     ) { env.onSwitch("DisplayMissingEpisodes", it) }
     ServerProblem(env, touch)
 }
 
 private fun nextUpDaysLabel(days: Int?) = when (days) {
-    null -> "Never"
-    30 -> "After a month without watching"
-    365 -> "After a year without watching"
-    else -> "After ${days / 30} months without watching"
+    null -> tr("Never")
+    365 -> tr("After a year without watching")
+    else -> trn(days / 30, "After a month without watching", "After {n} months without watching")
 }
 
 /** A choice kept on the server that couldn't be read or saved. */
 @Composable
 private fun ServerProblem(env: SettingsEnv, touch: Boolean) {
-    if (env.state.saving) SettingsNote("Saving…", touch)
+    if (env.state.saving) SettingsNote(tr("Saving…"), touch)
     env.state.error?.let { error ->
-        SettingsNav("Try again", touch, "settings:retry", value = error, leaves = false, onClick = env.onRetry)
+        SettingsNav(tr("Try again"), touch, "settings:retry", value = error, leaves = false, onClick = env.onRetry)
+    }
+}
+
+/** Not shown while English is the only language there is. */
+@Composable
+private fun LanguageSetting(touch: Boolean) {
+    val context = LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
+    val languages = remember { AppLanguage.spoken(context) }
+    if (languages.size < 2) return
+    val sameAsDevice = onThisDevice(
+        touch,
+        tr("Same as the rest of this TV"),
+        tr("Same as the rest of this phone"),
+        tr("Same as the rest of this tablet")
+    )
+    SettingsChoice(
+        tr("Language"),
+        remember { AppLanguage.chosen(context) },
+        listOf(null) + languages,
+        touch,
+        { it?.let(AppLanguage::name) ?: sameAsDevice },
+        "settings:language"
+    ) { picked ->
+        AppLanguage.choose(context, picked)
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) activity?.recreate()
     }
 }
 
@@ -278,60 +315,67 @@ private fun ServerProblem(env: SettingsEnv, touch: Boolean) {
 private fun AppearanceSettingsRows(touch: Boolean) {
     val look = appearance()
     if (touch) {
-        val device = thisDevice(true)
+        val sameAsDevice =
+            onThisDevice(
+                touch,
+                tr("Same as the rest of this TV"),
+                tr("Same as the rest of this phone"),
+                tr("Same as the rest of this tablet")
+            )
         SettingsChoice(
-            "Theme",
+            tr("Theme"),
             look.theme,
             AppTheme.entries,
             touch,
             {
                 when (it) {
-                    AppTheme.System -> "Same as the rest of $device"
-                    AppTheme.Light -> "Light"
-                    AppTheme.Dark -> "Dark"
+                    AppTheme.System -> sameAsDevice
+                    AppTheme.Light -> tr("Light")
+                    AppTheme.Dark -> tr("Dark")
                 }
             },
             "settings:theme",
-            supporting = "Videos always play on black."
+            supporting = tr("Videos always play on black.")
         ) { look.theme(it) }
     }
+    LanguageSetting(touch)
     SettingsToggle(
-        "Artwork behind titles",
+        tr("Artwork behind titles"),
         look.backdrops,
         touch,
         "settings:backdrops",
-        supporting = "The large picture behind a film or show."
+        supporting = tr("The large picture behind a film or show.")
     ) { look.backdrops(it) }
     SettingsToggle(
-        "Title logos",
+        tr("Title logos"),
         look.logos,
         touch,
         "settings:logos",
-        supporting = "Shows a title's own lettering when it has any. Off writes the name out."
+        supporting = tr("Shows a title's own lettering when it has any. Off writes the name out.")
     ) { look.logos(it) }
     SettingsToggle(
-        "Ticks and counts on posters",
+        tr("Ticks and counts on posters"),
         look.ticks,
         touch,
         "settings:ticks",
-        supporting = "Marks what you've watched and how many episodes are left."
+        supporting = tr("Marks what you've watched and how many episodes are left.")
     ) { look.ticks(it) }
     SettingsToggle(
-        "Less motion",
+        tr("Less motion"),
         look.lessMotion,
         touch,
         "settings:less-motion",
-        supporting = "Pages and pictures change at once instead of sliding and fading."
+        supporting = tr("Pages and pictures change at once instead of sliding and fading.")
     ) { look.lessMotion(it) }
     SettingsToggle(
-        "Theme music",
+        tr("Theme music"),
         look.themeMusic,
         touch,
         "settings:theme-music",
-        supporting = "Plays a show's or film's theme quietly on its page, if your server has it."
+        supporting = tr("Plays a show's or film's theme quietly on its page, if your server has it.")
     ) { look.themeMusic(it) }
     if (!touch) {
-        SettingsToggle("Clock", look.clock, touch, "settings:clock") { look.clock(it) }
+        SettingsToggle(tr("Clock"), look.clock, touch, "settings:clock") { look.clock(it) }
         TvScreensaverSettingsRows()
     }
 }
@@ -341,19 +385,19 @@ private fun PlaybackSettingsRows(env: SettingsEnv, touch: Boolean) {
     val local = env.state.local
     val tuning = local.tuning
     fun tune(change: (PlaybackTuning) -> PlaybackTuning) = env.onLocal { it.copy(tuning = change(it.tuning)) }
-    SettingsHeading("Quality", touch)
+    SettingsHeading(tr("Quality"), touch)
     SettingsChoice(
-        "At home",
+        tr("At home"),
         local.bitrateMbps,
         PlaybackPreferences.BITRATES,
         touch,
         ::bitrateLabel,
         "settings:quality-home",
-        supporting = "On the same network as your server.",
+        supporting = tr("On the same network as your server."),
         optionSupporting = ::bitrateOptionSupporting
     ) { value -> env.onLocal { it.copy(bitrateMbps = value) } }
     SettingsChoice(
-        "Away from home",
+        tr("Away from home"),
         tuning.remoteBitrateMbps,
         PlaybackPreferences.BITRATES,
         touch,
@@ -363,39 +407,46 @@ private fun PlaybackSettingsRows(env: SettingsEnv, touch: Boolean) {
     ) { value -> tune { it.copy(remoteBitrateMbps = value) } }
     if (rememberMobileData()) {
         SettingsChoice(
-            "On mobile data",
+            tr("On mobile data"),
             tuning.meteredBitrateMbps,
             PlaybackPreferences.BITRATES,
             touch,
             ::bitrateLabel,
             "settings:quality-mobile-data",
-            supporting = "Choose a lower number to use less data. Also for a hotspot.",
+            supporting = tr("Choose a lower number to use less data. Also for a hotspot."),
             optionSupporting = ::bitrateOptionSupporting
         ) { value -> tune { it.copy(meteredBitrateMbps = value) } }
     }
     SettingsToggle(
-        "Lower quality when it's slow",
+        tr("Lower quality when it's slow"),
         tuning.autoAdjustQuality,
         touch,
         "settings:auto-quality",
-        supporting = "Keeps playing instead of stopping to load."
+        supporting = tr("Keeps playing instead of stopping to load.")
     ) { value -> tune { it.copy(autoAdjustQuality = value) } }
     SettingsChoice(
-        "Music quality",
+        tr("Music quality"),
         local.musicQuality,
         musicQualityOptions.map { it.first },
         touch,
-        { if (it == "auto") "Auto" else musicQualityLabel(it) },
+        { if (it == "auto") tr("Auto") else musicQualityLabel(it) },
         "settings:music-quality",
-        optionSupporting = { if (it == "auto") "256 kbps on mobile data" else null }
+        optionSupporting = { if (it == "auto") tr("256 kbps on mobile data") else null }
     ) { value -> env.onLocal { it.copy(musicQuality = value) } }
 
-    SettingsHeading("Controls", touch)
-    SettingsChoice("Skip back", tuning.skipBackSeconds, PlaybackTuning.SKIP_SECONDS, touch, ::secondsLabel, "settings:skip-back") { value ->
+    SettingsHeading(tr("Controls"), touch)
+    SettingsChoice(
+        tr("Skip back"),
+        tuning.skipBackSeconds,
+        PlaybackTuning.SKIP_SECONDS,
+        touch,
+        ::secondsLabel,
+        "settings:skip-back"
+    ) { value ->
         tune { it.copy(skipBackSeconds = value) }
     }
     SettingsChoice(
-        "Skip forward",
+        tr("Skip forward"),
         tuning.skipForwardSeconds,
         PlaybackTuning.SKIP_SECONDS,
         touch,
@@ -404,65 +455,65 @@ private fun PlaybackSettingsRows(env: SettingsEnv, touch: Boolean) {
     ) { value -> tune { it.copy(skipForwardSeconds = value) } }
     if (!touch) {
         SettingsChoice(
-            "Left and Right buttons",
+            tr("Left and Right buttons"),
             tuning.arrows,
             ArrowKeys.entries,
             touch,
-            { if (it == ArrowKeys.Skip) "Skip" else "Show controls" },
+            { if (it == ArrowKeys.Skip) tr("Skip") else tr("Show controls") },
             "settings:arrows"
         ) { value -> tune { it.copy(arrows = value) } }
     }
     SettingsChoice(
-        "Hide controls after",
+        tr("Hide controls after"),
         tuning.controlsSeconds,
         listOf<Int?>(null) + PlaybackTuning.CONTROLS_SECONDS,
         touch,
-        { if (it == null) "Automatic" else secondsLabel(it) },
+        { if (it == null) tr("Automatic") else secondsLabel(it) },
         "settings:controls-time"
     ) { value -> tune { it.copy(controlsSeconds = value) } }
     SettingsChoice(
-        "Usual speed",
+        tr("Usual speed"),
         tuning.defaultSpeed,
         PlaybackSpeeds.choices,
         touch,
-        { if (it == 1f) "Normal" else "${it.toString().removeSuffix(".0")}×" },
+        { if (it == 1f) trIn("speed", "Normal") else tr("{speed}×", "speed" to it.toString().removeSuffix(".0")) },
         "settings:speed",
-        supporting = "Every film and episode starts at this speed."
+        supporting = tr("Every film and episode starts at this speed.")
     ) { value -> tune { it.copy(defaultSpeed = value) } }
 
-    SettingsHeading("Starting and ending", touch)
+    SettingsHeading(tr("Starting and ending"), touch)
     SettingsChoice(
-        "Go back a little when resuming",
+        tr("Go back a little when resuming"),
         tuning.rewindSeconds,
         listOf(0, 5, 10, 15, 30),
         touch,
-        { if (it == 0) "Off" else secondsLabel(it) },
+        { if (it == 0) tr("Off") else secondsLabel(it) },
         "settings:rewind"
     ) { value -> tune { it.copy(rewindSeconds = value) } }
     SettingsChoice(
-        "When the credits start",
+        tr("When the credits start"),
         tuning.postCredits,
         PostCredits.entries,
         touch,
-        { if (it == PostCredits.KeepScenes) "Play to the end" else "Next episode" },
+        { if (it == PostCredits.KeepScenes) tr("Play to the end") else tr("Next episode") },
         "settings:after-credits",
         supporting = if (tuning.postCredits == PostCredits.KeepScenes) {
-            "Plays any scenes after the credits before the next episode starts."
+            tr("Plays any scenes after the credits before the next episode starts.")
         } else {
-            "The next episode starts during the credits, unless you cancel it."
+            tr("The next episode starts during the credits, unless you cancel it.")
         }
     ) { value -> tune { it.copy(postCredits = value) } }
     SettingsChoice(
-        "Countdown to the next episode",
+        tr("Countdown to the next episode"),
         tuning.nextEpisodeCountdownSeconds,
         PlaybackTuning.NEXT_EPISODE_COUNTDOWNS,
         touch,
-        { if (it == 0) "Off" else secondsLabel(it) },
+        { if (it == 0) tr("Off") else secondsLabel(it) },
         "settings:next-countdown",
-        supporting = "Waits for you to choose Play next.".takeIf { tuning.nextEpisodeCountdownSeconds == 0 }
+        supporting = tr("Waits for you to choose Play next.").takeIf { tuning.nextEpisodeCountdownSeconds == 0 }
     ) { value -> tune { it.copy(nextEpisodeCountdownSeconds = value) } }
     SettingsChoice(
-        "Ask if I'm still watching",
+        tr("Ask if I'm still watching"),
         tuning.stillWatching,
         StillWatching.entries,
         touch,
@@ -471,7 +522,7 @@ private fun PlaybackSettingsRows(env: SettingsEnv, touch: Boolean) {
         supporting = stillWatchingSupporting(tuning.stillWatching)
     ) { value -> tune { it.copy(stillWatching = value) } }
 
-    SettingsHeading("Skip intros and ads", touch)
+    SettingsHeading(tr("Skip intros and ads"), touch)
     listOf(SegmentType.Intro, SegmentType.Recap, SegmentType.Commercial, SegmentType.Preview, SegmentType.Outro).forEach { type ->
         SettingsChoice(
             segmentTitle(type),
@@ -484,20 +535,20 @@ private fun PlaybackSettingsRows(env: SettingsEnv, touch: Boolean) {
     }
 }
 
-private fun secondsLabel(value: Int) = "$value seconds"
+private fun secondsLabel(value: Int) = trn(value, "{n} second", "{n} seconds")
 
 private fun segmentTitle(type: SegmentType) = when (type) {
-    SegmentType.Intro -> "Intros"
-    SegmentType.Recap -> "Recaps"
-    SegmentType.Commercial -> "Ads"
-    SegmentType.Preview -> "Previews"
-    else -> "Credits"
+    SegmentType.Intro -> tr("Intros")
+    SegmentType.Recap -> tr("Recaps")
+    SegmentType.Commercial -> tr("Ads")
+    SegmentType.Preview -> tr("Previews")
+    else -> tr("Credits")
 }
 
 private fun segmentModeLabel(mode: SegmentMode) = when (mode) {
-    SegmentMode.Ask -> "Show a Skip button"
-    SegmentMode.Automatic -> "Skip"
-    SegmentMode.Off -> "Play"
+    SegmentMode.Ask -> tr("Show a Skip button")
+    SegmentMode.Automatic -> tr("Skip")
+    SegmentMode.Off -> tr("Play")
 }
 
 @Composable
@@ -508,26 +559,25 @@ private fun SubtitleSettings(env: SettingsEnv, touch: Boolean) {
     val inner = LocalSettingsInnerPage.current
     var look by rememberSaveable { mutableStateOf(false) }
     SettingsNav(
-        SUBTITLE_APPEARANCE,
+        SettingsPage.SubtitleLook.title,
         touch,
         "settings:subtitle-look",
-        value = "${subtitleSizeLabel(local.subtitleSize)} size, " +
-            "${subtitleBackgroundLabel(local.subtitleBackground).lowercase()} background"
-    ) { if (inner != null) inner(SUBTITLE_APPEARANCE) else look = true }
+        value = subtitleLookSummary(local)
+    ) { if (inner != null) inner(SettingsPage.SubtitleLook) else look = true }
     if (look) {
-        AdvancedPlaybackSettings(SUBTITLE_APPEARANCE, local, touch, env.onLocal, onClose = {
+        AdvancedPlaybackSettings(SettingsPage.SubtitleLook, local, touch, env.onLocal, onClose = {
             look = false
             returning?.back()
         })
     }
-    SettingsHeading("Languages", touch)
-    if (touch) SettingsNote("These follow your account to every Jellyfin app.", touch)
+    SettingsHeading(tr("Languages"), touch)
+    if (touch) SettingsNote(tr("These follow your account to every Jellyfin app."), touch)
     val ready = !env.state.loading && !env.state.saving && configuration != null
-    val loaded = { text: String -> if (configuration == null) "Loading…" else text }
+    val loaded = { text: String -> if (configuration == null) tr("Loading…") else text }
     val spoken = preferenceLanguageOption(configuration?.audioLanguage)
     val written = preferenceLanguageOption(configuration?.subtitleLanguage)
     SettingsChoice(
-        "Spoken language",
+        tr("Spoken language"),
         spoken,
         preferenceLanguageChoices(spoken),
         touch,
@@ -536,7 +586,7 @@ private fun SubtitleSettings(env: SettingsEnv, touch: Boolean) {
         enabled = ready
     ) { env.onServer("AudioLanguagePreference", it) }
     SettingsChoice(
-        "Subtitle language",
+        tr("Subtitle language"),
         written,
         preferenceLanguageChoices(written),
         touch,
@@ -545,8 +595,8 @@ private fun SubtitleSettings(env: SettingsEnv, touch: Boolean) {
         enabled = ready
     ) { env.onServer("SubtitleLanguagePreference", it) }
     SettingsChoice(
-        "Show subtitles",
-        configuration?.subtitleMode ?: "Default",
+        tr("Show subtitles"),
+        configuration?.subtitleMode ?: subtitleModes.first(),
         subtitleModes,
         touch,
         { loaded(subtitleModeLabel(it)) },
@@ -555,33 +605,33 @@ private fun SubtitleSettings(env: SettingsEnv, touch: Boolean) {
         enabled = ready
     ) { env.onServer("SubtitleMode", it) }
     SettingsToggle(
-        "Use the file's main audio",
+        tr("Use the file's main audio"),
         configuration?.playDefaultAudioTrack ?: true,
         touch,
         "settings:file-audio",
-        supporting = "Off looks for your spoken language first.",
+        supporting = tr("Off looks for your spoken language first."),
         enabled = ready
     ) { env.onSwitch("PlayDefaultAudioTrack", it) }
     SettingsToggle(
-        "Remember the audio I pick",
+        tr("Remember the audio I pick"),
         configuration?.rememberAudioSelections ?: true,
         touch,
         "settings:remember-audio",
-        supporting = "For the title, and for a show's next episodes.",
+        supporting = tr("For the title, and for a show's next episodes."),
         enabled = ready
     ) { env.onSwitch("RememberAudioSelections", it) }
     SettingsToggle(
-        "Remember the subtitles I pick",
+        tr("Remember the subtitles I pick"),
         configuration?.rememberSubtitleSelections ?: true,
         touch,
         "settings:remember-subtitles",
-        supporting = "For the title, and for a show's next episodes.",
+        supporting = tr("For the title, and for a show's next episodes."),
         enabled = ready
     ) { env.onSwitch("RememberSubtitleSelections", it) }
     ServerProblem(env, touch)
-    SettingsHeading("Subtitles that can't be shown here", touch)
+    SettingsHeading(tr("Subtitles that can't be shown here"), touch)
     SettingsChoice(
-        "Draw subtitles into the video",
+        tr("Draw subtitles into the video"),
         local.tuning.subtitleBurnIn,
         SubtitleBurnIn.entries,
         touch,
@@ -593,18 +643,18 @@ private fun SubtitleSettings(env: SettingsEnv, touch: Boolean) {
 
 /** The server's five answers to when subtitles show, in the words a viewer would use. */
 internal fun subtitleModeLabel(mode: String) = when (mode) {
-    "Default" -> "As the file says"
-    "Always" -> "Always"
-    "OnlyForced" -> "Only foreign parts"
-    "None" -> "Never"
-    "Smart" -> "When I don't speak it"
+    "Default" -> tr("As the file says")
+    "Always" -> tr("Always")
+    "OnlyForced" -> tr("Only foreign parts")
+    "None" -> tr("Never")
+    "Smart" -> tr("When I don't speak it")
     else -> mode
 }
 
 internal fun subtitleModeNote(mode: String): String? = when (mode) {
-    "Default" -> "Subtitles the file marks to show by themselves."
-    "OnlyForced" -> "Only the lines the film expects you to need."
-    "Smart" -> "When the sound isn't in your spoken language."
+    "Default" -> tr("Subtitles the file marks to show by themselves.")
+    "OnlyForced" -> tr("Only the lines the film expects you to need.")
+    "Smart" -> tr("When the sound isn't in your spoken language.")
     else -> null
 }
 
@@ -614,54 +664,54 @@ private fun SoundSettings(env: SettingsEnv, touch: Boolean) {
     val tuning = local.tuning
     val supported = env.supportedPassthrough
     fun tune(change: (PlaybackTuning) -> PlaybackTuning) = env.onLocal { it.copy(tuning = change(it.tuning)) }
-    SettingsHeading("Sound", touch)
+    SettingsHeading(tr("Sound"), touch)
     SettingsChoice(
-        "Speakers",
+        tr("Speakers"),
         tuning.maxAudioChannels,
         listOf(null, 2, 6, 8),
         touch,
         ::audioChannelLabel,
         "settings:speakers",
-        supporting = "Automatic uses every speaker you have connected."
+        supporting = tr("Automatic uses every speaker you have connected.")
     ) { value -> tune { it.copy(maxAudioChannels = value) } }
     SettingsToggle(
-        "Mix everything to stereo",
+        tr("Mix everything to stereo"),
         tuning.downmix,
         touch,
         "settings:downmix",
-        supporting = "For two speakers or headphones."
+        supporting = tr("For two speakers or headphones.")
     ) { value -> tune { it.copy(downmix = value) } }
     if (tuning.downmix) {
         SettingsChoice(
-            "Stereo volume",
+            tr("Stereo volume"),
             tuning.downmixBoostDb,
             PlaybackTuning.DOWNMIX_BOOSTS,
             touch,
             {
                 when (it) {
-                    0 -> "Normal"
-                    3 -> "Louder"
-                    6 -> "Much louder"
-                    else -> "Loudest"
+                    0 -> trIn("volume", "Normal")
+                    3 -> tr("Louder")
+                    6 -> tr("Much louder")
+                    else -> tr("Loudest")
                 }
             },
             "settings:downmix-volume",
-            supporting = "Films mixed down from many speakers can come out quiet."
+            supporting = tr("Films mixed down from many speakers can come out quiet.")
         ) { value -> tune { it.copy(downmixBoostDb = value) } }
     }
     SettingsChoice(
-        "Dialogue boost",
+        tr("Dialogue boost"),
         tuning.dialogueBoost,
         DialogueBoostMode.entries,
         touch,
         ::dialogueBoostLabel,
         "settings:dialogue-boost",
-        supporting = "Clearer speech, and loud and quiet parts closer together. Works when this device decodes the sound.",
+        supporting = tr("Clearer speech, and loud and quiet parts closer together. Works when this device decodes the sound."),
         optionSupporting = {
             when (it) {
                 DialogueBoostMode.Off -> null
-                DialogueBoostMode.Dialogue -> "Lifts voices above music and effects."
-                DialogueBoostMode.Night -> "Evens out loud and quiet parts for late evenings."
+                DialogueBoostMode.Dialogue -> tr("Lifts voices above music and effects.")
+                DialogueBoostMode.Night -> tr("Evens out loud and quiet parts for late evenings.")
             }
         }
     ) { value -> tune { it.copy(dialogueBoost = value) } }
@@ -672,11 +722,11 @@ private fun SoundSettings(env: SettingsEnv, touch: Boolean) {
         downmix = tuning.downmix
     )
     SettingsToggle(
-        "Let a receiver decode the sound",
+        tr("Let a receiver decode the sound"),
         local.passthrough,
         touch,
         "settings:passthrough",
-        supporting = "$status For Dolby and DTS on a receiver or soundbar."
+        supporting = status + " " + tr("For Dolby and DTS on a receiver or soundbar.")
     ) { value -> env.onLocal { it.copy(passthrough = value) } }
     PassthroughEncoding.entries.filter { it in supported }.forEach { format ->
         SettingsToggle(
@@ -688,13 +738,13 @@ private fun SoundSettings(env: SettingsEnv, touch: Boolean) {
         ) { on -> tune { it.copy(disabledPassthrough = if (on) it.disabledPassthrough - format else it.disabledPassthrough + format) } }
     }
 
-    SettingsHeading("Picture", touch)
+    SettingsHeading(tr("Picture"), touch)
     SettingsToggle(
-        "Match the film's frame rate",
+        tr("Match the film's frame rate"),
         tuning.matchFrameRate,
         touch,
         "settings:frame-rate",
-        supporting = "Smoother motion. The screen may go black for a moment when a video starts."
+        supporting = tr("Smoother motion. The screen may go black for a moment when a video starts.")
     ) { value -> tune { it.copy(matchFrameRate = value) } }
     SettingsChoice(
         "HDR",
@@ -717,11 +767,11 @@ private fun SoundSettings(env: SettingsEnv, touch: Boolean) {
         optionSupporting = { capabilityConsequence(it, hdr = false) }
     ) { value -> tune { it.copy(dolbyVision = value) } }
     SettingsToggle(
-        "Prefer Dolby Vision over HDR10+",
+        tr("Prefer Dolby Vision over HDR10+"),
         tuning.preferDolbyVision,
         touch,
         "settings:prefer-dolby-vision",
-        supporting = "When a video has both."
+        supporting = tr("When a video has both.")
     ) { value -> tune { it.copy(preferDolbyVision = value) } }
 }
 
@@ -740,28 +790,28 @@ private fun rememberMobileData(): Boolean {
 
 @Composable
 private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
-    val thisDevice = thisDevice(touch).removePrefix("this ").let { "This $it" }
+    val thisDevice = onThisDevice(touch, tr("This TV"), tr("This phone"), tr("This tablet"))
     val account = env.downloads ?: return
     val engine = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<OfflineEngine>() } ?: return
     val view = rememberOfflineDownloads(account) { _, _ -> }
     val manifest = view.library.manifest
     if (view.library.recoverable) {
-        SettingsNote(OFFLINE_RECOVERABLE_TEXT, touch)
+        SettingsNote(offlineRecoverableText, touch)
         return
     }
     val storage by engine.storage.collectAsState()
     val scope = rememberCoroutineScope()
     var placeFailed by remember { mutableStateOf(false) }
     SettingsToggle(
-        if (touch) "Download over Wi-Fi only" else "Download over Wi-Fi or Ethernet only",
+        if (touch) tr("Download over Wi-Fi only") else tr("Download over Wi-Fi or Ethernet only"),
         manifest.wifiOnly,
         touch,
         "settings:downloads-wifi",
-        supporting = if (touch) "Off also uses mobile data." else "Off also uses a phone's hotspot."
+        supporting = if (touch) tr("Off also uses mobile data.") else tr("Off also uses a phone's hotspot.")
     ) { view.controller.setWifiOnly(it) }
     if (storage.cards.isNotEmpty()) {
         SettingsChoice(
-            "Save new downloads on",
+            tr("Save new downloads on"),
             storage.place,
             listOf<java.io.File?>(null) + storage.cards,
             touch,
@@ -769,29 +819,35 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
                 when {
                     it == null -> thisDevice
                     touch -> "SD card"
-                    else -> "Other storage"
+                    else -> tr("Other storage")
                 }
             },
             "settings:downloads-place",
-            supporting = "What's already saved stays where it is."
+            supporting = tr("What's already saved stays where it is.")
         ) { chosen -> scope.launch { placeFailed = !engine.savePlace(chosen) } }
-        if (placeFailed) SettingsNote("That couldn't be saved. Free up some space and try again.", touch)
+        if (placeFailed) SettingsNote(tr("That couldn't be saved. Free up some space and try again."), touch)
     }
     val room = offlineCapSteps(storage.totalBytes)
     SettingsChoice(
-        "Most space downloads may use",
+        tr("Most space downloads may use"),
         manifest.budget.capBytes,
         offlineCapChoices(room, manifest.budget.capBytes),
         touch,
-        { if (it == null) "Not set" else offlineBytes(it) },
+        { if (it == null) tr("Not set") else offlineBytes(it) },
         "settings:downloads-limit",
-        supporting = if (manifest.budget.usedBytes == 0L) "Nothing saved yet." else "${offlineBytes(manifest.budget.usedBytes)} used now."
+        supporting = if (manifest.budget.usedBytes ==
+            0L
+        ) {
+            tr("Nothing saved yet.")
+        } else {
+            tr("{size} used now.", "size" to offlineBytes(manifest.budget.usedBytes))
+        }
     ) { if (it != null) view.controller.setCap(it) }
     SettingsNav(
-        "Make room",
+        tr("Make room"),
         touch,
         "settings:downloads-room",
-        supporting = "Remove what you've watched, or everything.",
+        supporting = tr("Remove what you've watched, or everything."),
         onClick = env.onStorage
     )
 }
@@ -805,11 +861,11 @@ private fun DeviceSettings(env: SettingsEnv, touch: Boolean) {
     var name by remember { mutableStateOf(deviceDisplayName(context)) }
     var naming by rememberSaveable { mutableStateOf(false) }
     SettingsNav(
-        "Name of ${thisDevice(touch)}",
+        nameOfThisDevice(touch),
         touch,
         "settings:device-name",
         value = name,
-        supporting = "What other devices and your server see.",
+        supporting = tr("What other devices and your server see."),
         leaves = false
     ) { naming = true }
     if (naming) {
@@ -821,15 +877,15 @@ private fun DeviceSettings(env: SettingsEnv, touch: Boolean) {
     if (!touch && remember(context) { supportsWatchNext(context) }) {
         var launcher by remember { mutableStateOf(choices.launcher) }
         SettingsChoice(
-            "On the TV's home screen",
+            tr("On the TV's home screen"),
             launcher,
             LauncherTitles.entries,
             touch,
             {
                 when (it) {
-                    LauncherTitles.WatchingAndNext -> "Continue and Next up"
-                    LauncherTitles.Watching -> "Continue watching"
-                    LauncherTitles.Nothing -> "Nothing"
+                    LauncherTitles.WatchingAndNext -> tr("Continue and Next up")
+                    LauncherTitles.Watching -> tr("Continue watching")
+                    LauncherTitles.Nothing -> tr("Nothing")
                 }
             },
             "settings:launcher"
@@ -840,20 +896,20 @@ private fun DeviceSettings(env: SettingsEnv, touch: Boolean) {
         }
     }
     SettingsChoice(
-        "Who can control ${thisDevice(touch)}",
+        onThisDevice(touch, tr("Who can control this TV"), tr("Who can control this phone"), tr("Who can control this tablet")),
         local.remoteReceiver,
         listOf("same-viewer", "server-allowed", "off"),
         touch,
         {
             when (it) {
-                "off" -> "Nobody"
-                "server-allowed" -> "Anyone on the server"
-                else -> "Only me"
+                "off" -> tr("Nobody")
+                "server-allowed" -> tr("Anyone on the server")
+                else -> tr("Only me")
             }
         },
         "settings:phone-remote",
-        supporting = "From Pictureshow or Jellyfin on another device.",
-        optionSupporting = { if (it == "server-allowed") "People your server lets control other devices." else null }
+        supporting = tr("From Pictureshow or Jellyfin on another device."),
+        optionSupporting = { if (it == "server-allowed") tr("People your server lets control other devices.") else null }
     ) { value -> env.onLocal { it.copy(remoteReceiver = value) } }
     env.castEnabled?.let { on ->
         SettingsToggle(
@@ -862,20 +918,27 @@ private fun DeviceSettings(env: SettingsEnv, touch: Boolean) {
             touch,
             "settings:google-cast",
             supporting = if (env.onUpdateServices != null) {
-                "Google Cast can't run until Google Play services is updated. This setting applies after that."
+                tr("Google Cast can't run until Google Play services is updated. This setting applies after that.")
             } else {
-                "Shows your Cast devices when you choose where to play."
+                tr("Shows your Cast devices when you choose where to play.")
             },
             change = env.onCastEnabled
         )
-        env.onUpdateServices?.let { SettingsNav("Update Google Play services", touch, "settings:update-play-services", onClick = it) }
+        env.onUpdateServices?.let { SettingsNav(tr("Update Google Play services"), touch, "settings:update-play-services", onClick = it) }
     }
     env.seerrUser?.let { name ->
         SettingsNav(
-            stringResource(R.string.seerr_settings_title),
+            tr("Requests (Seerr)"),
             touch,
             "settings:seerr",
-            value = if (name.isEmpty()) stringResource(R.string.seerr_settings_off) else stringResource(R.string.seerr_settings_on, name),
+            value = if (name.isEmpty()) {
+                tr("Ask for movies and series that aren't in your library yet, with Jellyseerr or Overseerr.")
+            } else {
+                tr(
+                    "Connected as {user}",
+                    "user" to name
+                )
+            },
             onClick = env.onSeerr
         )
     }
@@ -884,8 +947,8 @@ private fun DeviceSettings(env: SettingsEnv, touch: Boolean) {
     val previewState = previews?.let { it.state.collectAsStateWithLifecycle().value }
     var showPreviews by rememberSaveable { mutableStateOf(false) }
     if (previews != null && previewState?.server?.admin == true) {
-        SettingsHeading("Your server", touch)
-        SettingsNav("Seek previews", touch, "settings:seek-previews", value = seekPreviewSummary(previewState)) { showPreviews = true }
+        SettingsHeading(tr("Your server"), touch)
+        SettingsNav(tr("Seek previews"), touch, "settings:seek-previews", value = seekPreviewSummary(previewState)) { showPreviews = true }
         if (showPreviews) {
             TvSeekPreviewPanel(previews, onClose = {
                 showPreviews = false
@@ -902,36 +965,47 @@ private fun HelpSettings(env: SettingsEnv, touch: Boolean) {
     val inner = LocalSettingsInnerPage.current
     var trouble by rememberSaveable { mutableStateOf(false) }
     SettingsNav(
-        TROUBLESHOOTING,
+        SettingsPage.Troubleshooting.title,
         touch,
         "settings:troubleshooting",
-        supporting = "Try these when a video won't play, stutters or has no sound."
-    ) { if (inner != null) inner(TROUBLESHOOTING) else trouble = true }
+        supporting = tr("Try these when a video won't play, stutters or has no sound.")
+    ) { if (inner != null) inner(SettingsPage.Troubleshooting) else trouble = true }
     if (trouble) {
-        AdvancedPlaybackSettings(TROUBLESHOOTING, local, touch, env.onLocal, onClose = {
+        AdvancedPlaybackSettings(SettingsPage.Troubleshooting, local, touch, env.onLocal, onClose = {
             trouble = false
             returning?.back()
         })
     }
     SettingsToggle(
-        "Say when a video is converted",
+        tr("Say when a video is converted"),
         local.conversionNotice,
         touch,
         "settings:conversion-notice",
-        supporting = "A short note when your server has to change a video or a song for ${thisDevice(touch)}, and how to avoid it."
+        supporting = onThisDevice(
+            touch,
+            tr("A short note when your server has to change a video or a song for this TV, and how to avoid it."),
+            tr("A short note when your server has to change a video or a song for this phone, and how to avoid it."),
+            tr("A short note when your server has to change a video or a song for this tablet, and how to avoid it.")
+        )
     ) { value -> env.onLocal { it.copy(conversionNotice = value) } }
     SettingsNav(
-        "What ${thisDevice(touch)} can play",
+        onThisDevice(touch, tr("What this TV can play"), tr("What this phone can play"), tr("What this tablet can play")),
         touch,
         "settings:this-tv",
-        supporting = "A report to share when you ask for help.",
+        supporting = tr("A report to share when you ask for help."),
         onClick = env.onThisDevice
     )
-    SettingsNav(stringResource(R.string.supporter_title), touch, "settings:supporter", onClick = env.onSupport)
-    SettingsNav("About Pictureshow", touch, "settings:about", value = "Version ${BuildConfig.VERSION_NAME}", onClick = env.onAbout)
+    SettingsNav(tr("Support Pictureshow"), touch, "settings:supporter", onClick = env.onSupport)
+    SettingsNav(
+        tr("About Pictureshow"),
+        touch,
+        "settings:about",
+        value = tr("Version {version}", "version" to BuildConfig.VERSION_NAME),
+        onClick = env.onAbout
+    )
 }
 
-/** SET-34: the rows of [TROUBLESHOOTING]. */
+/** SET-34: the rows of [SettingsPage.Troubleshooting]. */
 @Composable
 internal fun TroubleshootingRows(
     local: PlaybackPreferences,
@@ -942,12 +1016,12 @@ internal fun TroubleshootingRows(
     val tuning = local.tuning
     // PLAY-60: where the second player didn't load, only Automatic is offered and the row says why.
     val available = MpvAvailability.available
-    val help = stringResource(R.string.engine_automatic_supporting)
-    val mpvHelp = stringResource(R.string.engine_mpv_supporting)
-    val automatic = stringResource(R.string.engine_automatic)
-    val mpv = stringResource(R.string.engine_mpv)
+    val help = tr("Uses the built-in player, and MPV when it would stop the server converting the video.")
+    val mpvHelp = tr("Uses MPV for every video. Live TV, downloads, SyncPlay and music stay on the built-in player.")
+    val automatic = tr("Automatic")
+    val mpv = tr("MPV")
     SettingsChoice(
-        stringResource(R.string.engine_title),
+        tr("Player engine"),
         if (available) tuning.engine else PlaybackEngineChoice.Automatic,
         if (available) PlaybackEngineChoice.entries else listOf(PlaybackEngineChoice.Automatic),
         touch,
@@ -955,7 +1029,7 @@ internal fun TroubleshootingRows(
         "settings:engine",
         modifier,
         supporting = when {
-            !available -> stringResource(R.string.engine_unavailable)
+            !available -> tr("MPV isn't available on this device, so the built-in player plays everything.")
             tuning.engine == PlaybackEngineChoice.Mpv -> mpvHelp
             else -> help
         },
@@ -963,38 +1037,38 @@ internal fun TroubleshootingRows(
     ) { value -> onLocal { it.copy(tuning = it.tuning.copy(engine = value)) } }
     fun tune(change: (PlaybackTuning) -> PlaybackTuning) = onLocal { it.copy(tuning = change(it.tuning)) }
     SettingsToggle(
-        "Play files as they are",
+        tr("Play files as they are"),
         tuning.playOriginals,
         touch,
         "settings:play-originals",
-        supporting = "Off asks your server to repack every video first."
+        supporting = tr("Off asks your server to repack every video first.")
     ) { value -> tune { it.copy(playOriginals = value) } }
     SettingsChoice(
-        "Convert on the server",
+        tr("Convert on the server"),
         tuning.convert,
         ConvertVideo.entries,
         touch,
         {
             when (it) {
-                ConvertVideo.WhenNeeded -> "Only when needed"
+                ConvertVideo.WhenNeeded -> tr("Only when needed")
                 ConvertVideo.FourK -> "4K videos"
                 ConvertVideo.Av1 -> "AV1 videos"
-                ConvertVideo.FourKAndAv1 -> "4K and AV1 videos"
-                ConvertVideo.Everything -> "Every video"
+                ConvertVideo.FourKAndAv1 -> tr("4K and AV1 videos")
+                ConvertVideo.Everything -> tr("Every video")
             }
         },
         "settings:convert",
-        supporting = "For videos that stutter here. It makes your server work harder.",
-        optionSupporting = { if (it.fourK) "4K plays in Full HD." else null }
+        supporting = tr("For videos that stutter here. It makes your server work harder."),
+        optionSupporting = { if (it.fourK) tr("4K plays in Full HD.") else null }
     ) { value -> tune { it.copy(convert = value) } }
     SettingsChoice(
-        "Convert to",
+        tr("Convert to"),
         tuning.convertedFormat,
         ConvertedFormat.entries,
         touch,
         {
             when (it) {
-                ConvertedFormat.Automatic -> "Automatic"
+                ConvertedFormat.Automatic -> tr("Automatic")
                 ConvertedFormat.H264 -> "H.264"
                 ConvertedFormat.Hevc -> "HEVC"
             }
@@ -1003,27 +1077,27 @@ internal fun TroubleshootingRows(
         optionSupporting = {
             when (it) {
                 ConvertedFormat.Automatic -> null
-                ConvertedFormat.H264 -> "Works almost everywhere."
-                ConvertedFormat.Hevc -> "Looks better on a slow connection, if your server can make it."
+                ConvertedFormat.H264 -> tr("Works almost everywhere.")
+                ConvertedFormat.Hevc -> tr("Looks better on a slow connection, if your server can make it.")
             }
         }
     ) { value -> tune { it.copy(convertedFormat = value) } }
     SettingsChoice(
-        "Picture decoding",
+        tr("Picture decoding"),
         tuning.decoder,
         DecoderChoice.entries,
         touch,
-        { if (it == DecoderChoice.Software) "Software" else "Automatic" },
+        { if (it == DecoderChoice.Software) tr("Software") else tr("Automatic") },
         "settings:decoder",
-        supporting = "Software can fix a green or broken picture. 4K may be too much for it."
+        supporting = tr("Software can fix a green or broken picture. 4K may be too much for it.")
     ) { value -> tune { it.copy(decoder = value) } }
     SettingsChoice(
-        "Loading ahead",
+        tr("Loading ahead"),
         tuning.buffer,
         BufferChoice.entries,
         touch,
-        { if (it == BufferChoice.Longer) "Longer" else "Automatic" },
+        { if (it == BufferChoice.Longer) tr("Longer") else tr("Automatic") },
         "settings:buffer",
-        supporting = "Longer waits a few seconds more before playing, then rides out a connection that drops."
+        supporting = tr("Longer waits a few seconds more before playing, then rides out a connection that drops.")
     ) { value -> tune { it.copy(buffer = value) } }
 }

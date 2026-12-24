@@ -358,6 +358,20 @@ fun watchingRemoval(item: MediaItem, showLastWatched: String? = null): WatchingR
     return WatchingRemoval(0L.takeIf { item.isResumable }, series, newest.orEmpty().takeIf { series != null })
 }
 
+/**
+ * HOME-32: whether a title was finished between being taken out ([before]) and [now]: it is watched, and newly so. Checked on
+ * Jellyfin 12 (2026-12-23): our own write of the place moves none of the three, marking it watched sets only the mark, and a start
+ * moves the date and the count but not the mark. So one stopped in its first moments isn't finished; one that was watched
+ * before it was taken out looks the same after that as after a whole viewing, and counts as finished.
+ */
+fun watchedSince(before: ItemUserData, now: ItemUserData): Boolean {
+    fun date(data: ItemUserData) = data.lastPlayedDate?.let { text -> runCatching { Instant.parse(text.trim()) }.getOrNull() }
+    val then = date(before)
+    val latest = date(now)
+    return now.played &&
+        (!before.played || now.playCount > before.playCount || (latest != null && (then == null || latest > then)))
+}
+
 /** Most recent evidenced activity per series wins; hiding Next Up never removes a Resume entry or marks it played. */
 fun customizedHome(
     rows: List<HomeRow>,

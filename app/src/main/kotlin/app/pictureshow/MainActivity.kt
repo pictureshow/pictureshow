@@ -162,6 +162,13 @@ class MainActivity : ComponentActivity() {
     private var entrySequence by mutableStateOf(0L)
     private val remoteTarget: RemoteTargetHost by lazy { org.koin.core.context.GlobalContext.get().get() }
 
+    // A new language arrives as a new activity, so the words are read here, before its first screen.
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        AppLanguage.load(base)
+        AppLanguage.override(base)?.let(::applyOverrideConfiguration)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         StartupProbe.mark("activity:onCreate")
@@ -1593,7 +1600,7 @@ internal fun Pictureshow(
                         viewModel(key = "titles:${account.key}:${item.id}") { TitleListViewModel(account, item, catalog) }
                     val screen by vm.state.collectAsStateWithLifecycle()
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
-                    val nothing = rememberNothingToPlay()
+                    val nothing = rememberListFailure()
                     val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles, name = item.name)) }
                     val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }, nothing) }
                     val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }

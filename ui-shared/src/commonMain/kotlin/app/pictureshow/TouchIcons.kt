@@ -135,7 +135,8 @@ fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
     defaultHeight = 24.dp,
     viewportWidth = 24f,
     viewportHeight = 24f,
-    autoMirror = kind == "send"
+    // These point along the line of reading, so they turn around in a right-to-left language.
+    autoMirror = kind in setOf("send", "back", "chevron-left", "chevron-right")
 ).apply {
     path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
         when (kind) {

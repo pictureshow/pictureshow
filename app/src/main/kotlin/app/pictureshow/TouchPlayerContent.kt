@@ -832,24 +832,38 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             val transportGap = if (next != null && maxWidth < TOUCH_PLAYER_TIGHT) 12.dp else sizes.gap
             val transportSides = if (next == null) 2 else 4
             val transportWidth = sizes.play + (sizes.skip + transportGap) * transportSides
-            val transportOffset = touchTransportPlacement(
+            val playHeight = with(density) { sizes.play.roundToPx() }
+            val safeTop = WindowInsets.safeDrawing.getTop(density)
+            val safeArea = Rect(
+                WindowInsets.safeDrawing.getLeft(density, layoutDirection).toFloat(),
+                safeTop.toFloat(),
+                (constraints.maxWidth - WindowInsets.safeDrawing.getRight(density, layoutDirection)).toFloat(),
+                (constraints.maxHeight - WindowInsets.safeDrawing.getBottom(density)).toFloat()
+            )
+            fun place(keptForCaptions: Int) = touchTransportPlacement(
                 constraints.maxWidth,
                 constraints.maxHeight,
-                controlsHeight,
+                controlsHeight + keptForCaptions,
                 Rect(frame.left.toFloat(), frame.top.toFloat(), frame.right.toFloat(), frame.bottom.toFloat()),
                 listOfNotNull(noticeBounds, actionsBounds?.takeIf { actionsHeight > 0 }, chipBounds?.takeIf { chipExpected }).map {
                     it.translate(-playerLeft.toFloat(), -playerTop.toFloat())
                 },
                 with(density) { transportWidth.roundToPx() },
-                with(density) { sizes.play.roundToPx() },
-                safeArea = Rect(
-                    WindowInsets.safeDrawing.getLeft(density, layoutDirection).toFloat(),
-                    WindowInsets.safeDrawing.getTop(density).toFloat(),
-                    (constraints.maxWidth - WindowInsets.safeDrawing.getRight(density, layoutDirection)).toFloat(),
-                    (constraints.maxHeight - WindowInsets.safeDrawing.getBottom(density)).toFloat()
-                ),
+                playHeight,
+                safeArea = safeArea,
                 clearance = with(density) { 16.dp.toPx() }
             )
+            val middle = place(0)
+            val captioned = (host.state.subtitleIndex ?: -1) >= 0 && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex)
+            val captions = if (!captioned) {
+                0
+            } else {
+                remember(host.localPreferences.appearance, frame.height()) {
+                    host.localPreferences.appearance.twoLines(context, frame.height())
+                } + with(density) { 16.dp.roundToPx() }
+            }
+            val kept = captionRoom(middle.y + playHeight, constraints.maxHeight - controlsHeight, captions, playHeight, safeTop)
+            val transportOffset = if (kept == 0) middle else place(kept)
             Row(
                 Modifier.align(Alignment.TopCenter).offset { transportOffset }.then(stepsAside)
                     .testTag("touch:transport").onGloballyPositioned { transportBounds = it.boundsInRoot() },

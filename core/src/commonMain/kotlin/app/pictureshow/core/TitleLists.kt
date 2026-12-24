@@ -50,13 +50,67 @@ val MediaItem.playsInList: Boolean get() = !isFolder && !isMissing && type in se
 
 /**
  * BROWSE-06: what plays when a playlist or collection starts at [from] (a place in [titles]): that title and everything
- * after it, in order, at most [QUEUE_LIMIT]. Missing episodes and what isn't video are passed over, and a title listed
+ * after it, in order, at most [limit]; a player that can read on while it plays takes the rest after the first [QUEUE_LIMIT]. Missing episodes and what isn't video are passed over, and a title listed
  * twice in a row plays once. Executed by `title-lists.json` (`list-queue`).
  */
-fun listQueue(titles: List<MediaItem>, from: Int = 0): List<MediaItem> = titles.drop(from.coerceAtLeast(0))
+fun listQueue(titles: List<MediaItem>, from: Int = 0, limit: Int = QUEUE_LIMIT): List<MediaItem> = titles.drop(from.coerceAtLeast(0))
     .filter { it.playsInList }
     .fold(emptyList<MediaItem>()) { queue, title -> if (queue.lastOrNull()?.id == title.id) queue else queue + title }
-    .take(QUEUE_LIMIT)
+    .take(limit)
+
+/**
+ * BROWSE-06: reads a list as it plays, a part at a time. A show, season or collection inside it plays as its episodes and titles,
+ * in its place, all of them; [page] gives those from an offset, or null when the server couldn't. Then the reading has [stalled]
+ * there, for nothing is jumped over: another [read] asks again from the same place, and with nothing to play before it the start
+ * has [failed]. Executed by `title-lists.json` (`list-read`).
+ */
+class ListReader(private val titles: List<MediaItem>, private val page: suspend (MediaItem, Int) -> ItemPage?) {
+    private val out = mutableListOf<MediaItem>()
+    private var next = 0
+    private var offset = 0
+    private var specials = emptyList<MediaItem>()
+    private var begun = false
+    val finished: Boolean get() = next >= titles.size
+    var stalled = false
+        private set
+    val failed: Boolean get() = stalled && out.none { it.playsInList }
+
+    /** Everything read so far, once [count] titles that can play are in it or the list has ended. */
+    suspend fun read(count: Int): List<MediaItem> {
+        stalled = false
+        while (!finished && !stalled && out.count { it.playsInList } < count) {
+            val title = titles[next]
+            if (title.isFolder) {
+                part(title)
+            } else {
+                out += title
+                next++
+            }
+        }
+        return out.toList()
+    }
+
+    private suspend fun part(title: MediaItem) {
+        val found = page(title, offset)
+        if (found == null) {
+            stalled = true
+            return
+        }
+        offset += found.items.size
+        // Specials would come first, before a show has begun; a show of nothing else still plays them.
+        val (early, own) = found.items.filterNot { it.isMissing }.partition { title.type == "Series" && it.parentIndexNumber == 0 }
+        specials = specials + early
+        begun = begun || own.isNotEmpty()
+        out += own
+        if (found.items.isEmpty() || offset >= found.totalRecordCount) {
+            if (!begun) out += specials
+            next++
+            offset = 0
+            specials = emptyList()
+            begun = false
+        }
+    }
+}
 
 /**
  * BROWSE-06: where a list being played stands once [playing] is on screen, looking on from [at]. A title from somewhere else
