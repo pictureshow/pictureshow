@@ -51,11 +51,13 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -551,9 +553,6 @@ private fun MusicNowControls(host: MusicHost, ui: MusicUi, short: Boolean) {
 /** How far the photo steps back behind the words: resting lines stay readable over a white one. */
 private const val LYRICS_DIM = 0.8f
 
-/** How long a removed song can be put back. */
-private const val MUSIC_UNDO_MILLIS = 10_000L
-
 /** The player's foot, naming the next song, and the same panel drawn up as the queue. */
 @Composable
 private fun BoxScope.MusicQueuePanel(
@@ -719,10 +718,8 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
             )
         }
         ui.removed?.let { removed ->
-            LaunchedEffect(removed) {
-                kotlinx.coroutines.delay(MUSIC_UNDO_MILLIS)
-                host.forgetRemoved()
-            }
+            // It stays while the list is open: going on a timer, it slid a song under the finger on its way to Undo.
+            DisposableEffect(host) { onDispose { host.forgetRemoved() } }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                     .background(
@@ -743,7 +740,9 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
         ) {
             itemsIndexed(order, key = { _, it -> it.entry }) { index, upcoming ->
                 val up = held == upcoming.entry
-                val dismiss = rememberSwipeToDismissBoxState()
+                // Not the saved kind: a song put back came back already swiped away, and removed itself again.
+                val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+                val dismiss = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
                 LaunchedEffect(dismiss.currentValue) {
                     if (dismiss.currentValue != SwipeToDismissBoxValue.Settled) host.remove(upcoming.entry)
                 }
