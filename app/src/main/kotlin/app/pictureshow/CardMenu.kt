@@ -45,7 +45,7 @@ internal class CardMenuState(
     private val onOpen: (MediaItem) -> Unit,
     private val onClosed: () -> Unit
 ) : TitleMenuHost {
-    private var item by mutableStateOf(title)
+    private var item by mutableStateOf(session.newest(title))
     private var note by mutableStateOf<String?>(null)
     private var takenOut by mutableStateOf(false)
     private var busy = false
