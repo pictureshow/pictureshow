@@ -122,6 +122,7 @@ import app.pictureshow.core.missingItemLabel
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.showDetailEmptyState
 import app.pictureshow.core.sortDirectionLabel
+import app.pictureshow.core.trn
 import app.pictureshow.ui.LocalLook
 import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.WideLook
@@ -1020,18 +1021,18 @@ internal fun TouchCatalogDetail(
             if (item?.type == "Series" && nextUp.isNotEmpty() && playing != null) {
                 item(key = "next") { TouchCatalogShelf("Next up", nextUp, state.account, true, onOpen = onOpen) }
             }
-            if (item?.type == "Series" && state.seasons.isNotEmpty()) {
-                item(key = "seasons") {
-                    TouchSeasonPicker(state.seasons, state.selectedSeasonId, onSeason)
-                }
-            }
             if (item?.type in listOf("Series", "Season")) {
                 // Play the chosen season: its first episode the library has and the viewer hasn't finished, resumed from its
                 // saved point (as Jellyfin plays a season; CAT-06, CAT-21). The page's own Play covers the season it is in.
                 val seasonPlay = touchSeasonPlay(state)?.takeIf { (season, episode) ->
                     episode.id != playing?.id && season.id != playing?.seasonId
                 }
-                touchEpisodeList(episodeList, state.account, episodeColumns, seasonPlay, { onPlay(it, resumesOnPress(it)) }, onOpen)
+                val play = { episode: MediaItem -> onPlay(episode, resumesOnPress(episode)) }
+                val named = item?.type == "Series" && state.seasons.isNotEmpty()
+                if (named) {
+                    item(key = "seasons") { TouchSeasonHead(state.seasons, state.selectedSeasonId, onSeason, seasonPlay, play) }
+                }
+                touchEpisodeList(episodeList, state.account, episodeColumns, seasonPlay, play, onOpen, heading = !named)
             }
             if (
                 showDetailEmptyState(
@@ -1178,7 +1179,9 @@ private val TOUCH_PLAYABLE_DETAILS = setOf("Movie", "Episode", "Video", "Series"
 
 internal fun touchDetailFacts(item: MediaItem): String = listOfNotNull(
     item.productionYear?.toString(),
-    runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
+    // A show says how many seasons it has; its rows say how long an episode is.
+    item.childCount?.takeIf { item.type == "Series" && it > 0 }?.let { trn(it, "{n} season", "{n} seasons") }
+        ?: runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
     item.officialRating,
     item.communityRating?.let(::communityRatingLabel)
 ).joinToString(" · ")

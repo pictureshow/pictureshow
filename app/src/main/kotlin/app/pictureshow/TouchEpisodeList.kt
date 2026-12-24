@@ -129,27 +129,20 @@ internal fun LazyListScope.touchEpisodeList(
     columns: Int,
     seasonPlay: Pair<MediaItem, MediaItem>?,
     onPlay: (MediaItem) -> Unit,
-    onOpen: (MediaItem) -> Unit
+    onOpen: (MediaItem) -> Unit,
+    /** False where the season's name stands over the rows already, with its Play ([TouchSeasonPicker]). */
+    heading: Boolean = true
 ) {
     if (list.episodes.isEmpty()) return
-    item(key = "episodes") {
-        // As tall with the season's Play as without, so choosing a season moves nothing under it.
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TouchCatalogHeading("Episodes", Modifier.weight(1f), section = true)
-            seasonPlay?.let { (season, episode) ->
-                val label = detailPlayLabel(season, episode)
-                TextButton(
-                    { onPlay(episode) },
-                    Modifier.heightIn(min = 48.dp).testTag("touch:detail:season-play").semantics { contentDescription = label }
-                ) {
-                    Icon(playerActionIcon("play"), null, Modifier.size(18.dp))
-                    // The list right below names the episode, so its number is enough here.
-                    val words = if (" · " in label) label.substringBefore(" · ") else "Play season"
-                    Text(words, Modifier.padding(start = 8.dp).clearAndSetSemantics {}, maxLines = 1)
-                }
+    if (heading) {
+        item(key = "episodes") {
+            // As tall with the season's Play as without, so choosing a season moves nothing under it.
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TouchCatalogHeading("Episodes", Modifier.weight(1f), section = true)
+                seasonPlay?.let { TouchSeasonPlay(it, onPlay) }
             }
         }
     }
@@ -231,6 +224,41 @@ private fun TouchEpisodeRow(item: MediaItem, account: Account, enabled: Boolean,
                 }
             }
         }
+    }
+}
+
+/** Plays [play]'s season from where the viewer is in it, where the page's own Play goes to another one. */
+@Composable
+private fun TouchSeasonPlay(play: Pair<MediaItem, MediaItem>, onPlay: (MediaItem) -> Unit) {
+    val (season, episode) = play
+    val label = detailPlayLabel(season, episode)
+    TextButton(
+        { onPlay(episode) },
+        Modifier.heightIn(min = 48.dp).testTag("touch:detail:season-play").semantics { contentDescription = label }
+    ) {
+        Icon(playerActionIcon("play"), null, Modifier.size(18.dp))
+        // The list right below names the episode, so its number is enough here.
+        val words = if (" · " in label) label.substringBefore(" · ") else "Play season"
+        Text(words, Modifier.padding(start = 8.dp).clearAndSetSemantics {}, maxLines = 1)
+    }
+}
+
+/** The head of a show's episodes: which season, and its own Play where it has one. As tall with it as without. */
+@Composable
+internal fun TouchSeasonHead(
+    seasons: List<MediaItem>,
+    selectedId: String?,
+    onSeason: (MediaItem) -> Unit,
+    seasonPlay: Pair<MediaItem, MediaItem>?,
+    onPlay: (MediaItem) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(Modifier.weight(1f, fill = false)) { TouchSeasonPicker(seasons, selectedId, onSeason) }
+        seasonPlay?.let { TouchSeasonPlay(it, onPlay) }
     }
 }
 
