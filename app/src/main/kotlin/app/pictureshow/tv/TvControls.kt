@@ -274,7 +274,8 @@ fun Pill(
     leadingIcon: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Surface(onClick, selected?.let { chosen -> modifier.semantics { this.selected = chosen } } ?: modifier, onLongClick, enabled, on = selected == true, shape = CircleShape) {
+    val said = if (selected == null) modifier else modifier.semantics { this.selected = selected }
+    Surface(onClick, said, onLongClick, enabled, on = selected == true, shape = CircleShape) {
         ProvideTextStyle(TvType.cardTitle) {
             Row(
                 Modifier.heightIn(min = TvLook.pillHeight).padding(horizontal = 14.dp, vertical = 7.dp).align(Alignment.Center),
