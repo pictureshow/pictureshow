@@ -388,7 +388,7 @@ internal fun TvCollectionPage(
     Box(Modifier.fillMaxSize().background(CatalogBackground).testTag("collection")) {
         // Without a picture of its own (or one the server only guessed), its first film with one stands in.
         val picture = state.parent.takeIf { heroBackdrop(it) != null } ?: state.items.firstOrNull { heroBackdrop(it) != null }
-        HeroBackdrop(picture, state.account, CatalogBackground, Modifier.fillMaxSize(), shade = HeroShade.TITLE)
+        HeroBackdrop(picture, state.account, CatalogBackground, Modifier.fillMaxSize(), shade = HeroShade.SHOW)
         Box(
             Modifier.fillMaxSize().drawBehind {
                 drawRect(CatalogBackground, alpha = detailBackdropShade(list, size.height))
@@ -480,6 +480,7 @@ internal fun TvCollectionPage(
                 }
             }
         }
+        BrowseClockOverlay()
     }
 }
 
@@ -518,7 +519,7 @@ private fun TvKindRow(
                         account,
                         wide = row.wide,
                         onClick = { onOpen(title) },
-                        width = if (row.wide) 208.dp else 132.dp,
+                        width = if (row.wide) TvLook.wideCardWidth else TvLook.posterWidth,
                         subtitle = if (title.type == "Episode") {
                             listOfNotNull(title.seriesName, episodeMarker(title)).joinToString(" · ").takeIf(String::isNotBlank)
                         } else {
@@ -534,7 +535,7 @@ private fun TvKindRow(
                         Surface(
                             onClick = { onOpenKind(row.key) },
                             modifier = card(row.allKey).staysInRow(false, true).testTag("collection:all:${row.key}")
-                                .width(if (row.wide) 208.dp else 132.dp).aspectRatio(if (row.wide) 16f / 9f else 2f / 3f)
+                                .width(if (row.wide) TvLook.wideCardWidth else TvLook.posterWidth).aspectRatio(if (row.wide) 16f / 9f else 2f / 3f)
                         ) {
                             Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
                                 Text(

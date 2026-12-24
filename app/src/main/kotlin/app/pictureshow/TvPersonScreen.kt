@@ -166,7 +166,12 @@ private fun PersonList(
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().background(CatalogBackground).testTag("person"),
-        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 24.dp + RowHeadingRoom),
+        contentPadding = PaddingValues(
+            start = TvLook.margin,
+            end = TvLook.margin,
+            top = TvLook.marginTop,
+            bottom = 24.dp + RowHeadingRoom
+        ),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(key = "head") { PersonHead(state) }
@@ -214,7 +219,7 @@ private fun PersonList(
                                     state.grid.account,
                                     wide = false,
                                     onClick = { onOpen(title) },
-                                    width = 120.dp,
+                                    width = TvLook.posterWidth,
                                     // CAT-17a: a guest star's episodes gather under their show, "3 episodes".
                                     subtitle = row.captions[title.id],
                                     modifier = Modifier.focusRequester(requester).testTag("person:${title.id}")

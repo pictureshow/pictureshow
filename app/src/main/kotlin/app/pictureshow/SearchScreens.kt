@@ -502,7 +502,8 @@ fun SearchScreen(
                                 focusField()
                                 typeAgain++
                             },
-                            modifier = Modifier.focusRequester(clearFocus).size(TvLook.fieldHeight).testTag("search:clear-query").semantics {
+                            modifier = Modifier.focusRequester(clearFocus).size(TvLook.fieldHeight)
+                                .testTag("search:clear-query").semantics {
                                 contentDescription = "Clear search"
                             }
                         ) {

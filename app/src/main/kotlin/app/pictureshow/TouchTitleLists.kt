@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -68,6 +70,17 @@ import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.look.CircularProgressIndicator
 import app.pictureshow.ui.look.TopAppBar
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TouchListBar(name: String?, onBack: () -> Unit) {
+    TopAppBar(
+        title = { if (name != null) TouchCatalogHeading(name, section = true) },
+        navigationIcon = {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("touch:back")) { Icon(touchActionIcon("back"), "Back") }
+        }
+    )
+}
+
 /** A list's page on a phone or tablet: the bar takes the name once the page's own has scrolled under it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,17 +90,38 @@ private fun TouchListPage(
     spacing: Int,
     onBack: () -> Unit,
     alignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+    /** The title whose picture fills the top of the page, from edge to edge, as a film's does. */
+    picture: MediaItem? = null,
+    account: Account? = null,
     content: LazyListScope.() -> Unit
 ) {
     val list = rememberLazyListState()
     val headGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { if (headGone) TouchCatalogHeading(name, section = true) },
-            navigationIcon = {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("touch:back")) { Icon(touchActionIcon("back"), "Back") }
+    if (picture != null && account != null) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val height = touchHeroHeight(maxWidth, maxHeight)
+            TouchHeroArt(picture, account, list, height, loading = false)
+            val line = with(LocalDensity.current) { MaterialTheme.typography.headlineMedium.lineHeight.toDp() }
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().testTag(tag),
+                contentPadding = PaddingValues(top = (touchHeroLogoLine(height, false, 0.dp) - line).coerceAtLeast(56.dp), bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing.dp),
+                horizontalAlignment = alignment,
+                content = content
+            )
+            if (headGone) {
+                TouchListBar(name, onBack)
+            } else {
+                IconButton(onClick = onBack, modifier = Modifier.padding(4.dp).testTag("touch:back")) {
+                    TouchOverPicture(touchActionIcon("back"), "Back")
+                }
             }
-        )
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        TouchListBar(name.takeIf { headGone }, onBack)
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize().testTag(tag),
@@ -352,12 +386,22 @@ internal fun TouchCollectionPage(
     onBack: () -> Unit
 ) {
     val rows = remember(state.items) { collectionRows(state.items) }
+    val picture = (state.parent.takeIf { heroBackdrop(it) != null } ?: state.items.firstOrNull { heroBackdrop(it) != null })
+        .takeIf { appearance().backdrops }
+    val art = picture?.let(::heroBackdrop)
+    val sideways = isSidewaysTouchWindow() || isShortTouchWindow()
     // Its rows start at the left edge of a wide window, so its head does too.
-    TouchListPage(state.parent.name, "touch:collection", 24, onBack, Alignment.Start) {
+    TouchListPage(
+        state.parent.name,
+        "touch:collection",
+        24,
+        onBack,
+        Alignment.Start,
+        picture.takeUnless { sideways },
+        state.account
+    ) {
         item(key = "head") {
-            val picture = state.parent.takeIf { heroBackdrop(it) != null } ?: state.items.firstOrNull { heroBackdrop(it) != null }
-            val art = picture.takeIf { appearance().backdrops }?.let(::heroBackdrop)
-            if (isSidewaysTouchWindow() && art != null) {
+            if (sideways && art != null) {
                 // As a film's page does on its side: the words at the left, the picture beside them, the first row under both.
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = touchMargin()),
@@ -372,7 +416,6 @@ internal fun TouchCollectionPage(
                     Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = touchMargin()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    art?.let { CollectionPicture(state.account, it, Modifier.fillMaxWidth()) }
                     CollectionWords(state, onPlay, onShuffle, onFavorite, Modifier.fillMaxWidth())
                 }
             }

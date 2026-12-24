@@ -131,6 +131,7 @@ import app.pictureshow.core.trickplayTile
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.PlayerLook
 import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.OutlinedButton
 import app.pictureshow.ui.look.Slider
 import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
@@ -1304,7 +1305,7 @@ private fun TouchPlayerWait(host: PlaybackHostState, account: Account, pictureSe
                         Text(tr("Try again"), Modifier.padding(start = 8.dp))
                     }
                 }
-                app.pictureshow.ui.look.OutlinedButton(onClick = leave, modifier = Modifier.testTag("player:go-back")) { Text(tr("Go back")) }
+                OutlinedButton(onClick = leave, modifier = Modifier.testTag("player:go-back")) { Text(tr("Go back")) }
             }
         } else {
             null
