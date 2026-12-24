@@ -53,6 +53,7 @@ import app.pictureshow.core.heroBackdrop
 import app.pictureshow.core.heroLogo
 import app.pictureshow.core.tr
 import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.LogoFit
 import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 
@@ -98,7 +99,8 @@ internal fun PlayerWait(
         Box(Modifier.fillMaxSize().background(DarkLook.page.copy(alpha = if (overPicture || picture != null) WAIT_SHADE else 0f)))
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(bottom = 10.dp), contentAlignment = Alignment.BottomCenter) {
-                WaitName(item, account, nameStyle)
+                // The remote's screen has room for a larger logo; a phone keeps the size it has everywhere else.
+                WaitName(item, account, nameStyle, if (leave == null) WaitLogo else TvLook.logo)
             }
             Column(Modifier.weight(1f).padding(top = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (moving) WaitBar() else Spacer(Modifier.height(WAIT_BAR_HEIGHT))
@@ -127,9 +129,12 @@ internal fun PlayerWait(
     }
 }
 
+/** Nothing else is on the screen, so the logo is larger than over a page. */
+private val WaitLogo = LogoFit(27_500f, 400.dp, 120.dp, 36.dp)
+
 /** The title's logo, an episode's show's; its name while that loads or when there is none. */
 @Composable
-private fun WaitName(item: MediaItem, account: Account, style: TextStyle) {
+private fun WaitName(item: MediaItem, account: Account, style: TextStyle, fit: LogoFit) {
     val logo = heroLogo(item)
     var shown by remember(logo) { mutableStateOf(false) }
     BasicText(
@@ -139,7 +144,7 @@ private fun WaitName(item: MediaItem, account: Account, style: TextStyle) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.widthIn(max = 640.dp).alpha(if (shown) 0f else 1f)
     )
-    if (logo != null) HeroLogo(logo, account, TvLook.logo) { shown = it }
+    if (logo != null) HeroLogo(logo, account, fit) { shown = it }
 }
 
 @Composable
