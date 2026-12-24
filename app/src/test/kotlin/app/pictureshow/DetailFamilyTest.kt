@@ -5,7 +5,11 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -13,6 +17,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelStore
 import androidx.tv.material3.MaterialTheme
@@ -150,6 +155,50 @@ class DetailFamilyTest {
         key(Key.DirectionRight)
         key(Key.DirectionCenter)
         compose.runOnIdle { assertEquals(listOf("s2"), chosen) }
+    }
+
+    // The strip used to give the focus to a card the header didn't name, so Mark watched marked another episode.
+    @Test fun afterAnotherSeasonIsChosenTheHeaderAndMarkWatchedAreAboutTheEpisodeInFocus() {
+        val other = listOf(1, 2, 3, 4).map { episode("o$it", it, ItemUserData(played = it < 4)).copy(parentIndexNumber = 2) }
+        val marked = mutableListOf<String>()
+        var state by mutableStateOf(
+            CatalogDetailState(
+                account,
+                season1,
+                loading = false,
+                seasons = listOf(season1, season2),
+                selectedSeasonId = "s1",
+                episodes = episodes,
+                readSucceeded = true
+            )
+        )
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CatalogDetail(
+                    state,
+                    {},
+                    { state = state.copy(item = season2, selectedSeasonId = "s2", episodes = other) },
+                    {},
+                    {},
+                    {},
+                    onEpisodeMark = { episode, _ -> marked += episode.id }
+                )
+            }
+        }
+        key(Key.DirectionDown)
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
+        key(Key.DirectionUp)
+        key(Key.DirectionUp)
+        key(Key.DirectionRight)
+        key(Key.DirectionCenter)
+        compose.onNodeWithTag("detail:season-tab:s2").assertIsFocused()
+        key(Key.DirectionDown)
+        key(Key.DirectionDown)
+        val focused = other.single { runCatching { compose.onNodeWithTag("detail:episodes:${it.id}").assertIsFocused() }.isSuccess }
+        compose.onNodeWithText("S2 E${focused.indexNumber} · ${focused.name}").assertExists()
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(listOf(focused.id), marked) }
     }
 
     @Test fun aSeasonWithNoSiblingsHasNoTabs() {

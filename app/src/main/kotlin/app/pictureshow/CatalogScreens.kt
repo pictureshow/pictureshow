@@ -3345,7 +3345,9 @@ internal fun CatalogDetail(
                 restored = initial.requestFocus()
             } else if (index in sections.indices) {
                 val (section, items) = sections[index]
-                val target = rowSelections[section] ?: state.selectedSeasonId.takeIf { section == "seasons" }
+                // A card remembered from another season isn't in this row.
+                val target = rowSelections[section]?.takeIf { id -> items.any { it.id == id } }
+                    ?: state.selectedSeasonId.takeIf { section == "seasons" }
                     ?: playItem?.id?.takeIf { seasonPage && section == "episodes" }
                 val itemIndex = items.indexOfFirst { it.id == target }.coerceAtLeast(0)
                 // A visible shelf heading does not mean its lazy cards are attached. A Season page's strip sits whole under
@@ -3356,6 +3358,8 @@ internal fun CatalogDetail(
                 selectedSection = section
                 selectedId = items[itemIndex].id
                 rowSelections = rowSelections + (section to selectedId)
+                // As for a card the viewer goes to: the header, Favorite and Mark watched are about the one in focus.
+                if (seasonPage && section == "episodes" && !items[itemIndex].isMissing) shownEpisodeId = selectedId
                 restored = requestAttached(requests, "$section:$selectedId")
             }
         }
