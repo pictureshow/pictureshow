@@ -356,7 +356,7 @@ private fun TouchHomeHero(
                 facts.joinToString(" · "),
                 Modifier.padding(top = 12.dp).then(open),
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
+                maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1,
                 overflow = TextOverflow.Ellipsis
             )
             Button(

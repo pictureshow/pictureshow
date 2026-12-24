@@ -412,6 +412,8 @@ object Shade {
     val leftFade = 0.2f
     /** [position, strength] down the picture; every shade is the page colour */
     val bottomTitle = listOf(0.45f to 0f, 1f to 1f)
+    /** Under a name written out over a phone's picture, up to three lines of it: large text holds 3:1 on any picture, in both themes */
+    val bottomName = listOf(0.3f to 0f, 0.55f to 0.5f, 0.8f to 0.85f, 1f to 1f)
     val bottomHome = listOf(0.35f to 0f, 0.68f to 0.8f, 0.84f to 1f)
     val bottomShow = listOf(0.35f to 0f, 0.72f to 0.85f, 0.95f to 1f)
     /** Top right corner, a quarter ellipse 40% wide and 30% tall: full to 35% of its radius, then to nothing */

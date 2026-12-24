@@ -75,6 +75,7 @@ import app.pictureshow.core.episodeCode
 import app.pictureshow.core.episodeTitle
 import app.pictureshow.core.heroBackdrop
 import app.pictureshow.core.imageRefUrl
+import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.LocalLook
 import app.pictureshow.ui.LogoFit
 import app.pictureshow.ui.Shade
@@ -183,8 +184,11 @@ internal fun TouchHeroArt(
             PictureShade(HeroShade.TITLE, url, arrived, ground, LocalLook.current.text)
             Box(Modifier.fillMaxSize().drawBehind { drawRect(ground, alpha = detailBackdropShade(list, size.height)) })
         } else {
-            val foot = remember(ground) {
-                Brush.verticalGradient(*Shade.bottomTitle.map { (at, much) -> at to ground.copy(alpha = much) }.toTypedArray())
+            // Most logos are drawn for a dark page, so in the light theme the name is usually written out.
+            val written = LocalLook.current !== DarkLook || item?.let { shownLogo(it) } == null
+            val foot = remember(ground, written) {
+                val stops = if (written) Shade.bottomName else Shade.bottomTitle
+                Brush.verticalGradient(*stops.map { (at, much) -> at to ground.copy(alpha = much) }.toTypedArray())
             }
             Box(Modifier.fillMaxSize().background(foot))
         }
