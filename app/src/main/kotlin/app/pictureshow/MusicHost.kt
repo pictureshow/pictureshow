@@ -51,6 +51,7 @@ import app.pictureshow.core.music.MusicRequest
 import app.pictureshow.core.music.MusicSessionEvent
 import app.pictureshow.core.music.MusicSessionState
 import app.pictureshow.core.music.musicBitrateCeiling
+import app.pictureshow.core.music.musicByHandWaiting
 import app.pictureshow.core.music.musicDeviceProfile
 import app.pictureshow.core.music.musicEntries
 import app.pictureshow.core.music.musicIdBatches
@@ -609,6 +610,7 @@ internal class MusicHost(
                 context = play.context,
                 queueEntries = q.entries.size,
                 queueContext = playContext,
+                byHandWaiting = musicByHandWaiting(q),
                 remoteAttached = remoteAttached() != null,
                 castAttached = castAttached() != null
             )
@@ -625,7 +627,7 @@ internal class MusicHost(
         val prompt = mutable.value.prompt ?: return@enqueue
         publish { it.copy(prompt = null) }
         val q = queue.committed
-        if (prompt.kind == "destination" && q.entries.isNotEmpty() && prompt.play.context != playContext) {
+        if (prompt.kind == "destination" && musicByHandWaiting(q) && prompt.play.context != playContext) {
             // Choosing this device is one question; replacing its own queue is still another.
             publish { it.copy(prompt = MusicPrompt("replace", prompt.play)) }
         } else {
@@ -728,7 +730,10 @@ internal class MusicHost(
         val q = queue.committed
         val media = play.start?.let(play.tracks::getOrNull)?.id
         val entry = q.entries.firstOrNull { it.media == media }?.id
-        if (play.shuffle || entry == null) return start(play)
+        if (play.shuffle || entry == null) {
+            if (musicByHandWaiting(q)) return publish { it.copy(prompt = MusicPrompt("replace", play)) }
+            return start(play)
+        }
         activate()
         commit { QueueEvent("jump", revision = it.revision, generation = it.generation, entry = entry) }
     }
@@ -805,7 +810,7 @@ internal class MusicHost(
         // The first thing added to an empty queue is ready to play, and adding never starts it by itself.
         val added = if (wasEmpty) {
             commit {
-                QueueEvent("play-now", revision = it.revision, generation = it.generation, entries = entries)
+                QueueEvent("play-now", revision = it.revision, generation = it.generation, entries = entries, byHand = true)
             } &&
                 commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
         } else {

@@ -3915,6 +3915,171 @@
           }
         }
       ]
+    },
+    {
+      "id": "queue-edit.by-hand-lists-what-the-viewer-placed",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "b",
+          "c"
+        ],
+        "current": "a",
+        "paused": false
+      },
+      "steps": [
+        {
+          "event": {
+            "revision": "0",
+            "op": "append",
+            "entries": [
+              {
+                "id": "x",
+                "media": "x",
+                "downloaded": true
+              }
+            ]
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "x"
+              ]
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "1",
+            "op": "play-next",
+            "entries": [
+              {
+                "id": "y",
+                "media": "y",
+                "downloaded": true
+              }
+            ]
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "x",
+                "y"
+              ]
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "2",
+            "op": "move",
+            "entry": "c",
+            "index": 1
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "x",
+                "y",
+                "c"
+              ]
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "3",
+            "op": "remove",
+            "entry": "x"
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "x",
+                "y",
+                "c"
+              ]
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "4",
+            "op": "play-now",
+            "entries": [
+              {
+                "id": "n",
+                "media": "n",
+                "downloaded": true
+              }
+            ]
+          },
+          "expected": {
+            "queue": {
+              "byHand": []
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "5",
+            "op": "clear-all"
+          },
+          "expected": {
+            "queue": {
+              "byHand": []
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "6",
+            "op": "play-now",
+            "byHand": true,
+            "entries": [
+              {
+                "id": "m",
+                "media": "m",
+                "downloaded": true
+              }
+            ]
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "m"
+              ]
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
     }
   ]
 }

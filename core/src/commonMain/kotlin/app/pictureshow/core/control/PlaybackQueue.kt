@@ -29,7 +29,9 @@ data class QueueState(
     val operations: List<String> = emptyList(),
     val failed: List<String> = emptyList(),
     /** Entries that only continue what was asked for (a series' remaining episodes). Anything the viewer adds plays ahead of them. */
-    val automatic: List<String> = emptyList()
+    val automatic: List<String> = emptyList(),
+    /** Entries the viewer put where they are: Play next, Add to queue, moved. One that was removed stays listed, for its Undo. */
+    val byHand: List<String> = emptyList()
 )
 
 @Serializable
@@ -48,7 +50,9 @@ data class QueueEvent(
     val repeat: String = "off",
     val ticks: Long = 0,
     val completion: Long = 0,
-    val music: Boolean = false
+    val music: Boolean = false,
+    /** A play-now that is really an Add to queue, on an empty queue. */
+    val byHand: Boolean = false
 )
 
 @Serializable
@@ -126,6 +130,7 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                         history = emptyList(),
                         visited = before,
                         automatic = continuation,
+                        byHand = if (event.byHand) block else emptyList(),
                         positionTicks = 0,
                         paused = false,
                         shuffled = shuffled,
@@ -159,6 +164,7 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                     entries = canonical + fresh,
                     order = order + freshIds,
                     automatic = remaining + freshIds,
+                    byHand = q.byHand + block,
                     history = q.history.filter { it !in superseded },
                     visited = q.visited.filter { it !in superseded },
                     failed = q.failed.filter { it !in superseded },
@@ -257,7 +263,13 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
             val moving = entries.removeAt(ids.indexOf(event.entry))
             entries.add(event.index, moving)
             // Reorder only upcoming when shuffled; the stored audible permutation remains authoritative.
-            changed(q.copy(entries = entries, order = if (q.shuffled) q.order else entries.map { it.id }))
+            changed(
+                q.copy(
+                    entries = entries,
+                    order = if (q.shuffled) q.order else entries.map { it.id },
+                    byHand = (q.byHand + moving.id).distinct()
+                )
+            )
         }
         "clear-upcoming" -> {
             val keep = (q.history + listOfNotNull(q.current)).toSet()
@@ -276,7 +288,7 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
         "clear-all" -> changed(
             q.copy(
                 entries = emptyList(), order = emptyList(), current = null, history = emptyList(), visited = emptyList(),
-                automatic = emptyList(),
+                automatic = emptyList(), byHand = emptyList(),
                 positionTicks = 0,
                 paused = true, failed = emptyList(), shuffled = false, completion = q.completion + 1
             )

@@ -286,6 +286,10 @@ removes any upcoming automatic entry with the same media. Automatic event entrie
 entry in the queue holds, including media already played. An edit with only automatic entries is valid; one with neither is invalid.
 Shuffle keeps the permutation's order within non-automatic then automatic entries. Remove, clear and restore keep automatic consistent.
 
+byHand (default []) lists the entry IDs the viewer placed: the named entries of play-next and append, and the entry of a move.
+play-now empties it, or fills it with its named entries when the event says `byHand: true` (an Add to queue on an empty queue);
+clear-all empties it. Removed IDs stay listed, so an Undo needs nothing more.
+
 `store` state has committed queue, pending/retry null, ticket 0, effect none, reason null, removed []. `edit` contains
 a queue event; a changed proposal becomes pending and emits persist. No second mutation is accepted while
 pending. `persisted` with the exact ticket publishes; `persist-failed` rolls back to committed, retains the exact proposal in retry and offers retry.
