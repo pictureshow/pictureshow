@@ -9,6 +9,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -227,15 +228,16 @@ private fun pinDigit(key: Key): Char? = when (key) {
 
 @Composable
 private fun PinKey(label: String, tv: Boolean, enabled: Boolean, modifier: Modifier, primary: Boolean = false, onClick: () -> Unit) {
+    // The key is as wide as it looks: the look's side padding would leave a longer "OK" no room.
     val size = if (tv) Modifier.size(width = 80.dp, height = 44.dp) else Modifier.size(width = 80.dp, height = 56.dp)
     if (tv) {
-        app.pictureshow.tv.Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size)) {
+        app.pictureshow.tv.Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size), contentPadding = PaddingValues()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.tv.material3.Text(label) }
         }
     } else if (primary) {
-        Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size)) { Text(label) }
+        Button(onClick = onClick, enabled = enabled, modifier = modifier.then(size), contentPadding = PaddingValues()) { Text(label) }
     } else {
-        FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier.then(size)) {
+        FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier.then(size), contentPadding = PaddingValues()) {
             Text(label, style = MaterialTheme.typography.titleLarge)
         }
     }
