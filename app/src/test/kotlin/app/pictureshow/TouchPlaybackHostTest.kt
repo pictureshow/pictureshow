@@ -339,11 +339,14 @@ class TouchPlaybackHostTest {
         check: (OfflineProgressStore, List<String>) -> Unit
     ) {
         val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
+        // The engine reads once after the start, as the device "Test"; the read this waits for is the one after the viewing.
+        val afterwards = java.util.concurrent.atomic.AtomicInteger()
         val server = okhttp3.mockwebserver.MockWebServer()
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
                 val path = request.path.orEmpty()
                 paths += path
+                if ("Device=\"Test\"" !in request.getHeader("Authorization").orEmpty()) afterwards.incrementAndGet()
                 val body = if (path.startsWith("/Users/Me")) me() else userData
                 return if (body == null) {
                     okhttp3.mockwebserver.MockResponse().setResponseCode(500)
@@ -410,7 +413,7 @@ class TouchPlaybackHostTest {
             }
             waitUntil { exits == 1 }
             // Back returns before final reporting finishes. Keep Android Main moving while that finite scope drains.
-            if (!tookOver) waitUntil { paths.isNotEmpty() }
+            if (!tookOver) waitUntil { afterwards.get() > 0 }
             // Reads run in call order, so one that fails at once comes after everything the viewing started.
             kotlinx.coroutines.runBlocking {
                 engine.onlineViewingEnded(account, "episode") { throw java.io.IOException("the end of the queue") }.join()
