@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import app.pictureshow.core.Server
 import app.pictureshow.core.ServerReach
 import app.pictureshow.core.serverReach
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -50,12 +51,14 @@ internal object ServerLook {
 
     suspend fun look(context: Context, server: Server): ServerReach = runInterruptible(Dispatchers.IO) {
         val seen = Connected()
-        val status = runCatching {
+        val answer = runCatching {
             val question = Request.Builder().url(server.url.trimEnd('/') + "/System/Ping").build()
             client.newBuilder().eventListener(seen).build().newCall(question).execute().use { it.code }
-        }.getOrNull()
+        }
+        // Still open when the time was up is a slow server; one that takes the connection and drops it is none.
+        val open = answer.isSuccess || (seen.connected && answer.exceptionOrNull() is InterruptedIOException)
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        serverReach(seen.connected, status, connectivity == null || connectivity.activeNetwork != null)
+        serverReach(open, answer.getOrNull(), connectivity == null || connectivity.activeNetwork != null)
     }
 }
 

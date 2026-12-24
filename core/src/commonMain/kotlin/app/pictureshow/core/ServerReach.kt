@@ -15,8 +15,8 @@ enum class ServerReach {
 }
 
 /**
- * What one small question to the server showed. [connected]: something took the connection, whether or not an answer came
- * in time. A connection is worth more than what the system says about its networks; a proxy without its server is none.
+ * What one small question to the server showed. [connected]: it answered, or held the connection open until the time was up;
+ * one that takes the connection and drops it did neither. A connection is worth more than what the system says about its networks; a proxy without its server is none.
  */
 fun serverReach(connected: Boolean, status: Int?, network: Boolean): ServerReach = when {
     connected && !PlaybackReconnect.unanswered(false, status) -> ServerReach.Answers

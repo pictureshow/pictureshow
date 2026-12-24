@@ -195,8 +195,8 @@ ever and keeps the place. It never becomes a conversion for that: only a stream 
 while the server answers, breaks off once more is the file's fault, and goes the way of any file that fails. A channel, and a title that hadn't played
 yet, fail at once. Every failure but a channel's has Try again (first, and focused on TV) beside Back to details: the
 original file, from the same place. The player tells three cases apart with one small question to the server over a new
-connection (`server-reach`) and says which it is, in the wait and in the failure (`reach-text`): the server is slow (it takes
-the connection; said after ten seconds), it can't be reached though this device has a network, or this device has no
+connection (`server-reach`) and says which it is, in the wait and in the failure (`reach-text`): the server is slow (it answers,
+or holds the connection open without an answer; said after ten seconds), it can't be reached though this device has a network, or this device has no
 network. It asks while a title starts, stalls, reconnects or has failed for want of the server, for half an hour (`look-wait`).
 A server that was gone and is back is asked for the title at once, also after the player gave up and for a title that hadn't
 played yet; a pause is kept. "The connection is slow. Lowering the quality…" is said only once the server has answered, and a
