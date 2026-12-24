@@ -550,6 +550,20 @@ private fun app.pictureshow.core.KeptHome.asState() = CatalogHomeState(
 /** The same row with more cards after the ones on screen: nothing the viewer sees moves. */
 private fun HomeRow.onlyAddsTo(shown: HomeRow) = items.size > shown.items.size && items.subList(0, shown.items.size) == shown.items
 
+private val ClientResult<*>.unreached get() = this is ClientResult.Failure && error.kind == app.pictureshow.core.ErrorKind.NETWORK
+
+/** HOME-09: a shelf whose own read got no answer stays as it was, where it was, among those that did. */
+private fun List<HomeRow>.keeping(shown: List<HomeRow>, unanswered: Set<String>): List<HomeRow> {
+    if (unanswered.isEmpty()) return this
+    val result = toMutableList()
+    shown.forEachIndexed { place, row ->
+        if (row.key !in unanswered || row.items.isEmpty()) return@forEachIndexed
+        val at = result.indexOfFirst { it.key == row.key }
+        if (at >= 0) result[at] = row else result.add(place.coerceAtMost(result.size), row)
+    }
+    return result
+}
+
 internal fun catalogUnreachable(results: List<ClientResult<*>>): Boolean =
     results.any { it is ClientResult.Failure && it.error.kind == app.pictureshow.core.ErrorKind.NETWORK }
 
@@ -854,8 +868,15 @@ class CatalogHomeViewModel internal constructor(
                 reads.forEach { it.await() }
                 StartupProbe.mark("home:answered")
                 val rows = answered().first
+                val unanswered = buildSet {
+                    if (resume.await().unreached || next.await().unreached) addAll(listOf("watching", "resume", "nextup"))
+                    latest.forEach { (id, read) -> if (read.await().unreached) add("latest:$id") }
+                    sourceReads.forEach { (key, read) -> if (read.await().unreached) add(key) }
+                    if (views.unreached) state.value.rows.filter { it.library || it.key.startsWith("latest:") }.forEach { add(it.key) }
+                }
                 val customized =
                     namedLibraries(app.pictureshow.core.customizedHome(rows, preferences.preferences, dated(evidence)), libraries)
+                        .keeping(state.value.rows, unanswered)
                 StartupProbe.mark("home:named")
                 currentCoroutineContext().ensureActive()
                 val failures = listOf(views, resume.await(), next.await()) + latest.values.map { it.await() } +
