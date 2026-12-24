@@ -116,6 +116,7 @@ import app.pictureshow.core.heroFacts
 import app.pictureshow.core.homeNotice
 import app.pictureshow.core.homeRowDestination
 import app.pictureshow.core.isMissing
+import app.pictureshow.core.isResumable
 import app.pictureshow.core.jumpLetter
 import app.pictureshow.core.missingItemLabel
 import app.pictureshow.core.runtimeLabel
