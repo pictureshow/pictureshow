@@ -480,7 +480,7 @@ internal fun TvCollectionPage(
                 }
             }
         }
-        BrowseClockOverlay()
+        ClockOverHead(list)
     }
 }
 

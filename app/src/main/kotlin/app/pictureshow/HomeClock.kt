@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -55,6 +58,13 @@ internal fun HomeClock(modifier: Modifier = Modifier) {
         color = DarkLook.text,
         modifier = modifier.testTag("home:clock").clearAndSetSemantics {}
     )
+}
+
+/** The clock of a page whose head scrolls away: it goes with the head, so it never stands on a row's pictures. */
+@Composable
+internal fun BoxScope.ClockOverHead(list: LazyListState) {
+    val atHead by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 24 } }
+    if (atHead) BrowseClockOverlay()
 }
 
 /**

@@ -90,8 +90,11 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
         }
     }
     val list = rememberLazyListState()
-    HeadKeeping(list) {
-        PersonList(list, state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
+    Box(Modifier.fillMaxSize()) {
+        HeadKeeping(list) {
+            PersonList(list, state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
+        }
+        ClockOverHead(list)
     }
 }
 
