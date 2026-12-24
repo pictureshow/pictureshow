@@ -178,6 +178,15 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
         )
     }
 
+    /** The place of a stop kept here that the server hasn't taken, or null. */
+    suspend fun unsentTicks(itemId: String): Long? = mutex.withLock {
+        load().outbox[itemId]?.takeIf { it.phase != "conflict" && it.phase != "synced" }
+            ?.let { if (it.played == true) 0 else it.positionTicks }
+    }
+
+    /** A later viewing online has told the server where it stopped, which is newer than anything kept here. */
+    suspend fun forget(itemId: String) = mutex.withLock { if (itemId in load().outbox) persist(itemId, null) }
+
     suspend fun dismissConflict(itemId: String) = mutex.withLock {
         val saved = load()
         val entry = saved.outbox[itemId] ?: return@withLock

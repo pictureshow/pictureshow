@@ -1058,8 +1058,19 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     MetadataPlaybackOutput(output) { playbackMetadata(metadata) },
                     item.id
                 ) { reason -> PlaybackDiagnostics.write("owner-report suppressed reason=$reason") }
+                fun recorded(positionTicks: Long, naturalEnd: Boolean = false) = app.pictureshow.core.reportedStop(
+                    positionTicks.coerceAtLeast(0),
+                    item.runTimeTicks,
+                    naturalEnd,
+                    video = item.type in REPORTED_STOP_VIDEO_TYPES
+                )
                 val session = PlaybackSession(
-                    localOwner.playbackGateway,
+                    // A download keeps its own record, and a handed-off one learns from the server.
+                    if (offline != null || handoff != null) {
+                        localOwner.playbackGateway
+                    } else {
+                        stopKeepingGateway(account, item, localOwner.playbackGateway, { recorded(it) }) { startMs }
+                    },
                     localOwner.playbackOutput,
                     reportScope,
                     Locale.getDefault().language,
@@ -1071,12 +1082,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                             report,
                             setOfNotNull(item.seriesId, item.seasonId),
                             stoppedMs?.takeIf { item.type != "TvChannel" }?.let { ms ->
-                                app.pictureshow.core.reportedStop(
-                                    ms.coerceAtLeast(0) * 10_000,
-                                    item.runTimeTicks,
-                                    naturalEnd,
-                                    video = item.type in REPORTED_STOP_VIDEO_TYPES
-                                )
+                                recorded(ms * 10_000, naturalEnd)
                             }
                         )
                     },
@@ -1161,8 +1167,11 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 val routeStartMs = startMs
                 chosen = chosenLoad?.await()
                 // Play from start stays zero; a resume uses the place of the version that plays, where the server keeps one.
-                val unsavedMs = catalog.unsavedStopMs(item.id)
-                    .takeIf { startOrigin == PlaybackStartOrigin.SavedResume && !localCopy && handoff == null && !isLive }
+                val unsavedMs = if (startOrigin == PlaybackStartOrigin.SavedResume && !localCopy && handoff == null && !isLive) {
+                    catalog.unsavedStopMs(item.id) ?: keptStopMs(account, item.id)
+                } else {
+                    null
+                }
                 startMs = unsavedMs ?: chosen?.startMs ?: freshStart.await()
                 if (startMs != routeStartMs) position = startMs
                 PlaybackDiagnostics.write("start-request item=${item.id} requestedMs=$startMs routeMs=$routeStartMs")

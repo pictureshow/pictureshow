@@ -1331,6 +1331,37 @@ internal class OfflineEngine(
             }.also { lastOnlineViewingRead = it }
         }
 
+    private val keptStops = mutableMapOf<String, Job>()
+
+    /** PLAY-62: a streamed title's stop the server didn't take, kept on disk and offered again until it does. */
+    suspend fun keepStop(account: Account, itemId: String, held: OfflineUserData, stop: app.pictureshow.core.ReportedStop) {
+        progressStore(account).keepStop(itemId, held, stop)
+        synchronized(keptStops) {
+            val key = "${account.key}|$itemId"
+            keptStops.remove(key)?.cancel()
+            keptStops[key] = scope.launch {
+                val result = sendKeptStop {
+                    if (networkState() == OfflineNetwork.none) {
+                        OfflineSettleResult.Failed
+                    } else {
+                        withTimeoutOrNull(OFFLINE_SETTLE_MILLIS) {
+                            progressStore(account).settle(itemId, OfflineApiProgressRemote(api()))
+                        } ?: OfflineSettleResult.Failed
+                    }
+                }
+                // Another device has gone further since. There is no download to say so about.
+                val downloaded = ready()[account.key]?.manifest?.entries?.any { it.itemId == itemId } == true
+                if (result == OfflineSettleResult.Conflict && !downloaded) progressStore(account).dismissConflict(itemId)
+            }
+        }
+    }
+
+    /** The server has a newer stop of this title from this device. */
+    suspend fun stopLanded(account: Account, itemId: String) {
+        synchronized(keptStops) { keptStops.remove("${account.key}|$itemId") }?.cancel()
+        progressStore(account).forget(itemId)
+    }
+
     fun userData(account: Account, itemId: String, data: OfflineUserData) {
         scope.launch { progressStore(account).remember(itemId, data) }
     }

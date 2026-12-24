@@ -192,6 +192,37 @@ private fun OfflineLocalPlayer(
     }
 }
 
+/** PLAY-62: [server] with this viewing's stop kept when it can't be delivered ([StopKeepingGateway]). */
+internal fun stopKeepingGateway(
+    account: Account,
+    item: MediaItem,
+    server: PlaybackGateway,
+    recorded: (Long) -> app.pictureshow.core.ReportedStop,
+    startMs: () -> Long
+): PlaybackGateway {
+    val engine = GlobalContext.getOrNull()?.getOrNull<OfflineEngine>() ?: return server
+    if (item.type == "TvChannel") return server
+    return StopKeepingGateway(
+        server,
+        before = {
+            // The place as the server gave it; a start in whole milliseconds has lost the rest of it.
+            val known = item.userData.playbackPositionTicks
+            val start = startMs()
+            app.pictureshow.core.offline.OfflineUserData(
+                positionTicks = if (start == 0L || known / 10_000 == start) known else start * 10_000,
+                played = item.userData.played
+            )
+        },
+        recorded = recorded,
+        keep = { held, stop -> engine.keepStop(account, item.id, held, stop) },
+        landed = { engine.stopLanded(account, item.id) }
+    )
+}
+
+/** The place kept for a title whose last stop the server hasn't taken, also after the app was closed. */
+internal suspend fun keptStopMs(account: Account, itemId: String): Long? =
+    GlobalContext.getOrNull()?.getOrNull<OfflineEngine>()?.progressStore(account)?.unsentTicks(itemId)?.let { it / 10_000 }
+
 /** Viewing online here moves the server's position; a later local viewing starts there and doesn't see it as someone else's progress. */
 internal fun offlineAwareGateway(
     context: Context,

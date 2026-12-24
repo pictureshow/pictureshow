@@ -127,7 +127,9 @@ on an episode card on a Season page or a Series page's Episodes and Next up shel
 on Detail, an extra, the next episode the player opens itself) starts from the server's position for that item read at
 press time; the page's copy is used only when that read fails or takes longer than 2.5 s. This device's own last stop goes before both:
 while the server hasn't taken it (on its way, or refused) the press starts from it without asking, and once it has, it still
-counts for more than a page kept from before it, until something newer is known (Android). "Play from start", "Play
+counts for more than a page kept from before it, until something newer is known (Android). A stop the server refuses, or
+never gets, is written down on the device before anything else, offered again every 30 seconds for half an hour and at the
+next app start, and compared first with what the server holds: a place another device set meanwhile stands (OFF-08). "Play from start", "Play
 again" and a press on an item the page shows as watched (a rewatch) start at zero. A download playing from this device keeps its own offline progress rules, and Live TV has no
 position. The rewind setting then applies as for any saved resume. `playback-start` vectors (operation `press-start`)
 freeze the rule. Open pages also apply the server's `UserDataChanged` socket message for the signed-in viewer, so a

@@ -4,10 +4,18 @@
 package app.pictureshow
 
 import app.pictureshow.core.Account
+import app.pictureshow.core.ClientError
+import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
+import app.pictureshow.core.ReportedStop
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
 import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.OfflineUserDataWrite
+import app.pictureshow.core.playback.PlayMethod
+import app.pictureshow.core.playback.PlaybackProgressInfo
+import app.pictureshow.core.playback.PlaybackRequest
+import app.pictureshow.core.playback.PlaybackStopInfo
 import java.io.File
 import java.io.IOException
 import kotlin.time.Instant
@@ -78,6 +86,59 @@ class OfflineProgressTest {
         assertEquals(setOf("i"), store.conflicts.value.keys)
         store.dismissConflict("i")
         assertTrue(store.conflicts.value.isEmpty())
+    }
+
+    /** PLAY-62: an online viewing whose stop the server won't take. */
+    @Test
+    fun `a refused stop is kept, survives a restart and is sent later`() = runBlocking<Unit> {
+        val store = store()
+        var refuses = false
+        val server = object : PlaybackGateway {
+            private fun answer(): ClientResult<Unit> = if (refuses) {
+                ClientResult.Failure(ClientError(ErrorKind.SERVER, "500"))
+            } else {
+                ClientResult.Success(Unit)
+            }
+            override suspend fun prepare(request: PlaybackRequest) = error("not asked")
+            override suspend fun start(info: PlaybackProgressInfo) = answer()
+            override suspend fun progress(info: PlaybackProgressInfo) = answer()
+            override suspend fun stopped(info: PlaybackStopInfo) = answer()
+            override suspend fun stopEncoding(sessionId: String) = answer()
+        }
+        val gateway = StopKeepingGateway(
+            server,
+            before = { OfflineUserData(positionTicks = 100, played = true) },
+            recorded = { ReportedStop(it, ended = false) },
+            keep = { held, stop -> store.keepStop("i", held, stop) },
+            landed = { store.forget("i") }
+        )
+        gateway.start(PlaybackProgressInfo(itemId = "i", playMethod = PlayMethod.DirectPlay, positionTicks = 100))
+        gateway.progress(PlaybackProgressInfo(itemId = "i", playMethod = PlayMethod.DirectPlay, positionTicks = 400))
+        refuses = true
+        gateway.stopped(PlaybackStopInfo(itemId = "i", positionTicks = 500))
+        assertEquals("the next start uses it", 500L, store.unsentTicks("i"))
+
+        val reopened = store()
+        assertEquals("also after the app was closed", 500L, reopened.unsentTicks("i"))
+        val remote = Remote(OfflineUserData(positionTicks = 400)).apply { reachable = false }
+        assertEquals(OfflineSettleResult.Failed, reopened.settle("i", remote))
+        remote.reachable = true
+        assertEquals(OfflineSettleResult.Settled, reopened.settle("i", remote))
+        assertEquals(500L, remote.data.positionTicks)
+        assertEquals(null, reopened.unsentTicks("i"))
+
+        // Another device went further before it could be sent: that place stands.
+        gateway.stopped(PlaybackStopInfo(itemId = "i", positionTicks = 600))
+        remote.data = OfflineUserData(positionTicks = 900)
+        assertEquals(OfflineSettleResult.Conflict, store.settle("i", remote))
+        assertEquals(900L, remote.data.positionTicks)
+        assertEquals(null, store.unsentTicks("i"))
+
+        // And a later stop that lands replaces one still waiting.
+        gateway.stopped(PlaybackStopInfo(itemId = "i", positionTicks = 950))
+        refuses = false
+        gateway.stopped(PlaybackStopInfo(itemId = "i", positionTicks = 990))
+        assertEquals(null, store.unsentTicks("i"))
     }
 
     @Test
