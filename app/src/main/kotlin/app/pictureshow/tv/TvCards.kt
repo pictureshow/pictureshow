@@ -105,9 +105,12 @@ private class PictureFocusNode(private var focused: State<Boolean>, private var 
     }
 
     private fun follow() {
+        val was = on
         observeReads { on = focused.value }
+        // Not the animation's own target: that one changes only once it has begun, and a card the remote passes over
+        // within a frame would keep its ring.
+        if (on == was) return
         val target = if (on) 1f else 0f
-        if (fraction.targetValue == target) return
         moving?.cancel()
         moving = coroutineScope.launch {
             fraction.animateTo(target, tween(if (on) Motion.focusIn else Motion.focusOut, easing = Motion.curve))
