@@ -288,7 +288,9 @@ internal fun TouchDetailHeroTitle(
             Box(Modifier.align(Alignment.BottomStart).padding(top = 56.dp)) {
                 when {
                     logo != null ->
-                        Box(line.then(toShow)) { TouchHeroLogo(logo, account, if (part) item.seriesName.orEmpty() else title, heading = !part, fit) }
+                        Box(line.then(toShow)) {
+                            TouchHeroLogo(logo, account, if (part) item.seriesName.orEmpty() else title, heading = !part, fit)
+                        }
                     part -> item.seriesName?.takeIf(String::isNotBlank)?.let {
                         Text(it, line.then(toShow).heightIn(min = 48.dp).wrapContentHeight(), style = titleStyle(), maxLines = 2)
                     }
