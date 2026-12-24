@@ -3422,6 +3422,193 @@
           }
         }
       ]
+    },
+    {
+      "id": "queue-edit.put-back-upcoming-restores-a-cleared-list",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "current": "a",
+        "automatic": [
+          "d"
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "clear-upcoming",
+            "revision": "0"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "op": "put-back-upcoming",
+            "revision": "1",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              },
+              {
+                "id": "c",
+                "media": "c",
+                "downloaded": true
+              }
+            ],
+            "automatic": [
+              {
+                "id": "d",
+                "media": "d",
+                "downloaded": true
+              }
+            ],
+            "permutation": [
+              "b",
+              "c",
+              "d"
+            ]
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "b",
+                "c",
+                "d"
+              ],
+              "current": "a",
+              "automatic": [
+                "d"
+              ],
+              "positionTicks": "20000000"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-upcoming-keeps-shuffle-and-what-came-since",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "x",
+            "media": "x",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "x"
+        ],
+        "current": "a",
+        "shuffled": true
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back-upcoming",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              },
+              {
+                "id": "c",
+                "media": "c",
+                "downloaded": true
+              }
+            ],
+            "permutation": [
+              "c",
+              "b"
+            ]
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "x",
+                "c",
+                "b"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "op": "unshuffle",
+            "revision": "1"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "x",
+                "b",
+                "c"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
     }
   ]
 }

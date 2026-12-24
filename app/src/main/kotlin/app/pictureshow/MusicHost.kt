@@ -103,6 +103,13 @@ import kotlinx.coroutines.launch
 /** A row of what the listener sees: the entry's identity and what to show for it. */
 internal data class MusicRow(val entry: String, val track: MusicTrack)
 
+/** What Clear took out of Up next: in the list's own order, and in the order it was to play. */
+internal data class MusicCleared(
+    internal val entries: List<QueueEntry>,
+    internal val automatic: List<QueueEntry>,
+    internal val order: List<String>
+)
+
 /** After these the queue is another one, or in another order, and a removed song has no place to go back to. */
 private val REMOVAL_ENDS = setOf("play-now", "clear-upcoming", "clear-all", "shuffle", "unshuffle")
 
@@ -157,7 +164,9 @@ internal data class MusicUi(
     /** The viewer took this queue off Home (MUS-14). It stays under Music, and the next play clears this. */
     val putAway: Boolean = false,
     /** The last song taken out of Up next here, for as long as it can be put back. */
-    val removed: MusicRemoved? = null
+    val removed: MusicRemoved? = null,
+    /** What Clear took, while it can still be put back. At most one of the two is set. */
+    val cleared: MusicCleared? = null
 ) {
     val current: MusicRow? get() = queue?.current?.let(::row)
     val paused: Boolean get() = !isPlaying
@@ -830,7 +839,7 @@ internal class MusicHost(
             before.entries.getOrNull(at - 1)?.id,
             entry in before.automatic
         )
-        publish { it.copy(removed = gone) }
+        publish { it.copy(removed = gone, cleared = null) }
     }
 
     /** Puts the last removed song back where it stood. */
@@ -853,9 +862,26 @@ internal class MusicHost(
         }
     }
 
+    /** Puts back what Clear took, after whatever has come in since. */
+    fun putBackCleared() = enqueue {
+        val gone = mutable.value.cleared ?: return@enqueue
+        publish { it.copy(cleared = null) }
+        if (remoteMusic() != null || group() != null) return@enqueue
+        commit {
+            QueueEvent(
+                "put-back-upcoming",
+                revision = it.revision,
+                generation = it.generation,
+                entries = gone.entries,
+                automatic = gone.automatic,
+                permutation = gone.order
+            )
+        }
+    }
+
     /** The viewer has moved on from the list, so its Undo goes. */
     fun forgetRemoved() {
-        if (mutable.value.removed != null) publish { it.copy(removed = null) }
+        if (mutable.value.removed != null || mutable.value.cleared != null) publish { it.copy(removed = null, cleared = null) }
     }
 
     fun move(entry: String, index: Int) = enqueue {
@@ -881,7 +907,14 @@ internal class MusicHost(
         ) {
             return@enqueue
         }
-        commit { QueueEvent("clear-upcoming", revision = it.revision, generation = it.generation) }
+        val before = queue.committed
+        val order = before.order.drop(before.order.indexOf(before.current) + 1)
+        val cleared = commit { QueueEvent("clear-upcoming", revision = it.revision, generation = it.generation) }
+        // One heard already stays in the queue, wherever it stands.
+        val gone = order.toSet() - queue.committed.order.toSet()
+        if (!cleared || gone.isEmpty()) return@enqueue
+        val (automatic, chosen) = before.entries.filter { it.id in gone }.partition { it.id in before.automatic }
+        publish { it.copy(cleared = MusicCleared(chosen, automatic, order.filter { id -> id in gone })) }
     }
 
     fun clear() = enqueue {
@@ -1278,7 +1311,8 @@ internal class MusicHost(
                     buffering = observed?.playerState in listOf("loading", "buffering"),
                     output = MusicOutput("Playing on ${cast.deviceName.orEmpty()}", false, false),
                     // Another list is played there, so a song taken out of this one has no Undo.
-                    removed = null
+                    removed = null,
+                    cleared = null
                 )
             }
             return
@@ -1304,6 +1338,7 @@ internal class MusicHost(
             val changed = change(it)
             changed.copy(
                 removed = changed.removed.takeIf { shared == null },
+                cleared = changed.cleared.takeIf { shared == null },
                 account = account,
                 queue = q.takeIf { account != null },
                 context = playContext,

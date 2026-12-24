@@ -387,11 +387,7 @@ internal fun TvMusicNow(
             MusicQueuePanel(
                 host,
                 ui,
-                onClear = {
-                    host.clearUpcoming()
-                    note = "Cleared what was up next."
-                    queueOpen = false
-                },
+                onClear = host::clearUpcoming,
                 onClose = { queueOpen = false }
             )
         }
@@ -732,6 +728,9 @@ private const val MUSIC_UNDO = "undo"
 /** The song at [place] in the panel, which holds one more row while Undo stands at [undoAt]. */
 private fun musicRow(place: Int, undoAt: Int?): Int = if (undoAt != null && place > undoAt) place - 1 else place
 
+internal fun clearedWords(cleared: MusicCleared): String =
+    if (cleared.order.size == 1) "Cleared 1 song" else "Cleared ${cleared.order.size} songs"
+
 /**
  * What plays next, over the player's right side. Only the song with focus shows Move and Remove. Move picks the song
  * up: Up and Down carry it, OK puts it down, Back puts it back. Back or Left closes the panel.
@@ -778,6 +777,8 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
     }
     // Undo stands where the song was. It goes with the panel, and while a song is carried.
     val removed = ui.removed.takeIf { lift == null }
+    val cleared = ui.cleared.takeIf { lift == null }
+    val undo = remember { FocusRequester() }
     var back by remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.DisposableEffect(host) { onDispose { host.forgetRemoved() } }
     // A song put back takes the remote: it stands where the pressed Undo was.
@@ -799,12 +800,24 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
         back = null
     }
     // The song with focus can start playing and leave the list: the remote goes to what's first now.
+    LaunchedEffect(cleared != null) {
+        if (cleared == null) return@LaunchedEffect
+        repeat(12) {
+            withFrameNanos { }
+            if (undo.requestIfAttached()) return@LaunchedEffect
+        }
+    }
     LaunchedEffect(inside, rows.firstOrNull()?.entry, back) {
         if (inside || back != null) return@LaunchedEffect
         repeat(12) {
             withFrameNanos { }
             val first = rows.getOrNull(list.firstVisibleItemIndex) ?: rows.firstOrNull()
-            if ((if (first == null) empty else focus[first.entry])?.requestIfAttached() == true) return@LaunchedEffect
+            val to = when {
+                cleared != null -> undo
+                first == null -> empty
+                else -> focus[first.entry]
+            }
+            if (to?.requestIfAttached() == true) return@LaunchedEffect
         }
     }
     BackHandler(enabled = lift?.dropped == false) {
@@ -877,11 +890,31 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
             contentPadding = PaddingValues(start = 16.dp, end = 24.dp, top = 6.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val undoAt = removed?.place(ui)?.coerceIn(0, rows.size)
+            val undoAt = if (cleared != null) 0 else removed?.place(ui)?.coerceIn(0, rows.size)
             items(
                 rows.size + (if (undoAt == null) 0 else 1),
                 key = { if (it == undoAt) MUSIC_UNDO else rows[musicRow(it, undoAt)].entry }
             ) { place ->
+                if (place == undoAt && cleared != null) {
+                    MusicSongRow(
+                        title = "Undo",
+                        tag = "music:queue:undo",
+                        below = clearedWords(cleared),
+                        belowAlways = true,
+                        label = "Undo. ${clearedWords(cleared)}.",
+                        onClick = {
+                            back = cleared.order.first()
+                            spoken = "Up next is back."
+                            host.putBackCleared()
+                        },
+                        modifier = Modifier.focusRequester(undo).onPreviewKeyEvent {
+                            if (it.key == Key.DirectionLeft && it.type == KeyEventType.KeyDown) onClose()
+                            it.key == Key.DirectionLeft
+                        },
+                        outer = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                    )
+                    return@items
+                }
                 if (place == undoAt && removed != null) {
                     MusicSongRow(
                         title = "Undo",

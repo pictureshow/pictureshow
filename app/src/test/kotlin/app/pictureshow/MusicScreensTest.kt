@@ -367,6 +367,19 @@ class MusicScreensTest {
         compose.onNodeWithTag("music:queue:undo").assertDoesNotExist()
     }
 
+    @Test
+    fun touchQueuePutsAClearedListBack() {
+        queueOf("a", "b", "c", "d")
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        compose.onNodeWithTag("music:foot").performSemanticsAction(SemanticsActions.OnClick)
+        val before = host.state.value.queue!!.order
+        compose.onNodeWithTag("music:clear-upcoming").performSemanticsAction(SemanticsActions.OnClick)
+        until { host.state.value.queue?.order == before.take(1) }
+        compose.onNodeWithTag("music:queue:undo").performSemanticsAction(SemanticsActions.OnClick)
+        until { host.state.value.queue?.order == before }
+        compose.onNodeWithTag("music:queue:undo").assertDoesNotExist()
+    }
+
     private fun editablePlaylist(music: MusicModelsTest.FakeMusic): MusicDetailViewModel {
         music.playlist = mutableListOf(
             MediaItem(id = "a", name = "Title a", type = "Audio", playlistItemId = "e1", indexNumber = 7),

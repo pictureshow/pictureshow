@@ -717,7 +717,9 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        ui.removed?.let { removed ->
+        val undo = ui.removed?.let { "Removed ${it.row.track.title}" to host::putBack }
+            ?: ui.cleared?.let { clearedWords(it) to host::putBackCleared }
+        undo?.let { (what, putBack) ->
             // It stays while the list is open: going on a timer, it slid a song under the finger on its way to Undo.
             DisposableEffect(host) { onDispose { host.forgetRemoved() } }
             Row(
@@ -729,8 +731,8 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
                     .padding(start = 12.dp).testTag("music:queue:removed").semantics { liveRegion = LiveRegionMode.Polite },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Removed ${removed.row.track.title}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(host::putBack, Modifier.heightIn(min = 48.dp).testTag("music:queue:undo")) { Text("Undo") }
+                Text(what, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton({ putBack() }, Modifier.heightIn(min = 48.dp).testTag("music:queue:undo")) { Text("Undo") }
             }
         }
         LazyColumn(

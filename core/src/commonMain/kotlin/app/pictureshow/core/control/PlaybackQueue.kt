@@ -75,8 +75,8 @@ private fun validQueue(q: QueueState): Boolean {
 /** Pure proposal. The commit reducer below persists it before any observer sees the edit. */
 fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
     val known = listOf(
-        "play-now", "play-next", "append", "remove", "put-back", "move", "clear-upcoming", "clear-all", "repeat", "shuffle", "unshuffle",
-        "end", "next", "previous", "error", "retry", "play", "pause", "position", "jump"
+        "play-now", "play-next", "append", "remove", "put-back", "put-back-upcoming", "move", "clear-upcoming", "clear-all", "repeat",
+        "shuffle", "unshuffle", "end", "next", "previous", "error", "retry", "play", "pause", "position", "jump"
     )
     if (event.op !in known) error("Unknown queue operation: ${event.op}")
     if (!validQueue(q)) return QueueReduction(q, "invalid-queue")
@@ -202,6 +202,30 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                     entries = if (q.shuffled) entries else order.map { id -> entries.first { it.id == id } },
                     order = order,
                     automatic = if (event.automatic.isEmpty()) q.automatic else order.filter { it in q.automatic || it == back.id }
+                )
+            )
+        }
+        // Undoes a clear-upcoming: the same entries, in the order they were to play ([QueueEvent.permutation]), after whatever
+        // has come in since. [QueueEvent.entries] and [QueueEvent.automatic] hold them in the list's own order.
+        "put-back-upcoming" -> {
+            val back = event.entries + event.automatic
+            val backIds = back.map { it.id }
+            if (back.isEmpty() ||
+                back.any { it.id.isBlank() || it.media.isBlank() } ||
+                backIds.distinct().size != backIds.size ||
+                backIds.any { it in ids }
+            ) {
+                return invalid("invalid-entries")
+            }
+            if (event.permutation.sorted() != backIds.sorted()) return invalid("invalid-permutation")
+            val order = q.order + event.permutation
+            val byId = (q.entries + back).associateBy { it.id }
+            val automatic = (q.automatic + event.automatic.map { it.id }).toSet()
+            changed(
+                q.copy(
+                    entries = if (q.shuffled) q.entries + back else order.map(byId::getValue),
+                    order = order,
+                    automatic = order.filter { it in automatic }
                 )
             )
         }
