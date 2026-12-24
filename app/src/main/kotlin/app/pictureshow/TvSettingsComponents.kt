@@ -336,8 +336,7 @@ internal fun <T> TvSettingsChoiceRow(
                     label(value),
                     Modifier.weight(1f, fill = false),
                     textAlign = TextAlign.End,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -380,8 +379,7 @@ internal fun TvSettingsValueRow(
                 value,
                 Modifier.weight(1f, fill = false),
                 textAlign = TextAlign.End,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium
             )

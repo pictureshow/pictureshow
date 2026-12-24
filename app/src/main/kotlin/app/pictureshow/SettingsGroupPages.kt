@@ -643,17 +643,17 @@ private fun SubtitleSettings(env: SettingsEnv, touch: Boolean) {
 
 /** The server's five answers to when subtitles show, in the words a viewer would use. */
 internal fun subtitleModeLabel(mode: String) = when (mode) {
-    "Default" -> "As the file says"
-    "Always" -> "Always"
-    "OnlyForced" -> "Only foreign parts"
-    "None" -> "Never"
+    "Default" -> tr("As the file says")
+    "Always" -> tr("Always")
+    "OnlyForced" -> tr("Only foreign parts")
+    "None" -> tr("Never")
     "Smart" -> tr("When I don't speak it")
     else -> mode
 }
 
 internal fun subtitleModeNote(mode: String): String? = when (mode) {
-    "Default" -> "Subtitles the file marks to show by themselves."
-    "OnlyForced" -> "Only the lines the film expects you to need."
+    "Default" -> tr("Subtitles the file marks to show by themselves.")
+    "OnlyForced" -> tr("Only the lines the film expects you to need.")
     "Smart" -> tr("When the sound isn't in your spoken language.")
     else -> null
 }
@@ -902,7 +902,7 @@ private fun DeviceSettings(env: SettingsEnv, touch: Boolean) {
         touch,
         {
             when (it) {
-                "off" -> "Nobody"
+                "off" -> tr("Nobody")
                 "server-allowed" -> tr("Anyone on the server")
                 else -> tr("Only me")
             }

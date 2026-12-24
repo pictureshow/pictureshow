@@ -114,6 +114,8 @@ def read(source, kind):
     code(0)
     for text in texts:
         wipe(text.start, text.end)
+        # Its quotes stay, so what comes after one literal is never taken for what comes after the one before.
+        blank[text.start] = blank[text.end - 1] = '"'
     texts.sort(key=lambda t: t.start)
     return texts, notes, ''.join(blank)
 

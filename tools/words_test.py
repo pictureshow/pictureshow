@@ -34,6 +34,10 @@ class Finds(unittest.TestCase):
         self.assertEqual(missed('Text("Signed in as $user")'), ['Signed in as $user'])
         self.assertEqual(missed('label = "Off"'), ['Off'])
 
+    def test_every_arm_of_a_when(self):
+        arms = 'when (mode) {\n    "Default" -> "As the file says"\n    "None" -> "Never"\n}'
+        self.assertEqual(missed(arms), ['As the file says', 'Never'])
+
     def test_what_is_not_text(self):
         for source in ('Text(tr("Sign out"))', 'Modifier.testTag("Sign out")', 'if (mode == "Always") x()', '// Text("Sign out")',
                        'val id = "settings:Sign out now"', 'Text("Dolby Vision")', '// Not shown: the server\'s name\nval mode = "Always"'):

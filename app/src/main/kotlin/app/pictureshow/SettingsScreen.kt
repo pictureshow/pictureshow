@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.SettingsGroup
 import app.pictureshow.core.settingsGroups
@@ -107,9 +108,13 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
                 fill = AppBackground,
                 spacing = 0.dp
             ) {
-                // All nine fit above the edge of the screen; larger type takes the height it needs and scrolls.
-                val height = if (LocalDensity.current.fontScale > 1.1f) Modifier else Modifier.height(48.dp)
+                // All nine fit above the edge of the screen; larger type, or a name that needs two lines, takes its height and scrolls.
+                val density = LocalDensity.current
+                val measurer = rememberTextMeasurer()
+                val style = androidx.tv.material3.MaterialTheme.typography.bodyLarge
                 groups.forEach { group ->
+                    val oneLine = with(density) { measurer.measure(group.title, style).size.width.toDp() } <= 196.dp
+                    val height = if (density.fontScale > 1.1f || !oneLine) Modifier else Modifier.height(48.dp)
                     TvSettingsRow(
                         group.title,
                         null,

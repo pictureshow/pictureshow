@@ -195,7 +195,7 @@ internal fun TouchBack(onBack: () -> Unit, overArt: Boolean = false) {
             IconButtonDefaults.iconButtonColors()
         }
     ) {
-        Icon(touchActionIcon("back"), contentDescription = "Back")
+        Icon(touchActionIcon("back"), contentDescription = tr("Back"))
     }
 }
 

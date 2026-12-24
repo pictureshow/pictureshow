@@ -59,7 +59,7 @@ import org.robolectric.annotation.GraphicsMode
 class PhoneSettingsConstraintsTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun page(title: String) = SettingsPage.entries.first { it.title == title }
+    private fun page(input: JsonObject) = input.getValue("group").jsonPrimitive.content.let { title -> SettingsPage.entries.first { it.title == title } }
 
     @Test fun landscapeLargeFontShowsTheEntireFirstChoiceBelowItsPreview() {
         val case = vector("settings-first-row-visible")
@@ -77,7 +77,7 @@ class PhoneSettingsConstraintsTest {
                         LocalWindowInfo.current.containerSize,
                         "The actual native window must match the portable viewport at mdpi"
                     )
-                    AdvancedPlaybackSettings(page(input.getValue("group").jsonPrimitive.content), PlaybackPreferences(), true, {}, {})
+                    AdvancedPlaybackSettings(page(input), PlaybackPreferences(), true, {}, {})
                 }
             }
         }
@@ -151,7 +151,7 @@ class PhoneSettingsConstraintsTest {
                 LocalDensity provides Density(1f, input.getValue("fontScale").jsonPrimitive.float)
             ) {
                 TouchTheme {
-                    AdvancedPlaybackSettings(page(input.getValue("group").jsonPrimitive.content), PlaybackPreferences(), true, {}, {})
+                    AdvancedPlaybackSettings(page(input), PlaybackPreferences(), true, {}, {})
                 }
             }
         }
@@ -285,7 +285,7 @@ class PhoneSettingsConstraintsTest {
         val expected = case.getValue("expected").jsonObject
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, input.getValue("fontScale").jsonPrimitive.float)) {
-                TouchTheme { AdvancedPlaybackSettings(page(input.getValue("group").jsonPrimitive.content), PlaybackPreferences(), true, {}, {}) }
+                TouchTheme { AdvancedPlaybackSettings(page(input), PlaybackPreferences(), true, {}, {}) }
             }
         }
         val title = input.getValue("scrollTargetTitle").jsonPrimitive.content

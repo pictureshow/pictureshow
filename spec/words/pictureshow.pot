@@ -109,6 +109,7 @@ msgid "Also asks after {n}½ hours without a button press, before the next episo
 msgstr ""
 
 #: app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
 msgid "Always"
 msgstr ""
 
@@ -160,6 +161,10 @@ msgid "As in the file"
 msgstr ""
 
 #: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "As the file says"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
 msgid "Ask for movies and series that aren't in your library yet, with Jellyseerr or Overseerr."
 msgstr ""
 
@@ -201,6 +206,7 @@ msgstr ""
 #: app/src/main/kotlin/app/pictureshow/AboutScreens.kt
 #: app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
 #: app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+#: app/src/main/kotlin/app/pictureshow/TouchTheme.kt
 msgid "Back"
 msgstr ""
 
@@ -914,6 +920,10 @@ msgstr ""
 msgid "No videos to make previews for yet"
 msgstr ""
 
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Nobody"
+msgstr ""
+
 #: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
 msgctxt "subtitle edge or background"
 msgid "None"
@@ -1052,6 +1062,10 @@ msgstr ""
 msgid "Only a server admin can change this."
 msgstr ""
 
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Only foreign parts"
+msgstr ""
+
 #: core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
 msgid "Only if your device supports it but Automatic gets it wrong. Video may fail to play."
 msgstr ""
@@ -1062,6 +1076,10 @@ msgstr ""
 
 #: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
 msgid "Only me"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Only the lines the film expects you to need."
 msgstr ""
 
 #: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
@@ -1563,6 +1581,10 @@ msgstr ""
 
 #: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
 msgid "Subtitles that can't be shown here"
+msgstr ""
+
+#: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+msgid "Subtitles the file marks to show by themselves."
 msgstr ""
 
 #: app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
