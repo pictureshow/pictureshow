@@ -253,12 +253,12 @@ internal fun TouchDetailHeroTitle(
         val title = episodeTitle(item)
         val line = Modifier.widthIn(max = widest)
         Box(Modifier.fillMaxWidth().heightIn(min = logoLine.coerceAtLeast(56.dp))) {
-            TouchBack(onBack, overArt = true)
+            Box(Modifier.offset(x = (-4).dp, y = (-8).dp)) { TouchBack(onBack, overArt = true) }
             onCast?.let { cast ->
                 IconButton(
                     onClick = cast.onClick,
                     enabled = cast.enabled,
-                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp).size(48.dp).testTag("touch:detail:on-tv")
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-8).dp).size(48.dp).testTag("touch:detail:on-tv")
                         .semantics { cast.state?.let { stateDescription = it } }
                 ) { TouchOverPicture(touchActionIcon("cast"), cast.label) }
             }
@@ -377,7 +377,9 @@ internal fun TouchDetailHeroActions(
             "Subtitles".takeIf { onSubtitles != null && menu == null },
             "More".takeIf { menu != null }
         )
-        TouchHeroIconRow(listOf("Mark watched", "Watched", "Favorite", "Requested") + offered, cells = 2 + offered.size, row) {
+        // Beside Play they stand close together; under it they share a phone's width.
+        val placed = if (beside) row.widthIn(max = 84.dp * (2 + offered.size)) else row
+        TouchHeroIconRow(listOf("Mark watched", "Watched", "Favorite", "Requested") + offered, cells = 2 + offered.size, placed) {
             val cell = Modifier.weight(1f)
             val watched = played.state?.startsWith("Watched") == true
             TouchHeroIcon(
@@ -449,8 +451,8 @@ internal fun TouchDetailHeroActions(
     Column(Modifier.fillMaxWidth().testTag("touch:detail:actions")) {
         if (beside) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                TouchDetailActionButton(play, Modifier.widthIn(min = 200.dp, max = 360.dp))
-                buttons(Modifier.widthIn(max = 408.dp))
+                TouchDetailActionButton(play, Modifier.widthIn(min = 230.dp, max = 360.dp))
+                buttons(Modifier)
             }
         } else {
             TouchDetailPlayRow(play, null)

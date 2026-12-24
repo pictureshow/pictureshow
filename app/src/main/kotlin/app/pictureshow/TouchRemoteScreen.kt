@@ -56,7 +56,6 @@ import app.pictureshow.core.control.RemoteNowPlaying
 import app.pictureshow.core.control.RemoteTarget
 import app.pictureshow.core.control.RemoteTrack
 import app.pictureshow.core.control.remoteTrackSelected
-import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.look.OutlinedButton
 import app.pictureshow.ui.look.OutlinedTextField
 import app.pictureshow.ui.look.Slider
@@ -120,7 +119,7 @@ internal fun TouchRemoteBar(state: RemoteControllerUi, nowMs: Long, onOpen: () -
     ) {
         Box {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin, vertical = 8.dp).heightIn(min = 48.dp),
+                Modifier.fillMaxWidth().padding(horizontal = touchMargin(), vertical = 8.dp).heightIn(min = 48.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

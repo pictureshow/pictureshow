@@ -41,7 +41,6 @@ import app.pictureshow.core.chapterImageUrl
 import app.pictureshow.core.imageUrl
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.PlayerLook
-import app.pictureshow.ui.TouchLook
 import coil3.compose.AsyncImage
 
 /** The TV's chapters row on a phone (CAT-33): a tap plays from there. */
@@ -54,9 +53,9 @@ internal fun TouchChapterShelf(
     onPlay: (Long) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TouchCatalogHeading("Chapters", Modifier.padding(horizontal = TouchLook.margin), section = true)
+        TouchCatalogHeading("Chapters", Modifier.padding(horizontal = touchMargin()), section = true)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = TouchLook.margin),
+            contentPadding = PaddingValues(horizontal = touchMargin()),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.testTag("touch:detail:chapters")
         ) {

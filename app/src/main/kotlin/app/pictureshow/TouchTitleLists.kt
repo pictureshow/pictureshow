@@ -360,7 +360,7 @@ internal fun TouchCollectionPage(
             if (isSidewaysTouchWindow() && art != null) {
                 // As a film's page does on its side: the words at the left, the picture beside them, the first row under both.
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin),
+                    Modifier.fillMaxWidth().padding(horizontal = touchMargin()),
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -369,7 +369,7 @@ internal fun TouchCollectionPage(
                 }
             } else {
                 Column(
-                    Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = TouchLook.margin),
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = touchMargin()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     art?.let { CollectionPicture(state.account, it, Modifier.fillMaxWidth()) }

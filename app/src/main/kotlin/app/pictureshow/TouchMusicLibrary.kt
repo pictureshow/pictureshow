@@ -91,7 +91,6 @@ import app.pictureshow.core.music.albumArtistLine
 import app.pictureshow.core.music.musicLetterAt
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.musicSorts
-import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.look.FilterChip
 import app.pictureshow.ui.look.PrimaryScrollableTabRow
 import java.text.NumberFormat
@@ -456,7 +455,7 @@ private fun MusicFilterSheet(
             }
         }
         if (pickingGenre) {
-            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin)) {
+            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = touchMargin())) {
                 item {
                     TouchRadioRow(filter.genreId == null, onClick = {
                         onFilter(filter.copy(genreId = null, genre = null), section)
@@ -474,7 +473,7 @@ private fun MusicFilterSheet(
             }
             return@ModalBottomSheet
         }
-        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin)) {
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = touchMargin())) {
             item {
                 TouchSwitchRow("Favorites only", null, filter.favorites, "music:filter:favorites") {
                     onFilter(filter.copy(favorites = it), section)

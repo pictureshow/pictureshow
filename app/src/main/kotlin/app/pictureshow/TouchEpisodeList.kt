@@ -49,7 +49,6 @@ import app.pictureshow.core.nextCardOverview
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.ui.CatalogResumeBar
 import app.pictureshow.ui.CatalogWatchedBadge
-import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.look.OutlinedButton
 
 /** Two columns from here: a tablet held sideways, where one row per episode would leave half the page empty. */
@@ -179,7 +178,7 @@ private val TOUCH_EPISODE_EDGE = 8.dp
 
 @Composable
 private fun TouchEpisodesMore(label: String, tag: String, onClick: () -> Unit) {
-    OutlinedButton(onClick, Modifier.padding(horizontal = TouchLook.margin).heightIn(min = 48.dp).testTag(tag)) { Text(label) }
+    OutlinedButton(onClick, Modifier.padding(horizontal = touchMargin()).heightIn(min = 48.dp).testTag(tag)) { Text(label) }
 }
 
 @Composable

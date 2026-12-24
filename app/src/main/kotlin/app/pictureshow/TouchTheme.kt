@@ -116,6 +116,10 @@ internal fun isRailTouchWindow(): Boolean = with(LocalDensity.current) {
     LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp
 }
 
+/** From the window's side, or the rail's, to a page's words and first card. */
+@Composable
+internal fun touchMargin() = if (isRailTouchWindow()) TouchLook.tabletMargin else TouchLook.margin
+
 /** A tablet (or an unfolded phone) held on its side: room for a picture beside the words. */
 @Composable
 internal fun isSidewaysTouchWindow(): Boolean = isRailTouchWindow() && LocalWindowInfo.current.containerSize.let { it.width > it.height }
@@ -127,7 +131,7 @@ internal fun TouchPage(title: String, onBack: (() -> Unit)? = null, content: @Co
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = TouchLook.margin, vertical = if (shortWindow) 12.dp else 20.dp),
+                .padding(horizontal = touchMargin(), vertical = if (shortWindow) 12.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 16.dp)
         ) {
             if (shortWindow && onBack != null) {

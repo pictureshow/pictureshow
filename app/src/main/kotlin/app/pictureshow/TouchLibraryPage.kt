@@ -43,7 +43,6 @@ import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.LibraryTab
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.withoutConstraint
-import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.look.PrimaryScrollableTabRow
 import app.pictureshow.ui.look.TopAppBar
 import org.koin.androidx.compose.koinViewModel
@@ -216,7 +215,7 @@ private fun TouchRecommended(
     ) {
         if (state.rows.isEmpty()) {
             item("notice") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = touchMargin()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     TouchCatalogError(state.error, onRetry)
                     if (state.loading) {
                         TouchCatalogLoading("Finding something to watch…")

@@ -204,7 +204,7 @@ internal fun TouchCatalogHome(
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize()) {
         val list = rememberLazyListState()
         val rail = isRailTouchWindow()
-        val edge = if (rail) TouchLook.tabletMargin else TouchLook.margin
+        val edge = touchMargin()
         val pageTop = 12.dp
         // Before the first rows come the hero's place is kept, so they arrive where they will stay.
         val heroShown = hero != null || (state.loading && rows.isEmpty() && !shortWindow && onPlay != null)
@@ -396,7 +396,7 @@ private fun TouchLibrariesGrid(
         columns = if (tablet) TwoOrMoreAcross(cardMinimum(240.dp)) else GridCells.Adaptive(cardMinimum(phoneCard)),
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize().testTag("touch:home"),
-        contentPadding = PaddingValues(horizontal = TouchLook.margin, vertical = if (shortWindow) 12.dp else 20.dp),
+        contentPadding = PaddingValues(horizontal = touchMargin(), vertical = if (shortWindow) 12.dp else 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -853,7 +853,7 @@ internal fun TouchCatalogDetail(
             TouchHeroStrip(list, logoLine)
         }
         val heroWords = if (sideways) TOUCH_SIDEWAYS_WORDS else Dp.Unspecified
-        val edge = if (rail) TouchLook.tabletMargin else TouchLook.margin
+        val edge = touchMargin()
         val episodeList = rememberTouchEpisodes(state)
         val episodeColumns = if (maxWidth >= TOUCH_EPISODES_TWO_ACROSS) 2 else 1
         LazyColumn(
@@ -1007,7 +1007,7 @@ internal fun TouchCatalogDetail(
             if (item?.type == "Series" && state.seasons.isNotEmpty()) {
                 item(key = "seasons") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TouchCatalogHeading("Seasons", Modifier.padding(horizontal = TouchLook.margin), section = true)
+                        TouchCatalogHeading("Seasons", Modifier.padding(horizontal = touchMargin()), section = true)
                         val chips = rememberLazyListState()
                         // A show opens on the viewer's own season, which can be far along the row: its chip comes into view.
                         LaunchedEffect(state.selectedSeasonId, state.seasons.size) {
@@ -1020,7 +1020,7 @@ internal fun TouchCatalogDetail(
                         }
                         LazyRow(
                             state = chips,
-                            contentPadding = PaddingValues(horizontal = TouchLook.margin),
+                            contentPadding = PaddingValues(horizontal = touchMargin()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(state.seasons, key = MediaItem::id) { season ->
@@ -1053,7 +1053,7 @@ internal fun TouchCatalogDetail(
                     state.seasons.size
                 )
             ) {
-                item(key = "empty") { Text("No episodes are available.", modifier = Modifier.padding(horizontal = TouchLook.margin)) }
+                item(key = "empty") { Text("No episodes are available.", modifier = Modifier.padding(horizontal = touchMargin())) }
             }
             // The frozen header can be a route card, which has no credits: the fresh read's credits still appear.
             val people = (state.item ?: item)?.people.orEmpty().filter { it.id.isNotBlank() }.distinctBy(MediaPerson::id)
@@ -1396,13 +1396,13 @@ internal fun TouchCatalogShelf(
     if (fromStartOnNewFirst) ShowWatchingFromStart(shelf, items.map(MediaItem::id)) else StaysAtItsStart(shelf, items.firstOrNull()?.id)
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
         if (onTitle == null) {
-            TouchCatalogHeading(title, Modifier.padding(horizontal = TouchLook.margin), section = true)
+            TouchCatalogHeading(title, Modifier.padding(horizontal = touchMargin()), section = true)
         } else {
             // The whole row is the target, 48 dp high, as a list header with an action is.
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("touch:shelf-link:$title")
                     .clickable(onClickLabel = "Open $title", role = Role.Button, onClick = onTitle)
-                    .padding(horizontal = TouchLook.margin),
+                    .padding(horizontal = touchMargin()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -1420,7 +1420,7 @@ internal fun TouchCatalogShelf(
             LazyRow(
                 modifier = Modifier.testTag("touch:shelf-row:$title"),
                 state = shelf,
-                contentPadding = PaddingValues(horizontal = TOUCH_SHELF_EDGE),
+                contentPadding = PaddingValues(horizontal = touchMargin()),
                 horizontalArrangement = Arrangement.spacedBy(TOUCH_SHELF_GAP)
             ) {
                 items(items, key = MediaItem::id) { item ->
@@ -1442,7 +1442,6 @@ internal fun TouchCatalogShelf(
     }
 }
 
-private val TOUCH_SHELF_EDGE = TouchLook.margin
 private val TOUCH_SHELF_GAP = TouchLook.cardGap
 
 /** A tablet-wide row, where a phone's fixed card would leave the row's end empty. */
@@ -1455,7 +1454,7 @@ internal val TOUCH_SHELF_ADAPTIVE = 600.dp
  */
 internal fun touchShelfCardWidth(rowWidth: Dp, minimum: Dp, count: Int): Dp {
     if (rowWidth < TOUCH_SHELF_ADAPTIVE || count <= 0) return minimum
-    val usable = rowWidth - TOUCH_SHELF_EDGE * 2
+    val usable = rowWidth - TouchLook.tabletMargin * 2
     val fit = ((usable + TOUCH_SHELF_GAP) / (minimum + TOUCH_SHELF_GAP)).toInt().coerceAtLeast(1)
     if (count <= fit) {
         val filled = (usable - TOUCH_SHELF_GAP * (count - 1)) / count

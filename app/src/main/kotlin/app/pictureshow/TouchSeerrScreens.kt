@@ -60,7 +60,6 @@ import app.pictureshow.core.seerr.seerrMovieRequestable
 import app.pictureshow.core.seerr.seerrRequestDisplay
 import app.pictureshow.core.seerr.seerrSelectableSeasons
 import app.pictureshow.core.seerr.seerrTakenSeasons
-import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.look.OutlinedTextField
 import app.pictureshow.ui.look.PrimaryTabRow
 import app.pictureshow.ui.look.SegmentedButton
@@ -146,7 +145,7 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
             when (tab) {
                 "discover" -> {
                     item(key = "status") {
-                        Column(Modifier.padding(horizontal = TouchLook.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = touchMargin()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (state.trendingLoading &&
                                 state.trending.isEmpty()
                             ) {
@@ -173,7 +172,7 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                 }
                 "search" -> {
                     item(key = "query") {
-                        Column(Modifier.padding(horizontal = TouchLook.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = touchMargin()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = state.query,
                                 onValueChange = { vm.search(it) },
@@ -222,7 +221,7 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                 }
                 else -> {
                     item(key = "status") {
-                        Column(Modifier.padding(horizontal = TouchLook.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = touchMargin()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (state.requestsLoading &&
                                 state.requests.isEmpty()
                             ) {
@@ -297,10 +296,10 @@ internal fun SeerrTouchShelf(
 ) {
     val shortWindow = isShortTouchWindow()
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
-        TouchCatalogHeading(title, Modifier.padding(horizontal = TouchLook.margin), section = true)
+        TouchCatalogHeading(title, Modifier.padding(horizontal = touchMargin()), section = true)
         LazyRow(
             state = rememberLazyListState(),
-            contentPadding = PaddingValues(horizontal = TouchLook.margin),
+            contentPadding = PaddingValues(horizontal = touchMargin()),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(items, key = MediaItem::id) { item ->

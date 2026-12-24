@@ -92,10 +92,10 @@ internal fun TouchPersonScreen(
         ) {
             item(key = "head") { TouchPersonHead(state) }
             if (failure != null) {
-                item(key = "failure") { Column(Modifier.padding(horizontal = TouchLook.margin)) { TouchCatalogError(failure, onRetry) } }
+                item(key = "failure") { Column(Modifier.padding(horizontal = touchMargin())) { TouchCatalogError(failure, onRetry) } }
             } else if (rows.isEmpty()) {
                 item(key = "status") {
-                    Column(Modifier.padding(horizontal = TouchLook.margin)) {
+                    Column(Modifier.padding(horizontal = touchMargin())) {
                         if (state.grid.loading) {
                             TouchCatalogLoading("Loading titles…")
                         } else {
@@ -128,7 +128,7 @@ private fun TouchPersonHead(state: PersonState) {
     val biography = person.overview?.let(::summaryWithoutLinks)?.takeIf(String::isNotBlank)
     // Held here: turning the phone moves the biography beside the photo, and it stays open there.
     val opened = rememberSaveable { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = TouchLook.margin)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = touchMargin())) {
         val beside = maxWidth >= PERSON_BESIDE
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(

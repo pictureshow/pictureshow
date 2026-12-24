@@ -238,7 +238,7 @@ internal fun TouchMusicNow(
                     .padding(bottom = with(density) { footHeight.toDp() })
                     .onSizeChanged { wordsHeight = it.height }
                     .animateContentSize()
-                    .padding(horizontal = TouchLook.margin)
+                    .padding(horizontal = touchMargin())
             ) {
                 MusicNowSong(ui, row, catalog, short, coverHidden) { at ->
                     root?.takeIf { it.isAttached }?.let { onCover(it.localBoundingBoxOf(at)) }
@@ -716,7 +716,7 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
         if (order.isEmpty()) {
             Text(
                 "Nothing after this one",
-                Modifier.padding(horizontal = TouchLook.margin, vertical = 12.dp),
+                Modifier.padding(horizontal = touchMargin(), vertical = 12.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -743,7 +743,7 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
                         Box(
                             Modifier.fillMaxSize().background(
                                 MaterialTheme.colorScheme.errorContainer
-                            ).padding(horizontal = TouchLook.margin),
+                            ).padding(horizontal = touchMargin()),
                             contentAlignment = if (dismiss.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
                                 Alignment.CenterStart
                             } else {
