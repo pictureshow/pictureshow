@@ -1559,6 +1559,13 @@ fun CatalogGrid(
     artworkUrls: Map<String, String> = emptyMap(),
     /** Above the header; less where a tab bar already keeps it off the screen's edge. */
     topPadding: Dp = 32.dp,
+    /**
+     * BROWSE-08: a page with its own name and tabs stands over this much of the top. The controls then go on the line of the
+     * tabs, right, and the page says the count and place itself.
+     */
+    underTabs: Dp? = null,
+    onControlsWidth: (Int) -> Unit = {},
+    onPosition: (String?) -> Unit = {},
     /** Counts Down presses from a tab bar above: each one goes past Sort to the title the viewer was on, or the first. */
     cardRequests: Int = 0
 ) {
@@ -1756,7 +1763,9 @@ fun CatalogGrid(
 
     val platformBringIntoView = LocalBringIntoViewSpec.current
     val focusMargin = with(LocalDensity.current) { FocusedCardMargin.toPx() }
-    val stripInset = with(LocalDensity.current) { ContextStripHeight.toPx() }
+    // Nothing is pinned over the grid where the page's own bar stands above it.
+    val pinnedHeight = if (underTabs == null) ContextStripHeight else 0.dp
+    val stripInset = with(LocalDensity.current) { pinnedHeight.toPx() }
     val gridBringIntoView = remember(platformBringIntoView, focusMargin, stripInset) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = focusedCardScrollDistance(
@@ -1775,8 +1784,112 @@ fun CatalogGrid(
     }
     // Grid headings/card focus provide context. A navigation destination is not a pane:
     // late pane events from this departing grid would speak its title over detail focus.
-    val reveal = Modifier.revealFocusAfterFontChange(grid, ContextStripHeight, revealKey)
-    Box(modifier = Modifier.fillMaxSize().background(CatalogBackground).testTag("grid").accessibilityGroup()) {
+    // Large type has no room for the words beside the marks; the spoken names never change.
+    val worded = LocalDensity.current.fontScale <= UNBOUNDED_TITLE_FONT_SCALE
+    val controls: @Composable () -> Unit = {
+        FlowRow(
+            modifier = Modifier.accessibilityGroup().semantics {
+                traversalIndex = 1f
+            }.then(
+                // Keep the visual/input controls while withholding their early accessibility targets.
+                if (!restored) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
+            ).onPreviewKeyEvent {
+                // Down from the controls returns to the card Up left, in its column. A control on
+                // an upper wrapped line goes to the line below it first.
+                if (it.type != KeyEventType.KeyDown) {
+                    false
+                } else if (it.key == Key.DirectionUp && underTabs != null && headFocus != null) {
+                        // On the tabs' own line, so Up goes to them as it does from a line of their own.
+                        dropWaitingMoves()
+                        headFocus.requestFocus()
+                    } else if (it.key == Key.DirectionDown &&
+                    items.isNotEmpty() &&
+                    sortBottoms[focusedSort] == sortBottoms.values.maxOrNull()
+                ) {
+                    moving?.isActive == true || focusCard(focusedIndex.coerceAtLeast(0), FocusDirection.Down)
+                } else {
+                    dropWaitingMoves()
+                    false
+                }
+            },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            fun sortControl(index: Int) = Modifier.onFocusChanged { if (it.isFocused) focusedSort = index }
+                .onGloballyPositioned { sortBottoms[index] = it.positionInParent().y + it.size.height }
+            DisposableEffect(state.sortBy) {
+                sortRequests[state.sortBy] = firstSort
+                onDispose { sortRequests.remove(state.sortBy) }
+            }
+            val sortName = GridSorts.firstOrNull { it.first == state.sortBy }?.second ?: "Name"
+            val hasDirection = app.pictureshow.core.sortHasDirection(state.sortBy)
+            app.pictureshow.tv.AssistChip(
+                onClick = { sorting = true },
+                modifier = Modifier.focusRequester(
+                    firstSort
+                ).then(sortControl(0)).testTag("grid:sort:${state.sortBy}").semantics {
+                    // BROWSE-08: the spoken name says what the control is, not just its value.
+                    contentDescription = "Sort: $sortName"
+                    if (hasDirection) stateDescription = sortDirectionLabel(state.descending)
+                }
+            ) {
+                val sortArrow = when {
+                    !hasDirection -> null
+                    state.descending -> "arrow-down"
+                    else -> "arrow-up"
+                }
+                SortChipContent(sortName, sortArrow, leading = "sort")
+            }
+            if (onFilters != null) {
+                // A funnel, and the number of filters on when there are any; the words are its spoken name.
+                app.pictureshow.tv.FilterChip(
+                    selected = state.filters.active,
+                    onClick = onFilters,
+                    modifier = sortControl(1).testTag("grid:filters").semantics {
+                        contentDescription = filterChipLabel(state.filters)
+                    }
+                ) { SortChipContent(filterSummary(state.filters) ?: tr("Filter").takeIf { worded }, null, leading = "filter") }
+            }
+            if (onDisplay != null) {
+                app.pictureshow.tv.AssistChip(
+                    onClick = { viewing = true },
+                    modifier = sortControl(2).testTag("grid:display").semantics {
+                        contentDescription = "View: ${state.view.spoken}"
+                    }
+                ) {
+                    SortChipContent(tr("View").takeIf { worded }, null, leading = if (state.list) "list" else "grid")
+                }
+            }
+            if (onShuffle != null && state.items.isNotEmpty()) {
+                app.pictureshow.tv.AssistChip(
+                    onClick = {
+                        shuffled = true
+                        onShuffle()
+                    },
+                    modifier = Modifier.focusRequester(
+                        shuffleFocus
+                    ).then(sortControl(3)).testTag("grid:shuffle").semantics {
+                        contentDescription = "Shuffle"
+                    }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
+                        Icon(tvIcon("shuffle"), contentDescription = null, modifier = Modifier.size(size * 1.25f))
+                        if (worded) Text(tr("Shuffle"), Modifier.clearAndSetSemantics {})
+                    }
+                }
+            }
+        }
+    }
+    val reveal = Modifier.revealFocusAfterFontChange(grid, pinnedHeight, revealKey)
+    Box(
+        modifier = Modifier.fillMaxSize().then(if (underTabs == null) Modifier.background(CatalogBackground) else Modifier)
+            .testTag("grid").accessibilityGroup()
+    ) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides gridBringIntoView) {
             LazyVerticalGrid(
                 // Six posters across a 1080p TV (Round 3, leg 194), or four wide tiles for Genres; the rail takes its own column.
@@ -1787,12 +1900,18 @@ fun CatalogGrid(
                     else -> GridCells.Adaptive(GridPosterMinWidth * state.size.scale)
                 },
                 state = grid,
-                modifier = reveal.fillMaxSize().focusRestorer().testTag("grid:items").semantics { traversalIndex = 0f },
+                modifier = Modifier.padding(top = underTabs ?: 0.dp).then(reveal).fillMaxSize().focusRestorer().testTag("grid:items")
+                    .semantics { traversalIndex = 0f },
                 // The grid reaches the screen's edges, so only the screen clips a focused card's 1.1x scale.
                 contentPadding = PaddingValues(
-                    start = 56.dp,
-                    end = if (railShown) 56.dp + LetterRailWidth else 56.dp,
-                    top = if (pinStrip) ContextStripHeight + 8.dp else topPadding,
+                    // The first poster stands on the page's margin, under its name; the last leaves the rail its room.
+                    start = TvLook.margin,
+                    end = GridEndPadding + if (railShown) LetterRailWidth else 0.dp,
+                    top = when {
+                        underTabs != null -> 0.dp
+                        pinStrip -> ContextStripHeight + 8.dp
+                        else -> topPadding
+                    },
                     bottom = 32.dp
                 ),
                 horizontalArrangement = Arrangement.spacedBy(if (state.list) 20.dp else 16.dp),
@@ -1802,8 +1921,7 @@ fun CatalogGrid(
                 // focused card with a three-line title needs at the largest system font.
                 item(key = "grid:header", span = { GridItemSpan(maxLineSpan) }) {
                     Column(
-                        // Sits on the screen's 48 dp keyline, not the cards' 56 dp one.
-                        Modifier.offset(x = -GridHeaderOutset).padding(bottom = 12.dp).onFocusChanged {
+                        Modifier.padding(bottom = if (underTabs == null) 12.dp else 0.dp).onFocusChanged {
                             headerFocused = it.hasFocus
                             if (it.hasFocus) {
                                 heldDownFrom = -1
@@ -1815,119 +1933,28 @@ fun CatalogGrid(
                     ) {
                         head?.invoke()
                         tabs?.invoke()
+                        // Where the page's own bar has them already, the grid starts with its titles.
                         // Title, count and controls share one line, so the second row of posters starts on the first screen;
                         // large type puts the controls on a line of their own.
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(28.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically
-                        ) {
+                        if (underTabs == null) {
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                itemVerticalAlignment = Alignment.Bottom
+                                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically
                             ) {
-                                CatalogHeading(headerTitle, large = tabs == null)
-                                Text(
-                                    itemCountLabel(state.total, state.parent, kind = contentKey as? app.pictureshow.core.LibraryTab),
-                                    color = CatalogMuted,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.padding(bottom = 4.dp).testTag("grid:count")
-                                )
-                            }
-                            if (showSort) {
                                 FlowRow(
-                                    modifier = Modifier.accessibilityGroup().semantics {
-                                        traversalIndex = 1f
-                                    }.then(
-                                        // Keep the visual/input controls while withholding their early accessibility targets.
-                                        if (!restored) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
-                                    ).onPreviewKeyEvent {
-                                        // Down from the controls returns to the card Up left, in its column. A control on
-                                        // an upper wrapped line goes to the line below it first.
-                                        if (it.type != KeyEventType.KeyDown) {
-                                            false
-                                        } else if (it.key == Key.DirectionDown &&
-                                            items.isNotEmpty() &&
-                                            sortBottoms[focusedSort] == sortBottoms.values.maxOrNull()
-                                        ) {
-                                            moving?.isActive == true || focusCard(focusedIndex.coerceAtLeast(0), FocusDirection.Down)
-                                        } else {
-                                            dropWaitingMoves()
-                                            false
-                                        }
-                                    },
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    itemVerticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    itemVerticalAlignment = Alignment.Bottom
                                 ) {
-                                    fun sortControl(index: Int) = Modifier.onFocusChanged { if (it.isFocused) focusedSort = index }
-                                        .onGloballyPositioned { sortBottoms[index] = it.positionInParent().y + it.size.height }
-                                    DisposableEffect(state.sortBy) {
-                                        sortRequests[state.sortBy] = firstSort
-                                        onDispose { sortRequests.remove(state.sortBy) }
-                                    }
-                                    val sortName = GridSorts.firstOrNull { it.first == state.sortBy }?.second ?: "Name"
-                                    val hasDirection = app.pictureshow.core.sortHasDirection(state.sortBy)
-                                    app.pictureshow.tv.AssistChip(
-                                        onClick = { sorting = true },
-                                        modifier = Modifier.focusRequester(
-                                            firstSort
-                                        ).then(sortControl(0)).testTag("grid:sort:${state.sortBy}").semantics {
-                                            // BROWSE-08: the spoken name says what the control is, not just its value.
-                                            contentDescription = "Sort: $sortName"
-                                            if (hasDirection) stateDescription = sortDirectionLabel(state.descending)
-                                        }
-                                    ) {
-                                        val sortArrow = when {
-                                            !hasDirection -> null
-                                            state.descending -> "arrow-down"
-                                            else -> "arrow-up"
-                                        }
-                                        SortChipContent(sortName, sortArrow, leading = "sort")
-                                    }
-                                    if (onFilters != null) {
-                                        // A funnel, and the number of filters on when there are any; the words are its spoken name.
-                                        app.pictureshow.tv.FilterChip(
-                                            selected = state.filters.active,
-                                            onClick = onFilters,
-                                            modifier = sortControl(1).testTag("grid:filters").semantics {
-                                                contentDescription = filterChipLabel(state.filters)
-                                            }
-                                        ) { SortChipContent(filterSummary(state.filters), null, leading = "filter") }
-                                    }
-                                    if (onDisplay != null) {
-                                        app.pictureshow.tv.AssistChip(
-                                            onClick = { viewing = true },
-                                            modifier = sortControl(2).testTag("grid:display").semantics {
-                                                contentDescription = "View: ${state.view.spoken}"
-                                            }
-                                        ) {
-                                            SortChipContent(null, null, leading = if (state.list) "list" else "grid")
-                                        }
-                                    }
-                                    if (onShuffle != null && state.items.isNotEmpty()) {
-                                        app.pictureshow.tv.AssistChip(
-                                            onClick = {
-                                                shuffled = true
-                                                onShuffle()
-                                            },
-                                            modifier = Modifier.focusRequester(
-                                                shuffleFocus
-                                            ).then(sortControl(3)).testTag("grid:shuffle").semantics {
-                                                contentDescription = "Shuffle"
-                                            }
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
-                                                Icon(tvIcon("shuffle"), contentDescription = null, modifier = Modifier.size(size * 1.25f))
-                                                Text("Shuffle", Modifier.clearAndSetSemantics {})
-                                            }
-                                        }
-                                    }
+                                    CatalogHeading(headerTitle, large = tabs == null)
+                                    Text(
+                                        itemCountLabel(state.total, state.parent, kind = contentKey as? app.pictureshow.core.LibraryTab),
+                                        color = CatalogMuted,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.padding(bottom = 4.dp).testTag("grid:count")
+                                    )
                                 }
+                                if (showSort) controls()
                             }
                         }
                         CatalogError(state.error.takeIf { state.items.isEmpty() } ?: state.refreshError, {
@@ -2029,7 +2056,23 @@ fun CatalogGrid(
             }
         }
         val position = gridPositionLabel(if (cardFocused) focusedIndex else -1, state.total)
-        if (stripTitle != null && (pinStrip || scrolled)) {
+        if (underTabs != null) LaunchedEffect(position) { onPosition(position) }
+        if (underTabs != null && showSort) {
+            // The controls stand on the line of the page's tabs and stay while the titles scroll.
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(end = TvLook.margin).height(underTabs - LibraryTabsGap)
+                    .onSizeChanged { onControlsWidth(it.width) }
+                    .onFocusChanged {
+                        headerFocused = it.hasFocus
+                        if (it.hasFocus) {
+                            heldDownFrom = -1
+                            retryingFrom = -1
+                        }
+                    },
+                contentAlignment = Alignment.BottomEnd
+            ) { controls() }
+        }
+        if (underTabs == null && stripTitle != null && (pinStrip || scrolled)) {
             ContextStrip(
                 stripTitle,
                 gridStripDetail(state.sortBy, state.descending).takeIf { showSort },
@@ -2039,7 +2082,7 @@ fun CatalogGrid(
             )
         }
         // Where the focused card is in the whole library, "12 / 330" (Round 3, leg 194).
-        position?.let { position ->
+        position?.takeIf { underTabs == null }?.let { position ->
             Text(
                 position,
                 color = CatalogMuted,
@@ -2335,8 +2378,11 @@ private val GridPositionReserve = 160.dp
 /** How far down the viewport a card lands when a move has to scroll to reach it; the TV pivot's 30%. */
 private const val GRID_ARRIVAL_FRACTION = .3f
 
-/** The grid's horizontal content padding beyond the screen's 48 dp keyline. */
-private val GridHeaderOutset = 8.dp
+/** Right of the last poster: clear of the letter rail's own margin, and what keeps six posters at the drawn 128 dp. */
+private val GridEndPadding = 64.dp
+
+/** From the foot of a library's tabs to its first poster's room. */
+internal val LibraryTabsGap = 6.dp
 
 /** Clear space kept outside a focused card's scaled edge and its border. */
 internal val FocusedCardMargin = 8.dp
@@ -5684,7 +5730,7 @@ private fun CatalogHeading(title: String, modifier: Modifier = Modifier, large: 
 @Composable
 private fun GridPageFailure(message: String?, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        Modifier.offset(x = -GridHeaderOutset).padding(top = 8.dp).accessibilityGroup(),
+        Modifier.padding(top = 8.dp).accessibilityGroup(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(

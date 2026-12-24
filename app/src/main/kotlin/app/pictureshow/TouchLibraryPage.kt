@@ -114,7 +114,7 @@ internal fun TouchLibraryPage(
     val tab = chosen.takeIf { it in tabs } ?: LibraryTab.RECOMMENDED
     Column(Modifier.fillMaxSize().testTag("touch:library")) {
         TopAppBar(
-            title = { TouchCatalogHeading(library.name, section = true) },
+            title = { TouchCatalogHeading(library.name) },
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("touch:back")) { Icon(touchActionIcon("back"), "Back") }
             },
@@ -246,7 +246,7 @@ private fun TouchGenres(state: CatalogGridState, artwork: Map<String, String>, o
     LazyVerticalGrid(
         GridCells.Adaptive(cardMinimum(148.dp)),
         Modifier.fillMaxSize().testTag("touch:genres"),
-        contentPadding = PaddingValues(20.dp),
+        contentPadding = PaddingValues(horizontal = touchMargin(), vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {

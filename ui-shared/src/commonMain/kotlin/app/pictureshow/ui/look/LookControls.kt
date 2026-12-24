@@ -248,24 +248,24 @@ fun CircularProgressIndicator(
 ) = androidx.compose.material3.CircularProgressIndicator(modifier = modifier, color = color, strokeWidth = strokeWidth)
 
 @Composable
-fun fieldColors(): TextFieldColors = with(LocalLook.current) {
+fun fieldColors(filled: Boolean = false): TextFieldColors = with(LocalLook.current) {
     OutlinedTextFieldDefaults.colors(
         focusedTextColor = text,
         unfocusedTextColor = text,
         disabledTextColor = quiet,
-        focusedContainerColor = panel,
-        unfocusedContainerColor = panel,
+        focusedContainerColor = if (filled) raised else panel,
+        unfocusedContainerColor = if (filled) raised else panel,
         disabledContainerColor = panel,
         errorContainerColor = panel,
         cursorColor = amber,
         focusedBorderColor = focus,
-        unfocusedBorderColor = fieldEdge,
+        unfocusedBorderColor = if (filled) raised else fieldEdge,
         disabledBorderColor = raised,
         errorBorderColor = error,
         focusedLabelColor = second,
         unfocusedLabelColor = quiet,
-        focusedPlaceholderColor = quiet,
-        unfocusedPlaceholderColor = quiet
+        focusedPlaceholderColor = if (filled) second else quiet,
+        unfocusedPlaceholderColor = if (filled) second else quiet
     )
 }
 
@@ -328,7 +328,9 @@ fun OutlinedTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    singleLine: Boolean = false
+    singleLine: Boolean = false,
+    /** Search's field: a plain filled shape, its edge drawn only while it is typed in. */
+    filled: Boolean = false
 ) = androidx.compose.material3.OutlinedTextField(
     value = value,
     onValueChange = onValueChange,
@@ -346,7 +348,7 @@ fun OutlinedTextField(
     keyboardActions = keyboardActions,
     singleLine = singleLine,
     shape = MaterialTheme.shapes.large,
-    colors = fieldColors()
+    colors = fieldColors(filled)
 )
 
 /** A pill that is on is filled amber, as a switch is. */

@@ -515,12 +515,13 @@ private fun TouchMediaGrid(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // One artwork height per grid: columns round to different pixels, and an aspect ratio would inherit that wobble.
         val railWidth = if (railRoom) TOUCH_LETTER_RAIL_WIDTH - 12.dp else 0.dp
-        val artHeight = touchGridArtHeight(maxWidth - railWidth, cellMinimum, if (wide) 9f / 16f else 3f / 2f)
+        val side = touchMargin()
+        val artHeight = touchGridArtHeight(maxWidth - railWidth, cellMinimum, if (wide) 9f / 16f else 3f / 2f, side)
         Column(Modifier.fillMaxSize()) {
             if (noun == null) {
                 TopAppBar(modifier = Modifier.testTag("touch:library-appbar"), title = {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TouchCatalogHeading(state.parent.name, Modifier.weight(1f, fill = false).alignByBaseline(), section = true)
+                        TouchCatalogHeading(state.parent.name, Modifier.weight(1f, fill = false).alignByBaseline())
                         TouchCount(state, Modifier.alignByBaseline())
                     }
                 }, navigationIcon = {
@@ -535,12 +536,12 @@ private fun TouchMediaGrid(
                     state = grid,
                     modifier = Modifier.fillMaxSize().testTag("touch:grid"),
                     contentPadding = PaddingValues(
-                        start = 20.dp,
-                        end = 20.dp + railWidth,
-                        top = if (shortWindow) 12.dp else 20.dp,
+                        start = side,
+                        end = side + railWidth,
+                        top = if (shortWindow) 8.dp else 12.dp,
                         bottom = if (shortWindow) 12.dp else 20.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
@@ -556,7 +557,8 @@ private fun TouchMediaGrid(
                                         selected = state.filters.active,
                                         onClick = onFilters,
                                         modifier = Modifier.heightIn(min = 48.dp).testTag("touch:filters"),
-                                        label = { Text(filterChipLabel(state.filters)) }
+                                        label = { Text(filterChipLabel(state.filters)) },
+                                        leadingIcon = { Icon(touchActionIcon("filter"), null, Modifier.size(18.dp)) }
                                     )
                                 }
                                 if (onDisplay != null) TouchLibraryViewMenu(state.view, onDisplay)
@@ -690,9 +692,9 @@ private fun TouchCount(state: CatalogGridState, modifier: Modifier = Modifier, n
     )
 }
 
-/** The same cell count GridCells.Adaptive arrives at, under the grid's 20 dp margins and 12 dp gaps. */
-internal fun touchGridArtHeight(gridWidth: Dp, cellMinimum: Dp, heightPerWidth: Float): Dp {
-    val content = gridWidth - 40.dp
+/** The same cell count GridCells.Adaptive arrives at, between the grid's margins ([side]) and under its 12 dp gaps. */
+internal fun touchGridArtHeight(gridWidth: Dp, cellMinimum: Dp, heightPerWidth: Float, side: Dp = 20.dp): Dp {
+    val content = gridWidth - side * 2
     val columns = ((content + 12.dp) / (cellMinimum + 12.dp)).toInt().coerceAtLeast(1)
     val cell = (content - 12.dp * (columns - 1)) / columns
     return ceil((cell * heightPerWidth).value).dp
@@ -713,10 +715,13 @@ private fun TouchCatalogSort(state: CatalogGridState, onSort: (String, Boolean) 
                 label = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(label)
-                        Icon(touchActionIcon(if (state.descending) "arrow-down" else "arrow-up"), null, Modifier.size(18.dp))
+                        // Said only when it isn't the way this order usually runs.
+                        if (state.descending != app.pictureshow.core.defaultSortDescending(state.sortBy)) {
+                            Icon(touchActionIcon(if (state.descending) "arrow-down" else "arrow-up"), null, Modifier.size(18.dp))
+                        }
                     }
                 },
-                trailingIcon = { Icon(touchActionIcon("chevron-down"), contentDescription = null, modifier = Modifier.size(18.dp)) }
+                leadingIcon = { Icon(touchActionIcon("sort"), contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { (key, title) ->

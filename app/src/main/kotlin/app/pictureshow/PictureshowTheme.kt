@@ -32,6 +32,8 @@ internal val AppBackground = DarkLook.page
 
 /** The title of a film or show that has no logo, on TV. */
 internal val TvTitle: TextStyle = TvType.title.copy(fontFamily = Fraunces)
+
+/** A page's own name: a library, a playlist, a person. */
 internal val TvPageName: TextStyle = TvType.pageName.copy(fontFamily = Fraunces)
 
 /** Six sizes under Material's fifteen names, so nothing that names a Material style can bring a seventh. */
