@@ -21,6 +21,7 @@ import app.pictureshow.core.collectionPlayScope
 import app.pictureshow.core.listPlace
 import app.pictureshow.core.listQueue
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -31,9 +32,15 @@ import kotlinx.coroutines.launch
  * goes on in its own order instead of on to the next episode of whatever show a title belongs to.
  */
 internal class PlayingList(titles: List<MediaItem>, val name: String? = null) {
+    /** What it started with, by which its page knows it again. */
+    val began = titles
+
     /** Grows at its end while a long list is still being read ([grow]). */
     var titles by mutableStateOf(titles)
         private set
+
+    /** The server never gave the rest, so the list ends before its real end; true until the player has said so. */
+    var cutShort by mutableStateOf(false)
     private var ids = titles.map(MediaItem::id)
 
     /** [all] begins with what is here already; anything else would move the place under the viewer, so it is ignored. */
@@ -79,7 +86,12 @@ internal object PlayingLists {
 
     /** The list being played that began as [first] now goes on to [all]. */
     fun grow(first: List<MediaItem>, all: List<MediaItem>) {
-        held?.takeIf { it.titles === first }?.grow(all)
+        held?.takeIf { it.began === first }?.grow(all)
+    }
+
+    /** What follows in the list that began as [first] can't be read. */
+    fun cutShort(first: List<MediaItem>) {
+        held?.takeIf { it.began === first }?.cutShort = true
     }
 
     fun find(key: Int): PlayingList? = held?.takeIf { key == newest && key > 0 }
@@ -123,6 +135,7 @@ internal data class TitleListState(
 }
 
 internal const val LIST_START_FAILED = "Couldn't reach the server to play this. Try again."
+internal const val LIST_CUT_SHORT = "Couldn't reach the server to play the rest of this list."
 internal const val LIST_NOTHING = "Couldn't find anything here to play."
 
 /** A playlist's own orders on its page; the first is how its owner made it. */
@@ -203,39 +216,54 @@ internal class TitleListViewModel(private val account: Account, private val orig
                 val parent = session.call(account) { item(account, original.id) }
                 if (parent is ClientResult.Success) mutableState.update { it.copy(parent = parent.value) }
             }
-            val asked = state.value
-            val revision = session.changes.value.revision
-            var read = 0
-            while (true) {
-                val page = session.call(account) {
-                    items(
-                        account,
-                        BrowseQuery(
-                            original.id,
-                            sortBy = asked.sortBy,
-                            descending = asked.descending,
-                            startIndex = read,
-                            limit = LIST_PAGE
-                        )
-                    )
-                }
-                if (page is ClientResult.Failure) {
-                    mutableState.update { it.copy(loading = false, error = page.error.message) }
-                    return@launch
-                }
-                val found = (page as ClientResult.Success).value
-                read += found.items.size
-                val more = found.items.isNotEmpty() && read < found.totalRecordCount && read < LIST_MOST
-                mutableState.update {
-                    it.copy(
-                        items = it.items + found.items.withUserData(session.changes.value.usersAfter(revision)),
-                        total = found.totalRecordCount,
-                        loading = more
-                    )
-                }
-                if (!more) break
-            }
+            readPages()
         }
+    }
+
+    /** The list's titles from the first one not read yet. */
+    private suspend fun readPages() {
+        val asked = state.value
+        val revision = session.changes.value.revision
+        var read = asked.items.size
+        while (true) {
+            val page = session.call(account) {
+                items(
+                    account,
+                    BrowseQuery(
+                        original.id,
+                        sortBy = asked.sortBy,
+                        descending = asked.descending,
+                        startIndex = read,
+                        limit = LIST_PAGE
+                    )
+                )
+            }
+            if (page is ClientResult.Failure) {
+                mutableState.update { it.copy(loading = false, error = page.error.message) }
+                return
+            }
+            val found = (page as ClientResult.Success).value
+            read += found.items.size
+            val more = found.items.isNotEmpty() && read < found.totalRecordCount && read < LIST_MOST
+            mutableState.update {
+                it.copy(
+                    items = it.items + found.items.withUserData(session.changes.value.usersAfter(revision)),
+                    total = found.totalRecordCount,
+                    loading = more
+                )
+            }
+            if (!more) return
+        }
+    }
+
+    /** A page whose reading failed part way asks for the rest again; false while the server still can't give it. */
+    private suspend fun readWhole(): Boolean {
+        if (state.value.error != null) {
+            mutableState.update { it.copy(loading = true, error = null) }
+            job = viewModelScope.launch { readPages() }
+            job?.join()
+        }
+        return state.value.error == null
     }
 
     fun favorite() {
@@ -256,19 +284,34 @@ internal class TitleListViewModel(private val account: Account, private val orig
         lateinit var reader: ListReader
         start("play", onReady, onFailure, rest = { first ->
             // The first titles are playing; the list goes on past them, however long a show inside it is.
-            if (!reader.finished) PlayingLists.grow(first, listQueue(reader.read(LIST_LONGEST), limit = LIST_LONGEST))
+            goOn(reader, first)
         }) {
+            if (!readWhole()) return@start null
             reader = listReader(state.value.items.drop(from))
             val first = listQueue(reader.read(QUEUE_LIMIT))
             // Another title than the one chosen never starts in place of one the server couldn't give.
-            if (reader.failed || (first.isEmpty() && state.value.error != null)) null else first
+            if (reader.failed) null else first
+        }
+    }
+
+    /** Reads the rest of a list being played. A server away for a moment is asked again, from where the reading stopped. */
+    private suspend fun goOn(reader: ListReader, first: List<MediaItem>) {
+        var had = 0
+        var tries = 0
+        while (true) {
+            val all = reader.read(LIST_LONGEST)
+            PlayingLists.grow(first, listQueue(all, limit = LIST_LONGEST))
+            if (!reader.stalled) return
+            if (all.size > had) tries = 0
+            had = all.size
+            delay(LIST_PAUSES.getOrNull(tries++) ?: return PlayingLists.cutShort(first))
         }
     }
 
     fun shuffle(onReady: (List<MediaItem>) -> Unit, onFailure: (String) -> Unit) = start("shuffle", onReady, onFailure) {
         val scope = collectionPlayScope(original.type, original.collectionType)
         if (scope == null) {
-            listQueue(state.value.items.shuffled())
+            if (readWhole()) listQueue(state.value.items.shuffled()) else null
         } else {
             // A collection's shows are many episodes the page hasn't read, so the server picks among all of them.
             val picked = session.call(account) {
@@ -325,6 +368,9 @@ internal class TitleListViewModel(private val account: Account, private val orig
     private companion object {
         const val LIST_PAGE = 200
         const val LIST_MOST = 2_000
+
+        /** Before each new try at a part of a list the server couldn't give while it plays. */
+        val LIST_PAUSES = listOf(3_000L, 10_000L, 30_000L, 60_000L)
 
         /** Months of watching; only so that a broken answer can't be read for ever. */
         const val LIST_LONGEST = 10_000

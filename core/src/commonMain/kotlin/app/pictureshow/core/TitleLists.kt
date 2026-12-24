@@ -60,8 +60,9 @@ fun listQueue(titles: List<MediaItem>, from: Int = 0, limit: Int = QUEUE_LIMIT):
 
 /**
  * BROWSE-06: reads a list as it plays, a part at a time. A show, season or collection inside it plays as its episodes and titles,
- * in its place, all of them; [page] gives those from an offset, or null when the server couldn't. Then the list ends there, for
- * nothing is jumped over, and with nothing to play before it the start has [failed]. Executed by `title-lists.json` (`list-read`).
+ * in its place, all of them; [page] gives those from an offset, or null when the server couldn't. Then the reading has [stalled]
+ * there, for nothing is jumped over: another [read] asks again from the same place, and with nothing to play before it the start
+ * has [failed]. Executed by `title-lists.json` (`list-read`).
  */
 class ListReader(private val titles: List<MediaItem>, private val page: suspend (MediaItem, Int) -> ItemPage?) {
     private val out = mutableListOf<MediaItem>()
@@ -70,12 +71,14 @@ class ListReader(private val titles: List<MediaItem>, private val page: suspend 
     private var specials = emptyList<MediaItem>()
     private var begun = false
     val finished: Boolean get() = next >= titles.size
-    var failed = false
+    var stalled = false
         private set
+    val failed: Boolean get() = stalled && out.none { it.playsInList }
 
     /** Everything read so far, once [count] titles that can play are in it or the list has ended. */
     suspend fun read(count: Int): List<MediaItem> {
-        while (!finished && out.count { it.playsInList } < count) {
+        stalled = false
+        while (!finished && !stalled && out.count { it.playsInList } < count) {
             val title = titles[next]
             if (title.isFolder) {
                 part(title)
@@ -90,8 +93,7 @@ class ListReader(private val titles: List<MediaItem>, private val page: suspend 
     private suspend fun part(title: MediaItem) {
         val found = page(title, offset)
         if (found == null) {
-            failed = out.none { it.playsInList }
-            next = titles.size
+            stalled = true
             return
         }
         offset += found.items.size

@@ -352,8 +352,8 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     }
 
     /**
-     * Restores the place and the show. A title started again or finished since, here or on another device, stays as it is now:
-     * see [app.pictureshow.core.watchedSince].
+     * Restores the place and the show. A title with a newer place, or finished since, here or on another device, stays as it is
+     * now: see [app.pictureshow.core.watchedSince]. One only started for a moment gets its old place back.
      */
     internal suspend fun putBackInWatching(account: Account, item: MediaItem): ClientResult<MediaItem> {
         val before = takenOut.value[account.key to item.id] ?: return ClientResult.Success(item)

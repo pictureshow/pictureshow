@@ -63,13 +63,18 @@ class TitleListsVectorsTest {
         "list-queue" -> ids(listQueue(input.items("items"), input.number("from")))
         "list-read" -> kotlinx.coroutines.runBlocking {
             val pages = input.getValue("pages").jsonObject.mapValues { it.value.jsonArray.toMutableList() }
-            val reader = ListReader(input.items("titles")) { title, _ ->
+            val asked = mutableListOf<Int>()
+            val reader = ListReader(input.items("titles")) { title, offset ->
+                asked += offset
                 (pages.getValue(title.id).removeAt(0) as? JsonObject)?.let { ItemPage(it.items("items"), it.number("total")) }
             }
-            val read = reader.read(300)
+            var read = reader.read(300)
+            val again = (input["again"] as? JsonPrimitive)?.int
+            repeat(again ?: 0) { read = reader.read(300) }
             buildJsonObject {
                 put("ids", ids(read))
                 put("failed", reader.failed)
+                if (again != null) put("asked", JsonArray(asked.map { JsonPrimitive(it) }))
             }
         }
         "list-place" -> JsonPrimitive(

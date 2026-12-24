@@ -22,6 +22,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -134,6 +135,74 @@ class TitleListTest {
         assertEquals("e300", list!!.after("e299")?.id)
         assertEquals("b", list!!.after("e750")?.id)
         assertNull(list!!.after("b"))
+    }
+
+    // The last page read before playing starts can end the list and still hold more than the first titles.
+    @Test fun aLastShowThatCrossesTheFirstTitlesIsNotCut() = runTest(dispatcher) {
+        val show = MediaItem("show", "Show", "Series", isFolder = true)
+        val episodes = (1..350).map { MediaItem("e$it", "Episode $it", "Episode", seriesId = "show", parentIndexNumber = 1) }
+        service.pageBlock = { query ->
+            val all = if (query.parentId == "show") episodes else listOf(film("a"), show)
+            ClientResult.Success(ItemPage(all.drop(query.startIndex).take(query.limit), all.size))
+        }
+        val vm = open(collection)
+        var list: PlayingList? = null
+        vm.play(0, { list = PlayingLists.find(PlayingLists.hold(PlayingList(it))) }, {})
+        advanceUntilIdle()
+        assertEquals(listOf("a") + episodes.map(MediaItem::id), list!!.titles.map(MediaItem::id))
+    }
+
+    @Test fun aServerAwayForAMomentIsAskedAgainAndOneThatStaysAwayIsSaid() = runTest(dispatcher) {
+        val show = MediaItem("show", "Show", "Series", isFolder = true)
+        val episodes = (1..500).map { MediaItem("e$it", "Episode $it", "Episode", seriesId = "show", parentIndexNumber = 1) }
+        var away = 2
+        service.pageBlock = { query ->
+            val all = if (query.parentId == "show") episodes else listOf(show, film("b"))
+            if (query.startIndex == 400 && away-- > 0) {
+                ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Away"))
+            } else {
+                ClientResult.Success(ItemPage(all.drop(query.startIndex).take(query.limit), all.size))
+            }
+        }
+        val vm = open(collection)
+        var list: PlayingList? = null
+        val ready: (List<MediaItem>) -> Unit = { list = PlayingLists.find(PlayingLists.hold(PlayingList(it))) }
+        vm.play(0, ready, {})
+        advanceUntilIdle()
+        assertEquals(episodes.map(MediaItem::id) + "b", list!!.titles.map(MediaItem::id))
+        assertFalse(list!!.cutShort)
+        away = Int.MAX_VALUE
+        vm.play(0, ready, {})
+        advanceUntilIdle()
+        assertEquals(400, list!!.titles.size, "It ends where the reading stopped, and nothing is jumped over")
+        assertTrue(list!!.cutShort)
+    }
+
+    @Test fun aHalfReadPlaylistReadsTheRestBeforeItPlays() = runTest(dispatcher) {
+        val titles = (1..250).map { film("f$it") }
+        var away = true
+        service.pageBlock = { query ->
+            if (query.startIndex > 0 && away) {
+                ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Away"))
+            } else {
+                ClientResult.Success(ItemPage(titles.drop(query.startIndex).take(query.limit), titles.size))
+            }
+        }
+        val vm = open(playlist)
+        advanceUntilIdle()
+        assertEquals(200, vm.state.value.items.size)
+        val said = mutableListOf<String>()
+        vm.play(0, { error("half a list may not start") }, { said += it })
+        advanceUntilIdle()
+        vm.shuffle({ error("half a list may not start") }, { said += it })
+        advanceUntilIdle()
+        assertEquals(listOf(LIST_START_FAILED, LIST_START_FAILED), said)
+        away = false
+        var played = emptyList<String>()
+        vm.shuffle({ played = it.map(MediaItem::id) }, { said += it })
+        advanceUntilIdle()
+        assertEquals(titles.map(MediaItem::id).toSet(), played.toSet())
+        assertEquals(titles.map(MediaItem::id), vm.state.value.items.map(MediaItem::id), "The page has them all, once")
     }
 
     @Test fun aShowThatCannotBeReadIsNotReplacedByTheNextTitle() = runTest(dispatcher) {
