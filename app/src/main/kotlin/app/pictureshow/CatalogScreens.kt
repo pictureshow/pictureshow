@@ -4035,6 +4035,7 @@ internal fun CatalogDetail(
                 }
                 if (aboutShown) {
                     item(key = "about") {
+                        val aboutFocus = remember { FocusRequester() }
                         val described = shownEpisode ?: headerItem!!
                         DetailAbout(
                             described,
@@ -4048,7 +4049,7 @@ internal fun CatalogDetail(
                             // HOME-21 on Detail: when it would end if started now, from what is left of it.
                             app.pictureshow.core.heroFacts(detailEndsAtItem(described, state.item), System.currentTimeMillis())
                                 .endsAtEpochMillis,
-                            Modifier.focusRequester(requests.getOrPut(ABOUT_KEY) { FocusRequester() }).onFocusChanged {
+                            Modifier.focusRequester(requests.getOrPut(ABOUT_KEY) { aboutFocus }).onFocusChanged {
                                 if (it.isFocused && trackSelection) selectedSection = ABOUT_SECTION
                             }
                         )

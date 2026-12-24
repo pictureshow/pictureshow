@@ -3,7 +3,6 @@
  */
 package app.pictureshow
 
-import androidx.compose.runtime.remember
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.UserConfiguration

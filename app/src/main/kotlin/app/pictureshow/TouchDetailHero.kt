@@ -462,10 +462,10 @@ internal fun TouchDetailHeroActions(
 internal fun TouchHeroIconRow(
     captions: List<String>,
     cells: Int,
-    modifier: Modifier = Modifier.fillMaxWidth(),
+    modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         val style = MaterialTheme.typography.labelSmall
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current

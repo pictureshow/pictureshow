@@ -99,14 +99,12 @@ internal val LocalSheetLeaving = androidx.compose.runtime.compositionLocalOf { f
 
 /** The sheet's surface; it slides in from the right as it opens and back as it closes. */
 @Composable
-internal fun Modifier.tvSheetSurface(width: androidx.compose.ui.unit.Dp): Modifier = then(
-    sheetSlide(LocalSheetLeaving.current)
-).fillMaxHeight().width(
+internal fun Modifier.tvSheetSurface(width: androidx.compose.ui.unit.Dp): Modifier = sheetSlide(LocalSheetLeaving.current).fillMaxHeight().width(
     width
 ).background(tvSheetColor(), RoundedCornerShape(topStart = TvLook.panelRadius, bottomStart = TvLook.panelRadius))
 
 @Composable
-private fun sheetSlide(leaving: Boolean): Modifier {
+private fun Modifier.sheetSlide(leaving: Boolean): Modifier {
     val away = remember { androidx.compose.animation.core.Animatable(1f) }
     LaunchedEffect(leaving) {
         if (leaving) {
@@ -115,7 +113,7 @@ private fun sheetSlide(leaving: Boolean): Modifier {
             away.animateTo(0f, androidx.compose.animation.core.tween(Motion.sheetIn, easing = Motion.curve))
         }
     }
-    return Modifier.graphicsLayer { translationX = away.value * size.width }
+    return graphicsLayer { translationX = away.value * size.width }
 }
 
 /** Small round chrome buttons; Play/Pause is larger and anchors the transport. */

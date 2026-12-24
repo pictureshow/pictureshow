@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.core.graphics.createBitmap
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.Motion
 import app.pictureshow.ui.Shade
@@ -102,7 +103,7 @@ private fun shadeMask(kind: HeroShade, steps: Int): ImageBitmap = masks[kind.ord
         val y = (i / MASK_WIDTH + .5f) / MASK_HEIGHT
         (shadeAt(kind, strength, x, y) * 255f).roundToInt().toByte()
     }
-    val bitmap = Bitmap.createBitmap(MASK_WIDTH, MASK_HEIGHT, Bitmap.Config.ALPHA_8)
+    val bitmap = createBitmap(MASK_WIDTH, MASK_HEIGHT, Bitmap.Config.ALPHA_8)
     val padded = ByteArray(bitmap.rowBytes * MASK_HEIGHT)
     for (y in 0 until MASK_HEIGHT) bytes.copyInto(padded, y * bitmap.rowBytes, y * MASK_WIDTH, (y + 1) * MASK_WIDTH)
     bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(padded))

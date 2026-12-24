@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -152,10 +153,9 @@ private fun shadowOf(size: Size, radius: Float, spread: Float): ImageBitmap {
     val key = Triple(size.width.roundToInt(), size.height.roundToInt(), radius.roundToInt())
     shadows.get(key)?.let { return it }
     val small = .25f
-    val bitmap = Bitmap.createBitmap(
+    val bitmap = createBitmap(
         ((size.width + spread * 2) * small).roundToInt().coerceAtLeast(1),
-        ((size.height + spread * 2) * small).roundToInt().coerceAtLeast(1),
-        Bitmap.Config.ARGB_8888
+        ((size.height + spread * 2) * small).roundToInt().coerceAtLeast(1)
     )
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.argb((DarkLook.shadow.alpha * 255).roundToInt(), 0, 0, 0)

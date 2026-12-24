@@ -3,7 +3,6 @@
  */
 package app.pictureshow
 
-import androidx.compose.ui.geometry.Size
 import app.pictureshow.core.Account
 import app.pictureshow.core.AuthorizationHeader
 import app.pictureshow.core.ClientIdentity

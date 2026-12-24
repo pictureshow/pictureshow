@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -375,7 +376,7 @@ fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Mo
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
-            Modifier.offset(x = inset + (TvLook.switchWidth - TvLook.switchKnob - inset * 2) * travel)
+            Modifier.offset { IntOffset((inset + (TvLook.switchWidth - TvLook.switchKnob - inset * 2) * travel).roundToPx(), 0) }
                 .size(TvLook.switchKnob).background(knob, CircleShape)
         )
     }
