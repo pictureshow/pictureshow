@@ -524,7 +524,8 @@ fun SearchScreen(
                             modifier = Modifier.padding(top = 4.dp).catalogFocusTarget(!handoff).semantics { heading() }
                         )
                         LazyRow(
-                            modifier = Modifier.toScreenEdges().catalogFocusTarget(!handoff) { !returning || (restored && !handoff) || interacted },
+                            modifier = Modifier.toScreenEdges()
+                                .catalogFocusTarget(!handoff) { !returning || (restored && !handoff) || interacted },
                             contentPadding = PaddingValues(horizontal = TvLook.margin),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
