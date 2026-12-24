@@ -32,7 +32,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -43,6 +42,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.core.tr
 import app.pictureshow.tv.Button
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.TvLook
@@ -73,13 +73,16 @@ internal fun FireSupporterScreen(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            stringResource(R.string.supporter_title),
+            tr("Support Pictureshow"),
             style = MaterialTheme.typography.headlineLarge,
             modifier = Modifier.semantics { heading() }
         )
-        Text(stringResource(R.string.fire_supporter_description))
+        Text(tr("Pictureshow is free and open source. Visit the project website."))
         if (browserUnavailable) {
-            UnavailableReason(stringResource(R.string.fire_supporter_browser_unavailable), Modifier.focusRequester(first))
+            UnavailableReason(
+                tr("This TV couldn’t open the website. Visit pictureshow.app on another device."),
+                Modifier.focusRequester(first)
+            )
         } else {
             Button(
                 onClick = {
@@ -94,10 +97,10 @@ internal fun FireSupporterScreen(onBack: () -> Unit) {
                 },
                 modifier = Modifier.focusRequester(first).testTag("supporter:website")
             ) {
-                Text(stringResource(R.string.fire_supporter_website))
+                Text(tr("Visit pictureshow.app"))
             }
         }
-        Button(onClick = onBack, modifier = Modifier.testTag("supporter:back")) { Text(stringResource(R.string.supporter_back)) }
+        Button(onClick = onBack, modifier = Modifier.testTag("supporter:back")) { Text(tr("Back")) }
     }
     LaunchedEffect(browserUnavailable) { first.requestFocus() }
 }
@@ -132,50 +135,61 @@ internal fun SupporterScreen(state: SupporterState, onPurchase: () -> Unit, onBa
         // alternative payment route.
         if (state is SupporterState.Unavailable) {
             Text(
-                stringResource(R.string.supporter_title),
+                tr("Support Pictureshow"),
                 style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.fillMaxWidth().semantics {
                     heading()
                 }
             )
-            Text(stringResource(R.string.supporter_description), Modifier.fillMaxWidth())
-            Text(stringResource(R.string.supporter_no_guarantee), Modifier.fillMaxWidth())
-            UnavailableReason(stringResource(state.reason.message()), Modifier.focusRequester(first))
+            Text(
+                tr("Pictureshow is free and open source. Supporters pay monthly to have their feature requests read and considered first."),
+                Modifier.fillMaxWidth()
+            )
+            Text(tr("Requests are not guaranteed to be built or delivered by a particular date."), Modifier.fillMaxWidth())
+            UnavailableReason(state.reason.message(), Modifier.focusRequester(first))
         } else {
             Text(
-                stringResource(R.string.supporter_title),
+                tr("Support Pictureshow"),
                 style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.fillMaxWidth().semantics {
                     heading()
                 }
             )
             when (state) {
-                SupporterState.Loading -> Text(stringResource(R.string.supporter_loading), Modifier.focusRequester(first).focusable())
+                SupporterState.Loading -> Text(tr("Checking Google Play…"), Modifier.focusRequester(first).focusable())
                 is SupporterState.Offer -> {
-                    Text(stringResource(R.string.supporter_description), Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.supporter_no_guarantee), Modifier.fillMaxWidth())
+                    Text(
+                        tr(
+                            "Pictureshow is free and open source. Supporters pay monthly to have their feature requests read and considered first."
+                        ),
+                        Modifier.fillMaxWidth()
+                    )
+                    Text(tr("Requests are not guaranteed to be built or delivered by a particular date."), Modifier.fillMaxWidth())
                     // Only the P1M recurring base plan is accepted at the ProductDetails boundary.
                     Text(
-                        stringResource(R.string.supporter_price_month, state.product.price),
+                        tr("{price} / month", "price" to state.product.price),
                         style = MaterialTheme.typography.headlineMedium,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text(stringResource(R.string.supporter_renewal), Modifier.fillMaxWidth())
+                    Text(tr("Renews monthly until cancelled. Cancel anytime in Google Play."), Modifier.fillMaxWidth())
                     Button(onClick = onPurchase, modifier = Modifier.focusRequester(first).testTag("supporter:purchase")) {
-                        Text(stringResource(R.string.supporter_subscribe))
+                        Text(tr("Become a supporter"))
                     }
                 }
-                SupporterState.Pending -> Text(stringResource(R.string.supporter_pending), Modifier.focusRequester(first).focusable())
+                SupporterState.Pending -> Text(
+                    tr("Waiting for Google Play to confirm your payment."),
+                    Modifier.focusRequester(first).focusable()
+                )
                 is SupporterState.Active -> {
-                    Text(stringResource(R.string.supporter_thanks), Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.supporter_code_label), Modifier.fillMaxWidth())
+                    Text(tr("Thank you for supporting Pictureshow!"), Modifier.fillMaxWidth())
+                    Text(tr("Your supporter code"), Modifier.fillMaxWidth())
                     Text(
-                        state.orderId ?: stringResource(R.string.supporter_code_unavailable),
+                        state.orderId ?: tr("Google Play has not returned your code. Reopen this screen later."),
                         style = MaterialTheme.typography.headlineMedium,
                         modifier = Modifier.fillMaxWidth().focusRequester(first).focusable().testTag("supporter:code")
                     )
-                    Text(stringResource(R.string.supporter_request), Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.supporter_no_guarantee), Modifier.fillMaxWidth())
+                    Text(tr("Email info@legitimateapps.com with your request and supporter code."), Modifier.fillMaxWidth())
+                    Text(tr("Requests are not guaranteed to be built or delivered by a particular date."), Modifier.fillMaxWidth())
                     if (canManage) {
                         Button(onClick = {
                             try {
@@ -186,15 +200,18 @@ internal fun SupporterScreen(state: SupporterState, onPurchase: () -> Unit, onBa
                                 canManage = false
                             }
                         }, modifier = Modifier.testTag("supporter:manage")) {
-                            Text(stringResource(R.string.supporter_manage))
+                            Text(tr("Manage or cancel in Google Play"))
                         }
                     } else {
-                        Text(stringResource(R.string.supporter_manage_fallback), modifier = Modifier.fillMaxWidth().focusable())
+                        Text(
+                            tr("To manage or cancel, open Google Play Store → Payments and subscriptions → Subscriptions."),
+                            modifier = Modifier.fillMaxWidth().focusable()
+                        )
                     }
                 }
                 is SupporterState.Unavailable -> Unit
             }
-            Button(onClick = onBack, modifier = Modifier.testTag("supporter:back")) { Text(stringResource(R.string.supporter_back)) }
+            Button(onClick = onBack, modifier = Modifier.testTag("supporter:back")) { Text(tr("Back")) }
         }
     }
     LaunchedEffect(state::class) { first.requestFocus() }
@@ -212,9 +229,11 @@ private fun UnavailableReason(text: String, modifier: Modifier) {
     )
 }
 
-private fun BillingFailure.message(): Int = when (this) {
-    BillingFailure.Unavailable -> R.string.supporter_billing_unavailable
-    BillingFailure.Network -> R.string.supporter_network_unavailable
-    BillingFailure.ProductMissing -> R.string.supporter_product_unavailable
-    BillingFailure.Other -> R.string.supporter_error
+private fun BillingFailure.message(): String = when (this) {
+    BillingFailure.Unavailable -> tr(
+        "You can't subscribe on this TV. Subscribing needs Google Play billing, which isn't available on this TV or its Google account."
+    )
+    BillingFailure.Network -> tr("Could not reach Google Play. Check your connection and try again later.")
+    BillingFailure.ProductMissing -> tr("The Supporter subscription is not available in Google Play.")
+    BillingFailure.Other -> tr("Could not complete the Google Play request. Try again later.")
 }

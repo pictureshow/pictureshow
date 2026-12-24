@@ -63,6 +63,7 @@ import app.pictureshow.core.seerr.seerrMovieRequestable
 import app.pictureshow.core.seerr.seerrRequestDisplay
 import app.pictureshow.core.seerr.seerrSelectableSeasons
 import app.pictureshow.core.seerr.seerrTakenSeasons
+import app.pictureshow.core.tr
 import app.pictureshow.ui.TvLook
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -179,7 +180,7 @@ private fun seerrTabLabel(tab: String) = when (tab) {
 private fun SeerrTvDiscover(state: SeerrState, account: Account, vm: SeerrViewModel, onOpen: (String, Int) -> Unit) {
     if (state.trendingLoading && state.trending.isEmpty()) StatusLine(stringResource(R.string.seerr_loading))
     state.trendingError?.let { error ->
-        Message(stringResource(seerrErrorText(error)))
+        Message(seerrErrorText(error))
         Action(stringResource(R.string.seerr_retry)) { vm.loadTrending(force = true) }
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(24.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -205,7 +206,7 @@ private fun SeerrTvSearch(state: SeerrState, account: Account, vm: SeerrViewMode
         val term = app.pictureshow.core.normalizeSearch(state.query)
         when {
             state.searching -> StatusLine(stringResource(R.string.seerr_loading))
-            state.searchError != null -> Message(stringResource(seerrErrorText(state.searchError)))
+            state.searchError != null -> Message(seerrErrorText(state.searchError))
             term.length < 2 -> StatusLine(stringResource(R.string.seerr_search_short), announce = false)
             state.searched == term && state.results.isEmpty() -> StatusLine(stringResource(R.string.seerr_search_none, term))
         }
@@ -221,7 +222,7 @@ private fun SeerrTvSearch(state: SeerrState, account: Account, vm: SeerrViewMode
 private fun SeerrTvMine(state: SeerrState, account: Account, vm: SeerrViewModel, onOpen: (String, Int) -> Unit) {
     if (state.requestsLoading && state.requests.isEmpty()) StatusLine(stringResource(R.string.seerr_loading))
     state.requestsError?.let { error ->
-        Message(stringResource(seerrErrorText(error)))
+        Message(seerrErrorText(error))
         Action(stringResource(R.string.seerr_retry), onClick = vm::loadRequests)
     }
     if (!state.requestsLoading && state.requestsError == null && state.requests.isEmpty()) {
@@ -288,7 +289,7 @@ private fun SeerrTvTitle(vm: SeerrViewModel, account: Account, onBack: () -> Uni
     if (title == null) {
         Page(stringResource(R.string.seerr_nav)) {
             if (state.titleLoading) StatusLine(stringResource(R.string.seerr_loading))
-            state.titleError?.let { Message(stringResource(seerrErrorText(it))) }
+            state.titleError?.let { Message(seerrErrorText(it)) }
             Action(stringResource(R.string.seerr_back), initial = !state.titleLoading, onClick = onBack)
         }
         return
@@ -364,7 +365,7 @@ private fun SeerrTvTitle(vm: SeerrViewModel, account: Account, onBack: () -> Uni
             }
         }
         if (state.sent) StatusLine(stringResource(R.string.seerr_requested_done))
-        state.sendError?.let { Message(stringResource(seerrErrorText(it))) }
+        state.sendError?.let { Message(seerrErrorText(it)) }
         Action(stringResource(R.string.seerr_back), initial = !canRequest, onClick = onBack)
     }
 }
@@ -375,18 +376,25 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
     val state by vm.state.collectAsStateWithLifecycle()
     val config = state.config
     if (!state.ready) {
-        Page(stringResource(R.string.seerr_connect_title)) { StatusLine(stringResource(R.string.seerr_loading)) }
+        Page(tr("Connect to Seerr")) { StatusLine(stringResource(R.string.seerr_loading)) }
         return
     }
     val scroll = androidx.compose.foundation.rememberScrollState()
-    Page(stringResource(R.string.seerr_connect_title), scroll = scroll) {
+    Page(tr("Connect to Seerr"), scroll = scroll) {
         if (config != null) {
-            Text(stringResource(R.string.seerr_connected_as, config.url.substringAfter("://"), config.user.name))
+            Text(tr("Connected to {address} as {user}.", "address" to config.url.substringAfter("://"), "user" to config.user.name))
             val requester = seerrCanRequest(config.user.permissions, "movie") || seerrCanRequest(config.user.permissions, "tv")
-            if (!requester) StatusLine(stringResource(R.string.seerr_connected_cannot_request))
-            Action(stringResource(R.string.seerr_open_requests), Modifier.testTag("seerr:open"), initial = true, onClick = onRequests)
-            Action(stringResource(R.string.seerr_disconnect), Modifier.testTag("seerr:disconnect"), onClick = vm::disconnect)
-            StatusLine(stringResource(R.string.seerr_disconnect_note, account.user.name), announce = false)
+            if (!requester) {
+                StatusLine(
+                    tr("This Seerr account can't make requests. Ask whoever runs Seerr to give it the Request permission.")
+                )
+            }
+            Action(tr("Open Requests"), Modifier.testTag("seerr:open"), initial = true, onClick = onRequests)
+            Action(tr("Disconnect"), Modifier.testTag("seerr:disconnect"), onClick = vm::disconnect)
+            StatusLine(
+                tr("Removes the Seerr sign-in from this device for {user}. Your requests stay on Seerr.", "user" to account.user.name),
+                announce = false
+            )
             Action(stringResource(R.string.seerr_back), onClick = onBack)
             return@Page
         }
@@ -397,7 +405,12 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
         var password by remember { mutableStateOf("") }
         var key by remember { mutableStateOf("") }
         fun connect() = vm.connect(address, key.takeIf { useKey }, username, password)
-        Text(stringResource(R.string.seerr_connect_intro), Modifier.widthIn(max = 720.dp))
+        Text(
+            tr(
+                "Jellyseerr and Overseerr let you ask for movies and series your server doesn't have yet. Enter the address you use to open it in a browser."
+            ),
+            Modifier.widthIn(max = 720.dp)
+        )
         // The address field is the first stop and sits near the top: when it takes focus the text field scrolls itself
         // into view by a few pixels and clipped the heading (rc38 on the projector), so the page goes back to its top.
         var addressFocused by remember { mutableStateOf(false) }
@@ -409,17 +422,17 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
         }
         Box(Modifier.onFocusChanged { addressFocused = it.hasFocus }) {
             RemoteField(
-                stringResource(R.string.seerr_connect_address),
+                tr("Seerr address"),
                 address,
                 { address = it },
                 initial = true,
                 enabled = !state.connecting
             )
         }
-        StatusLine(stringResource(R.string.seerr_connect_address_hint), announce = false)
+        StatusLine(tr("For example, requests.example.com or seerr.home.example:5055"), announce = false)
         Column(Modifier.widthIn(max = 640.dp)) {
             TvSettingsRow(
-                stringResource(R.string.seerr_connect_method_jellyfin),
+                tr("Sign in with Jellyfin"),
                 null,
                 Modifier.testTag("seerr:method:jellyfin"),
                 enabled = !state.connecting,
@@ -428,7 +441,7 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
                 leading = { TvSettingsRadioIndicator(!useKey) }
             )
             TvSettingsRow(
-                stringResource(R.string.seerr_connect_method_key),
+                tr("Use an API key"),
                 null,
                 Modifier.testTag("seerr:method:key"),
                 enabled = !state.connecting,
@@ -438,26 +451,31 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
             )
         }
         if (useKey) {
-            RemoteField(stringResource(R.string.seerr_connect_key), key, {
+            RemoteField(tr("API key"), key, {
                 key = it
             }, password = true, enabled = !state.connecting) { connect() }
-            StatusLine(stringResource(R.string.seerr_connect_key_note), announce = false)
+            StatusLine(
+                tr(
+                    "In Seerr: Settings, General, API Key. Requests are still made as you: your Jellyfin account must be imported into Seerr."
+                ),
+                announce = false
+            )
         } else {
-            RemoteField(stringResource(R.string.seerr_connect_username), username, { username = it }, enabled = !state.connecting)
-            RemoteField(stringResource(R.string.seerr_connect_password), password, {
+            RemoteField(tr("Jellyfin username"), username, { username = it }, enabled = !state.connecting)
+            RemoteField(tr("Jellyfin password"), password, {
                 password = it
             }, password = true, enabled = !state.connecting) {
                 connect()
             }
-            StatusLine(stringResource(R.string.seerr_connect_password_note), announce = false)
+            StatusLine(tr("Saved encrypted on this device so Pictureshow can renew the Seerr sign-in when it lapses."), announce = false)
         }
         Action(
-            stringResource(if (state.connecting) R.string.seerr_connect_busy else R.string.seerr_connect_action),
+            if (state.connecting) tr("Connecting…") else tr("Connect"),
             Modifier.testTag("seerr:connect"),
             enabled = !state.connecting && address.isNotBlank() && (if (useKey) key.isNotBlank() else username.isNotBlank()),
             onClick = ::connect
         )
-        state.connectError?.let { Message(stringResource(seerrErrorText(it))) }
+        state.connectError?.let { Message(seerrErrorText(it)) }
         Action(stringResource(R.string.seerr_back), onClick = onBack)
     }
 }

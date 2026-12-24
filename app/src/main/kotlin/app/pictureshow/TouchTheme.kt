@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
+import app.pictureshow.core.tr
 import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.look.OutlinedButton
 import app.pictureshow.ui.look.RadioButton
@@ -187,7 +188,7 @@ internal fun TouchBack(onBack: () -> Unit, overArt: Boolean = false) {
     // The platform's back arrow, as in an app bar, rather than a "‹ Back" text link; pulled out by the button's own
     // inset so the arrow lines up with the page margin. Over a picture its disc stands on that margin instead.
     IconButton(onClick = onBack, modifier = Modifier.offset(x = if (overArt) (-4).dp else (-12).dp).size(48.dp).testTag("touch:back")) {
-        if (overArt) TouchOverPicture(touchActionIcon("back"), "Back") else Icon(touchActionIcon("back"), contentDescription = "Back")
+        if (overArt) TouchOverPicture(touchActionIcon("back"), tr("Back")) else Icon(touchActionIcon("back"), contentDescription = tr("Back"))
     }
 }
 
@@ -321,7 +322,7 @@ internal fun TouchSwitchRow(title: String, caption: String?, checked: Boolean, t
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag)
             .toggleable(value = checked, role = Role.Switch, enabled = enabled, onValueChange = onChange)
-            .semantics { stateDescription = if (checked) "On" else "Off" }
+            .semantics { stateDescription = if (checked) tr("On") else tr("Off") }
             .padding(vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)

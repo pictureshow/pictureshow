@@ -87,6 +87,7 @@ class PictureshowApplication :
     override fun onCreate() {
         super.onCreate()
         StartupProbe.mark("app:onCreate")
+        AppLanguage.load(this)
         if (StartupProbe.enabled) probeImageLoader()
         // The first image lookup reads Coil's whole disk-cache journal under a lock (~1.1 s on the projector); do it now,
         // off the main thread, so Home's first cards don't wait on it.

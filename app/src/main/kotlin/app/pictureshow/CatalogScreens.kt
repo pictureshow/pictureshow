@@ -168,6 +168,7 @@ import app.pictureshow.core.jumpLetter
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.sortDirectionLabel
 import app.pictureshow.core.summaryWithoutLinks
+import app.pictureshow.core.tr
 import app.pictureshow.tv.Button
 import app.pictureshow.tv.CountBadge
 import app.pictureshow.tv.PictureCard
@@ -1439,9 +1440,13 @@ internal fun CatalogHome(
 }
 
 /** The words every Android sign-out question uses (AUTH-10); [device] is "TV", "phone" or "tablet". */
-internal fun signOutQuestion(user: String) = "Sign out of $user?"
+internal fun signOutQuestion(user: String) = tr("Sign out of {user}?", "user" to user)
 
-internal fun signOutConsequence(device: String) = "You'll have to sign in again. Your account stays saved on this $device."
+internal fun signOutConsequence(device: String) = when (device) {
+    "TV" -> tr("You'll have to sign in again. Your account stays saved on this TV.")
+    "tablet" -> tr("You'll have to sign in again. Your account stays saved on this tablet.")
+    else -> tr("You'll have to sign in again. Your account stays saved on this phone.")
+}
 
 /** AUTH-10: Sign out asks first, starting on Cancel. Back is Cancel. */
 @Composable
@@ -1459,11 +1464,11 @@ internal fun SignOutConfirmation(user: String, onCancel: () -> Unit, onConfirm: 
             Button(
                 onClick = onCancel,
                 modifier = Modifier.fillMaxWidth().focusRequester(cancel).testTag("sign-out:cancel")
-            ) { Text("Cancel") }
+            ) { Text(tr("Cancel")) }
             Button(
                 onClick = onConfirm,
                 modifier = Modifier.fillMaxWidth().testTag("sign-out:confirm-button")
-            ) { Text("Sign out") }
+            ) { Text(tr("Sign out")) }
         }
         LaunchedEffect(Unit) {
             withFrameNanos { }

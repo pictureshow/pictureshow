@@ -729,7 +729,7 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                     .background(
                         MaterialTheme.colorScheme.surfaceContainerHighest,
-                        androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                        androidx.compose.foundation.shape.RoundedCornerShape(TouchLook.panelRadius)
                     )
                     .padding(start = 12.dp).testTag("music:queue:removed").semantics { liveRegion = LiveRegionMode.Polite },
                 verticalAlignment = Alignment.CenterVertically

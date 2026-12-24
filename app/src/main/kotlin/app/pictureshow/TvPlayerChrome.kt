@@ -539,7 +539,7 @@ internal fun TvSubtitleDelayRow(
 @Composable
 internal fun TvSubtitleAppearanceRow(subtitle: Int?, delivery: app.pictureshow.core.playback.SubtitleDeliveryMethod?, onClick: () -> Unit) {
     if (subtitle != null && subtitle >= 0 && delivery != app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode) {
-        TvSheetLinkRow(SUBTITLE_APPEARANCE, onClick, Modifier.testTag("player:subtitle-appearance"))
+        TvSheetLinkRow(SettingsPage.SubtitleLook.title, onClick, Modifier.testTag("player:subtitle-appearance"))
     }
 }
 

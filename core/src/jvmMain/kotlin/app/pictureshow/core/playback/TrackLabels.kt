@@ -8,16 +8,17 @@ import app.pictureshow.core.playback.MediaStreamType
 import java.util.Locale
 import java.util.regex.Pattern
 
-fun trackLanguage(language: String?): String? {
+/** The name of a track's language, in [shownIn]: the platform knows every language's name in every other. */
+fun trackLanguage(language: String?, shownIn: Locale = Locale.ENGLISH): String? {
     val trimmed = language?.trim()
     if (trimmed.isNullOrEmpty() || trimmed.equals("und", ignoreCase = true)) return null
     // Try the server's tag first: map ISO 639-2 B and T codes to ISO 639-1 so JDK/ICU never echoes them.
     val tag = iso6392ToPart1(trimmed)
-    val display = Locale.forLanguageTag(tag).getDisplayLanguage(Locale.ENGLISH)
+    val display = Locale.forLanguageTag(tag).getDisplayLanguage(shownIn)
     if (display.isNotBlank() && !display.equals(tag.substringBefore('-'), ignoreCase = true)) return display
     val normalized = StreamDefaults.language(trimmed) ?: trimmed
     val normalizedTag = iso6392ToPart1(normalized)
-    val normalizedDisplay = Locale.forLanguageTag(normalizedTag).getDisplayLanguage(Locale.ENGLISH)
+    val normalizedDisplay = Locale.forLanguageTag(normalizedTag).getDisplayLanguage(shownIn)
     if (normalizedDisplay.isNotBlank() && !normalizedDisplay.equals(normalizedTag.substringBefore('-'), ignoreCase = true)) {
         return normalizedDisplay
     }
