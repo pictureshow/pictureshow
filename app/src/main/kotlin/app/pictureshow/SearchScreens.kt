@@ -90,7 +90,9 @@ import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.searchTypes
 import app.pictureshow.tv.Button
 import app.pictureshow.tv.Surface
+import app.pictureshow.tv.toScreenEdges
 import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import app.pictureshow.ui.TvType
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -711,11 +713,11 @@ fun SearchScreen(
         CompositionLocalProvider(LocalBringIntoViewSpec provides resultsBringIntoView) {
             LazyColumn(
                 state = list,
-                modifier = reveal.weight(1f).testTag("search:results").onFocusChanged { resultsFocused = it.hasFocus }.semantics {
+                modifier = reveal.weight(1f).toScreenEdges().testTag("search:results").onFocusChanged { resultsFocused = it.hasFocus }.semantics {
                     traversalIndex = 1f
                 },
                 // Room for the last row's focus scale, which this list would otherwise clip.
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (headInList) item(key = "search:head") { head() }
@@ -738,11 +740,11 @@ fun SearchScreen(
                             CompositionLocalProvider(LocalBringIntoViewSpec provides platformBringIntoView) {
                                 ShelfWithEnds(row.title, rowStates.getValue(row.key), row.items.lastIndex) { endCard, rowSemantics ->
                                     LazyRow(
-                                        modifier = rowSemantics,
+                                        modifier = Modifier.toScreenEdges().then(rowSemantics),
                                         state = rowStates.getValue(row.key),
                                         // Room for a focused card's scale.
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                        contentPadding = PaddingValues(horizontal = TvLook.margin, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap)
                                     ) {
                                         itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
                                             val target = "${row.key}:${item.id}"
