@@ -3335,6 +3335,9 @@ internal fun CatalogDetail(
     // exits), so the page moves between the three.
     val tabsFocus = remember { FocusRequester() }
     var tabsFocused by remember { mutableStateOf(false) }
+    // The tabs can go from under the remote: a refresh that couldn't read the seasons, or another title on this page.
+    var tabsLeft by remember { mutableStateOf(false) }
+    val tabsShown by rememberUpdatedState(seasonTabs.isNotEmpty())
     // CAT-41: a description that is cut takes the remote above the actions.
     val textFocus = remember { FocusRequester() }
     var textCut by remember { mutableStateOf(false) }
@@ -3393,6 +3396,12 @@ internal fun CatalogDetail(
         val shown = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == place }
         val whole = shown != null && shown.offset >= 0 && shown.offset + shown.size <= strip.layoutInfo.viewportEndOffset
         if (place >= 0 && !whole) strip.jumpTo(place)
+    }
+    LaunchedEffect(tabsLeft, state.loading, hasActions) {
+        if (!tabsLeft || state.loading || !hasActions) return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        initial.requestFocus()
+        tabsLeft = false
     }
     // As on Home: a second quick press counts from the row the first is still going to ("header" above them all).
     var movingTo by remember { mutableStateOf<String?>(null) }
@@ -3924,6 +3933,7 @@ internal fun CatalogDetail(
                                         focusRequester = tabsFocus,
                                         onFocused = {
                                             tabsFocused = it
+                                            tabsLeft = !it && !tabsShown
                                             if (it && trackSelection) selectedSection = "header"
                                         }
                                     )
@@ -4384,19 +4394,8 @@ internal fun CatalogDetail(
             }
             return@LaunchedEffect
         }
-        // A season chosen in the Seasons row reloads only the Episodes shelf under it: the focused season card stays, so
-        // the page isn't an arrival. Hiding it from TalkBack for the read dropped the reader's focus from the card, and
-        // TalkBack put it on Next up; the viewer's next Right then left the row (rc33, fast walks across 32 seasons).
-        // A full refresh or item replacement can remove that card. Then reset and restore normally; a remembered
-        // section name alone is not evidence that its focus target survived the load.
-        val seasonSwitchInPlace = app.pictureshow.core.detailRetainsSeasonFocus(
-            selectedSection,
-            restored,
-            semanticsRevealed,
-            selectedId,
-            state.seasons.map(MediaItem::id)
-        )
-        if (state.loading && selectedSection != "header" && !seasonSwitchInPlace) {
+        // A season's tab counts as the header, so choosing one is no arrival: its tab stays in the reader's tree for the read.
+        if (state.loading && selectedSection != "header") {
             restored = false
             semanticsRevealed = false
         }
