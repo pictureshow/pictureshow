@@ -322,10 +322,10 @@ class TouchPlaybackHostTest {
 
     /** PLAY-62: from the download to the stream, and then the server is gone: the place reached there is the one to keep. */
     @Test fun aStreamThatTookOverFromTheDownloadKeepsItsPlace() {
-        episode = episode.copy(runTimeTicks = 36_000_000_000)
+        episode = episode.copy(runTimeTicks = 5_000_000_000)
         onlineViewing(me = { null }, userData = "{}", naturalEnd = false, tookOver = true) { store, _ ->
             waitUntil { kotlinx.coroutines.runBlocking { store.resumeTicks("episode") } != 500L }
-            assertEquals(2_400_000_000L, kotlinx.coroutines.runBlocking { store.resumeTicks("episode") })
+            assertEquals(500_000_000L, kotlinx.coroutines.runBlocking { store.resumeTicks("episode") })
             assertEquals(100L, kotlinx.coroutines.runBlocking { store.place("episode") }.first?.base?.positionTicks, "what the server has")
         }
     }
@@ -404,7 +404,7 @@ class TouchPlaybackHostTest {
                 reopenAndEnd()
             } else {
                 compose.runOnIdle {
-                    observedHost.seekTo(if (tookOver) 240_000 else 30_000)
+                    observedHost.seekTo(if (tookOver) 50_000 else 30_000)
                     observedHost.finish(reason = "back")
                 }
             }
@@ -896,7 +896,7 @@ class TouchPlaybackHostTest {
                         }
                         path.endsWith("/PlaybackInfo") -> {
                             val count = preparations.incrementAndGet()
-                            """{"PlaySessionId":"encode-$count","MediaSources":[{"Id":"source","RunTimeTicks":600000000,
+                            """{"PlaySessionId":"encode-$count","MediaSources":[{"Id":"source","RunTimeTicks":${if (tookOver) 5_000_000_000 else 600_000_000},
                             "SupportsTranscoding":true,"TranscodingContainer":"ts","TranscodingSubProtocol":"hls",
                             "TranscodingUrl":"/Videos/episode/master.m3u8","DefaultSubtitleStreamIndex":0,
                             "MediaStreams":[{"Type":"Video","Index":2,"Codec":"av1","RealFrameRate":29.97},
@@ -905,7 +905,7 @@ class TouchPlaybackHostTest {
                         path == "/Items/episode" -> {
                             // Keep initial episode metadata stable while independently controlling the adjacency response.
                             metadataGate.await()
-                            """{"Id":"episode","Name":"An episode","Type":"Episode","SeriesId":"series"}"""
+                            """{"Id":"episode","Name":"An episode","Type":"Episode","SeriesId":"series","RunTimeTicks":${episode.runTimeTicks}}"""
                         }
                         path.startsWith("/MediaSegments") -> """{"Items":[]}"""
                         else -> {

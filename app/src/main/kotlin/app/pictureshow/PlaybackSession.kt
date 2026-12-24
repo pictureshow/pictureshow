@@ -466,7 +466,9 @@ internal class PlaybackSession(
                     val before = received
                     received = output.received()
                     val starting = !ready && original
-                    if (!first) {
+                    if (first) {
+                        patience.heard()
+                    } else {
                         next = patience.second(
                             answered = answered && !unanswered(),
                             opened = !starting || output.opened(),

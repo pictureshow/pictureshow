@@ -19,6 +19,11 @@ class StartPatience(private val neededBitsPerSecond: Long?) {
     private var slow = 0
     private var stuck = 0
 
+    /** The first byte came: this second counts for nothing. */
+    fun heard() {
+        silent = 0
+    }
+
     /**
      * One second gone by without a picture.
      * @param answered false while the first byte, or the answer to a later request, is awaited.

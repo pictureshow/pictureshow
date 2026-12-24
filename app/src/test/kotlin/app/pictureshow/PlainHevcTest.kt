@@ -81,7 +81,8 @@ class PlainHevcTest {
         val holder = FormatHolder().apply { format = dolby }
         MediaCodecVideoRenderer::class.java.getDeclaredMethod("onInputFormatChanged", FormatHolder::class.java).let {
             it.isAccessible = true
-            it.invoke(renderer, holder)
+            // There is no decoder here to open, which it tries last.
+            runCatching { it.invoke(renderer, holder) }
         }
         assertEquals(MimeTypes.VIDEO_H265, holder.format?.sampleMimeType)
         assertEquals(null, holder.format?.codecs)
