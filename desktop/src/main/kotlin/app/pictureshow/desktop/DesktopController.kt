@@ -130,6 +130,13 @@ class DesktopController(
     private var endJob: Job? = null
     @Volatile private var informationOpen = false
     fun playbackInformationOpen(open: Boolean) { informationOpen = open }
+    /** The same title closing and opening again (another quality, sound or subtitles). A jump or a pause asked for meanwhile waits here. */
+    private class Change(val item: String, val wasPaused: Boolean, val duration: Double?, from: Double) {
+        @Volatile var place = from
+        @Volatile var jumped = false
+        @Volatile var paused: Boolean? = null
+    }
+    @Volatile private var change: Change? = null
     @Volatile private var seekTarget: Double? = null
     @Volatile private var seekTargetAt = 0L
     /** Tracks the viewer picked that haven't proved to play yet: where, whether the sound too, and the subtitles from before. */
@@ -1160,7 +1167,7 @@ class DesktopController(
         viewing = v
         val notice = if (mutable.value.settings.conversionNotice) ConversionNotice.of(decision, si, "this computer", prefs.tuning) else null
         val speed = carry?.speed ?: desktopOpeningSpeed(prefs, streams.firstOrNull { it.type == MediaStreamType.Audio && it.index == ai }?.codec, decision.method, liveChannel != null || decision.isLive, together?.sync?.participating == true)
-        publish(g) { it.copy(playback = DesktopPlaybackState(item, decision, notice, streams.filter { t -> t.type == MediaStreamType.Audio }, streams.filter { t -> t.type == MediaStreamType.Subtitle }, ai, si, positionSeconds = start, durationSeconds = (item.runTimeTicks ?: 0).toDouble() / 10_000_000, liveChannel = liveChannel,
+        publish(g) { it.copy(playback = DesktopPlaybackState(item, decision, notice, streams.filter { t -> t.type == MediaStreamType.Audio }, streams.filter { t -> t.type == MediaStreamType.Subtitle }, ai, si, positionSeconds = change?.takeIf { h -> h.item == item.id && h.jumped }?.place ?: start, durationSeconds = (item.runTimeTicks ?: 0).toDouble() / 10_000_000, liveChannel = liveChannel,
             muted = carry?.muted == true, paused = carry?.paused == true,
             extras = DesktopPlayerExtras(audioDelayMs = carry?.audioDelayMs ?: 0, qualityMbps = carry?.qualityMbps, speed = speed, subtitleDelayMs = carry?.subtitleDelayMs ?: 0, autoSkipped = carry?.autoSkipped.orEmpty(), lowered = carry?.lowered), zoom = zoom,
             note = takeCarriedReportError()?.let { t -> DesktopPlayerNote(t) }), error = null) }
@@ -1172,7 +1179,9 @@ class DesktopController(
                 player.informationQuality(carry?.qualityMbps ?: mutable.value.settings.bitrateMbps)
                 player.preferences(prefs)
                 player.open(a, decision, start, ai, si, mutable.value.settings.volume)
-                if (carry?.paused == true) player.togglePause()
+                val held = change; change = null
+                if (held?.item == item.id && held.jumped) player.seek(held.place)
+                if ((held?.takeIf { it.item == item.id }?.paused ?: carry?.paused) == true) player.togglePause()
                 if (carry?.muted == true) { player.mute(true); v.muted = true }
                 carry?.audioDelayMs?.takeIf { it != 0 }?.let(player::audioDelay)
                 if (speed != 1f && !player.speed(speed)) updateExtras { it.copy(speed = 1f) }
@@ -1485,7 +1494,7 @@ class DesktopController(
         val edge = w.goLivePosition() ?: return
         engine?.seek((w.offsetMs + edge) / 1000.0)
         pausedLivePosition = null
-        if (p.paused) engine?.togglePause()
+        if (p.paused) runCatching { engine?.togglePause() }
     }
     fun playerToggle() {
         val p = mutable.value.playback
@@ -1496,6 +1505,7 @@ class DesktopController(
             if (snap.paused && w.pausedPositionExpired(pausedLivePosition)) { goLive(); return }
             pausedLivePosition = if (!snap.paused) (snap.positionSeconds * 1000).toLong() else null
         }
+        change?.let { held -> if (together?.participating != true) held.paused = !(held.paused ?: held.wasPaused); return }
         if (viewing?.closing == true) return
         if (together?.transport(if (p?.paused == true) "play" else "pause") == true) return
         viewing?.lost?.let { lost ->
@@ -1503,9 +1513,17 @@ class DesktopController(
             updateState { s -> s.copy(playback = s.playback?.copy(paused = lost.paused)) }
             return
         }
-        engine?.togglePause(); viewing?.let { v -> scope.launch { delay(100); if (viewing === v) sendProgress(v) } } }
+        runCatching { engine?.togglePause() }; viewing?.let { v -> scope.launch { delay(100); if (viewing === v) sendProgress(v) } } }
     fun seek(seconds: Double) {
-        if (viewing?.closing == true || !seconds.isFinite()) return
+        if (!seconds.isFinite()) return
+        change?.let { held ->
+            if (together?.participating == true) return
+            held.place = seconds.coerceAtLeast(0.0).let { if (held.duration != null) it.coerceAtMost(held.duration) else it }
+            held.jumped = true
+            updateState { s -> s.copy(playback = s.playback?.copy(positionSeconds = held.place)) }
+            return
+        }
+        if (viewing?.closing == true) return
         val p = mutable.value.playback
         if (p?.liveChannel != null || p?.decision?.isLive == true) {
             val w = runCatching { engine?.snapshot()?.liveWindow }.getOrNull() ?: return
@@ -1520,13 +1538,14 @@ class DesktopController(
         val duration = mutable.value.playback?.durationSeconds?.takeIf { it > 0 }
         val target = seconds.coerceAtLeast(0.0).let { if (duration != null) it.coerceAtMost(duration) else it }
         if (together?.transport("seek", (target * 1000).toLong()) == true) return
-        viewing?.lost.let { lost -> if (lost != null) lost.place = target else engine?.seek(target) }
+        viewing?.lost.let { lost -> if (lost != null) lost.place = target else runCatching { engine?.seek(target) } }
         seekTarget = target; seekTargetAt = System.nanoTime()
         updateState { s -> s.copy(playback = s.playback?.copy(positionSeconds = target)) }
     }
     /** Relative seek for keys and the 10 s buttons. Repeats inside 1.5 s build on the last target, so the
      * 500 ms clock poll cannot swallow a second press (PLAY-07's intent, desktop's version). */
     fun seekBy(deltaSeconds: Double) {
+        change?.let { seek(it.place + deltaSeconds); return }
         val recent = seekTarget?.takeIf { System.nanoTime() - seekTargetAt < 1_500_000_000L }
         seek((recent ?: mutable.value.playback?.positionSeconds ?: return) + deltaSeconds)
     }
@@ -1958,6 +1977,8 @@ class DesktopController(
     }
     /** [next]: what the player says from now until what follows is there. The server's answer to the stop can take a while. */
     private suspend fun finishViewing(next: String? = null) = withContext(NonCancellable) {
+        change = mutable.value.playback?.takeIf { next != null && it.liveChannel == null && !it.decision.isLive }
+            ?.let { Change(it.item.id, it.paused, it.durationSeconds.takeIf { d -> d > 0 }, it.positionSeconds) }
         fun announce(v: Viewing) { if (next != null) updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(ready = false, waiting = next)) else s } }
         viewingMutex.withLock {
             val v = viewing ?: return@withLock

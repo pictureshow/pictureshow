@@ -31,6 +31,7 @@ import java.awt.event.WindowEvent
 import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun desktopMain(args: Array<String>) {
     val smoke = args.firstOrNull() == "app-smoke"
     if(smoke) require(args.size == 5) { "Usage: app-smoke SERVER USER PASSWORD EVIDENCE" }
@@ -177,6 +178,15 @@ fun desktopMain(args: Array<String>) {
                     state.size = DpSize(bounds.width.dp, bounds.height.dp)
                 }
                 controller.fullscreen(full)
+            }
+            DisposableEffect(Unit) {
+                // Whatever goes wrong under a key or a click ends there: the press does nothing, and the app goes on.
+                val ordinary = window.exceptionHandler
+                window.exceptionHandler = androidx.compose.ui.window.WindowExceptionHandler { e ->
+                    recordDesktopPlayerFailure("window", e)
+                    if (smoke || !underInput(e)) ordinary?.onException(e)
+                }
+                onDispose { window.exceptionHandler = ordinary }
             }
             DisposableEffect(Unit) {
                 claim?.held?.show = {

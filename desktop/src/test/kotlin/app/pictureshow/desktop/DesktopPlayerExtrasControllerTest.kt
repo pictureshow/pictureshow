@@ -177,14 +177,18 @@ class DesktopPlayerExtrasControllerTest {
                 c.await { it.playback?.ready == true && !it.busy }
                 c.setSpeed(1.5f)
                 players.first().position = 17.25
+                c.await { it.playback?.positionSeconds == 17.25 }
                 // The server may take its time over the stop; the viewer reads at once what the film stands still for.
                 val answer = java.util.concurrent.CountDownLatch(1); f.stopGate = answer
                 c.quality(4)
                 c.await { it.playback?.waiting == "Changing the quality…" && !it.playback.ready }
+                // Jumps made meanwhile add up, and count once the film is back.
+                c.seekBy(10.0); c.seekBy(10.0)
                 answer.countDown()
                 val p = c.await { it.playback?.ready == true && it.playback.extras.qualityMbps == 4 }.playback!!
                 assertEquals(2, p.subtitleIndex)
                 assertEquals(17.25, players.last().openedAt)
+                assertEquals(37.25, players.last().seeks.single(), 0.6)
                 assertEquals(1.5f, players.last().speeds.last())
             }
         }

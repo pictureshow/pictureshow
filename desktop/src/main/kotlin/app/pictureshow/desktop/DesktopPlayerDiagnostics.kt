@@ -16,3 +16,7 @@ internal fun recordDesktopPlayerFailure(stage: String, error: Throwable) {
         cause = current.cause
     }
 }
+
+/** Thrown by what a key or a click set off, and not while the page itself was being drawn. */
+internal fun underInput(e: Throwable): Boolean = e.stackTrace.any { it.methodName in setOf("processKeyEvent", "processMouseEvent", "processMouseMotionEvent", "processMouseWheelEvent") } &&
+    e.stackTrace.none { it.className.startsWith("androidx.compose.runtime.") && ("Recompos" in it.className || "Composer" in it.className || "CompositionImpl" in it.className) }

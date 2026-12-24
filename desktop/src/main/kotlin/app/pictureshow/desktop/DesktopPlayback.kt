@@ -301,6 +301,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     private var subtitleAsk = 0
     @Volatile private var subtitlesLoading = 0
     private var idleSince: Long? = null
+    private var waitingSeek: Double? = null
     private var playedTo = 0.0
     /** The address just handed to the player; until it has taken it, what it says is about the stream before. */
     private var handedOver: String? = null
@@ -421,7 +422,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         before?.close()
         sourceDecision = decision; sourceAccount = account; initialSubtitleIndex = subtitle
         selectedAudioIndex = audio; selectedSubtitleIndex = subtitle
-        pendingExternalSubtitle = null; subtitleArrived = true; reloadingAt = null; idleSince = null
+        pendingExternalSubtitle = null; subtitleArrived = true; reloadingAt = null; idleSince = null; waitingSeek = null
         playedTo = position
         subtitleAsk++
         load(player, account, decision, position, audio, subtitle, again = true)
@@ -479,6 +480,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         val before = handedOver != null
         val position = if (before) null else p.get("time-pos")?.toDoubleOrNull()
         val ready = p.get("vo-configured") == "yes" && position != null
+        val jumping = waitingSeek
+        if (ready && jumping != null) jump(p)
         if (ready) reloadingAt = null
         // PLAY-63: a placement not yet on screen, or one made for another shape, stored size or subtitle state (an
         // adaptive stream, a subtitle switched on or off), is placed again.
@@ -496,7 +499,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         val brokeOff = eof && sourceDecision?.isLive != true &&
             PlaybackStops.brokeOff(proxy?.cut == true, (playedTo * TICKS_PER_SECOND).toLong(), (duration * TICKS_PER_SECOND).toLong())
         val snapshot = EngineSnapshot(
-            positionSeconds = if (brokeOff) playedTo else (reloadingAt ?: position ?: 0.0) + offset,
+            positionSeconds = if (brokeOff) playedTo else jumping ?: (reloadingAt ?: position ?: 0.0) + offset,
             durationSeconds = duration,
             paused = paused, ready = ready,
             ended = eof && !brokeOff, error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true,
@@ -604,9 +607,15 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             if (!w.canTimeShift) return
             target = seconds.coerceIn(w.offsetMs / 1000.0, (w.offsetMs + (w.goLivePosition() ?: return)) / 1000.0)
         }
-        mpv?.command("seek", (target - offset).coerceAtLeast(0.0).toString(), "absolute+exact")
+        waitingSeek = target
+        jump(mpv ?: return)
     }
-    override fun volume(value: Int) { mpv?.set("volume", value.coerceIn(0, 100).toString()) }
+    /** While a title loads the player takes no jump. The last one asked for is kept, and made as soon as there is a picture. */
+    private fun jump(p: Mpv) {
+        val target = waitingSeek ?: return
+        if (runCatching { p.command("seek", (target - offset).coerceAtLeast(0.0).toString(), "absolute+exact") }.isSuccess) waitingSeek = null
+    }
+    override fun volume(value: Int) { runCatching { mpv?.set("volume", value.coerceIn(0, 100).toString()) } }
     @Volatile private var playbackPreferences = PlaybackPreferences.decode(passthrough = false)
     override fun preferences(prefs: PlaybackPreferences) { playbackPreferences = prefs }
     private var restyled = emptyMap<String, String>()
@@ -626,7 +635,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         if ("sub-pos" !in next) { lifted = 0; subtitleLift(lift) }
     }
     override fun speed(value: Float): Boolean = !stopped.get() && runCatching { mpv?.set("speed", value.toString()) }.isSuccess && mpv != null
-    override fun audioDelay(ms: Int) { if (!stopped.get()) mpv?.set("audio-delay", (ms / 1000.0).toString()) }
+    override fun audioDelay(ms: Int) { if (!stopped.get()) runCatching { mpv?.set("audio-delay", (ms / 1000.0).toString()) } }
     override fun subtitleDelay(ms: Int) { if (!stopped.get()) runCatching { mpv?.set("sub-delay", (ms / 1000.0).toString()) } }
     @Volatile private var lifted = 0
     @Volatile private var lift = 0.0
@@ -641,7 +650,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         runCatching { mpv?.set("sub-pos", (100 - percent).toString()) }
     }
     override fun passthroughActive(): Boolean = runCatching { mpv?.get("audio-out-params/format")?.startsWith("spdif") == true }.getOrDefault(false)
-    override fun mute(muted: Boolean) { if (!stopped.get()) mpv?.set("mute", if (muted) "yes" else "no") }
+    override fun mute(muted: Boolean) { if (!stopped.get()) runCatching { mpv?.set("mute", if (muted) "yes" else "no") } }
     override fun viewport(topRatio: Double, bottomRatio: Double) {
         if (!topRatio.isFinite() || !bottomRatio.isFinite() || topRatio < 0 || bottomRatio < 0 || topRatio + bottomRatio >= 1) return
         viewportMargins.set(topRatio to bottomRatio)
