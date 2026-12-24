@@ -474,7 +474,7 @@ internal fun TouchDetailHeroActions(
     Column(Modifier.fillMaxWidth().testTag("touch:detail:actions")) {
         if (beside) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                TouchDetailActionButton(play, Modifier.widthIn(min = 230.dp, max = 360.dp))
+                TouchDetailActionButton(play, Modifier.widthIn(min = 230.dp, max = 400.dp), side = 24.dp)
                 buttons(Modifier)
             }
         } else {

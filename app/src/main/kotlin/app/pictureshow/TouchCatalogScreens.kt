@@ -1313,7 +1313,7 @@ private fun TouchDetailWording(wording: String, modifier: Modifier = Modifier, s
 }
 
 @Composable
-internal fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier) {
+internal fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier, side: Dp = 8.dp) {
     val icon = action.icon ?: "check".takeIf { action.requested }
     val content: @Composable RowScope.() -> Unit = {
         // The longest wording holds the button's size, so no label moves the row.
@@ -1334,7 +1334,7 @@ internal fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifi
         action.state?.let { stateDescription = it }
     }
     // Its two-line wait ("Play", "when ready") fits the height it has otherwise.
-    val padding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
+    val padding = PaddingValues(horizontal = side, vertical = 5.dp)
     val disabledLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     if (action.target == "primary") {
         Button(
