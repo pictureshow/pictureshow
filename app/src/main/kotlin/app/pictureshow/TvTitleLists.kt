@@ -6,7 +6,6 @@ package app.pictureshow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -418,7 +416,7 @@ internal fun TvCollectionPage(
                 drawRect(CatalogBackground, alpha = detailBackdropShade(list, size.height))
             }
         )
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeadKeepingSpec(list, 28.dp)) {
+        HeadKeeping(list, 28.dp) {
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxSize(),
@@ -531,52 +529,54 @@ private fun TvKindRow(
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.semantics { heading() }.testTag("collection:row:${row.key}")
         )
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().remembersCard(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)
-        ) {
-            itemsIndexed(shown, key = { index, it -> "$index:${it.id}" }) { index, title ->
-                CatalogCard(
-                    title,
-                    account,
-                    wide = row.wide,
-                    onClick = { onOpen(title) },
-                    width = if (row.wide) 208.dp else 132.dp,
-                    subtitle = if (title.type == "Episode") {
-                        listOfNotNull(title.seriesName, episodeMarker(title)).joinToString(" · ").takeIf(String::isNotBlank)
-                    } else {
-                        null
-                    },
-                    shelf = true,
-                    modifier = card("${row.key}:${title.id}").testTag("collection:${title.id}")
-                        .staysInRow(index == 0, index == shown.lastIndex && !more)
-                )
-            }
-            if (more) {
-                item(key = "all") {
-                    Surface(
-                        onClick = { onOpenKind(row.key) },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = Color(0x1FFFFFFF),
-                            contentColor = Color.White,
-                            focusedContainerColor = Color.White,
-                            focusedContentColor = CatalogBackground,
-                            pressedContainerColor = Color.White,
-                            pressedContentColor = CatalogBackground
-                        ),
-                        modifier = card(row.allKey).staysInRow(false, true).testTag("collection:all:${row.key}")
-                            .width(if (row.wide) 208.dp else 132.dp).aspectRatio(if (row.wide) 16f / 9f else 2f / 3f)
-                    ) {
-                        Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                "All ${row.items.size}",
-                                style = MaterialTheme.typography.titleMedium,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.semantics { contentDescription = "All ${row.items.size} ${row.title.lowercase()}" }
-                            )
+        ShelfRowScrolling {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().remembersCard(),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)
+            ) {
+                itemsIndexed(shown, key = { index, it -> "$index:${it.id}" }) { index, title ->
+                    CatalogCard(
+                        title,
+                        account,
+                        wide = row.wide,
+                        onClick = { onOpen(title) },
+                        width = if (row.wide) 208.dp else 132.dp,
+                        subtitle = if (title.type == "Episode") {
+                            listOfNotNull(title.seriesName, episodeMarker(title)).joinToString(" · ").takeIf(String::isNotBlank)
+                        } else {
+                            null
+                        },
+                        shelf = true,
+                        modifier = card("${row.key}:${title.id}").testTag("collection:${title.id}")
+                            .staysInRow(index == 0, index == shown.lastIndex && !more)
+                    )
+                }
+                if (more) {
+                    item(key = "all") {
+                        Surface(
+                            onClick = { onOpenKind(row.key) },
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = Color(0x1FFFFFFF),
+                                contentColor = Color.White,
+                                focusedContainerColor = Color.White,
+                                focusedContentColor = CatalogBackground,
+                                pressedContainerColor = Color.White,
+                                pressedContentColor = CatalogBackground
+                            ),
+                            modifier = card(row.allKey).staysInRow(false, true).testTag("collection:all:${row.key}")
+                                .width(if (row.wide) 208.dp else 132.dp).aspectRatio(if (row.wide) 16f / 9f else 2f / 3f)
+                        ) {
+                            Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    "All ${row.items.size}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.semantics { contentDescription = "All ${row.items.size} ${row.title.lowercase()}" }
+                                )
+                            }
                         }
                     }
                 }

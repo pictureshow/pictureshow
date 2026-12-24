@@ -42,6 +42,7 @@ data class QueueEvent(
     val automatic: List<QueueEntry> = emptyList(),
     val entry: String? = null,
     val index: Int = 0,
+    val follows: String? = null,
     val permutation: List<String> = emptyList(),
     val repeat: String = "off",
     val ticks: Long = 0,
@@ -184,12 +185,15 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                 )
             )
         }
-        // Undoes a remove: the same entry where it stood. [QueueEvent.index] is its place in the playing order, never before
-        // what plays now; [QueueEvent.entry] is the one it followed in the list itself, which Shuffle keeps apart from the order.
+        // Undoes a remove: the same entry after the one it followed in the playing order ([QueueEvent.follows]), wherever that
+        // is now, or at its old place there ([QueueEvent.index]) when that one is gone or played; never before what plays now.
+        // [QueueEvent.entry] is the one it followed in the list itself, which Shuffle keeps apart from the order.
         "put-back" -> {
             val back = (event.entries + event.automatic).singleOrNull()
             if (back == null || back.id.isBlank() || back.media.isBlank() || back.id in ids) return invalid("invalid-entries")
-            val order = q.order.toMutableList().also { it.add(event.index.coerceIn(currentIndex + 1, it.size), back.id) }
+            val followed = q.order.indexOf(event.follows)
+            val place = if (followed >= 0 && followed >= currentIndex) followed + 1 else event.index
+            val order = q.order.toMutableList().also { it.add(place.coerceIn(currentIndex + 1, it.size), back.id) }
             val entries = q.entries.toMutableList()
             val after = ids.indexOf(event.entry)
             entries.add(if (after < 0 && event.entry != null) entries.size else after + 1, back)

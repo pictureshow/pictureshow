@@ -3146,6 +3146,76 @@
       ]
     },
     {
+      "id": "queue-edit.put-back-goes-after-the-song-it-followed",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "e",
+            "media": "e",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "e",
+          "b",
+          "c"
+        ],
+        "current": "a"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "d",
+                "media": "d",
+                "downloaded": true
+              }
+            ],
+            "entry": "c",
+            "index": 3,
+            "follows": "c"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "e",
+                "b",
+                "c",
+                "d"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
       "id": "queue-edit.put-back-never-lands-before-what-plays-now",
       "operation": "queue",
       "state": {

@@ -782,7 +782,13 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
     androidx.compose.runtime.DisposableEffect(host) { onDispose { host.forgetRemoved() } }
     // A song put back takes the remote: it stands where the pressed Undo was.
     LaunchedEffect(back, rows.any { it.entry == back }) {
-        val entry = back?.takeIf { wanted -> rows.any { it.entry == wanted } } ?: return@LaunchedEffect
+        val entry = back ?: return@LaunchedEffect
+        if (rows.none { it.entry == entry }) {
+            // It couldn't be put back; the remote goes to the first song instead, below.
+            delay(2_000)
+            back = null
+            return@LaunchedEffect
+        }
         repeat(12) {
             withFrameNanos { }
             if (focus[entry]?.requestIfAttached() == true) {
@@ -793,7 +799,7 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
         back = null
     }
     // The song with focus can start playing and leave the list: the remote goes to what's first now.
-    LaunchedEffect(inside, rows.firstOrNull()?.entry) {
+    LaunchedEffect(inside, rows.firstOrNull()?.entry, back) {
         if (inside || back != null) return@LaunchedEffect
         repeat(12) {
             withFrameNanos { }
@@ -871,7 +877,7 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
             contentPadding = PaddingValues(start = 16.dp, end = 24.dp, top = 6.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val undoAt = removed?.index?.coerceIn(0, rows.size)
+            val undoAt = removed?.place(ui)?.coerceIn(0, rows.size)
             items(
                 rows.size + (if (undoAt == null) 0 else 1),
                 key = { if (it == undoAt) MUSIC_UNDO else rows[musicRow(it, undoAt)].entry }

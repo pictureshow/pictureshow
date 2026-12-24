@@ -88,7 +88,7 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
         }
     }
     val list = rememberLazyListState()
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeadKeepingSpec(list)) {
+    HeadKeeping(list) {
         PersonList(list, state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
     }
 }
@@ -100,7 +100,18 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun rememberHeadKeepingSpec(list: LazyListState, below: Dp = 0.dp): BringIntoViewSpec {
+internal fun HeadKeeping(list: LazyListState, below: Dp = 0.dp, content: @Composable () -> Unit) {
+    // A row's own sideways scrolling ([ShelfRowScrolling]) knows no headings.
+    CompositionLocalProvider(
+        LocalShelfRowBringIntoView provides rememberHeadKeepingSpec(null, below),
+        LocalBringIntoViewSpec provides rememberHeadKeepingSpec(list, below),
+        content = content
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun rememberHeadKeepingSpec(list: LazyListState?, below: Dp): BringIntoViewSpec {
     val room = with(LocalDensity.current) { below.toPx() }
     val heading = with(LocalDensity.current) { MaterialTheme.typography.headlineSmall.lineHeight.toPx() }
     val platformSpec = LocalBringIntoViewSpec.current
@@ -113,7 +124,7 @@ internal fun rememberHeadKeepingSpec(list: LazyListState, below: Dp = 0.dp): Bri
                     offset + size + room > containerSize -> minOf(offset, offset + size + room - containerSize)
                     else -> 0f
                 }
-                val info = list.layoutInfo
+                val info = list?.layoutInfo ?: return distance
                 val rows = info.visibleItemsInfo.filter { (it.key as? String)?.startsWith("row:") == true }
                     .map { (it.offset - info.viewportStartOffset).toFloat() }
                 return wholeHeadings(distance, offset, rows, heading)
@@ -184,29 +195,31 @@ private fun PersonList(
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.semantics { heading() }.testTag("person:row:$title")
                     )
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth().remembersCard(),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)
-                    ) {
-                        itemsIndexed(titles, key = { _, it -> it.id }) { index, title ->
-                            val requester = remember(title.id) { FocusRequester() }
-                            DisposableEffect(title.id) {
-                                requests[title.id] = requester
-                                onDispose { if (requests[title.id] === requester) requests.remove(title.id) }
+                    ShelfRowScrolling {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth().remembersCard(),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)
+                        ) {
+                            itemsIndexed(titles, key = { _, it -> it.id }) { index, title ->
+                                val requester = remember(title.id) { FocusRequester() }
+                                DisposableEffect(title.id) {
+                                    requests[title.id] = requester
+                                    onDispose { if (requests[title.id] === requester) requests.remove(title.id) }
+                                }
+                                CatalogCard(
+                                    title,
+                                    state.grid.account,
+                                    wide = false,
+                                    onClick = { onOpen(title) },
+                                    width = 120.dp,
+                                    // CAT-17a: a guest star's episodes gather under their show, "3 episodes".
+                                    subtitle = row.captions[title.id],
+                                    modifier = Modifier.focusRequester(requester).testTag("person:${title.id}")
+                                        .staysInRow(index == 0, index == titles.lastIndex)
+                                        .onFocusChanged { if (it.isFocused) onFocused(title.id) }
+                                )
                             }
-                            CatalogCard(
-                                title,
-                                state.grid.account,
-                                wide = false,
-                                onClick = { onOpen(title) },
-                                width = 120.dp,
-                                // CAT-17a: a guest star's episodes gather under their show, "3 episodes".
-                                subtitle = row.captions[title.id],
-                                modifier = Modifier.focusRequester(requester).testTag("person:${title.id}")
-                                    .staysInRow(index == 0, index == titles.lastIndex)
-                                    .onFocusChanged { if (it.isFocused) onFocused(title.id) }
-                            )
                         }
                     }
                 }

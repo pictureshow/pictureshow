@@ -119,16 +119,22 @@ internal data class MusicPlay(
     val shuffle: Boolean
 )
 
-/** A song taken out of Up next: where it stood in the order and which entry it followed in the list. */
+/** A song taken out of Up next: where it stood in the order, and which entry it followed there and in the list. */
 internal data class MusicRemoved(
     val row: MusicRow,
-    /** Its place in Up next, counted from the song after the one playing. */
-    val index: Int,
     internal val entry: QueueEntry,
     internal val order: Int,
+    internal val follows: String?,
     internal val after: String?,
     internal val automatic: Boolean
-)
+) {
+    /** Where in Up next, as it is now, the song would go back. */
+    fun place(ui: MusicUi): Int {
+        val followed = ui.upNext.indexOfFirst { it.entry == follows }
+        val now = ui.queue?.let { it.order.indexOf(it.current) } ?: -1
+        return (if (followed >= 0) followed + 1 else order - now - 1).coerceIn(0, ui.upNext.size)
+    }
+}
 
 internal data class MusicUi(
     val account: Account? = null,
@@ -814,9 +820,9 @@ internal class MusicHost(
         if (!removed || index < 0 || at < 0) return@enqueue
         val gone = MusicRemoved(
             upcoming[index],
-            index,
             before.entries[at],
             before.order.indexOf(entry),
+            before.order.getOrNull(before.order.indexOf(entry) - 1),
             before.entries.getOrNull(at - 1)?.id,
             entry in before.automatic
         )
@@ -837,7 +843,8 @@ internal class MusicHost(
                 entries = if (gone.automatic) emptyList() else back,
                 automatic = if (gone.automatic) back else emptyList(),
                 entry = gone.after,
-                index = gone.order
+                index = gone.order,
+                follows = gone.follows
             )
         }
     }
@@ -1265,7 +1272,9 @@ internal class MusicHost(
                     outputActive = cast.cast?.owner?.phase == "active",
                     isPlaying = observed?.playerState == "playing",
                     buffering = observed?.playerState in listOf("loading", "buffering"),
-                    output = MusicOutput("Playing on ${cast.deviceName.orEmpty()}", false, false)
+                    output = MusicOutput("Playing on ${cast.deviceName.orEmpty()}", false, false),
+                    // Another list is played there, so a song taken out of this one has no Undo.
+                    removed = null
                 )
             }
             return
@@ -1288,7 +1297,9 @@ internal class MusicHost(
             }
         }
         mutable.update {
-            change(it).copy(
+            val changed = change(it)
+            changed.copy(
+                removed = changed.removed.takeIf { shared == null },
                 account = account,
                 queue = q.takeIf { account != null },
                 context = playContext,
