@@ -58,7 +58,10 @@ internal val BackdropAlignment = BiasAlignment(0f, -.6f)
 internal enum class HeroShade(val bottom: List<Pair<Float, Float>>, val text: FloatArray) {
     HOME(Shade.bottomHome, floatArrayOf(.1f, .218f, .517f, .435f)),
     TITLE(Shade.bottomTitle, floatArrayOf(.05f, .455f, .467f, .778f)),
-    SHOW(Shade.bottomShow, floatArrayOf(.05f, .2f, .467f, .45f));
+    SHOW(Shade.bottomShow, floatArrayOf(.05f, .2f, .467f, .45f)),
+
+    /** A tablet on its side, whose words end at the middle of the page ([TOUCH_SIDEWAYS_END]). */
+    SIDEWAYS(Shade.bottomTitle, floatArrayOf(.02f, .33f, .5f, .74f));
 
     /** Below this the page colour is whole and the picture need not be drawn. */
     val solidFrom: Float = bottom.first { it.second >= 1f }.first
@@ -121,8 +124,8 @@ private fun linear(channel: Int): Double {
 private fun luminance(r: Int, g: Int, b: Int) = .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b)
 
 /**
- * The least page colour that keeps [DarkLook]'s text at [Shade.minimumTextContrast] against the worst tenth of
- * [pixels], held between the look's two limits.
+ * The least page colour that keeps [DarkLook]'s text at [Shade.minimumTextContrast] against the worst fiftieth of
+ * [pixels], so white letters painted in a picture count though most of it is dark, held between the look's two limits.
  */
 internal fun neededShade(pixels: IntArray, page: Int = DarkLook.page.toArgb(), text: Int = DarkLook.text.toArgb()): Float {
     if (pixels.isEmpty()) return Shade.leftMaximum
@@ -131,7 +134,7 @@ internal fun neededShade(pixels: IntArray, page: Int = DarkLook.page.toArgb(), t
     val words = light(text) + .05
     // Light words are lost in the brightest of the picture, dark ones (the light theme) in the darkest.
     val lightWords = words > light(page) + .05
-    val worst = (if (lightWords) pixels.sortedByDescending(::light) else pixels.sortedBy(::light)).take((pixels.size / 10).coerceAtLeast(1))
+    val worst = (if (lightWords) pixels.sortedByDescending(::light) else pixels.sortedBy(::light)).take((pixels.size / 50).coerceAtLeast(1))
     var strength = Shade.leftMinimum
     while (strength < Shade.leftMaximum) {
         fun mixed(argb: Int, shift: Int) = (channel(argb, shift) * (1 - strength) + channel(page, shift) * strength).roundToInt()
@@ -144,11 +147,24 @@ internal fun neededShade(pixels: IntArray, page: Int = DarkLook.page.toArgb(), t
 
 private val shades = LruCache<String, Float>(128)
 
-private fun shadeKey(kind: HeroShade, page: Color, url: String) = "${kind.ordinal}:${page.toArgb()}:$url"
+private fun shadeKey(kind: HeroShade, page: Color, url: String, aspect: Float) =
+    "${kind.ordinal}:${page.toArgb()}:${(aspect * 100).roundToInt()}:$url"
+
+/**
+ * Where [box] (shares of the screen) lies in a picture of the shape [picture], cut to a screen of the shape [screen] as
+ * [BackdropAlignment] cuts it.
+ */
+internal fun boxInPicture(box: FloatArray, picture: Float, screen: Float): FloatArray {
+    val across = (screen / picture).coerceAtMost(1f)
+    val down = (picture / screen).coerceAtMost(1f)
+    val x = (1f - across) / 2f
+    val y = (1f - down) * (1f + BackdropAlignment.verticalBias) / 2f
+    return floatArrayOf(x + box[0] * across, y + box[1] * down, x + box[2] * across, y + box[3] * down)
+}
 
 /** [neededShade] of the picture at [url], read from a small copy of it off the main thread; null when it can't be read. */
-private suspend fun pictureShade(context: Context, url: String, kind: HeroShade, page: Color, text: Color): Float? {
-    val key = shadeKey(kind, page, url)
+private suspend fun pictureShade(context: Context, url: String, kind: HeroShade, page: Color, text: Color, aspect: Float): Float? {
+    val key = shadeKey(kind, page, url, aspect)
     shades[key]?.let { return it }
     // The small copy stays out of the memory cache, where it would take the full picture's place.
     val request = ImageRequest.Builder(context).data(url).size(SAMPLE_WIDTH, SAMPLE_HEIGHT).scale(Scale.FILL).allowHardware(false)
@@ -156,7 +172,7 @@ private suspend fun pictureShade(context: Context, url: String, kind: HeroShade,
     val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return null
     return withContext(Dispatchers.Default) {
         val bitmap = image.toBitmap()
-        val (l, t, r, b) = kind.text
+        val (l, t, r, b) = boxInPicture(kind.text, bitmap.width / bitmap.height.toFloat(), aspect)
         val left = (bitmap.width * (l + r) / 2).toInt()
         val top = (bitmap.height * t).toInt()
         val width = (bitmap.width * r).toInt() - left
@@ -170,13 +186,21 @@ private suspend fun pictureShade(context: Context, url: String, kind: HeroShade,
 
 /** The shade over the picture at [url]; it moves to that picture's own strength once the picture has [arrived]. */
 @Composable
-internal fun BoxScope.PictureShade(kind: HeroShade, url: String?, arrived: Boolean, background: Color, text: Color = DarkLook.text) {
+internal fun BoxScope.PictureShade(
+    kind: HeroShade,
+    url: String?,
+    arrived: Boolean,
+    background: Color,
+    text: Color = DarkLook.text,
+    /** The screen's shape, width by height; a TV's unless said. */
+    aspect: Float = 16f / 9f
+) {
     val context = LocalContext.current
-    val strength = remember { Animatable(url?.let { shades[shadeKey(kind, background, it)] } ?: Shade.leftMaximum) }
+    val strength = remember { Animatable(url?.let { shades[shadeKey(kind, background, it, aspect)] } ?: Shade.leftMaximum) }
     var placed by remember { mutableStateOf(false) }
-    LaunchedEffect(url, arrived) {
+    LaunchedEffect(url, arrived, aspect) {
         if (url == null || !arrived) return@LaunchedEffect
-        val target = pictureShade(context, url, kind, background, text) ?: Shade.leftMaximum
+        val target = pictureShade(context, url, kind, background, text, aspect) ?: Shade.leftMaximum
         if (placed) strength.animateTo(target, tween(Motion.hero)) else strength.snapTo(target)
         placed = true
     }

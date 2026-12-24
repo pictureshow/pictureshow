@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -92,6 +93,9 @@ import coil3.compose.rememberAsyncImagePainter
 
 /** How far across a sideways tablet's picture the words may run: past this its shade is too thin to read them on. */
 internal const val TOUCH_HERO_WORDS = 0.45f
+
+/** The same on a sideways title page, whose picture is darkened as a TV's is ([HeroShade.SIDEWAYS]). */
+internal const val TOUCH_SIDEWAYS_END = 0.5f
 
 /** A title page's picture on a phone and an upright tablet, from the top of the window. */
 private val TOUCH_HERO_HEIGHT = 340.dp
@@ -181,7 +185,15 @@ internal fun TouchHeroArt(
             TouchCatalogArtwork(item, account, true, Modifier.fillMaxSize())
         }
         if (whole) {
-            PictureShade(HeroShade.TITLE, url, arrived, ground, LocalLook.current.text)
+            val window = LocalWindowInfo.current.containerSize
+            PictureShade(
+                HeroShade.SIDEWAYS,
+                url,
+                arrived,
+                ground,
+                LocalLook.current.text,
+                aspect = window.width / window.height.coerceAtLeast(1).toFloat()
+            )
             Box(Modifier.fillMaxSize().drawBehind { drawRect(ground, alpha = detailBackdropShade(list, size.height)) })
         } else {
             // Most logos are drawn for a dark page, so in the light theme the name is usually written out.
@@ -276,7 +288,7 @@ internal fun TouchDetailHeroTitle(
             Box(Modifier.align(Alignment.BottomStart).padding(top = 56.dp)) {
                 when {
                     logo != null ->
-                        Box(toShow) { TouchHeroLogo(logo, account, if (part) item.seriesName.orEmpty() else title, heading = !part, fit) }
+                        Box(line.then(toShow)) { TouchHeroLogo(logo, account, if (part) item.seriesName.orEmpty() else title, heading = !part, fit) }
                     part -> item.seriesName?.takeIf(String::isNotBlank)?.let {
                         Text(it, line.then(toShow).heightIn(min = 48.dp).wrapContentHeight(), style = titleStyle(), maxLines = 2)
                     }
@@ -287,8 +299,9 @@ internal fun TouchDetailHeroTitle(
         if (part) {
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = line.padding(top = 12.dp).semantics { heading() })
         }
-        val facts = (listOfNotNull(episodeCode(item).takeIf { episode }, touchDetailFacts(item).takeIf(String::isNotBlank)) + picture)
-            .joinToString(" · ")
+        val facts = touchFactsLine(
+            listOfNotNull(episodeCode(item).takeIf { episode }, touchDetailFacts(item).takeIf(String::isNotBlank)) + picture
+        )
         if (facts.isNotEmpty()) {
             Text(
                 facts,
@@ -298,6 +311,16 @@ internal fun TouchDetailHeroTitle(
         }
     }
 }
+
+/** The facts in one line. In large text, where it wraps, each fact stays whole: the star never leaves its number. */
+@Composable
+internal fun touchFactsLine(facts: List<String>): String {
+    val line = facts.joinToString(FACT_GAP)
+    if (LocalDensity.current.fontScale <= 1.3f) return line
+    return line.split(FACT_GAP).joinToString(FACT_GAP) { it.replace(' ', '\u00a0') }
+}
+
+private const val FACT_GAP = " · "
 
 /** An icon on its own disc of page colour, 40 across inside a 48 target, for Back and Cast over a picture. */
 @Composable

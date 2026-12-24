@@ -3744,8 +3744,8 @@ internal fun CatalogDetail(
                                 }
                                 // CAT-05/06: Movie, Episode, Video, Series and Season share the same header order and action bar.
                                 if (hasActions && (!playbackWaiting || pendingEnabled || recoveryActive || recoveryHandoff)) {
-                                    // The buttons stand clear of the words, where there is room: with 8 dp on both sides, 22 dp.
-                                    if (!compactHeader && seasonTabs.isEmpty()) Spacer(Modifier.height(6.dp))
+                                    // The buttons stand clear of the words, at every text size: with 8 dp on both sides, 22 dp.
+                                    if (seasonTabs.isEmpty()) Spacer(Modifier.height(6.dp))
                                     val firstTrailer = discovery.firstOrNull { it.key == "trailers" }?.entries?.firstOrNull()
                                     DetailActions(
                                         if (recoveryActive) {
