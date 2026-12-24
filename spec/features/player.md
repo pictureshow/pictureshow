@@ -224,6 +224,17 @@ and on a line too slow for the stream it never starts. So a player that waits co
 from the first piece on. Its reading of the line lags about half a minute behind one that slows, so it is held against the
 best second of the last ten.
 
+**PLAY-68 (HDR10 under a Dolby Vision layer outside Dolby's rules, Android).** The server names every file whose Dolby
+Vision details don't fit Dolby's rules `DOVIInvalid`, whatever its picture is, and a device profile that allowed the type
+would let all of them through. So the ordinary profile never allows it. When the server's first answer is a conversion and
+the file's own details show a complete HDR10 picture (HEVC, PQ transfer, 10 bit, single-layer profile 8 with
+compatibility id 1 or 6), and the screen shows HDR10 and a hardware HEVC decoder takes HDR10 at that size, the player asks
+once more with the type allowed for that one file. The second answer counts only if the file then plays as it is;
+otherwise the first answer stands. Profiles 5 and 7, HLG, SDR and missing details keep converting. The file plays through
+the built-in player with an ordinary HEVC decoder, also on a device that has a Dolby Vision decoder, because that decoder
+would apply the faulty layer. If the picture doesn't start, the usual way back applies: one conversion at the same place,
+asked with neither direct play nor the type. `hdr10-base` vectors freeze both decisions. Downloads and casting keep their own rules.
+
 **PLAY-65 (what Play will open, Android).** A film's, episode's or video's page says in one quiet line under Play what
 will play ("4K · English · Subtitles off"), only when there is more than one version, audio track or any subtitles to
 choose from. It opens one sheet, What to play: Version, Audio, Subtitles, those that apply. The lists stand in the

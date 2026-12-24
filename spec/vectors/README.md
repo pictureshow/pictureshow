@@ -319,6 +319,15 @@ position/current/pause and supported tracks, strips unsupported selections only 
 requires a valid authoritative same-server/viewer queue and replaces the phone snapshot; missing snapshot requests
 refresh, wrong partition rejects. Adapters must explain unavailable before confirmation and perform transport I/O.
 
+### hdr10-base
+
+Operation `ask` (PLAY-68): whether to ask the server once more, for this file only, with `DOVIInvalid` allowed. Input:
+`stream` (the video stream's details as the server gives them, null when it doesn't), `decoder` (the device's HEVC
+decoder) and `display` (the HDR formats the screen shows). Expected: `ask`.
+
+Operation `keep`: whether that second answer replaces the first. Input: its `supportsDirectPlay` and
+`supportsDirectStream`. Expected: `keep`. An answer that still converts is dropped and the first one plays.
+
 ### playback-engine
 
 Operation `engine` (PLAY-60). Input: `choice` (Automatic, Mpv), `mpvAvailable`, `live`, `offline`, `syncPlay`, `audio`,

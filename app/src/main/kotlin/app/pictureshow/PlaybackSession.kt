@@ -126,7 +126,7 @@ internal class ServerPlaybackGateway(
     }
 
     private suspend fun prepare(snapshot: DeviceCapabilities, request: PlaybackRequest): ClientResult<PlayOutcome> {
-        val prepared = client.prepare(account, itemId, snapshot, request)
+        val prepared = client.prepare(account, itemId, snapshot, request.copy(hdr10Base = true))
         // Explicit player choices, including Off, survive seeks, route changes and decoder fallback.
         if (captionLanguage == null || request.subtitleStreamIndex != null) return prepared
         val decision = ((prepared as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision ?: return prepared
@@ -137,7 +137,12 @@ internal class ServerPlaybackGateway(
         // Only fill an unusable/missing server selection; a valid track or remembered Off wins.
         // Never open the first URL. A fresh PlaybackInfo with the source and track pinned lets the server
         // negotiate extraction, remuxing or burn-in, just as it does for an explicit track choice.
-        return client.prepare(account, itemId, snapshot, request.copy(mediaSourceId = sourceId, subtitleStreamIndex = index))
+        return client.prepare(
+            account,
+            itemId,
+            snapshot,
+            request.copy(mediaSourceId = sourceId, subtitleStreamIndex = index, hdr10Base = true)
+        )
     }
     override suspend fun start(info: PlaybackProgressInfo) = client.reportStart(account, info)
     override suspend fun progress(info: PlaybackProgressInfo) = client.reportProgress(account, info)

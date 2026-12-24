@@ -453,7 +453,8 @@ internal class Media3PlaybackOutput(
                     disabledPassthrough,
                     dialogueBoost,
                     audioDelay,
-                    softwareVideo
+                    softwareVideo,
+                    app.pictureshow.core.playback.Hdr10Base.has(decision.mediaSource)
                 ) { encoded ->
                     loadHandler.post {
                         onSourceAudioOutput(decision, sourceGeneration, next, encoded)
