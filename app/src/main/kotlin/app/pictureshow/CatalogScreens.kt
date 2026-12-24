@@ -674,6 +674,9 @@ internal fun CatalogHome(
 
     // Switch user and Sign out stand under an empty Home only; with shelves the account in the rail and Settings have them.
     suspend fun focusFooter(requester: FocusRequester): Boolean = rows.isEmpty() && focusAction("profile", headerItems, requester)
+    // The row a second quick press counts from: where the first one is still going, or it would be lost.
+    var movingTo by remember { mutableStateOf<Pair<Job?, Int>?>(null) }
+    fun leavingFrom(row: Int): Int = movingTo?.takeIf { (move, _) -> move?.isActive == true && move === movement }?.second ?: row
     fun moveRow(index: Int) {
         // Nothing is below the last shelf.
         if (rows.isNotEmpty() && index >= rows.size) return
@@ -691,6 +694,7 @@ internal fun CatalogHome(
                 }
             }
         }
+        movingTo = movement to index
     }
     // Back below the first shelf returns to the top of home, where it opened. Along the first shelf it returns to that
     // shelf's first card: twenty cards into Continue watching, one press used to close the app. Back there leaves it.
@@ -1045,12 +1049,12 @@ internal fun CatalogHome(
                                                             if (it.type != KeyEventType.KeyDown) {
                                                                 false
                                                             } else if (it.key == Key.DirectionDown) {
-                                                                moveRow(rowIndex + 1)
+                                                                moveRow(leavingFrom(rowIndex) + 1)
                                                                 true
                                                             } else if (it.key == Key.DirectionUp) {
                                                                 // The hero takes no focus: Up from the first shelf
                                                                 // opens the rail on Search.
-                                                                moveRow(rowIndex - 1)
+                                                                moveRow(leavingFrom(rowIndex) - 1)
                                                                 true
                                                             } else {
                                                                 false
@@ -3329,8 +3333,11 @@ internal fun CatalogDetail(
         val whole = shown != null && shown.offset >= 0 && shown.offset + shown.size <= strip.layoutInfo.viewportEndOffset
         if (place >= 0 && !whole) strip.jumpTo(place)
     }
+    // As on Home: a second quick press counts from the row the first is still going to ("header" above them all).
+    var movingTo by remember { mutableStateOf<String?>(null) }
     fun moveSection(index: Int) {
         movement?.cancel()
+        movingTo = sections.getOrNull(index)?.first ?: "header"
         movement = scope.launch {
             if (index < 0) {
                 list.jumpTo(0)
@@ -3541,9 +3548,12 @@ internal fun CatalogDetail(
                             !playbackWaiting &&
                             !recoveryActive
                         ) {
-                            val index = sections.indexOfFirst { section -> section.first == selectedSection }
+                            val moving = movingTo.takeIf { movement?.isActive == true }
+                            val from = moving ?: selectedSection
+                            val index = sections.indexOfFirst { section -> section.first == from }
                             val target = index + if (it.key == Key.DirectionUp) -1 else 1
                             if (headerFocused &&
+                                moving == null &&
                                 focusManager.moveFocus(if (it.key == Key.DirectionDown) FocusDirection.Down else FocusDirection.Up)
                             ) {
                                 true
