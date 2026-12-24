@@ -70,7 +70,7 @@ fun DesktopController.openThisComputer() = openPage(DesktopRoute.ThisComputer) {
 @Composable
 internal fun InformationSettingsSection(c: DesktopController) {
     SettingsSection("About") {
-        SettingRow("About Pictureshow", "Version ${c.appVersion}, license, source code and privacy") {
+        SettingRow("About Pictureshow", "Version ${c.appVersion}", fact = true) {
             QuietButton(onClick = { rememberOpener("settings:about"); c.openAbout() }, modifier = Modifier.controlFocus().probe("settings:about")) { Text("About") }
         }
         SettingRow("This computer", "What this computer can play without the server converting it") {
@@ -85,7 +85,7 @@ internal fun InformationSettingsSection(c: DesktopController) {
 /** A page on the web: what it is, where it goes, and the button that opens it in the browser. */
 @Composable
 private fun LinkRow(label: String, url: String, tag: String) {
-    SettingRow(label, url.removePrefix("https://").removeSuffix("/")) {
+    SettingRow(label, url.removePrefix("https://").removeSuffix("/"), fact = true) {
         QuietButton(onClick = { desktopOpenLink(url) }, modifier = Modifier.controlFocus().probe(tag).semantics { contentDescription = "Open $label" }) { Text("Open") }
     }
 }

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) Legitimate LLC.
  */
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 
 package app.pictureshow.desktop
@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -149,11 +150,12 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
     // Semantics and tooltip callbacks may outlive this composition during sign-out.
 
     val menus = remember { DesktopMenuOwner() }
+    val cardMenus = remember(controller) { DesktopCardMenus { controller.play(it, returnToOpener = true) } }
     val sidebarAccount = state.account
     val musicUi by controller.music.state.collectAsState()
     val pageKey = state.route.name + when(state.route) {
         DesktopRoute.Home -> ":${state.account?.key.orEmpty()}"
-        DesktopRoute.Library -> ":${state.account?.key}:${state.library?.id}"
+        DesktopRoute.Library -> ":${state.account?.key}:${state.library?.libraryKey}"
         DesktopRoute.Detail -> ":${state.detail?.id}"
         DesktopRoute.Person -> ":${state.person?.id}"
         DesktopRoute.MusicLibrary -> ":${state.library?.id}"
@@ -204,6 +206,8 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                         e.key == Key.Escape && remove != null -> { remove = null; true }
                         e.key == Key.Escape && signOut != null -> { signOut = null; true }
                         (help || remove != null || signOut != null) && e.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown) -> true
+                        // The system's media panel hears this key itself once the film stands in it.
+                        e.key == Key.MediaPlayPause && state.route == DesktopRoute.Player -> { if (!controller.musicPanel.registered) controller.playerToggle(); true }
                         // PLAY-29: the player page owns its keys (DesktopPlayerPage.kt, playerKeyAction), including a menu's Escape.
                         state.route == DesktopRoute.Player && !help && remove == null && signOut == null && PlayerKeyboard.handle(e) { modalReturnFocus = null; help = true } -> true
                         else -> false
@@ -237,9 +241,17 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                 }
                 true
             } }
-            CompositionLocalProvider(LocalDesktopMenus provides menus, LocalModalOpen provides (help || remove != null || signOut != null || desktopAccountsModalOpen(controller))) {
+            CompositionLocalProvider(LocalDesktopMenus provides menus, LocalCardMenus provides cardMenus.takeIf { state.account != null }, LocalModalOpen provides (help || remove != null || signOut != null || desktopAccountsModalOpen(controller))) {
             Column(Modifier.fillMaxSize().background(if (state.route == DesktopRoute.Player) Color.Transparent else MaterialTheme.colorScheme.background)
-                .pointerInput(Unit) { awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) DesktopInputMode.keyboard = false } }) {
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) {
+                    val press = awaitPointerEvent(PointerEventPass.Initial).takeIf { it.type == PointerEventType.Press } ?: continue
+                    DesktopInputMode.keyboard = false
+                    // The mouse's own Back button goes where the Back arrow does.
+                    if (press.button == PointerButton.Back) {
+                        press.changes.forEach { it.consume() }
+                        if (!menus.escape() && !help && remove == null && signOut == null && desktopOffersBack(controller.state.value)) controller.back()
+                    }
+                } } }) {
                 // AUTH-16/18: while the viewer's PIN is asked, nothing of that viewer composes.
                 val pinGate by controller.pins.state.collectAsState()
                 if (pinGate.gate != null && pinGate.gate?.key == state.account?.key) DesktopPinGate(controller, Modifier.weight(1f)) else
@@ -251,7 +263,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                             compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < SIDEBAR_NARROW_BELOW * fontScale.coerceIn(1f, 1.5f) },
                             libraries = state.sidebarLibraries(),
                             root = state.root,
-                            onHome = controller::home,
+                            onHome = controller::homePressed,
                             onSearch = controller::search,
                             onLibrary = controller::browseRoot,
                             onSettings = { if (state.route != DesktopRoute.Settings) controller.settings() },
@@ -270,8 +282,10 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                     BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                         val player = state.route == DesktopRoute.Player
                         // The picture on these pages runs to the window's top edge, under its buttons.
-                        val art = state.route in DESKTOP_ART_PAGES
-                        val ownHeader = state.route in DESKTOP_HEADER_PAGES
+                        // A playlist, a collection and a person start with a picture, like a title.
+                        val titles = state.route == DesktopRoute.Person || state.route == DesktopRoute.Library && isTitleList(state.library)
+                        val art = state.route in DESKTOP_ART_PAGES || titles
+                        val ownHeader = state.route in DESKTOP_HEADER_PAGES && !titles
                         val edges = WindowEdges(
                             start = if (macChrome && !rail) 72.dp else 0.dp,
                             end = if (macChrome || player) 0.dp else 148.dp,
@@ -290,9 +304,9 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                                             DesktopRoute.Accounts -> AccountsPage(state, controller, onRemove = { a -> modalReturnFocus = "remove:${a.key}"; remove = a })
                                             DesktopRoute.Home -> HomePage(state, controller)
                                             DesktopRoute.Search -> SearchPage(state, controller)
-                                            DesktopRoute.Person -> SearchPersonPage(state, controller)
+                                            DesktopRoute.Person -> PersonPage(state, controller)
                                             DesktopRoute.LiveTv -> DesktopLiveTvPage(controller)
-                                            DesktopRoute.Library -> LibraryPage(state, controller)
+                                            DesktopRoute.Library -> if (isTitleList(state.library)) TitleListPage(state, controller) else LibraryPage(state, controller)
                                             DesktopRoute.Detail -> DetailPage(state, controller)
                                             DesktopRoute.Player -> if (filmElsewhere) Spacer(Modifier.fillMaxSize().background(Color.Black)) else PlayerPage(state, controller, onFullscreen, mini, onMini.takeUnless { linux }, fullscreen, { modalReturnFocus = null; help = true }, onPlayerControls, overFilm = !linux) { visible ->
                                                 chrome { Row(Modifier.fillMaxWidth().height(44.dp).padding(end = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { if (visible) windowControls() } }
@@ -320,7 +334,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                         if (!player) Row(Modifier.align(Alignment.TopEnd).height(HEADER_HEIGHT).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) { windowControls() }
                         if (state.busy && state.route != DesktopRoute.Search && !player && (state.route != DesktopRoute.Home || state.homeRows.isEmpty()))
                             LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp).semantics { contentDescription = "Loading" }, trackColor = Color.Transparent)
-                        state.error?.takeIf { state.errorKind != ErrorKind.INVALID_CREDENTIALS && !player }?.let { error ->
+                        state.error?.takeIf { state.errorKind != ErrorKind.INVALID_CREDENTIALS && !player && state.route != DesktopRoute.Servers }?.let { error ->
                             val retry = state.route == DesktopRoute.Loading || (state.errorKind in setOf(ErrorKind.NETWORK, ErrorKind.SERVER) && state.route in setOf(DesktopRoute.Servers, DesktopRoute.Home, DesktopRoute.Library, DesktopRoute.Detail, DesktopRoute.Person, DesktopRoute.QuickConnect))
                             val form = state.route in setOf(DesktopRoute.Loading, DesktopRoute.Servers, DesktopRoute.SignIn, DesktopRoute.QuickConnect)
                             DesktopErrorBar(error, controller::retry.takeIf { retry }, !state.busy, if (form) Modifier.align(Alignment.TopCenter).padding(top = HEADER_HEIGHT - 24.dp) else Modifier.align(Alignment.BottomCenter))
@@ -341,6 +355,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
             }
             remove?.let { a ->
                 DesktopDialog(onDismissRequest = { remove = null }, title = { Text("Remove ${a.user.name}?") }, text = { Text("${a.user.name} will be removed from this computer. You can sign in again any time.") }, dismissButton = { TextButton(onClick = { remove = null }, modifier = Modifier.controlFocus(allowInModal = true).probe("remove-cancel")) { Text("Cancel") } }, confirmButton = { TextButton(onClick = { modalReturnFocus = null; remove = null; controller.removeAccount(a.key) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.controlFocus(allowInModal = true).probe("remove-confirm")) { Text("Remove account") } }) }
+            DesktopCardMenuHost(cardMenus, state.account, controller)
             DesktopPinDialogs(controller)
             }
         } }
@@ -455,7 +470,8 @@ internal fun destructiveEntryTarget(tag: String): Boolean = tag == "sign-out" ||
     tag.startsWith("remove:") || tag == "remove-confirm" || tag == "sign-out-confirm" || tag.endsWith(":sign-out")
 
 internal fun desktopEntryTarget(state: DesktopState): String? = when(state.route) {
-    DesktopRoute.Servers -> "server-address"
+    // AUTH-01: the last server, else the first one known here, else the address.
+    DesktopRoute.Servers -> (state.rememberedServers.firstOrNull { it.id == state.server?.id } ?: state.rememberedServers.firstOrNull())?.let { "server:${it.id}" } ?: "server-address"
     DesktopRoute.SignIn -> "username"
     // The page's first control, so Settings opens at its top (pilot 172), not scrolled to Video quality.
     DesktopRoute.Settings -> "jump:Account"
@@ -463,10 +479,10 @@ internal fun desktopEntryTarget(state: DesktopState): String? = when(state.route
     DesktopRoute.Downloads -> "downloads:cap"
     DesktopRoute.Detail -> "play"
     DesktopRoute.Home -> state.homeRows.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { "card:${row.key}:${it.id}" } }
-    DesktopRoute.Library -> state.items.firstOrNull()?.let { "grid:${it.id}" } ?: "sort"
+    DesktopRoute.Library -> if (isTitleList(state.library)) "queue-play" else state.items.firstOrNull()?.let { "grid:${it.id}" } ?: "sort"
     DesktopRoute.HomeEditor -> "editor-first"
     DesktopRoute.Photo -> "photo-viewer"
-    DesktopRoute.Person -> state.items.firstOrNull()?.let { "person:${it.id}" }
+    DesktopRoute.Person -> filmographyRows(state.items).firstOrNull()?.items?.firstOrNull()?.let { "person:${it.id}" }
     DesktopRoute.Search -> "search-field"
     DesktopRoute.Player -> "player-surface"
     DesktopRoute.Accounts -> (state.accounts.firstOrNull { it.key == state.account?.key } ?: state.accounts.firstOrNull())?.let { "account:${it.key}" }

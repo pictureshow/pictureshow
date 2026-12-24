@@ -372,8 +372,8 @@ internal fun LinuxPlayerContent(window: LinuxPlayerWindow, controller: DesktopCo
                         if (!window.full) Spacer(Modifier.matchParentSize().pointerInput(window) { detectDragGestures(onDragStart = { window.drag() }) { _, _ -> } }
                             .pointerInput(window) { detectTapGestures(onDoubleTap = { window.toggleMaximized() }) })
                         if (visible) Row(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            WindowButton("Minimize", DesktopGlyph.Minimize, window::minimize)
-                            WindowButton(if (window.maximized) "Restore" else "Maximize", DesktopGlyph.Maximize, window::toggleMaximized)
+                            WindowButton("Minimize", DesktopGlyph.Minimize, onClick = window::minimize)
+                            WindowButton(if (window.maximized) "Restore" else "Maximize", DesktopGlyph.Maximize, onClick = window::toggleMaximized)
                             WindowButton("Close", DesktopGlyph.Close) { window.leave() }
                         }
                     }

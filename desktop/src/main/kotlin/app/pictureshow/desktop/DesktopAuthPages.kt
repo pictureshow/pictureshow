@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.TextRange
@@ -53,17 +55,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import io.ktor.http.encodeURLPathPart
 
 @Composable
-internal fun FormPage(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun FormPage(title: String, subtitle: String, beside: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.align(Alignment.TopCenter).fillMaxHeight().verticalScroll(scroll).padding(horizontal = 32.dp, vertical = 32.dp)) {
-            Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Row(Modifier.align(Alignment.TopCenter).fillMaxHeight().verticalScroll(scroll).padding(horizontal = 32.dp, vertical = 32.dp), horizontalArrangement = Arrangement.spacedBy(72.dp)) {
+            Column(Modifier.widthIn(max = 460.dp).then(if (beside == null) Modifier.fillMaxWidth() else Modifier.weight(1f, fill = false)).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
                     if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 content()
             }
+            beside?.invoke()
         }
         VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
@@ -78,6 +81,8 @@ internal interface AuthActions {
     fun connect(address: String)
     fun signIn(username: String, password: String)
     fun quickConnect()
+    /** The code to show beside the form, once the server has given one. */
+    fun quickCodes(server: Server): kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow()
     fun clearError()
     fun accounts()
     fun selectAccount(key: String)
@@ -95,6 +100,7 @@ internal fun DesktopController.authActions(): AuthActions {
         override fun connect(address: String) = c.connect(address)
         override fun signIn(username: String, password: String) = c.signIn(username, password)
         override fun quickConnect() = c.quickConnect()
+        override fun quickCodes(server: Server) = c.quickCodes(server)
         override fun clearError() = c.clearError()
         override fun accounts() = c.accounts()
         override fun selectAccount(key: String) = c.selectAccount(key)
@@ -121,29 +127,33 @@ internal fun ServerForm(state: DesktopState, c: AuthActions) {
     var address by remember { mutableStateOf("") }
     var missing by remember { mutableStateOf(false) }
     val addressFocus = remember { FocusRequester() }
-    val submit = {
+    val submit: () -> Unit = {
         if (address.isBlank()) { missing = true; addressFocus.requestFocus() } else if (!state.busy) c.connect(address)
     }
+    // AUTH-01: what went wrong stands where the viewer pressed, at the address they typed or at the server they chose.
+    val problem = state.error?.takeIf { !state.busy }
+    val typed = address.isNotBlank() && address == state.serverAddress
+    LaunchedEffect(problem) { if (problem != null && typed) addressFocus.requestFocus() }
     FormPage("Your library, on your desktop", "Connect to your Jellyfin server to start watching.") {
         OutlinedTextField(
-            address, { address = it; if (it.isNotBlank()) missing = false },
+            address, { address = it; if (it.isNotBlank()) missing = false; if (state.error != null) c.clearError() },
             label = { Text("Server address") },
-            supportingText = { Text(if (missing) "Enter your server's address." else "For example, https://jellyfin.example.org") },
-            isError = missing, singleLine = true, enabled = !state.busy,
+            supportingText = { Text(if (missing) ADDRESS_HELP else problem?.takeIf { typed } ?: "For example, jellyfin.example.com", Modifier.semantics { liveRegion = LiveRegionMode.Polite }) },
+            isError = missing || problem != null && typed, singleLine = true, enabled = !state.busy,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth().focusRequester(addressFocus).probe("server-address")
         )
-        Button(onClick = { c.connect(address) }, enabled = address.isNotBlank() && !state.busy, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("connect")) { Text(if (state.busy) "Connecting…" else "Connect") }
+        Button(onClick = submit, enabled = !state.busy, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("connect")) { Text(if (state.busy) "Connecting…" else "Connect") }
         val known = state.rememberedServers
         val found = state.discovered.filter { d -> known.none { it.id.replace("-", "").equals(d.id.replace("-", ""), ignoreCase = true) } }
         if (known.isNotEmpty() || found.isNotEmpty() || state.discovering) Text(if (known.isEmpty()) "On your network" else "Your servers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         // A container's id is no name (AUTH-20): such a server goes by what it is, with its address under it.
-        known.forEach { s -> ServerRow(serverDisplayName(s, known) ?: "Jellyfin server", s.url, !state.busy) { c.connect(s.url) } }
+        known.forEach { s -> ServerRow(serverDisplayName(s, known) ?: "Jellyfin server", s.url, !state.busy, "server:${s.id}", problem?.takeIf { !typed && s.url == state.serverAddress }) { address = ""; c.connect(s.url) } }
         // AUTH-22: one nobody named needs no port either, unless two of them share an address.
         found.forEach { d ->
             val name = serverDisplayName(Server(d.id, d.name, d.address, ""), emptyList())
-            ServerRow(name ?: "Jellyfin server", if (name == null) discoveredServerLabel(d, state.discovered) else d.address, !state.busy) { c.connect(d.address) }
+            ServerRow(name ?: "Jellyfin server", if (name == null) discoveredServerLabel(d, state.discovered) else d.address, !state.busy, "server:${d.id}", problem?.takeIf { !typed && d.address == state.serverAddress }) { address = ""; c.connect(d.address) }
         }
         if (state.discovering) Text("Looking for Jellyfin servers…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else if (known.isEmpty() && found.isEmpty()) Text("No server found on your network. You can always enter its address above.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -154,8 +164,8 @@ internal fun ServerForm(state: DesktopState, c: AuthActions) {
 
 /** A server one click away: its name over its address. */
 @Composable
-private fun ServerRow(name: String, address: String, enabled: Boolean, onClick: () -> Unit) = Surface(
-    onClick, Modifier.fillMaxWidth().controlFocus(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)), enabled = enabled,
+private fun ServerRow(name: String, address: String, enabled: Boolean, tag: String, problem: String?, onClick: () -> Unit) = Surface(
+    onClick, Modifier.fillMaxWidth().probe(tag).controlFocus(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)), enabled = enabled,
     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = veil(.06f)
 ) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -163,6 +173,7 @@ private fun ServerRow(name: String, address: String, enabled: Boolean, onClick: 
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge)
             Text(address.removePrefix("https://").removePrefix("http://").trimEnd('/'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            problem?.let { Text(it, Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
         Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -214,7 +225,13 @@ internal fun SignInForm(state: DesktopState, c: AuthActions) {
         else if (!state.busy) { submitted = true; c.signIn(username, password.text) }
     }
     val confirmedPick = picked?.takeIf { it == username }
-    FormPage("Sign in", state.server?.let { serverDisplayName(it, state.rememberedServers) } ?: "Your Jellyfin server") {
+    // Its place is kept while the server is asked for a code, so the form doesn't move when one comes.
+    var asking by remember(serverKey) { mutableStateOf(state.server != null) }
+    val code by produceState<String?>(null, serverKey) { value = null; state.server?.let { server -> c.quickCodes(server).collect { value = it } }; asking = false }
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val besideFits = width >= if (state.account == null) 920.dp else 1140.dp
+    val beside: (@Composable () -> Unit)? = if (besideFits && (code != null || asking)) ({ QuickCodePanel(code) }) else null
+    FormPage("Sign in", state.server?.let { serverDisplayName(it, state.rememberedServers) } ?: "Your Jellyfin server", beside) {
         OutlinedTextField(
             username, { username = it; if (it.isNotBlank()) missing = false; c.clearError() },
             label = { Text("Username") },
@@ -247,7 +264,7 @@ internal fun SignInForm(state: DesktopState, c: AuthActions) {
             modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus).probe("password")
         )
         Button(onClick = { submit() }, enabled = username.isNotBlank() && !state.busy, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("sign-in")) { Text(if (state.busy && submitted) "Signing in…" else "Sign in") }
-        QuietButton(onClick = c::quickConnect, enabled = !state.busy, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("quick-connect")) { Text("Use Quick Connect") }
+        if (beside == null) QuietButton(onClick = c::quickConnect, enabled = !state.busy, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("quick-connect")) { Text("Use Quick Connect") }
         val users = state.publicUsers
         if (users.isNotEmpty()) {
             HorizontalDivider()
@@ -273,6 +290,16 @@ internal fun SignInForm(state: DesktopState, c: AuthActions) {
             // The button that was focused goes away: keep focus where the list grew.
             LaunchedEffect(allUsers) { if (allUsers && users.size > PUBLIC_USERS_SHOWN) firstRevealedUser.requestFocus() }
         }
+    }
+}
+
+/** AUTH-04: signing in without typing, from a phone or another computer that is signed in already. */
+@Composable
+private fun QuickCodePanel(code: String?) = if (code == null) Spacer(Modifier.width(320.dp)) else Surface(Modifier.padding(top = 24.dp).width(320.dp), shape = RoundedCornerShape(18.dp), color = veil(.06f)) {
+    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Or use your phone", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        Text(code.chunked(3).joinToString(" "), Modifier.probe("quick-code").semantics { contentDescription = "Quick Connect code " + code.toCharArray().joinToString(" "); liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.displayMedium, maxLines = 1)
+        Text("In Jellyfin, where you're signed in, open Quick Connect in your settings and enter this code.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

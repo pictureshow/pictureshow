@@ -4,6 +4,10 @@
 package app.pictureshow.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -11,31 +15,45 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
 import app.pictureshow.ui.PictureshowTheme
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import java.awt.Dimension
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun desktopMain(args: Array<String>) {
     val smoke = args.firstOrNull() == "app-smoke"
     if(smoke) require(args.size == 5) { "Usage: app-smoke SERVER USER PASSWORD EVIDENCE" }
+    val mac = com.sun.jna.Platform.isMac()
+    val claim = if (smoke || mac) null else DesktopOneWindow.claim(desktopDataDirectory()) ?: return
     // Disposable smoke confines the real UDP discovery implementation to its
     // owned loopback responder. Installed viewers retain normal LAN broadcast.
     val discoveryPort=if(smoke) System.getenv("PICTURESHOW_SMOKE_DISCOVERY_PORT")?.toInt() else null
     val discovery=if(discoveryPort!=null) app.pictureshow.core.JvmServerDiscovery(port=discoveryPort,targets={setOf(java.net.InetAddress.getByName("127.0.0.1"))}) else app.pictureshow.core.JvmServerDiscovery()
     val controller = DesktopController(discovery=discovery)
     DesktopInputMode.keyboard = false
-    val mac = com.sun.jna.Platform.isMac()
     // macOS puts a window's menu bar in the screen menu bar, the platform's place for it.
     if(mac) System.setProperty("apple.laf.useScreenMenuBar", "true")
     application {
-        val state = rememberWindowState(width=1280.dp,height=800.dp,position=if(smoke && System.getenv("PICTURESHOW_SMOKE_WINDOW_X")!=null) WindowPosition.Absolute(System.getenv("PICTURESHOW_SMOKE_WINDOW_X").toInt().dp,(System.getenv("PICTURESHOW_SMOKE_WINDOW_Y") ?: "0").toInt().dp) else WindowPosition.PlatformDefault)
+        val places = remember { DesktopWindowPlaces() }
+        val opened = remember { if (smoke) null else openingPlace(places.read(), desktopScreens()) }
+        val state = rememberWindowState(placement = if (opened?.maximized == true) WindowPlacement.Maximized else WindowPlacement.Floating, width = (opened?.width ?: 1280).dp, height = (opened?.height ?: 800).dp,
+            position = when {
+                opened != null -> WindowPosition.Absolute(opened.x.dp, opened.y.dp)
+                System.getenv("PICTURESHOW_SMOKE_WINDOW_X") != null -> WindowPosition.Absolute(System.getenv("PICTURESHOW_SMOKE_WINDOW_X").toInt().dp, (System.getenv("PICTURESHOW_SMOKE_WINDOW_Y") ?: "0").toInt().dp)
+                else -> WindowPosition.PlatformDefault
+            })
         var closing by remember { mutableStateOf(false) }
         var miniRestore by remember { mutableStateOf<java.awt.Rectangle?>(null) }
         var miniFit by remember { mutableStateOf<Dimension?>(null) }
@@ -45,6 +63,9 @@ fun desktopMain(args: Array<String>) {
         val fallbackKeys = remember { java.util.concurrent.atomic.AtomicReference<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>({ false }) }
         val viewer by controller.state.collectAsState()
         var restore by remember { mutableStateOf<java.awt.Rectangle?>(null) }
+        var restoreMaximized by remember { mutableStateOf(false) }
+        /** The window as it was before it was made as large as the screen. */
+        var floating by remember { mutableStateOf(opened) }
         fun close(source: String = "window") {
             if(closing) return
             closing=true
@@ -97,7 +118,7 @@ fun desktopMain(args: Array<String>) {
                 val bounds = previous ?: java.awt.Rectangle(window.x, window.y, mini.width, mini.height)
                 miniFit = mini
                 miniRestore = if (previous == null) java.awt.Rectangle(window.bounds) else null
-                window.minimumSize = if (previous == null) Dimension(MINI_MIN, 100) else Dimension(800, 600)
+                window.minimumSize = if (previous == null) Dimension(MINI_MIN, 100) else Dimension(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
                 if (window.isAlwaysOnTopSupported) window.isAlwaysOnTop = previous == null
                 state.placement = WindowPlacement.Floating
                 state.position = WindowPosition.Absolute(bounds.x.dp, bounds.y.dp)
@@ -118,18 +139,74 @@ fun desktopMain(args: Array<String>) {
                 miniFit = fit
                 if (fit != now) state.size = DpSize(fit.width.dp, fit.height.dp)
             }
+            fun largest() { if (!full && miniRestore == null) state.placement = if (state.placement == WindowPlacement.Maximized) WindowPlacement.Floating else WindowPlacement.Maximized }
+            var framed by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { DesktopWindowsFrame.onMaximize = { SwingUtilities.invokeLater { largest() } } }
+            // The film's own window comes with the film and takes the same corners.
+            LaunchedEffect(viewer.playback?.ready, viewer.playback?.item?.id) { DesktopWindowsFrame.round() }
+            // The next start opens where this one was left, not in full screen and not as the small window.
+            LaunchedEffect(Unit) {
+                if (smoke) return@LaunchedEffect
+                snapshotFlow { if (full || miniRestore != null || state.isMinimized) null else Triple(state.placement, state.position, state.size) }.collectLatest { now ->
+                    delay(400)
+                    val (placement, position, size) = now ?: return@collectLatest
+                    val at = DesktopWindowPlace(position.x.value.roundToInt(), position.y.value.roundToInt(), size.width.value.roundToInt(), size.height.value.roundToInt())
+                    if (placement == WindowPlacement.Floating) floating = at
+                    val kept = (floating ?: at).copy(maximized = placement == WindowPlacement.Maximized)
+                    withContext(Dispatchers.IO) { places.keep(kept) }
+                }
+            }
             fun fullscreen() {
                 if (miniRestore != null) { toggleMini(); return }
-                val bounds=if(!full) { restore=java.awt.Rectangle(window.bounds);window.graphicsConfiguration.bounds } else restore ?: window.bounds
-                state.placement=WindowPlacement.Floating
-                state.position=WindowPosition.Absolute(bounds.x.dp,bounds.y.dp)
-                state.size=DpSize(bounds.width.dp,bounds.height.dp)
-                full=!full
+                val screen = window.graphicsConfiguration.bounds
+                val bounds = if (!full) {
+                    restoreMaximized = state.placement == WindowPlacement.Maximized
+                    restore = java.awt.Rectangle(window.bounds)
+                    screen
+                } else restore ?: window.bounds
+                full = !full
+                DesktopWindowsFrame.fullscreen(full)
+                if (!full && restoreMaximized) {
+                    // Full screen was a size of its own: without this, leaving Maximized would go back to that one.
+                    floating?.let { window.setBounds(it.x, it.y, it.width, it.height) }
+                    window.extendedState = java.awt.Frame.MAXIMIZED_BOTH
+                    state.placement = WindowPlacement.Maximized
+                }
+                else {
+                    state.placement = WindowPlacement.Floating
+                    state.position = WindowPosition.Absolute(bounds.x.dp, bounds.y.dp)
+                    state.size = DpSize(bounds.width.dp, bounds.height.dp)
+                }
                 controller.fullscreen(full)
+            }
+            DisposableEffect(Unit) {
+                // Whatever goes wrong under a key or a click ends there: the press does nothing, and the app goes on.
+                val ordinary = window.exceptionHandler
+                window.exceptionHandler = androidx.compose.ui.window.WindowExceptionHandler { e ->
+                    recordDesktopPlayerFailure("window", e)
+                    if (smoke || !underInput(e)) ordinary?.onException(e)
+                }
+                onDispose { window.exceptionHandler = ordinary }
+            }
+            DisposableEffect(Unit) {
+                claim?.held?.show = {
+                    var up = false
+                    // Asked on the window's own thread, so it can't begin to close in between.
+                    SwingUtilities.invokeAndWait { if (!closing) {
+                        up = true
+                        if (window.extendedState and java.awt.Frame.ICONIFIED != 0) window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
+                        // Windows may keep the front for whoever has it; above the others it is seen either way.
+                        val above = window.isAlwaysOnTop
+                        window.isAlwaysOnTop = true; window.toFront(); window.isAlwaysOnTop = above; window.requestFocus()
+                    } }
+                    up
+                }
+                onDispose { claim?.held?.show = { false } }
             }
             LaunchedEffect(Unit) {
                 if(com.sun.jna.Platform.isMac()) java.awt.Desktop.getDesktop().requestForeground(true)
-                window.minimumSize=Dimension(800,600)
+                window.minimumSize=Dimension(WINDOW_MIN_WIDTH,WINDOW_MIN_HEIGHT)
+                if (com.sun.jna.Platform.isWindows()) framed = DesktopWindowsFrame.install(window)
                 if(com.sun.jna.Platform.isMac()) {
                     macChrome = runCatching { configureDesktopMacChrome() }.getOrElse { recordDesktopPlayerFailure("window-chrome", it); false }
                     if(smoke) {
@@ -162,18 +239,40 @@ fun desktopMain(args: Array<String>) {
             PictureshowTheme {
                 DesktopApp(controller, ::fullscreen, full, { keys.set(it) }, macChrome,
                     onPlayerControls = { if (macChrome) runCatching { showDesktopMacChrome(it) } }, mini = miniRestore != null, filmElsewhere = filmElsewhere, onMini = { if (full) fullscreen() else toggleMini() }, windowFallbackKeys = { fallbackKeys.set(it) }, macShortcuts = mac,
-                    chrome = { content -> WindowDraggableArea(Modifier.fillMaxWidth()) { content() } },
+                    chrome = { content -> WindowTopLine(framed, ::largest) { content() } },
                     windowControls = {
                         if (!macChrome) {
                             WindowButton("Minimize", DesktopGlyph.Minimize) { state.isMinimized = true }
-                            val largest = state.placement == WindowPlacement.Maximized
-                            WindowButton(if (largest) "Restore" else "Maximize", DesktopGlyph.Maximize) { state.placement = if (largest) WindowPlacement.Floating else WindowPlacement.Maximized }
+                            val isLargest = state.placement == WindowPlacement.Maximized
+                            DisposableEffect(Unit) { onDispose { DesktopWindowsFrame.maximizeButton = null } }
+                            WindowButton(if (isLargest) "Restore" else "Maximize", DesktopGlyph.Maximize, Modifier.onGloballyPositioned { DesktopWindowsFrame.maximizeButton = it.boundsInWindow() }, DesktopWindowsFrame.overMaximize) { largest() }
                             WindowButton("Close", DesktopGlyph.Close) { close("window-button") }
                         }
                     })
             }
         }
     }
+}
+
+/** The window's top line: a drag moves the window and a double click makes it large, as on any other. */
+@Composable
+private fun androidx.compose.ui.window.WindowScope.WindowTopLine(native: Boolean, onLargest: () -> Unit, content: @Composable () -> Unit) {
+    val largest by rememberUpdatedState(onLargest)
+    val hold = Modifier.fillMaxWidth().pointerInput(native) {
+        var last = 0L
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+            if (down.uptimeMillis - last < viewConfiguration.doubleTapTimeoutMillis) {
+                last = 0L
+                if (waitForUpOrCancellation() != null) largest()
+                return@awaitEachGesture
+            }
+            last = down.uptimeMillis
+            if (native && awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } != null) { last = 0L; DesktopWindowsFrame.move() }
+        }
+    }
+    if (native) Box(hold) { content() } else WindowDraggableArea(hold) { content() }
 }
 
 private interface DesktopMacChrome : com.sun.jna.Library {
@@ -196,8 +295,8 @@ private fun configureDesktopMacChrome(): Boolean {
 private fun showDesktopMacChrome(visible: Boolean) { macChromeWindow?.let { macChromeBridge.ps_window_chrome_visible(it, if (visible) 1 else 0) } }
 
 @Composable
-internal fun WindowButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) =
-    IconButton(onClick, Modifier.controlFocus().size(44.dp)) { Icon(icon, label, Modifier.size(20.dp), tint = veil(.84f)) }
+internal fun WindowButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, over: Boolean = false, onClick: () -> Unit) =
+    IconButton(onClick, modifier.controlFocus().size(44.dp).background(if (over) veil(.10f) else androidx.compose.ui.graphics.Color.Transparent, androidx.compose.foundation.shape.CircleShape)) { Icon(icon, label, Modifier.size(20.dp), tint = veil(.84f)) }
 
 internal fun recordDesktopMacChrome(file: java.io.File, window: java.awt.Window) {
     val layer = System.getenv("SPIKE_LAYER_BRIDGE") ?: System.getProperty("spike.layer.bridge") ?: return

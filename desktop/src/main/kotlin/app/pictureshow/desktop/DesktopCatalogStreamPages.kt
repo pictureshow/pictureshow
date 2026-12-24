@@ -74,7 +74,7 @@ internal fun HomeRowHeading(row: HomeRow, state: DesktopState, c: DesktopControl
 
 /** HOME-12/13: the merged row's "Next · S1 E2" and a duplicate title's library name. */
 internal fun homeSubtitle(row: HomeRow, item: MediaItem): String? =
-    if (row.library) null else homeCardSubtitle(item, row.captions[item.id], row.libraryNames[item.id])
+    if (row.library) null else homeCardSubtitle(item, homeCardCaption(row.key, item, row.captions[item.id]), row.libraryNames[item.id])
 
 // ---------------------------------------------------------------- Home editor (HOME-01..05, 12)
 
@@ -85,6 +85,7 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
     var confirmReset by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<HomePinKind?>(null) }
     val list = rememberLazyListState()
+    val order = rememberDragOrder(list, keys.map { "row:$it" }) { from, to -> c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, keys[from], to - from)) } }
     val inset = LocalPageInset.current
     Column(Modifier.fillMaxSize()) {
     PageHeader("Edit Home")
@@ -99,7 +100,7 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
             }
         }
         item {
-            EditorSwitch("Separate Next up row", "Show Next up in its own row instead of inside Continue watching.", !prefs.mergeWatching, "editor-first", !state.catalog.saving) { on ->
+            EditorSwitch("Separate Next up row", "", !prefs.mergeWatching, "editor-first", !state.catalog.saving) { on ->
                 c.changeHome { it.copy(mergeWatching = !on) }
             }
         }
@@ -107,8 +108,9 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
         itemsIndexed(keys, key = { _, k -> "row:$k" }) { index, key ->
             val shown = isHomeRowVisible(key, prefs)
             val label = homeEditorLabel(key, state)
-            Row(Modifier.fillMaxWidth().background(veil(.05f), RoundedCornerShape(12.dp)).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().dragRow(order, index, !state.catalog.saving).background(if (order.held == index) SheetColor else veil(.05f), RoundedCornerShape(12.dp)).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DragGrip()
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(label, style = MaterialTheme.typography.bodyLarge, color = if (shown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
@@ -170,7 +172,7 @@ private fun EditorSwitch(title: String, caption: String, value: Boolean, tag: St
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f)) {
             Text(title)
-            Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (caption.isNotBlank()) Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(value, onChange, enabled = enabled, modifier = Modifier.controlFocus().probe(tag).semantics { contentDescription = title })
     }
@@ -228,7 +230,7 @@ internal fun LibraryToolbar(state: DesktopState, c: DesktopController) {
     val inset = LocalPageInset.current
     FlowRow(Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically) {
-        Text(titleCountLabel(state.total), Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(libraryCountLabel(library, state.total), Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         var sorting by remember { mutableStateOf(false) }
         val opener = remember { FocusRequester() }
         Box {
@@ -338,6 +340,21 @@ internal fun LibraryListRow(item: MediaItem, account: Account, c: DesktopControl
         }
         DesktopWatchedMark(item)
     }
+}
+
+/** BROWSE-07: the count says what it counts. */
+internal fun libraryCountLabel(library: MediaItem, total: Int): String {
+    val one = when (library.kindTypes?.singleOrNull() ?: library.collectionType) {
+        "movies", "Movie" -> "movie"
+        "tvshows", "Series" -> "show"
+        "boxsets", "BoxSet" -> "collection"
+        "playlists", "Playlist" -> "playlist"
+        "Season" -> "season"
+        "Episode" -> "episode"
+        "homevideos", "photos", "folders" -> "item"
+        else -> "title"
+    }
+    return if (total == 1) "1 $one" else "%,d ${one}s".format(total)
 }
 
 /** The empty line: a filtered library names the filters, others say the library is empty. */

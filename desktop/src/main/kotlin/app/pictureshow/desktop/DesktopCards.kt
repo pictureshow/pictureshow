@@ -5,6 +5,15 @@
 
 package app.pictureshow.desktop
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +36,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -75,11 +85,14 @@ internal fun DesktopCard(
     /** Art from outside the server (a requested title's poster), loaded without any server credentials. */
     artworkUrl: String? = null,
     showState: Boolean = true,
+    /** The card stands in Continue watching, the one place it can be taken out of (HOME-32). */
+    inWatching: Boolean = false,
     artwork: (@Composable (Modifier) -> Unit)? = null
 ) {
     val poster = catalogCardIsPoster(item, wide)
+    val opener = remember { FocusRequester() }
     val shape: Shape = if (round) CircleShape else ArtShape
-    DesktopTile(onClick, announcement, tag, shape, if (round || item.type == "MusicAlbum" || item.type == "Audio") 1f else if (poster) 2f / 3f else 16f / 9f, modifier, art = {
+    DesktopTile(onClick, announcement, tag, shape, if (round || item.type == "MusicAlbum" || item.type == "Audio") 1f else if (poster) 2f / 3f else 16f / 9f, modifier.cardMenu(item, inWatching, opener), over = { CardHoverActions(item, inWatching, opener) }, art = {
         if (artwork == null) CatalogArtwork(item, account, wide, Modifier.fillMaxSize(), artworkUrl = artworkUrl) else artwork(Modifier.fillMaxSize())
         if (showState) {
             DesktopWatchedMark(item, Modifier.align(Alignment.TopEnd).padding(6.dp))
@@ -88,7 +101,7 @@ internal fun DesktopCard(
     }) {
         val align = if (round) TextAlign.Center else TextAlign.Start
         Text(title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
-        val line = subtitle ?: if (item.type == "Episode") cardCaption(item).orEmpty() else item.productionYear?.toString().orEmpty()
+        val line = subtitle ?: when (item.type) { "Episode" -> cardCaption(item).orEmpty(); "BoxSet", "Playlist" -> ""; else -> item.productionYear?.toString().orEmpty() }
         Text(line, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
     }
 }
@@ -97,21 +110,54 @@ internal fun DesktopCard(
 @Composable
 internal fun DesktopTile(
     onClick: () -> Unit, announcement: String, tag: String, shape: Shape, ratio: Float, modifier: Modifier = Modifier,
+    /** What appears on the picture while a mouse rests on it. */
+    over: (@Composable BoxScope.() -> Unit)? = null,
     art: @Composable BoxScope.() -> Unit, words: @Composable ColumnScope.() -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val steps = remember { MouseSteps() }
     Column(
-        modifier.testTag(tag).clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+        modifier.mouseSteps(steps).testTag(tag).clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = announcement },
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(ratio).pictureRing(interaction, shape).clip(shape)) {
             art()
-            if (hovered) Box(Modifier.matchParentSize().background(Color.White.copy(alpha = .10f)))
+            if (hovered) {
+                Box(Modifier.matchParentSize().background(Color.White.copy(alpha = .10f)))
+                if (over != null) {
+                    val seen by animateFloatAsState(if (steps.moving) 1f else 0f, tween(120))
+                    if (steps.moving) Box(Modifier.matchParentSize().graphicsLayer { alpha = seen }) { over() }
+                }
+            }
         }
         Column(Modifier.fillMaxWidth().clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp), content = words)
     }
+}
+
+/**
+ * Whether the mouse is moving about on a card, and didn't just come to stand on it: a page that opens or scrolls under a
+ * still mouse, or one quick move and click, reaches the card itself and not a button that has only just appeared there.
+ */
+@Stable
+internal class MouseSteps {
+    private var count by mutableIntStateOf(0)
+    private var last: Offset? = null
+    val moving get() = count >= 2
+    /** [at] is a place in the window, so a list that scrolls by isn't a movement. */
+    fun seen(at: Offset) { if (at != last) { last = at; count++ } }
+    fun left() { last = null; count = 0 }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+internal fun Modifier.mouseSteps(steps: MouseSteps): Modifier = composed {
+    var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    fun note(e: PointerEvent) { place?.takeIf { it.isAttached }?.let { steps.seen(it.localToWindow(e.changes.first().position)) } }
+    onGloballyPositioned { place = it }
+        .onPointerEvent(PointerEventType.Enter, PointerEventPass.Initial) { note(it) }
+        .onPointerEvent(PointerEventType.Move, PointerEventPass.Initial) { note(it) }
+        .onPointerEvent(PointerEventType.Exit) { steps.left() }
 }
 
 /** The keyboard's ring, three dp clear of the picture so it reads on any artwork. */

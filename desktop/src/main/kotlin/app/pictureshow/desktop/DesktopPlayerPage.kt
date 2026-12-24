@@ -58,6 +58,7 @@ import app.pictureshow.core.*
 import app.pictureshow.core.playback.*
 import app.pictureshow.playerActionIcon
 import app.pictureshow.touchActionIcon
+import app.pictureshow.tvIcon
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -151,7 +152,10 @@ fun PlayerPage(
     if (p == null) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             val error = state.error
-            if (error != null) PlayerProblem(error, c) else CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" })
+            if (error != null) PlayerProblem(error, c) else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" })
+                state.opening?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = Color.White, style = MaterialTheme.typography.bodyLarge) }
+            }
             strip(true)
         }
         return
@@ -262,7 +266,7 @@ fun PlayerPage(
 
     CompositionLocalProvider(LocalModalOpen provides (LocalModalOpen.current || menu == "subtitle-download"), LocalContentColor provides Color.White) {
         BoxWithConstraints(
-            Modifier.fillMaxSize().background(if (opened && overFilm) TouchableGlass else Color.Black)
+            Modifier.fillMaxSize().subtitleDrop(c).background(if (opened && overFilm) TouchableGlass else Color.Black)
                 .then(if (chrome.visible || !opened) Modifier else Modifier.pointerHoverIcon(NoCursor, overrideDescendants = true))
                 .pointerInput(Unit) {
                     var last: Offset? = null
@@ -282,7 +286,7 @@ fun PlayerPage(
             val edge = (wide * .024f).coerceIn(16.dp, 32.dp)
             Box(
                 Modifier.fillMaxSize().probe("player-surface").focusRequester(surfaceFocus).focusable()
-                    .pictureClicks(onPress = { runCatching { surfaceFocus.requestFocus() } }, onClick = { if (current.end == null && current.ready) c.playerToggle() }, onDoubleClick = { currentFullscreen() })
+                    .pictureClicks(onPress = { runCatching { surfaceFocus.requestFocus() } }, onClick = { if (currentMenu == "strip") menu = null else if (current.end == null && current.ready) c.playerToggle() }, onDoubleClick = { currentFullscreen() })
                     .semantics { contentDescription = "Video: ${p.item.name}" }
             )
             // The film stands still because more of it has to come. A moment of that is nothing to speak of.
@@ -293,7 +297,7 @@ fun PlayerPage(
                 Modifier.align(Alignment.Center).then(if (p.waiting != null) Modifier.background(Color.Black.copy(alpha = .56f), RoundedCornerShape(20.dp)).padding(horizontal = 28.dp, vertical = 22.dp) else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 CircularProgressIndicator(Modifier.size(56.dp), color = Color.White)
-                (p.waiting ?: "Opening video…".takeIf { !p.ready })?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 12f))) }
+                (p.waiting ?: (state.opening ?: OPENING_VIDEO).takeIf { !p.ready })?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 12f))) }
             }
             var barHeight by remember { mutableStateOf(0) }
             LaunchedEffect(p.decision, p.ready, showControls, barHeight, constraints.maxHeight) {
@@ -302,7 +306,14 @@ fun PlayerPage(
             // A message stands in the middle of the picture; the bar under it stays where it is, without play and skip behind it.
             val failed = state.error != null
             if (failed) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)))
-            Fade(showControls && opened && !(failed && mini), Modifier.fillMaxSize()) {
+            val beside = c.stripOf(p)
+            if (beside == null && menu == "strip") SideEffect { menu = null }
+            val stripOpen = menu == "strip" && beside != null && !mini
+            Fade(stripOpen, Modifier.fillMaxSize()) {
+                val account = state.account
+                if (beside != null && account != null) DesktopPlayerStrip(beside, p, account, c, wide, Modifier.align(Alignment.BottomCenter)) { menu = null; chrome.wake(if (DesktopInputMode.keyboard) "strip-open" else null) }
+            }
+            Fade(showControls && opened && !(failed && mini) && !stripOpen, Modifier.fillMaxSize()) {
                 if (mini) MiniControls(p, c) { onMini?.invoke() } else {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .18f)))
                     if (p.ready && !failed && !stalled) Transport(p, c, tuning, Modifier.align(Alignment.Center)) { overControls = it }
@@ -467,6 +478,10 @@ private fun PlayerBar(
                 val opener = remember { FocusRequester() }
                 BarButton("Options", playerActionIcon("options"), "options", words, opener) { show("options") }
                 OptionsSheet(menu.takeIf { it in OPTION_PAGES }, p, state, c, opener, show, mini, openHelp)
+            }
+            c.stripOf(p)?.let { beside ->
+                val opener = remember { FocusRequester() }
+                Box(Modifier.offset(x = (-12).dp).widthIn(max = 260.dp)) { BarButton(c.stripName(beside), if (beside == app.pictureshow.core.PlayerStrip.Episodes) tvIcon("shows") else touchActionIcon("list"), "strip-open", words && wide / LocalDensity.current.fontScale >= 640.dp, opener) { show("strip") } }
             }
             Spacer(Modifier.weight(1f))
             VolumeControl(p, state.settings.volume, c)

@@ -27,6 +27,7 @@ private val PLAYABLE = setOf("Movie", "Episode", "Video")
 @Composable
 internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: MediaItem, opens: PlayChoice?) {
     val account = state.account ?: return
+    val season = state.selectedSeason?.takeIf { state.detail?.type == "Season" }
     if (item.isMissing || item.type !in PLAYABLE + setOf("Series", "Season")) return
     val scope = rememberCoroutineScope()
     val opener = remember { FocusRequester() }
@@ -40,6 +41,8 @@ internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: M
     var lists by remember(item.id, page) { mutableStateOf<List<MediaItem>?>(null) }
     var likes by remember(item.id, item.userData.likes) { mutableStateOf(item.userData.likes) }
     val source = item.source(opens)
+    val takenOut by c.watching.takenOut.collectAsState()
+    val out = (account.key to item.id) in takenOut && !item.isResumable
     if (open) LaunchedEffect(account.key) { collections = c.titles.managesCollections(account) }
     fun go(to: String?) { if (to != null) from = to; page = to; note = null }
     fun close() { open = false; page = null; from = null; note = null }
@@ -85,7 +88,7 @@ internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: M
                 }
                 "file" -> source?.let { desktopFileFacts(it).forEach { (fact, value) -> SheetHeading(fact); Text(value, Modifier.padding(horizontal = 12.dp).padding(bottom = 4.dp), style = MaterialTheme.typography.bodyMedium) } }
                 else -> {
-                    if (item.type in setOf("Series", "Season")) SheetRow("Play all from episode 1", tag = "title-menu:play-all", icon = touchActionIcon("play"), opens = false, entry = from == null, enabled = !state.busy) { close(); c.play(item, true, returnToOpener = true, allEpisodes = true) }
+                    if (item.type in setOf("Series", "Season") && !item.isEmptyContainer && (item.type == "Season" || state.seriesNext?.let { it.parentIndexNumber != 1 || it.indexNumber != 1 || it.isResumable } == true)) SheetRow("Play all from episode 1", tag = "title-menu:play-all", icon = touchActionIcon("play"), opens = false, entry = from == null, enabled = !state.busy) { close(); c.play(item, true, returnToOpener = true, allEpisodes = true) }
                     val show = item.seriesId?.takeIf(String::isNotBlank)
                     if (item.type in setOf("Episode", "Season") && show != null) SheetRow("Go to show", tag = "title-menu:show", icon = tvIcon("shows"), opens = false, entry = from == null && item.type == "Episode") { close(); c.open(MediaItem(show, item.seriesName.orEmpty(), "Series")) }
                     if (item.type != "Season") {
@@ -93,10 +96,22 @@ internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: M
                         if (collections && item.type in setOf("Movie", "Series", "Video")) SheetRow("Add to collection", tag = "title-menu:collection", icon = tvIcon("collection"), entry = from == "collection") { go("collection") }
                         SheetRow("Rate", when (likes) { true -> "Liked"; false -> "Not for me"; null -> null }, "title-menu:rate", icon = DesktopGlyph.StarOutline, entry = from == "rate") { go("rate") }
                     }
+                    if (item.type in PLAYABLE && (out || item.isResumable)) SheetRow(if (out) PUT_BACK_IN_WATCHING else REMOVE_FROM_WATCHING, tag = "title-menu:watching", icon = if (out) DesktopGlyph.Plus else touchActionIcon("close"), opens = false, enabled = !busy) {
+                        ask({ if (out) c.watching.putBack(account, item) else c.watching.takeOut(account, item) }) { note = if (out) null else removedNote(item); c.watchingChanged(it, out = !out) }
+                    }
                     if (item.type in PLAYABLE) SheetRow("Find subtitles", tag = "title-menu:subtitles", icon = AudioSubtitlesIcon) { close(); subtitles = true }
                     state.catalog.trailers.firstOrNull()?.takeIf { state.catalog.discoveryFor == item.id }?.let { SheetRow("Watch the trailer", tag = "title-menu:trailer", icon = tvIcon("videos"), opens = false) { close(); c.openTrailer(it) } }
                     if (item.type in PLAYABLE && c.together != null) SheetRow("Watch together", tag = "title-menu:together", icon = playerActionIcon("syncplay"), opens = false) { close(); c.watchTogether() }
                     if (item.type in PLAYABLE && source != null) SheetRow("File details", tag = "title-menu:file", icon = playerActionIcon("info"), entry = from == "file") { go("file") }
+                    if (season != null && !season.isMissing) {
+                        SheetHeading(season.name)
+                        if (!season.isEmptyContainer) {
+                            SheetRow("Play all from episode 1", tag = "title-menu:season-play", icon = touchActionIcon("play"), opens = false, enabled = !state.busy) { close(); c.play(season, true, returnToOpener = true, allEpisodes = true) }
+                            SheetRow(if (season.isWatched) "Mark season unwatched" else "Mark season watched", tag = "title-menu:season-watched", icon = touchActionIcon("check"), opens = false) { close(); c.toggleSeason(true) }
+                        }
+                        SheetRow(if (season.userData.isFavorite) "Remove season from favorites" else "Add season to favorites", tag = "title-menu:season-favorite", icon = touchActionIcon(if (season.userData.isFavorite) "heart" else "heart-outline"), opens = false) { close(); c.toggleSeason(false) }
+                        if (!season.isEmptyContainer) SheetRow("Download season", tag = "title-menu:season-download", icon = touchActionIcon("download")) { close(); c.offline.openPreview(season) }
+                    }
                 }
             }
             note?.let { SheetNote(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }

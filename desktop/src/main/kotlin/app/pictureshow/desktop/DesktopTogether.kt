@@ -95,6 +95,8 @@ internal class DesktopTogether(
     private val onHost: () -> Boolean = { javax.swing.SwingUtilities.isEventDispatchThread() },
     private val sockets: RemoteSocketFactory = OkHttpRemoteSocketFactory(),
     private val log: (String) -> Unit = {},
+    /** Where the player is asked how it stands. That can take a moment, which the window's thread doesn't have. */
+    private val look: CoroutineDispatcher = hostDispatcher,
     private val admitted: (Account) -> Boolean = { true },
     /**
      * Whether a remote's command may still start something for [Account] now: it is the signed-in viewer and no PIN
@@ -177,7 +179,7 @@ internal class DesktopTogether(
         scope.launch {
             while (true) {
                 try {
-                    observe()
+                    observe(kotlinx.coroutines.withContext(look) { playback.video() })
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -221,8 +223,7 @@ internal class DesktopTogether(
     // The player's side: the desktop shell calls these from the poll and from the viewer's own controls.
 
     /** Called on the host thread whenever playback state changes (the controller's 500 ms poll and page changes). */
-    fun observe() {
-        val video = playback.video()
+    fun observe(video: DesktopTogetherVideo? = playback.video()) {
         if (video?.token !== videoToken) {
             videoToken?.let { old ->
                 sync.clearRenderer(old)

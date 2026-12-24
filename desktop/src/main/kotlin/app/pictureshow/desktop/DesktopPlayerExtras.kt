@@ -30,7 +30,9 @@ data class DesktopPlayerExtras(
     val autoSkipped: Set<String> = emptySet(),
     /** PLAY-30's credits card: seconds before the next episode starts, while the credits still play. */
     val creditsSecondsLeft: Int? = null,
-    val creditsCancelled: Boolean = false
+    val creditsCancelled: Boolean = false,
+    /** PLAY-26: automatic quality has lowered this viewing. */
+    val lowered: DesktopLowered? = null
 )
 
 /** What carries over when the same viewing reopens internally. */
@@ -38,11 +40,12 @@ internal data class DesktopViewingCarry(
     val speed: Float, val subtitleDelayMs: Int, val autoSkipped: Set<String>,
     /** PLAY-63: the band and the viewer's choice, with the watch that found it (same picture, same viewing). */
     val zoom: DesktopPictureZoom? = null, val pictureWatch: DesktopPictureWatch? = null,
-    val audioDelayMs: Int = 0, val qualityMbps: Int? = null, val paused: Boolean = false, val muted: Boolean = false
+    val audioDelayMs: Int = 0, val qualityMbps: Int? = null, val paused: Boolean = false, val muted: Boolean = false,
+    val lowered: DesktopLowered? = null
 )
 
 internal fun DesktopPlayerExtras.carry(zoom: DesktopPictureZoom? = null, pictureWatch: DesktopPictureWatch? = null) =
-    DesktopViewingCarry(speed, subtitleDelayMs, autoSkipped, zoom, pictureWatch, audioDelayMs, qualityMbps)
+    DesktopViewingCarry(speed, subtitleDelayMs, autoSkipped, zoom, pictureWatch, audioDelayMs, qualityMbps, lowered = lowered)
 
 /** PLAY-15: the segment action at this position. */
 internal sealed interface DesktopSegmentAction {

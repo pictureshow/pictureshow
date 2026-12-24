@@ -102,7 +102,7 @@ internal fun ProfilePinSettingsSection(state: DesktopState, c: DesktopController
     val lock = pins.locks[account.key]
     val name = account.user.name
     SettingsSection("Profile PIN") {
-        SettingRow(if (lock == null) "Set a PIN" else "Change PIN", if (lock == null) "Off. Anyone using this computer can open $name." else if (lock.askOnStart) "On. Asked when switching to $name. Asks again after 5 minutes away." else "On. Asked when switching to $name.") {
+        SettingRow(if (lock == null) "Set a PIN" else "Change PIN", if (lock == null) "Off. Anyone using this computer can open $name." else if (lock.askOnStart) "On. Asked when switching to $name. Asks again after 5 minutes away." else "On. Asked when switching to $name.", fact = true) {
             QuietButton(onClick = { c.pins.beginSetOrChange(account) }, modifier = Modifier.controlFocus().probe("settings:pin")) { Text(if (lock == null) "Set a PIN" else "Change PIN") }
         }
         if (lock != null) {

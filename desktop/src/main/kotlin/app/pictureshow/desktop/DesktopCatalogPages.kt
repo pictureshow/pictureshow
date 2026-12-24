@@ -55,6 +55,8 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
     val account = state.account ?: return
     val listState = rememberLazyListState()
     val heading = remember { CatalogHeadingTarget() }
+    val topAtFirst = remember { state.catalog.homeTop }
+    LaunchedEffect(state.catalog.homeTop) { if (state.catalog.homeTop != topAtFirst) listState.animateScrollToItem(0) }
     val frames = remember(account) { c.homeFrames(account) }
     var rowKey by rememberSaveable(account.key) { mutableStateOf<String?>(null) }
     var cardId by rememberSaveable(account.key) { mutableStateOf<String?>(null) }
@@ -216,7 +218,7 @@ private fun DesktopHomeShelf(
                             .onFocusChanged { if (it.isFocused) { pastFirst = item.id != row.items.firstOrNull()?.id; onSelect(item) } }
                             .catalogLaneItem(item.id).probe("card:${row.key}:${item.id}"),
                         announcement = (listOf(spoken) + extra).joinToString(", "), tag = "card:${row.key}:${item.id}",
-                        subtitle = subtitle, round = people,
+                        subtitle = subtitle, round = people, inWatching = row.key in WATCHING_ROWS,
                         artwork = when {
                             frame != null -> { modifier -> DesktopResumeArt(frames, account, item, frame, wide, modifier) }
                             else -> collageArtwork(item, account, wide, c)

@@ -79,7 +79,9 @@ data class DesktopPlaybackState(
     /** What the viewer is told while the title still hasn't opened, once that takes longer than usual. */
     val waiting: String? = null,
     /** Something the title plays on through, said once over the picture. */
-    val note: DesktopPlayerNote? = null
+    val note: DesktopPlayerNote? = null,
+    /** The name of a subtitle file the viewer dropped on the picture, while it shows. */
+    val ownSubtitles: String? = null
 )
 
 /** Two notes with the same words are still two notes. */
@@ -121,6 +123,9 @@ data class DesktopState(
     /** Saved-card reauthentication supplies only the username; passwords stay local to SignInForm. */
     val signInUsername: String? = null,
     val quickCode: String? = null,
+    /** Automatic quality is asking for a smaller stream: the picture is gone, so the wait says why. */
+    /** What the player says until the next picture is there, when it is more than opening a video. */
+    val opening: String? = null,
     val busy: Boolean = false,
     val error: String? = null,
     val errorKind: ErrorKind? = null,
@@ -132,6 +137,10 @@ data class DesktopState(
     val descending: Boolean = false,
     val detail: MediaItem? = null,
     val seriesNext: MediaItem? = null,
+    /** CAT-06a: the show's own Next up, which [seriesNext] leads. */
+    val seriesUpcoming: List<MediaItem> = emptyList(),
+    /** CAT-06b: the episode a season's page is about; Play, Favorite, Download and Mark watched act on it. */
+    val seasonEpisode: MediaItem? = null,
     val sleep: SleepTimer = SleepTimer(),
     val detailLibrary: String? = null,
     val seasons: List<MediaItem> = emptyList(),
@@ -154,6 +163,9 @@ data class DesktopState(
     /** MusicItem: the credit an artist page reads (core ArtistRole name); null on every other page. */
     val musicRole: String? = null
 )
+
+/** What a title's page is about: a season's is about one of its episodes (CAT-06b). */
+internal val DesktopState.shownTitle: MediaItem? get() = detail?.let { if (it.type == "Season") seasonEpisode ?: it else it }
 
 internal const val DESKTOP_ROOT_HOME = "home"
 internal const val DESKTOP_ROOT_SEARCH = "search"
