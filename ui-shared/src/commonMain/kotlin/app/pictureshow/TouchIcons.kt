@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /** Small original navigation marks, kept in code alongside their destinations. */
-fun touchNavIcon(route: String): ImageVector = ImageVector.Builder(
+fun touchNavIcon(route: String): ImageVector = if (route == "settings") tvIcon(route) else ImageVector.Builder(
     name = route,
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,

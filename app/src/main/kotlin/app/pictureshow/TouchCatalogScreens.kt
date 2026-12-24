@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -119,6 +120,7 @@ import app.pictureshow.core.missingItemLabel
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.showDetailEmptyState
 import app.pictureshow.core.sortDirectionLabel
+import app.pictureshow.ui.LocalLook
 import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.WideLook
 import app.pictureshow.ui.look.AssistChip
@@ -316,7 +318,8 @@ private fun TouchHomeHero(
             Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Open", role = Role.Button) { onOpen(item) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = logoLine)) {
-            Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) { corner() }
+            // The account's circle stands on the margin; its target reaches past it.
+            Row(Modifier.align(Alignment.TopEnd).offset(x = 7.dp), verticalAlignment = Alignment.CenterVertically) { corner() }
             if (item != null) {
                 val name = if (item.type == "Episode") item.seriesName ?: item.name else item.name
                 val logo = shownLogo(item)
@@ -1052,19 +1055,6 @@ internal fun TouchCatalogDetail(
             ) {
                 item(key = "empty") { Text("No episodes are available.", modifier = Modifier.padding(horizontal = TouchLook.margin)) }
             }
-            val chaptered = item?.takeIf { it.type in PLAY_CHOICE_TYPES && onPlayAt != null && !state.loading }
-            val chapters = app.pictureshow.core.chapterCards(chaptered?.chapters.orEmpty())
-            if (chaptered != null && chapters.isNotEmpty()) {
-                item(key = "chapters") {
-                    TouchChapterShelf(chaptered, chapters, state.account, chapterFrame) { onPlayAt?.invoke(chaptered, it) }
-                }
-            }
-            // Trailers and extras sit with the title they belong to; More like this leads away from it, so it comes last.
-            val discoveryShown = if (state.loading || state.error != null) emptyList() else discovery
-            discoveryShown.filter {
-                it.key != "similar"
-            }.forEach { row -> item(key = row.key) { TouchDiscoveryShelf(row, state.account, onDiscovery) } }
-            // Episodes come first on every width: on a series page they are what the viewer came for.
             // The frozen header can be a route card, which has no credits: the fresh read's credits still appear.
             val people = (state.item ?: item)?.people.orEmpty().filter { it.id.isNotBlank() }.distinctBy(MediaPerson::id)
             if (people.isNotEmpty()) {
@@ -1083,6 +1073,19 @@ internal fun TouchCatalogDetail(
                     }
                 }
             }
+            val chaptered = item?.takeIf { it.type in PLAY_CHOICE_TYPES && onPlayAt != null && !state.loading }
+            val chapters = app.pictureshow.core.chapterCards(chaptered?.chapters.orEmpty())
+            if (chaptered != null && chapters.isNotEmpty()) {
+                item(key = "chapters") {
+                    TouchChapterShelf(chaptered, chapters, state.account, chapterFrame) { onPlayAt?.invoke(chaptered, it) }
+                }
+            }
+            // Trailers and extras sit with the title they belong to; More like this leads away from it, so it comes last.
+            val discoveryShown = if (state.loading || state.error != null) emptyList() else discovery
+            discoveryShown.filter {
+                it.key != "similar"
+            }.forEach { row -> item(key = row.key) { TouchDiscoveryShelf(row, state.account, onDiscovery) } }
+            // Episodes come first on every width: on a series page they are what the viewer came for.
             discoveryShown.filter {
                 it.key == "similar"
             }.forEach { row -> item(key = row.key) { TouchDiscoveryShelf(row, state.account, onDiscovery) } }
@@ -1329,7 +1332,8 @@ internal fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifi
     val sized = modifier.heightIn(min = 48.dp).testTag("touch:detail:${action.target}").semantics {
         action.state?.let { stateDescription = it }
     }
-    val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+    // Its two-line wait ("Play", "when ready") fits the height it has otherwise.
+    val padding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
     val disabledLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     if (action.target == "primary") {
         Button(
@@ -1667,7 +1671,7 @@ private fun TouchAccountMenu(
         ) {
             Box(
                 Modifier.size(34.dp)
-                    .background(MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape),
+                    .background(LocalLook.current.raised, androidx.compose.foundation.shape.CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
