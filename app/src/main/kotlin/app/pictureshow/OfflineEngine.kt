@@ -1333,14 +1333,16 @@ internal class OfflineEngine(
 
     private val keptStops = mutableMapOf<String, Job>()
 
+    internal suspend fun downloaded(account: Account, itemId: String): Boolean =
+        ready()[account.key]?.manifest?.entries?.any { it.itemId == itemId } == true
+
     private suspend fun settleStop(account: Account, itemId: String, withinMs: Long): OfflineSettleResult {
         if (networkState() == OfflineNetwork.none) return OfflineSettleResult.Failed
         val result = withTimeoutOrNull(withinMs) { progressStore(account).settle(itemId, OfflineApiProgressRemote(api())) }
             ?: OfflineSettleResult.Failed
         if (result == OfflineSettleResult.Conflict) {
             // Another device has gone further since. Only a download has a place to say so.
-            val downloaded = ready()[account.key]?.manifest?.entries?.any { it.itemId == itemId } == true
-            if (!downloaded) progressStore(account).dismissConflict(itemId)
+            if (!downloaded(account, itemId)) progressStore(account).dismissConflict(itemId)
         }
         return result
     }

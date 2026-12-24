@@ -204,6 +204,8 @@ internal fun stopKeepingGateway(
 ): PlaybackGateway {
     val engine = GlobalContext.getOrNull()?.getOrNull<OfflineEngine>() ?: return server
     if (item.type == "TvChannel") return server
+    // A download's own unsent place goes only once a read of the server shows this viewing got through ([offlineAwareGateway]).
+    var ours = false
     return StopKeepingGateway(
         server,
         before = {
@@ -216,13 +218,22 @@ internal fun stopKeepingGateway(
             )
         },
         recorded = recorded,
-        keep = { held, before, place -> engine.progressStore(account).keepPlace(item.id, held, before, place) },
+        keep = { held, before, place ->
+            val store = engine.progressStore(account)
+            if (ours || held != null || store.unsentTicks(item.id) == null || !engine.downloaded(account, item.id)) {
+                store.keepPlace(item.id, held, before, place)
+                ours = true
+            }
+        },
         send = {
             engine.sendStop(account, item.id) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSettled() }
             }
         },
-        landed = { engine.stopLanded(account, item.id) }
+        landed = {
+            if (ours || !engine.downloaded(account, item.id)) engine.stopLanded(account, item.id)
+            ours = false
+        }
     )
 }
 
