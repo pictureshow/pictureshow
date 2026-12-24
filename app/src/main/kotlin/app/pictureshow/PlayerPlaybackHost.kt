@@ -944,6 +944,14 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
         LaunchedEffect(Unit) {
             // PLAY-62: read the server's position beside the setup below, not before it. A download handed off to
             // streaming keeps its exact position: the viewer was just watching it here.
+            // A stop the server hasn't taken is offered to it first, since what it holds until then is older.
+            val keptMs = if (startOrigin != PlaybackStartOrigin.SavedResume || localCopy || handoff != null || isLive) {
+                null
+            } else if (catalog.stopIsOnItsWay(item.id)) {
+                catalog.unsavedStopMs(item.id)
+            } else {
+                keptStartMs(account, item.id).also { if (it == null) catalog.stopSettled(item.id) }
+            }
             val freshStart = async { freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy || handoff != null) }
             try {
                 val chosenLoad = if (offline == null && handoff == null && !localCopy && item.type in PLAY_CHOICE_TYPES) {
@@ -1069,7 +1077,13 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     if (offline != null || handoff != null) {
                         localOwner.playbackGateway
                     } else {
-                        stopKeepingGateway(account, item, localOwner.playbackGateway, { recorded(it) }) { startMs }
+                        stopKeepingGateway(
+                            account,
+                            item,
+                            localOwner.playbackGateway,
+                            { recorded(it) },
+                            { catalog.stopSettled(item.id) }
+                        ) { startMs }
                     },
                     localOwner.playbackOutput,
                     reportScope,
@@ -1167,12 +1181,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 val routeStartMs = startMs
                 chosen = chosenLoad?.await()
                 // Play from start stays zero; a resume uses the place of the version that plays, where the server keeps one.
-                val unsavedMs = if (startOrigin == PlaybackStartOrigin.SavedResume && !localCopy && handoff == null && !isLive) {
-                    catalog.unsavedStopMs(item.id) ?: keptStopMs(account, item.id)
-                } else {
-                    null
-                }
-                startMs = unsavedMs ?: chosen?.startMs ?: freshStart.await()
+                startMs = keptMs ?: chosen?.startMs ?: freshStart.await()
                 if (startMs != routeStartMs) position = startMs
                 PlaybackDiagnostics.write("start-request item=${item.id} requestedMs=$startMs routeMs=$routeStartMs")
                 session.start(initialPositionMs, handoff?.tracks ?: chosen?.tracks)

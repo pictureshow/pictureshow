@@ -252,8 +252,14 @@ class SeasonPlayTest {
         )
         assertEquals(2_400_000L, start())
         assertEquals(true, resumesOnPress(catalog.newest(kept)))
-        // Something newer ends it.
+        // A heart says nothing about the place; the watched mark does.
+        val replaced = mutableListOf<String>()
+        catalog.onPlaceReplaced = { replaced += it }
+        catalog.changed(kept, placeStands = true)
+        assertEquals(2_400_000L, start())
+        assertEquals(emptyList(), replaced)
         catalog.changed(kept)
+        assertEquals(listOf("e4"), replaced)
         assertEquals(kept, catalog.newest(kept))
     }
 

@@ -17,61 +17,76 @@ internal const val KEPT_STOP_EVERY_MILLIS = 30_000L
 private const val KEPT_STOP_TRIES = 60
 
 /**
- * PLAY-62: a streamed title's stop that the server refuses, or never gets, is kept on this device and sent later. [recorded] is
- * the stop as the server would write it. The record holds what this viewing last got through, so a place another device sets
- * meanwhile is seen as that and stands.
+ * PLAY-62: a streamed title's place that the server refuses, or never gets, is kept on this device and sent later. [recorded] is
+ * the place as the server would write it. It is written down before the last report leaves, and before one made while paused,
+ * so a closed or killed app loses nothing; and after any report that fails. The record holds what the server last took from
+ * this viewing, so a place another device sets meanwhile is seen as that and stands.
  */
 internal class StopKeepingGateway(
     private val delegate: PlaybackGateway,
     private val before: () -> OfflineUserData,
     private val recorded: (positionTicks: Long) -> ReportedStop,
-    private val keep: suspend (held: OfflineUserData, stop: ReportedStop) -> Unit,
+    private val keep: suspend (held: OfflineUserData?, before: OfflineUserData, place: ReportedStop) -> Unit,
+    /** The viewing is over and its last report didn't land. */
+    private val send: suspend () -> Unit,
     private val landed: suspend () -> Unit
 ) : PlaybackGateway by delegate {
     private var held: OfflineUserData? = null
+    private var written: Long? = null
 
-    private fun started(result: ClientResult<Unit>) {
-        // A server that hears of a start takes the title off watched.
-        if (result is ClientResult.Success && held == null) held = before().copy(played = false)
+    /** Keeping a place never gets in the way of the viewing. */
+    private suspend fun quietly(run: suspend () -> Unit) = try {
+        run()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        Unit
     }
 
-    private fun reached(result: ClientResult<Unit>, positionTicks: Long) {
-        if (result !is ClientResult.Success) return
-        val stop = recorded(positionTicks)
-        held = OfflineUserData(positionTicks = if (stop.ended) 0 else stop.positionTicks, played = stop.ended)
-    }
-
-    private suspend fun ended(result: ClientResult<Unit>, positionTicks: Long) {
-        try {
-            if (result is ClientResult.Success) landed() else keep(held ?: before(), recorded(positionTicks))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            return
+    private suspend fun write(positionTicks: Long) {
+        if (written == positionTicks) return
+        quietly {
+            keep(held, before(), recorded(positionTicks))
+            written = positionTicks
         }
     }
 
-    override suspend fun start(info: PlaybackProgressInfo) = delegate.start(info).also(::started)
+    private suspend fun during(info: PlaybackProgressInfo, report: suspend () -> ClientResult<Unit>): ClientResult<Unit> {
+        if (info.isPaused) write(info.positionTicks)
+        val result = report()
+        if (result is ClientResult.Success) {
+            val first = held == null
+            val place = recorded(info.positionTicks)
+            // A server keeps a watched title watched while it is played again.
+            held = OfflineUserData(
+                positionTicks = if (place.ended) 0 else place.positionTicks,
+                played = place.ended || (held ?: before()).played
+            )
+            if (first || written != null) quietly { landed() }
+            written = null
+        } else {
+            write(info.positionTicks)
+        }
+        return result
+    }
 
-    override suspend fun start(info: PlaybackProgressInfo, observe: (PlaybackHttpOutcome) -> Unit) =
-        delegate.start(info, observe).also(::started)
+    private suspend fun ending(info: PlaybackStopInfo, report: suspend () -> ClientResult<Unit>): ClientResult<Unit> {
+        write(info.positionTicks)
+        val result = report()
+        quietly { if (result is ClientResult.Success) landed() else send() }
+        if (result is ClientResult.Success) written = null
+        return result
+    }
 
-    override suspend fun progress(info: PlaybackProgressInfo) = delegate.progress(info).also { reached(it, info.positionTicks) }
+    override suspend fun progress(info: PlaybackProgressInfo) = during(info) { delegate.progress(info) }
 
     override suspend fun progress(info: PlaybackProgressInfo, observe: (PlaybackHttpOutcome) -> Unit) =
-        delegate.progress(info, observe).also { reached(it, info.positionTicks) }
+        during(info) { delegate.progress(info, observe) }
 
-    override suspend fun stopped(info: PlaybackStopInfo) = delegate.stopped(info).also { ended(it, info.positionTicks) }
+    override suspend fun stopped(info: PlaybackStopInfo) = ending(info) { delegate.stopped(info) }
 
     override suspend fun stopped(info: PlaybackStopInfo, observe: (PlaybackHttpOutcome) -> Unit) =
-        delegate.stopped(info, observe).also { ended(it, info.positionTicks) }
-}
-
-/** Writes the stop down before anything else, so it outlives the app. */
-internal suspend fun OfflineProgressStore.keepStop(itemId: String, held: OfflineUserData, stop: ReportedStop) {
-    remember(itemId, held)
-    val sequence = newSequence()
-    if (stop.ended) completed(itemId, sequence) else viewing(itemId, sequence, stop.positionTicks)
+        ending(info) { delegate.stopped(info, observe) }
 }
 
 /** Offers a kept stop until the server has it, or has something newer of its own. */

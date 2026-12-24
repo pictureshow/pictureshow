@@ -50,6 +50,9 @@ internal class CardMenuState(
     private var takenOut by mutableStateOf(false)
     private var busy = false
     private var changed = false
+
+    /** One of the changes was the watched mark, which replaces the place. */
+    private var marked = false
     private var moved = false
     override var isOpen by mutableStateOf(true)
         private set
@@ -65,7 +68,7 @@ internal class CardMenuState(
         if (moved) {
             session.watchingChanged(item, out = takenOut)
         } else if (changed) {
-            session.changed(item)
+            session.changed(item, placeStands = !marked)
         }
         onClosed()
     }
@@ -84,7 +87,7 @@ internal class CardMenuState(
             add(
                 TitleMenuRow("watched", if (item.isWatched) "Mark unwatched" else "Mark watched") {
                     session.playedChoice(item.id)
-                    change { played(account, item.id, !item.userData.played) }
+                    change(mark = true) { played(account, item.id, !item.userData.played) }
                 }
             )
         }
@@ -147,11 +150,15 @@ internal class CardMenuState(
         }
     }
 
-    private fun change(send: suspend app.pictureshow.core.CatalogService.() -> ClientResult<app.pictureshow.core.ItemUserData>) = task {
+    private fun change(
+        mark: Boolean = false,
+        send: suspend app.pictureshow.core.CatalogService.() -> ClientResult<app.pictureshow.core.ItemUserData>
+    ) = task {
         when (val answer = session.call(account, send)) {
             is ClientResult.Failure -> note = answer.error.message
             is ClientResult.Success -> {
-                item = item.copy(userData = answer.value)
+                if (mark) marked = true
+                item = item.copy(userData = answer.value).let { if (marked) it else session.newest(it) }
                 changed = true
                 note = null
             }

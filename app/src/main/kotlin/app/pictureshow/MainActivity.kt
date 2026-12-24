@@ -485,6 +485,9 @@ internal fun Pictureshow(
         remember(state.snapshot.currentKey, state.snapshot.currentAccount?.accessToken) {
             CatalogSession(catalogService, accounts) {
                 (context.applicationContext as? PictureshowApplication)?.refreshWatchNext()
+            }.also { session ->
+                val viewer = state.snapshot.currentAccount
+                session.onPlaceReplaced = { id -> viewer?.let { offlineEngine?.placeReplaced(it, id) } }
             }
         }
     if (!state.loading) StartupProbe.first("accounts:loaded")

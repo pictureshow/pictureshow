@@ -198,6 +198,8 @@ internal fun stopKeepingGateway(
     item: MediaItem,
     server: PlaybackGateway,
     recorded: (Long) -> app.pictureshow.core.ReportedStop,
+    /** The server has the stop, or something newer: this device's own memory of it is over. */
+    onSettled: () -> Unit,
     startMs: () -> Long
 ): PlaybackGateway {
     val engine = GlobalContext.getOrNull()?.getOrNull<OfflineEngine>() ?: return server
@@ -214,14 +216,19 @@ internal fun stopKeepingGateway(
             )
         },
         recorded = recorded,
-        keep = { held, stop -> engine.keepStop(account, item.id, held, stop) },
+        keep = { held, before, place -> engine.progressStore(account).keepPlace(item.id, held, before, place) },
+        send = {
+            engine.sendStop(account, item.id) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSettled() }
+            }
+        },
         landed = { engine.stopLanded(account, item.id) }
     )
 }
 
-/** The place kept for a title whose last stop the server hasn't taken, also after the app was closed. */
-internal suspend fun keptStopMs(account: Account, itemId: String): Long? =
-    GlobalContext.getOrNull()?.getOrNull<OfflineEngine>()?.progressStore(account)?.unsentTicks(itemId)?.let { it / 10_000 }
+/** Where a title starts whose last stop the server hasn't taken, also after the app was closed ([OfflineEngine.keptStart]). */
+internal suspend fun keptStartMs(account: Account, itemId: String): Long? =
+    GlobalContext.getOrNull()?.getOrNull<OfflineEngine>()?.keptStart(account, itemId, FRESH_START_TIMEOUT_MS)?.let { it / 10_000 }
 
 /** Viewing online here moves the server's position; a later local viewing starts there and doesn't see it as someone else's progress. */
 internal fun offlineAwareGateway(

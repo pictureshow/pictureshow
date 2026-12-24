@@ -1088,7 +1088,7 @@
       ]
     },
     {
-      "id": "offline-outbox.played-not-dirty-is-not-compared",
+      "id": "offline-outbox.watched-since-ends-a-kept-place",
       "operation": "outbox",
       "state": {
         "server": "srv",
@@ -1126,6 +1126,70 @@
               "base": {
                 "positionTicks": "100",
                 "played": false,
+                "playCount": 0,
+                "lastPlayedDate": null
+              },
+              "sequence": "1",
+              "positionTicks": "500",
+              "played": null,
+              "phase": "conflict",
+              "conflict": {
+                "serverPositionTicks": "100",
+                "serverPlayed": true,
+                "localPositionTicks": "500",
+                "localPlayed": null,
+                "fields": [
+                  "position"
+                ]
+              },
+              "writing": null
+            },
+            "effect": "conflict",
+            "write": null,
+            "ignored": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline-outbox.watched-again-keeps-its-place",
+      "operation": "outbox",
+      "state": {
+        "server": "srv",
+        "viewer": "u1",
+        "itemId": "i1",
+        "base": {
+          "positionTicks": "100",
+          "played": true,
+          "playCount": 0,
+          "lastPlayedDate": null
+        },
+        "sequence": "1",
+        "positionTicks": "500",
+        "played": null,
+        "phase": "dirty",
+        "conflict": null,
+        "writing": null
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "server-state",
+            "current": {
+              "positionTicks": "100",
+              "played": true,
+              "playCount": 0,
+              "lastPlayedDate": null
+            }
+          },
+          "expected": {
+            "entry": {
+              "server": "srv",
+              "viewer": "u1",
+              "itemId": "i1",
+              "base": {
+                "positionTicks": "100",
+                "played": true,
                 "playCount": 0,
                 "lastPlayedDate": null
               },

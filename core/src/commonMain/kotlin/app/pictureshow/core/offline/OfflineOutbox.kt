@@ -141,6 +141,8 @@ private fun serverState(entry: OfflineOutboxEntry, current: OfflineUserData): Of
     entry.positionTicks?.let { desired ->
         when {
             current.positionTicks == desired -> Unit
+            // Watched to its end since, elsewhere or with its whole season: an older place would bring it back as half seen.
+            entry.played == null && current.played && !entry.base.played -> conflicts += "position"
             // A write whose answer was lost may have landed: the server then holds this device's own value, not someone else's.
             current.positionTicks == entry.base.positionTicks -> writePosition = desired
             current.positionTicks == entry.writing?.positionTicks -> writePosition = desired

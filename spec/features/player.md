@@ -128,8 +128,11 @@ on Detail, an extra, the next episode the player opens itself) starts from the s
 press time; the page's copy is used only when that read fails or takes longer than 2.5 s. This device's own last stop goes before both:
 while the server hasn't taken it (on its way, or refused) the press starts from it without asking, and once it has, it still
 counts for more than a page kept from before it, until something newer is known (Android). A stop the server refuses, or
-never gets, is written down on the device before anything else, offered again every 30 seconds for half an hour and at the
-next app start, and compared first with what the server holds: a place another device set meanwhile stands (OFF-08). "Play from start", "Play
+never gets, is on the device before the report leaves (so is the place of a pause, and of any report that fails, which is what a
+killed app leaves behind), offered again every 30 seconds for half an hour and at the
+next app start, and compared first with what the server holds: a place another device set meanwhile stands,
+and so does a title marked watched since (OFF-08). Only a watched mark or a removal from Continue watching that succeeded ends it
+here, never a heart; it belongs to one viewer; the next episode asks for its own the same way. "Play from start", "Play
 again" and a press on an item the page shows as watched (a rewatch) start at zero. A download playing from this device keeps its own offline progress rules, and Live TV has no
 position. The rewind setting then applies as for any saved resume. `playback-start` vectors (operation `press-start`)
 freeze the rule. Open pages also apply the server's `UserDataChanged` socket message for the signed-in viewer, so a

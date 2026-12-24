@@ -107,9 +107,10 @@ class OfflineProgressTest {
         }
         val gateway = StopKeepingGateway(
             server,
-            before = { OfflineUserData(positionTicks = 100, played = true) },
+            before = { OfflineUserData(positionTicks = 100) },
             recorded = { ReportedStop(it, ended = false) },
-            keep = { held, stop -> store.keepStop("i", held, stop) },
+            keep = { held, before, place -> store.keepPlace("i", held, before, place) },
+            send = {},
             landed = { store.forget("i") }
         )
         gateway.start(PlaybackProgressInfo(itemId = "i", playMethod = PlayMethod.DirectPlay, positionTicks = 100))
@@ -133,6 +134,24 @@ class OfflineProgressTest {
         assertEquals(OfflineSettleResult.Conflict, store.settle("i", remote))
         assertEquals(900L, remote.data.positionTicks)
         assertEquals(null, store.unsentTicks("i"))
+
+        // Marked watched since, there or with its whole season: it doesn't come back as half seen.
+        store.dismissConflict("i")
+        gateway.stopped(PlaybackStopInfo(itemId = "i", positionTicks = 610))
+        remote.data = OfflineUserData(positionTicks = 400, played = true)
+        assertEquals(OfflineSettleResult.Conflict, store.settle("i", remote))
+        assertEquals(OfflineUserData(positionTicks = 400, played = true), remote.data)
+
+        // The app killed in the middle of an outage: the last report that failed is on disk.
+        store.dismissConflict("i")
+        gateway.progress(PlaybackProgressInfo(itemId = "i", playMethod = PlayMethod.DirectPlay, positionTicks = 700))
+        assertEquals(700L, store().unsentTicks("i"))
+
+        // Another viewer of the same server neither sees it nor can end it.
+        val other = OfflineProgressStore(File(folder.root, "other.json"), account.copy(user = User("viewer-b", "B"))) { clock }
+        assertEquals(null, other.unsentTicks("i"))
+        other.forget("i")
+        assertEquals(700L, store().unsentTicks("i"))
 
         // And a later stop that lands replaces one still waiting.
         gateway.stopped(PlaybackStopInfo(itemId = "i", positionTicks = 950))

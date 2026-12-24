@@ -39,6 +39,9 @@ import kotlinx.coroutines.selects.select
 class CatalogSession(val service: CatalogService, private val accounts: AccountStore, private val onRefresh: () -> Unit = {}) {
     val homePreferences = app.pictureshow.core.HomePreferencesStore(service, accounts)
 
+    /** The viewer marked this title or took it out of Continue watching: a place kept for it on disk is over too. */
+    internal var onPlaceReplaced: (itemId: String) -> Unit = {}
+
     /** HOME-12: the show dates kept from the last launch. They only speed Home up, so a failed read or write is nothing. */
     internal suspend fun showWatched(account: Account): Map<String, String> = try {
         accounts.load().showWatched[account.key].orEmpty()
@@ -139,6 +142,15 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     internal fun lastStopTicks(itemId: String): Long? = lastStops[itemId]?.let { if (it.ended) 0 else it.positionTicks }
 
     /** PLAY-62: the place of a stop the server hasn't taken yet: until then its own answer is an older one. */
+    internal fun stopIsOnItsWay(itemId: String): Boolean = changes.value.let { itemId in it.pendingPlayback && itemId in it.reported }
+
+    /** The server has the stop, or something newer than it: from here on its answer counts. */
+    internal fun stopSettled(itemId: String) {
+        if (itemId in changes.value.pendingPlayback || itemId !in changes.value.unconfirmed) return
+        lastStops.remove(itemId)
+        mutableChanges.update { it.copy(unconfirmed = it.unconfirmed - itemId, reported = it.reported - itemId) }
+    }
+
     internal fun unsavedStopMs(itemId: String): Long? = changes.value.let { now ->
         now.reported[itemId]?.takeIf { itemId in now.pendingPlayback || itemId in now.unconfirmed }
     }?.let { if (it.ended) 0 else it.positionTicks / 10_000 }
@@ -256,16 +268,20 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         }
     }
 
-    fun changed(item: MediaItem) {
-        lastStops.remove(item.id)
+    /** [placeStands]: only the heart moved, so a stop the server hasn't taken yet is still the newest place. */
+    fun changed(item: MediaItem, placeStands: Boolean = false) {
+        if (!placeStands) {
+            lastStops.remove(item.id)
+            onPlaceReplaced(item.id)
+        }
         onRefresh()
         mutableChanges.update {
             it.copy(
                 revision = it.revision + 1,
                 users = it.users + (item.id to item.userData),
                 userRevisions = it.userRevisions + (item.id to it.revision + 1),
-                unconfirmed = it.unconfirmed - item.id,
-                reported = if (item.id in it.unconfirmed) it.reported - item.id else it.reported
+                unconfirmed = if (placeStands) it.unconfirmed else it.unconfirmed - item.id,
+                reported = if (item.id in it.unconfirmed && !placeStands) it.reported - item.id else it.reported
             )
         }
     }
@@ -1789,7 +1805,7 @@ class CatalogDetailViewModel(
                 }
                 is ClientResult.Success -> {
                     mutableState.update { it.copy(episodes = withEpisode(it.episodes, result.value), busy = false) }
-                    session.changed(episode.copy(userData = result.value))
+                    session.changed(episode.copy(userData = result.value), placeStands = !watched)
                 }
             }
         }
@@ -1817,7 +1833,7 @@ class CatalogDetailViewModel(
                 is ClientResult.Success -> {
                     val updated = item.copy(userData = result.value)
                     mutableState.update { it.copy(item = updated, busy = false) }
-                    session.changed(updated)
+                    session.changed(updated, placeStands = !watched)
                 }
             }
         }
@@ -1841,7 +1857,7 @@ class CatalogDetailViewModel(
                 }
                 is ClientResult.Success -> {
                     mutableState.update { it.copy(seasons = withSibling(it.seasons, result.value), busy = false) }
-                    session.changed(sibling.copy(userData = result.value))
+                    session.changed(sibling.copy(userData = result.value), placeStands = !watched)
                     // Marking a whole season changes its episodes' marks too.
                     if (watched) state.value.seasons.firstOrNull { it.id == sibling.id }?.let(::season)
                 }

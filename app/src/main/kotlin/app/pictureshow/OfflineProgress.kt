@@ -184,6 +184,38 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
             ?.let { if (it.played == true) 0 else it.positionTicks }
     }
 
+    /**
+     * PLAY-62: where an online viewing is, for a server that hasn't taken it. [held] is what the server took last from this
+     * viewing; null when it took nothing, and then an older record's own base still says what the server has.
+     */
+    suspend fun keepPlace(itemId: String, held: OfflineUserData?, before: OfflineUserData, stop: app.pictureshow.core.ReportedStop) =
+        mutex.withLock {
+            val saved = load()
+            val older = saved.outbox[itemId]?.takeIf { held == null && it.phase != "conflict" && it.phase != "synced" }
+            val base = held ?: older?.base ?: before
+            val sequence = saved.sequence + 1
+            val kept = reduceOfflineOutbox(
+                null,
+                OfflineOutboxEvent(
+                    if (stop.ended) "completed" else "viewing",
+                    server = account.server.id,
+                    viewer = account.user.id,
+                    itemId = itemId,
+                    positionTicks = stop.positionTicks,
+                    sequence = sequence,
+                    base = base,
+                    watchedAt = Instant.fromEpochMilliseconds(now().toEpochMilliseconds()).toString()
+                )
+            ).entry?.copy(writing = older?.writing)
+            save(
+                saved.copy(
+                    sequence = sequence,
+                    lastKnown = saved.lastKnown + (itemId to base),
+                    outbox = saved.outbox.withEntry(itemId, kept)
+                )
+            )
+        }
+
     /** A later viewing online has told the server where it stopped, which is newer than anything kept here. */
     suspend fun forget(itemId: String) = mutex.withLock { if (itemId in load().outbox) persist(itemId, null) }
 

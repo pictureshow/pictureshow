@@ -1333,33 +1333,47 @@ internal class OfflineEngine(
 
     private val keptStops = mutableMapOf<String, Job>()
 
-    /** PLAY-62: a streamed title's stop the server didn't take, kept on disk and offered again until it does. */
-    suspend fun keepStop(account: Account, itemId: String, held: OfflineUserData, stop: app.pictureshow.core.ReportedStop) {
-        progressStore(account).keepStop(itemId, held, stop)
+    private suspend fun settleStop(account: Account, itemId: String, withinMs: Long): OfflineSettleResult {
+        if (networkState() == OfflineNetwork.none) return OfflineSettleResult.Failed
+        val result = withTimeoutOrNull(withinMs) { progressStore(account).settle(itemId, OfflineApiProgressRemote(api())) }
+            ?: OfflineSettleResult.Failed
+        if (result == OfflineSettleResult.Conflict) {
+            // Another device has gone further since. Only a download has a place to say so.
+            val downloaded = ready()[account.key]?.manifest?.entries?.any { it.itemId == itemId } == true
+            if (!downloaded) progressStore(account).dismissConflict(itemId)
+        }
+        return result
+    }
+
+    /** PLAY-62: offers a stop the server didn't take again until it does. [onSettled] once the server's answer is the one to trust. */
+    fun sendStop(account: Account, itemId: String, onSettled: suspend () -> Unit) {
         synchronized(keptStops) {
             val key = "${account.key}|$itemId"
             keptStops.remove(key)?.cancel()
             keptStops[key] = scope.launch {
-                val result = sendKeptStop {
-                    if (networkState() == OfflineNetwork.none) {
-                        OfflineSettleResult.Failed
-                    } else {
-                        withTimeoutOrNull(OFFLINE_SETTLE_MILLIS) {
-                            progressStore(account).settle(itemId, OfflineApiProgressRemote(api()))
-                        } ?: OfflineSettleResult.Failed
-                    }
-                }
-                // Another device has gone further since. There is no download to say so about.
-                val downloaded = ready()[account.key]?.manifest?.entries?.any { it.itemId == itemId } == true
-                if (result == OfflineSettleResult.Conflict && !downloaded) progressStore(account).dismissConflict(itemId)
+                val result = sendKeptStop { settleStop(account, itemId, OFFLINE_SETTLE_MILLIS) }
+                if (result != OfflineSettleResult.Failed) onSettled()
             }
         }
     }
 
-    /** The server has a newer stop of this title from this device. */
+    /**
+     * Where a title with a kept stop starts: the server hears it first, and its answer then counts. The kept place when the
+     * server still can't be told; null when there is none, or the server has it or something newer.
+     */
+    suspend fun keptStart(account: Account, itemId: String, withinMs: Long): Long? {
+        val ticks = progressStore(account).unsentTicks(itemId) ?: return null
+        return ticks.takeIf { settleStop(account, itemId, withinMs) == OfflineSettleResult.Failed }
+    }
+
+    /** The server has something newer about this title from this device: a later stop, or the viewer's own choice. */
     suspend fun stopLanded(account: Account, itemId: String) {
         synchronized(keptStops) { keptStops.remove("${account.key}|$itemId") }?.cancel()
         progressStore(account).forget(itemId)
+    }
+
+    fun placeReplaced(account: Account, itemId: String) {
+        scope.launch { stopLanded(account, itemId) }
     }
 
     fun userData(account: Account, itemId: String, data: OfflineUserData) {

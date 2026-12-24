@@ -100,6 +100,9 @@ internal fun TouchPictureshow(
         remember(state.snapshot.currentKey, state.snapshot.currentAccount?.accessToken) {
             CatalogSession(catalogService, accounts) {
                 // Touch catalog has no TV launcher channels.
+            }.also { session ->
+                val viewer = state.snapshot.currentAccount
+                session.onPlaceReplaced = { id -> viewer?.let { offlineEngine?.placeReplaced(it, id) } }
             }
         }
     val holdUntil = remember { SystemClock.uptimeMillis() + SPLASH_HOLD_MS }

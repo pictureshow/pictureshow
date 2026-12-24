@@ -296,7 +296,7 @@ internal class TitleListViewModel(private val account: Account, private val orig
             val answer = session.call(account) { favorite(account, before.id, wanted) }
             val data = (answer as? ClientResult.Success)?.value ?: before.userData
             mutableState.update { it.copy(parent = it.parent.copy(userData = data)) }
-            if (answer is ClientResult.Success) session.changed(before.copy(userData = data))
+            if (answer is ClientResult.Success) session.changed(before.copy(userData = data), placeStands = true)
         }
     }
 
