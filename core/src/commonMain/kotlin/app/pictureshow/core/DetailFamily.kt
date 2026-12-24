@@ -227,6 +227,15 @@ fun episodeTitle(item: MediaItem): String {
     return item.name.substring(match.range.last + 1).trim().ifBlank { item.name }
 }
 
+/** An episode's number where it means something to a viewer: not a date in disguise (`episodeCode`). */
+fun episodeNumber(item: MediaItem): Int? = item.indexNumber?.takeIf { it in 1 until 1000 && episodeCode(item) != null }
+
+/**
+ * CAT-06b: an episode where its season is named already: "4. Code of Honor"; one numbered by date is its title alone.
+ * Executed by `detail-family.json` (`numbered-episode-title`).
+ */
+fun numberedEpisodeTitle(item: MediaItem): String = listOfNotNull(episodeNumber(item)?.toString(), episodeTitle(item)).joinToString(". ")
+
 /**
  * The same rule for a file-name episode code: clip importers name a saved video "s2025.e013075 - This is FUN", and
  * "S01E02 - Pilot" is common where a file has no metadata. The code goes when it is the episode's own season and episode

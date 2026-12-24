@@ -1325,7 +1325,11 @@ data class CatalogDetailState(
      * list doesn't carry. Decoration only: the list's own entries stay authoritative for watch state.
      */
     val episodeDetails: Map<String, MediaItem> = emptyMap()
-)
+) {
+    /** The season whose episodes the page shows. */
+    val shownSeason: MediaItem?
+        get() = seasons.firstOrNull { it.id == selectedSeasonId } ?: item?.takeIf { it.type == "Season" }
+}
 
 class CatalogDetailViewModel(
     private val account: Account,
@@ -1772,9 +1776,20 @@ class CatalogDetailViewModel(
                     val updated = item.copy(userData = result.value)
                     mutableState.update { it.copy(item = updated, busy = false) }
                     session.changed(updated)
+                    // Marking a whole show changes the marks of the episodes on its page too.
+                    if (watched && updated.type == "Series") {
+                        state.value.shownSeason?.let { shown -> loadSeason(shown, preserveError = true, retainRows = true) }
+                    }
                 }
             }
         }
+    }
+
+    /** CAT-06b: a show's page marks one of its seasons, from its More menu. */
+    fun season(season: MediaItem, watched: Boolean) {
+        if (action?.isActive == true || state.value.loading || state.value.playbackPending) return
+        if (watched && season.isEmptyContainer) return
+        mutateSibling(season, watched)
     }
 
     private fun mutateSibling(sibling: MediaItem, watched: Boolean) {

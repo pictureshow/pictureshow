@@ -4,6 +4,7 @@
 package app.pictureshow
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,10 +16,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,10 +48,12 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.detailPlayLabel
 import app.pictureshow.core.episodeMarker
-import app.pictureshow.core.episodeTitle
+import app.pictureshow.core.episodeNumber
 import app.pictureshow.core.missingItemLabel
 import app.pictureshow.core.nextCardOverview
+import app.pictureshow.core.numberedEpisodeTitle
 import app.pictureshow.core.runtimeLabel
+import app.pictureshow.core.tr
 import app.pictureshow.ui.CatalogResumeBar
 import app.pictureshow.ui.CatalogWatchedBadge
 import app.pictureshow.ui.look.OutlinedButton
@@ -154,7 +161,7 @@ internal fun LazyListScope.touchEpisodeList(
     val shown = list.episodes.subList(list.window.first, list.window.last + 1)
     items(shown.chunked(columns), key = { row -> "episode:${row.first().id}" }) { row ->
         Row(
-            Modifier.closerRows().fillMaxWidth().padding(horizontal = 8.dp).alpha(if (list.loading) 0.4f else 1f),
+            Modifier.closerRows().fillMaxWidth().padding(horizontal = TOUCH_EPISODE_EDGE).alpha(if (list.loading) 0.4f else 1f),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             row.forEach { TouchEpisodeRow(it, account, !list.loading, Modifier.weight(1f)) { onOpen(it) } }
@@ -185,48 +192,82 @@ private fun TouchEpisodesMore(label: String, tag: String, onClick: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 private fun TouchEpisodeRow(item: MediaItem, account: Account, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val menu = LocalCardMenus.current?.hold(item, inWatching = false)
-    Column(
+    Box(
         modifier.clip(MaterialTheme.shapes.medium).testTag("touch:card:${item.id}")
             .combinedClickable(enabled = enabled, onLongClick = menu, onLongClickLabel = "Options", role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = catalogAnnouncement(item) }
-            .padding(horizontal = 12.dp, vertical = TOUCH_EPISODE_EDGE),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = touchMargin() - TOUCH_EPISODE_EDGE, vertical = TOUCH_EPISODE_EDGE)
     ) {
-        Row(
-            Modifier.clearAndSetSemantics {},
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.width(136.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)) {
+        Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.width(144.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)) {
                 TouchCatalogArtwork(item, account, true, Modifier.matchParentSize())
                 if (appearance().ticks) CatalogWatchedBadge(item, Modifier.align(Alignment.TopEnd))
                 CatalogResumeBar(item, modifier = Modifier.align(Alignment.BottomStart))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // The season is named above the list, so the number alone says which; a dated episode shows its date below.
                 Text(
-                    // The season is named above the list, so the number alone says which; a dated episode shows its date below.
-                    listOfNotNull(item.indexNumber?.takeIf { it in 1 until 1000 }?.toString(), episodeTitle(item)).joinToString(". "),
+                    numberedEpisodeTitle(item),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                val marker = episodeMarker(item).takeIf { item.indexNumber == null || item.indexNumber !in 1 until 1000 }
+                val marker = episodeMarker(item).takeIf { episodeNumber(item) == null }
                 val line = missingItemLabel(item, localToday())
                     ?: listOfNotNull(marker, runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank)).joinToString(" · ")
-                if (line.isNotBlank()) {
-                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodySmall)
+                nextCardOverview(item.overview)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
-        nextCardOverview(item.overview)?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clearAndSetSemantics {}
-            )
+    }
+}
+
+/** The season on show, over its episodes; a tap lists them all. One season is only a heading. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TouchSeasonPicker(seasons: List<MediaItem>, selectedId: String?, onSeason: (MediaItem) -> Unit) {
+    val shown = seasons.firstOrNull { it.id == selectedId } ?: seasons.firstOrNull() ?: return
+    if (seasons.size == 1) {
+        TouchCatalogHeading(shown.name, Modifier.padding(horizontal = touchMargin()), section = true)
+        return
+    }
+    var open by rememberSaveable { mutableStateOf(false) }
+    val change = tr("Change season")
+    Row(
+        Modifier.padding(horizontal = touchMargin()).heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = change, role = Role.DropdownList) { open = true }.testTag("touch:season"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        TouchCatalogHeading(shown.name, Modifier.weight(1f, fill = false), section = true)
+        Icon(touchActionIcon("chevron-down"), contentDescription = null, modifier = Modifier.size(24.dp))
+    }
+    if (open) {
+        ModalBottomSheet(onDismissRequest = { open = false }) {
+            // Opens with the season on show in sight, however many come before it.
+            LazyColumn(
+                Modifier.padding(horizontal = touchMargin()),
+                state = rememberLazyListState((seasons.indexOf(shown) - 1).coerceAtLeast(0))
+            ) {
+                items(seasons, key = MediaItem::id) { season ->
+                    TouchRadioRow(
+                        selected = season.id == shown.id,
+                        modifier = Modifier.testTag("touch:season:${season.id}"),
+                        onClick = {
+                            open = false
+                            if (season.id != selectedId) onSeason(season)
+                        }
+                    ) { Text(season.name, Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }

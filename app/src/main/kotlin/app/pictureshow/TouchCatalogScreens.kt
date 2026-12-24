@@ -922,7 +922,8 @@ internal fun TouchCatalogDetail(
                                 startDownload
                             )
                         }
-                        if (!sideways) summary()
+                        // A show's page is about its episodes: what the show is about stands under them.
+                        if (!sideways && item.type != "Series") summary()
                         TouchDetailAdditions(page.additions)
                         return@Column
                     }
@@ -1007,33 +1008,7 @@ internal fun TouchCatalogDetail(
             }
             if (item?.type == "Series" && state.seasons.isNotEmpty()) {
                 item(key = "seasons") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TouchCatalogHeading("Seasons", Modifier.padding(horizontal = touchMargin()), section = true)
-                        val chips = rememberLazyListState()
-                        // A show opens on the viewer's own season, which can be far along the row: its chip comes into view.
-                        LaunchedEffect(state.selectedSeasonId, state.seasons.size) {
-                            val index = state.seasons.indexOfFirst { it.id == state.selectedSeasonId }
-                            val window = chips.layoutInfo
-                            val whole = window.visibleItemsInfo.any {
-                                it.index == index && it.offset >= 0 && it.offset + it.size <= window.viewportEndOffset
-                            }
-                            if (index >= 0 && !whole) chips.scrollToItem(index)
-                        }
-                        LazyRow(
-                            state = chips,
-                            contentPadding = PaddingValues(horizontal = touchMargin()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(state.seasons, key = MediaItem::id) { season ->
-                                FilterChip(
-                                    selected = season.id == state.selectedSeasonId,
-                                    onClick = { onSeason(season) },
-                                    label = { Text(season.name) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                )
-                            }
-                        }
-                    }
+                    TouchSeasonPicker(state.seasons, state.selectedSeasonId, onSeason)
                 }
             }
             if (item?.type in listOf("Series", "Season")) {
@@ -1055,6 +1030,13 @@ internal fun TouchCatalogDetail(
                 )
             ) {
                 item(key = "empty") { Text("No episodes are available.", modifier = Modifier.padding(horizontal = touchMargin())) }
+            }
+            if (heroPage && !sideways && item?.type == "Series") {
+                app.pictureshow.core.nextCardOverview(item.overview)?.let { text ->
+                    item(key = "about-show") {
+                        Box(Modifier.padding(horizontal = edge).widthIn(max = 640.dp)) { TouchDetailSummary(text, TOUCH_SUMMARY_LINES) }
+                    }
+                }
             }
             // The frozen header can be a route card, which has no credits: the fresh read's credits still appear.
             val people = (state.item ?: item)?.people.orEmpty().filter { it.id.isNotBlank() }.distinctBy(MediaPerson::id)

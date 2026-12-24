@@ -14,6 +14,25 @@ fun seasonPageEpisode(season: MediaItem?, episodes: List<MediaItem>, shownId: St
     return episodes.firstOrNull { it.id == shownId && !it.isMissing } ?: detailPlayItem(season, nextUp, episodes)
 }
 
+/**
+ * CAT-06b: the episode a show's page is about. A show opens on the season the viewer is in ([season]) and Play starts what the
+ * show plays next; once the viewer opens another season, the page is about that one, as [seasonPageEpisode]. [title] is the
+ * show or season the page was opened for. Executed by `title-lists.json` (`show-page-episode`).
+ */
+fun showPageEpisode(
+    title: MediaItem?,
+    season: MediaItem?,
+    episodes: List<MediaItem>,
+    shownId: String?,
+    nextUp: List<MediaItem>
+): MediaItem? {
+    if (title?.type != "Series") return seasonPageEpisode(season ?: title, episodes, shownId, nextUp)
+    episodes.firstOrNull { it.id == shownId && !it.isMissing }?.let { return it }
+    val next = nextUp.firstOrNull()
+    val elsewhere = season != null && next?.seasonId != null && next.seasonId != season.id
+    return if (elsewhere && episodes.isNotEmpty()) detailPlayItem(season, nextUp, episodes) else detailPlayItem(title, nextUp, episodes)
+}
+
 /** CAT-06a: a series page's Next up without the episode its Play button already names ([playing]). */
 fun seriesNextUp(nextUp: List<MediaItem>, playing: MediaItem?): List<MediaItem> = nextUp.filter { it.id != playing?.id }
 

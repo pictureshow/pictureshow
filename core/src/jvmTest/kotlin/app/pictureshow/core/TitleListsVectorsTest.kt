@@ -48,6 +48,15 @@ class TitleListsVectorsTest {
                 input["nextUp"]?.jsonArray?.map { json.decodeFromJsonElement<MediaItem>(it) }.orEmpty()
             )?.id
         )
+        "show-page-episode" -> JsonPrimitive(
+            showPageEpisode(
+                json.decodeFromJsonElement<MediaItem>(input.getValue("title")),
+                input["season"]?.let { json.decodeFromJsonElement<MediaItem>(it) },
+                input.items("episodes"),
+                input.text("shown"),
+                input.items("nextUp")
+            )?.id
+        )
         "series-next-up" -> input.items("nextUp").let { next ->
             ids(seriesNextUp(next, next.firstOrNull { it.id == input.text("playing") }))
         }

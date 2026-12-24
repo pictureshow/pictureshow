@@ -682,6 +682,46 @@
       "note": "No code and no date: no stand-in word."
     },
     {
+      "id": "numbered-episode-title-plain",
+      "operation": "numbered-episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "Code of Honor",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 4
+        }
+      },
+      "expected": "4. Code of Honor"
+    },
+    {
+      "id": "numbered-episode-title-dated",
+      "operation": "numbered-episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "Mario's Paradox",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 1222
+        }
+      },
+      "expected": "Mario's Paradox"
+    },
+    {
+      "id": "numbered-episode-title-no-number",
+      "operation": "numbered-episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "Pilot"
+        }
+      },
+      "expected": "Pilot"
+    },
+    {
       "id": "episode-title-drops-own-date",
       "operation": "episode-title",
       "input": {

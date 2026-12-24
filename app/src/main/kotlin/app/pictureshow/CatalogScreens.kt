@@ -2681,7 +2681,8 @@ internal fun CatalogDetail(
     // CAT-06b: a Season page shows one episode at a time. It starts as the one Play would start (the next unfinished);
     // focusing a strip card makes that card's episode the shown one, and leaving the strip keeps it, so the header, the
     // Play label and what Play starts always agree ("Play S1 E3 · Prisoners of Love" after resting on E3).
-    val seasonEpisodes = item?.type == "Season" && !recordingContext
+    // A show opens as the same page on the season the viewer is in, so its page is about an episode too.
+    val seasonEpisodes = item?.type in listOf("Series", "Season") && !recordingContext
     var shownEpisodeId by rememberSaveable(item?.id) { mutableStateOf<String?>(null) }
     // Back from an episode reached inside the player, the page names that one and not the one the viewer started from.
     val leftOn = LocalLeftOn.current
@@ -2693,14 +2694,19 @@ internal fun CatalogDetail(
         if (selectedSection == "episodes") selectedId = leftOn
     }
     fun playEpisode(nextUp: List<MediaItem>) = if (seasonEpisodes) {
-        app.pictureshow.core.seasonPageEpisode(item, state.episodes, shownEpisodeId, nextUp)
+        app.pictureshow.core.showPageEpisode(item, state.shownSeason, state.episodes, shownEpisodeId, nextUp)
     } else {
         app.pictureshow.core.detailPlayItem(item, nextUp, state.episodes)
     }
     val playItem = if (playbackWaiting) null else playEpisode(state.nextUp)
     // What Favorite, Download and Mark watched act on, and whose state they show: the episode a Season page names, else the
     // title itself.
-    val marked = if (seasonEpisodes && onEpisodeMark != null) playEpisode(state.nextUp) else null
+    val marked = if (seasonEpisodes && onEpisodeMark != null) {
+        // A show's next episode can be one its seasons don't list; then the buttons are the show's own.
+        playEpisode(state.nextUp)?.takeIf { next -> item?.type == "Season" || state.episodes.any { it.id == next.id } }
+    } else {
+        null
+    }
     val latestEpisodes by rememberUpdatedState(state.episodes)
 
     /** [episode] is the one the page named when the button was pressed, which a press that waits its turn keeps. */
@@ -3263,8 +3269,8 @@ internal fun CatalogDetail(
     val cast = item?.people.orEmpty().filter { it.id.isNotBlank() }.distinctBy(app.pictureshow.core.MediaPerson::id)
     // CAT-06b: a Season page is about its episodes. Its header describes the episode in focus on the strip below, or the one
     // Play would start, with that episode's own facts; its tabs switch to the series' other seasons in place.
-    val seasonPage = item?.type == "Season" && !recordingContext
-    val seriesPage = item?.type == "Series" && !recordingContext
+    // A show's own page is the same page, with the rest of the show under the strip.
+    val seasonPage = seasonEpisodes
     // A page back from playback keeps what it showed (rows, tabs, actions) while its fresh read lands, then updates in
     // place: the rows don't hold the progress being saved, and hiding them made the Seasons row pop back in (play-through
     // tv31). The page is recomposed on the way back, so "already shown" is the model still holding its item; only a cold
@@ -3280,10 +3286,11 @@ internal fun CatalogDetail(
         null
     }
     val seasonTabs = if (seasonPage && rowsShown && state.seasons.size > 1) state.seasons else emptyList()
-    // The actions keep Up and Down to themselves (they route shelf exits), so the page moves between them and the tabs.
+    // The tabs stand between the actions and the strip. The actions keep Up and Down to themselves (they route shelf
+    // exits), so the page moves between the three.
     val tabsFocus = remember { FocusRequester() }
     var tabsFocused by remember { mutableStateOf(false) }
-    // CAT-41: a description that is cut takes the remote between the actions and the tabs.
+    // CAT-41: a description that is cut takes the remote above the actions.
     val textFocus = remember { FocusRequester() }
     var textCut by remember { mutableStateOf(false) }
     var textFocused by remember { mutableStateOf(false) }
@@ -3311,17 +3318,12 @@ internal fun CatalogDetail(
         emptyList()
     }
     val sections = buildList {
-        // CAT-06a: a series' Seasons sit right under its actions, then the chosen season's episodes, then Next up.
-        if (rowsShown && item?.type == "Series" && state.seasons.isNotEmpty()) add("seasons" to state.seasons)
         if (rowsShown &&
             item?.type in listOf("Series", "Season") &&
             state.episodes.isNotEmpty()
         ) {
             add("episodes" to state.episodes)
         }
-        // Play already names its episode, so Next up holds only the others there are (none, on most shows).
-        val others = app.pictureshow.core.seriesNextUp(state.nextUp, displayPlayItem)
-        if (rowsShown && item?.type == "Series" && others.isNotEmpty()) add("next" to others)
         if (rowsShown && (!state.loading || pageOnScreen) && state.error == null) {
             // CAT-36: an episode's way on to its show and its next episodes comes first; the show's card is there with the page.
             discovery.filter { it.key == "season" }.forEach { row -> add(row.key to row.entries.map(DiscoveryEntry::card)) }
@@ -3361,7 +3363,6 @@ internal fun CatalogDetail(
                 val (section, items) = sections[index]
                 // A card remembered from another season isn't in this row.
                 val target = rowSelections[section]?.takeIf { id -> items.any { it.id == id } }
-                    ?: state.selectedSeasonId.takeIf { section == "seasons" }
                     ?: playItem?.id?.takeIf { seasonPage && section == "episodes" }
                 val itemIndex = items.indexOfFirst { it.id == target }.coerceAtLeast(0)
                 // A visible shelf heading does not mean its lazy cards are attached. A Season page's strip sits whole under
@@ -3453,7 +3454,7 @@ internal fun CatalogDetail(
                     state.account,
                     CatalogBackground,
                     Modifier.fillMaxSize().testTag("detail:backdrop"),
-                    shade = HeroShade.TITLE
+                    shade = if (seasonPage) HeroShade.SHOW else HeroShade.TITLE
                 )
             }
             if (headerItem != null) {
@@ -3554,16 +3555,32 @@ internal fun CatalogDetail(
                         } else if (it.type == KeyEventType.KeyDown &&
                             seasonTabs.isNotEmpty() &&
                             !recoveryActive &&
-                            (
-                                (it.key == Key.DirectionUp && (tabsFocused || headerFocused)) ||
-                                    (it.key == Key.DirectionDown && tabsFocused)
-                                )
+                            movement?.isActive != true &&
+                            showPageStep(
+                                when {
+                                    tabsFocused -> "tabs"
+                                    headerFocused -> "actions"
+                                    else -> selectedSection
+                                },
+                                down = it.key == Key.DirectionDown
+                            ).let { step ->
+                                it.key in listOf(Key.DirectionUp, Key.DirectionDown) && step != null &&
+                                    // Actions on two lines: the second line comes before the tabs.
+                                    !(step == "tabs" && headerFocused && actionsWrapped)
+                            }
                         ) {
-                            // CAT-06b: Up from the actions reaches the season tabs; Down from them returns to Play.
-                            if (it.key == Key.DirectionDown) {
-                                initial.requestFocus()
-                            } else if (!tabsFocused) {
-                                tabsFocus.requestFocus()
+                            // CAT-06b: the actions, the season tabs, the strip.
+                            when {
+                                !tabsFocused -> {
+                                    movement?.cancel()
+                                    movement = scope.launch {
+                                        list.jumpTo(0)
+                                        tabsFocus.requestFocus()
+                                    }
+                                }
+                                it.key == Key.DirectionUp -> initial.requestFocus()
+                                // While another season is read there is no strip to go to yet.
+                                sections.firstOrNull()?.first == "episodes" -> moveSection(0)
                             }
                             true
                         } else if (it.type == KeyEventType.KeyDown &&
@@ -3600,29 +3617,17 @@ internal fun CatalogDetail(
             ) {
                 item(key = "body") {
                     Box(Modifier.fillMaxWidth()) {
-                        // The time, where Home has it; it leaves with the picture. Season tabs take that corner.
-                        if (seasonTabs.isEmpty()) {
-                            HomeClock(Modifier.align(Alignment.TopEnd).offset(y = TvLook.marginTop - DETAIL_TOP))
-                        }
+                        // The time, where Home has it; it leaves with the picture.
+                        HomeClock(Modifier.align(Alignment.TopEnd).offset(y = TvLook.marginTop - DETAIL_TOP))
                         Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!playbackWaiting && state.loading && item == null) Text("Loading item…")
                             if (item != null && headerItem != null) {
                                 // Whether the series logo drew; the episode line below then leaves the show's name out.
                                 var logoShown by remember(headerItem.id) { mutableStateOf(false) }
-                                if (seasonTabs.isNotEmpty()) {
-                                    // CAT-06b: a Season page with siblings gives its top line to the series' logo (or name) and
-                                    // the season tabs, the chosen tab naming the page, so the whole strip fits on the first screen.
-                                    DetailSeasonHero(
-                                        headerItem,
-                                        shownLogo(headerItem)?.let {
-                                            app.pictureshow.core.imageRefUrl(state.account.server, it, 600)
-                                        },
-                                        seasonTabs,
-                                        state.selectedSeasonId,
-                                        onSelect = { season -> if (season.id != state.selectedSeasonId) onSeason(season) },
-                                        focusRequester = tabsFocus,
-                                        onFocused = { tabsFocused = it }
-                                    )
+                                if (seasonPage) {
+                                    // CAT-06b: the show's logo (its name until that loads), low enough for the whole strip to
+                                    // stand on the first screen.
+                                    DetailShowHero(headerItem, shownLogo(headerItem), state.account, arrivalMetadataSemantics)
                                 } else if (!recordingContext) {
                                     // The hero is the open top of the page over the backdrop, holding the title's logo; the
                                     // name stands in until the logo loads and stays the spoken heading (CAT-05).
@@ -3678,17 +3683,15 @@ internal fun CatalogDetail(
                                 }
                                 val described = shownEpisode ?: headerItem
                                 if (shownEpisode != null) {
-                                    // CAT-06b: "S1 E3 · Slumber Party Panic", the episode OK on the strip (or Play) starts.
+                                    // CAT-06b: "3. Slumber Party Panic", the episode OK on the strip (or Play) starts.
                                     Text(
-                                        listOfNotNull(
-                                            app.pictureshow.core.episodeCode(shownEpisode),
-                                            app.pictureshow.core.episodeTitle(shownEpisode)
-                                        ).joinToString(" · "),
+                                        app.pictureshow.core.numberedEpisodeTitle(shownEpisode),
                                         style = MaterialTheme.typography.titleLarge,
                                         color = DarkLook.text,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = arrivalMetadataSemantics.fillMaxWidth(.72f).testTag("detail:episode-title")
+                                            .semantics { heading() }
                                     )
                                 } else if (headerItem.type == "Episode") {
                                     // A date-numbered episode (a channel's upload) has no code, and no "Episode" in its place.
@@ -3742,7 +3745,10 @@ internal fun CatalogDetail(
                                         color = if (recordingContext) CatalogMuted else DarkLook.text,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = arrivalMetadataSemantics.padding(top = 8.dp).testTag("detail:metadata")
+                                        modifier = arrivalMetadataSemantics
+                                            // An episode's facts stand right under its name.
+                                            .then(if (shownEpisode != null) Modifier.drawnUp(8.dp) else Modifier.padding(top = 8.dp))
+                                            .testTag("detail:metadata")
                                     )
                                 }
                                 // At 1.15x type (or once the actions wrap) the header gives up an overview line, so the actions
@@ -3787,7 +3793,7 @@ internal fun CatalogDetail(
                                 // CAT-05/06: Movie, Episode, Video, Series and Season share the same header order and action bar.
                                 if (hasActions && (!playbackWaiting || pendingEnabled || recoveryActive || recoveryHandoff)) {
                                     // The buttons stand clear of the words, at every text size: with 8 dp on both sides, 22 dp.
-                                    if (seasonTabs.isEmpty()) Spacer(Modifier.height(6.dp))
+                                    if (!seasonPage) Spacer(Modifier.height(6.dp))
                                     val firstTrailer = discovery.firstOrNull { it.key == "trailers" }?.entries?.firstOrNull()
                                     DetailActions(
                                         if (recoveryActive) {
@@ -3861,6 +3867,19 @@ internal fun CatalogDetail(
                                     ) {
                                         if (trackSelection) selectedSection = "header"
                                     }
+                                }
+                                if (seasonTabs.isNotEmpty()) {
+                                    // CAT-06b: the seasons, over the episodes they fill.
+                                    DetailSeasonTabs(
+                                        seasonTabs,
+                                        state.selectedSeasonId,
+                                        onSelect = { season -> if (season.id != state.selectedSeasonId) onSeason(season) },
+                                        focusRequester = tabsFocus,
+                                        onFocused = {
+                                            tabsFocused = it
+                                            if (it && trackSelection) selectedSection = "header"
+                                        }
+                                    )
                                 }
                                 // Add authoritative metadata below the published header instead of
                                 // inserting lines above its focused buttons or reader text nodes.
@@ -3977,12 +3996,10 @@ internal fun CatalogDetail(
                 sections.forEach { (section, items) ->
                     val discoveryRow = discoveryByKey[section]
                     val playsEpisodes = discoveryRow == null &&
-                        ((seasonPage && section == "episodes") || (seriesPage && section in listOf("episodes", "next")))
+                        seasonPage && section == "episodes"
                     item(key = section) {
                         DetailRow(
                             title = discoveryRow?.title ?: when (section) {
-                                "next" -> "Next up"
-                                "seasons" -> "Seasons"
                                 "people" -> "Cast & crew"
                                 "chapters" -> "Chapters"
                                 else -> "Episodes"
@@ -3990,10 +4007,7 @@ internal fun CatalogDetail(
                             section = section,
                             items = items,
                             account = state.account,
-                            // Resting on a season card shows its episodes here; OK opens the season's own page, whose Play
-                            // plays the season (its first unfinished episode, resumed), as Jellyfin's TV clients do.
-                            // CAT-06b: on a Season page, and on a series' Episodes and Next up shelves, OK on an episode plays
-                            // it (resumed if started); long OK or Menu opens its page.
+                            // CAT-06b: OK on an episode of the strip plays it (resumed if started); Info opens its page.
                             onOpen = when {
                                 discoveryRow != null -> { card ->
                                     discoveryRow.entries.firstOrNull { it.card.id == card.id }?.let(onDiscovery)
@@ -4044,10 +4058,12 @@ internal fun CatalogDetail(
                                     ?.toMap()?.takeIf { it.isNotEmpty() }
                             },
                             subtitles = if (playsEpisodes) {
-                                // The page already names the series: "S1 E3 · 11m" (a dated episode its air date).
+                                // The page names the show and the season, and the card's title starts with the episode's number,
+                                // so its length is all that is left to say (a dated episode adds its date).
                                 items.associate { episode ->
                                     episode.id to listOfNotNull(
-                                        app.pictureshow.core.episodeMarker(episode),
+                                        app.pictureshow.core.episodeMarker(episode)
+                                            .takeIf { app.pictureshow.core.episodeNumber(episode) == null },
                                         app.pictureshow.core.runtimeLabel(episode.runTimeTicks).takeIf(String::isNotBlank)
                                     ).joinToString(" · ")
                                 }
@@ -4060,13 +4076,12 @@ internal fun CatalogDetail(
                             } else {
                                 discoveryRow?.entries?.mapNotNull { entry -> entry.subtitle?.let { entry.card.id to it } }?.toMap()
                             },
-                            wide = discoveryRow?.wide ?: (section != "seasons" && section != "people"),
-                            selectedId = if (section == "seasons") state.selectedSeasonId else null,
-                            onFocusRested = if (section == "seasons") {
-                                { season -> if (trackSelection) onSeason(season) }
+                            names = if (playsEpisodes) {
+                                items.associate { it.id to app.pictureshow.core.numberedEpisodeTitle(it) }
                             } else {
                                 null
                             },
+                            wide = discoveryRow?.wide ?: (section != "people"),
                             rowState = rowStates.getValue(section),
                             requests = requests,
                             onFocus = { focused ->
@@ -4397,11 +4412,10 @@ internal fun CatalogDetail(
             var headerTarget: String? = null
             if (sectionIndex >= 0) {
                 val (section, items) = sections[sectionIndex]
-                val savedId = if (savedSectionIndex < 0 && section == "seasons") state.selectedSeasonId else selectedId
-                val itemIndex = items.indexOfFirst { it.id == savedId }.coerceAtLeast(0)
+                val itemIndex = items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
                 val horizontal = rowStates.getValue(section)
                 // As in moveSection: a Season page's strip sits whole under the header that describes its episode.
-                list.jumpTo(if (item?.type == "Season" && section == "episodes") 0 else sectionIndex + 1)
+                list.jumpTo(if (seasonPage && section == "episodes") 0 else sectionIndex + 1)
                 if (horizontal.layoutInfo.visibleItemsInfo.none { it.index == itemIndex }) horizontal.jumpTo(itemIndex)
                 targetKey = "$section:${items[itemIndex].id}"
                 targetSection = section
@@ -4610,7 +4624,11 @@ private fun DetailActions(
     // wording, "requested" and the rest stay in what a screen reader hears). A press still queues behind the read.
     val shownLabels = if (pending != null && pending.available) {
         mapOf(
-            "primary" to app.pictureshow.core.detailPrimaryLabel(item, displayPlayItem, playsAgain),
+            "primary" to app.pictureshow.core.detailPrimaryLabel(
+                named(marked, displayPlayItem) ?: item,
+                displayPlayItem,
+                playsAgain
+            ),
             "from-start" to "From start",
             "played" to if (subject.isWatched) "Watched" else "Mark watched",
             "favorite" to "Favorite"
@@ -4618,6 +4636,7 @@ private fun DetailActions(
     } else if (pending == null && !blocked) {
         // Under a round button stands what it is (its mark says whether it is on); a reader hears what a press does.
         labels + buildMap {
+            named(marked, playItem)?.let { put("primary", app.pictureshow.core.detailPrimaryLabel(it, playItem, playsAgain)) }
             put("from-start", "From start")
             if ("played" !in readyQueuedTargets) put("played", if (subject.isWatched) "Watched" else "Mark watched")
             if ("favorite" !in readyQueuedTargets) put("favorite", "Favorite")
@@ -4892,7 +4911,7 @@ private fun DetailActions(
                 // A playback return keeps the actions it showed: Download, subtitles, Trailer and Shuffle don't touch
                 // the progress being saved, so they stay put (and work) instead of popping back in (play-through tv31).
                 pending = pending != null && !keepActions,
-                canShuffle = onShuffle != null
+                canShuffle = onShuffle != null && menu == null
             )
             val showsFromStart = slots.any { it.target == "from-start" }
             val recordHeight = Modifier.onSizeChanged { if (it.height > singleRowHeight) singleRowHeight = it.height }
@@ -5072,7 +5091,8 @@ private fun DetailActions(
                     it,
                     listOfNotNull(
                         onDownload?.let { open -> TitleMenuRow("download", "Download", opens = true) { open() } },
-                        onTrailer?.let { play -> TitleMenuRow("trailer", "Trailer") { play() } }
+                        onTrailer?.let { play -> TitleMenuRow("trailer", "Trailer") { play() } },
+                        onShuffle?.let { play -> TitleMenuRow("shuffle", tr("Shuffle")) { play() } }
                     )
                 )
             }
@@ -5085,6 +5105,9 @@ private fun DetailActions(
         }
     }
 }
+
+/** The episode the page's header names, when Play starts that very one: its button then needs no name of its own. */
+private fun named(marked: MediaItem?, playing: MediaItem?): MediaItem? = marked?.takeIf { it.id == playing?.id }
 
 /** Compact single-line action wording for recording details. */
 @Composable
@@ -5106,9 +5129,10 @@ private fun DetailRow(
     requests: MutableMap<String, FocusRequester>,
     onFocus: (MediaItem) -> Unit,
     selectedId: String? = null,
-    onFocusRested: ((MediaItem) -> Unit)? = null,
     /** A line under a card in place of its year, read with it (a trailer's source, an extra's kind and length). */
     subtitles: Map<String, String>? = null,
+    /** A card's title in place of its item's own ("4. Code of Honor"). */
+    names: Map<String, String>? = null,
     /** Long OK, Menu or Info on a card: its details, where OK itself does something else (plays an episode, CAT-06b). */
     onDetails: ((MediaItem) -> Unit)? = null,
     /** False leaves the row's heading out (the Season page's strip, which the header above already names). */
@@ -5136,14 +5160,6 @@ private fun DetailRow(
                 itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
                     val requester = remember(item.id) { FocusRequester() }
                     val focusKey = "$section:${item.id}"
-                    var focused by remember(item.id) { mutableStateOf(false) }
-                    val selectOnRest by rememberUpdatedState(onFocusRested)
-                    LaunchedEffect(focused, selectedId) {
-                        if (focused && item.id != selectedId && selectOnRest != null) {
-                            delay(350)
-                            selectOnRest?.invoke(item)
-                        }
-                    }
                     DisposableEffect(focusKey) {
                         requests[focusKey] = requester
                         // A card the row composes again registers before its old composition leaves; only the
@@ -5155,7 +5171,6 @@ private fun DetailRow(
                             .staysInRow(index == 0, index == items.lastIndex)
                             .then(endModifier)
                             .onFocusChanged {
-                                focused = it.isFocused
                                 if (it.isFocused) onFocus(item)
                             }
                             .then(
@@ -5194,6 +5209,7 @@ private fun DetailRow(
                                 width = cardWidth ?: if (wide) TvLook.wideCardWidth else TvLook.posterWidth,
                                 selected = selectedId?.let { item.id == it },
                                 subtitle = subtitles?.get(item.id),
+                                name = names?.get(item.id),
                                 announceSubtitle = subtitles != null,
                                 artworkUrl = artworkUrls?.get(item.id),
                                 showArtPlaceholder = section != "chapters",
@@ -5296,6 +5312,8 @@ internal fun CatalogCard(
     nameInArtwork: Boolean = false,
     /** Replaces the line under the title: Home's "Show · Library · Next · S1 E2" (HOME-12, HOME-13). */
     subtitle: String? = null,
+    /** Replaces the title under the picture; a reader hears the item's own announcement either way. */
+    name: String? = null,
     /** Reads [subtitle] after the card's own announcement, where the line says what the card is (a trailer's source). */
     announceSubtitle: Boolean = false,
     /** Art from outside the server (a Seerr title's TMDB poster), loaded without any server credentials. */
@@ -5445,11 +5463,11 @@ internal fun CatalogCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         if (!nameOnArt && !unbounded) {
-                            ShelfCardTitle(app.pictureshow.core.episodeTitle(item), focusState)
+                            ShelfCardTitle(name ?: app.pictureshow.core.episodeTitle(item), focusState)
                         } else if (!nameOnArt) {
                             Text(
                                 // CAT-35: "Mario's Paradox", not "2010-12-22 - Mario's Paradox" over its own air date.
-                                app.pictureshow.core.episodeTitle(item),
+                                name ?: app.pictureshow.core.episodeTitle(item),
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }

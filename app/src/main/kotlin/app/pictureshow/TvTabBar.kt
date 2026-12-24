@@ -123,7 +123,7 @@ internal fun <T> TvTabBar(
     }
 }
 
-private val TabPadding = 14.dp
+internal val TabPadding = 14.dp
 private val TabEdgeFade = 32.dp
 
 /** Masks [TabEdgeFade] at whichever end of a horizontal scroll has more content beyond it. */

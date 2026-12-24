@@ -867,7 +867,7 @@ internal fun TouchPictureshow(
                             onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
                             onChanged = vm::reload,
                             session = catalog,
-                            season = SeasonMenuActions(vm::played, vm::favorite) { season ->
+                            season = SeasonMenuActions(vm::played, vm::favorite, vm::season) { season ->
                                 offlineDownloadRoute(season, season.id, season.name)?.let { nav.navigate(it) }
                             }
                         )

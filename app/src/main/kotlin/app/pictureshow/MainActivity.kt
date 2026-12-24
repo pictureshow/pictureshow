@@ -1669,7 +1669,7 @@ internal fun Pictureshow(
                             onChanged = vm::reload,
                             session = catalog,
                             onWatchTogether = sync::show,
-                            season = SeasonMenuActions(vm::played, vm::favorite) { season ->
+                            season = SeasonMenuActions(vm::played, vm::favorite, vm::season) { season ->
                                 offlineDownloadRoute(season, season.id, season.name)?.let { nav.navigate(it) }
                             }
                         )
