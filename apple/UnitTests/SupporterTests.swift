@@ -145,7 +145,13 @@ final class SupporterTests: XCTestCase {
         session.resetToDefaultState()
         session.disableDialogs = true
         // A disconnected test session can silently fall back to the Apple sandbox.
-        guard session.disableDialogs else { throw TestSetupError.localStoreUnavailable }
+        guard session.disableDialogs else {
+            #if arch(x86_64)
+            throw XCTSkip("The simulator on an Intel Mac doesn't load the local store; an Apple silicon Mac runs this.")
+            #else
+            throw TestSetupError.localStoreUnavailable
+            #endif
+        }
         session.clearTransactions()
         return session
     }
