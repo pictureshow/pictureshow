@@ -3,6 +3,7 @@
  */
 package app.pictureshow
 
+import androidx.compose.ui.geometry.Size
 import app.pictureshow.core.Account
 import app.pictureshow.core.offline.OfflineCollection
 import app.pictureshow.core.offline.OfflineCollectionKind

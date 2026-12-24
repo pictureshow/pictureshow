@@ -630,13 +630,13 @@ fun homeCardCaption(row: String, item: MediaItem, caption: String?): String? = c
     ?: detailPillTimeLeft(item)?.takeIf { row in STARTED_ROWS && item.type in setOf("Movie", "Video", "MusicVideo") }
 
 /**
- * The line under a Home card's title. An episode reads "Series · Library · S1 E2", its library only when
+ * The line under a Home card's title. An episode reads "S1 E2 · Series · Library", its library only when
  * [homeDuplicateIds] flagged it and the caption standing in for "S1 E2" in the merged row ("Next · S1 E2").
  * A dated episode shows its air date in place of the code, and one with neither shows no stand-in word ([episodeMarker]).
  * Anything else names only its library, or nothing.
  */
 fun homeCardSubtitle(item: MediaItem, caption: String?, library: String?): String? = if (item.type == "Episode") {
-    listOfNotNull(item.seriesName?.takeIf(String::isNotBlank), library, caption ?: episodeMarker(item)).joinToString(" · ")
+    listOfNotNull(caption ?: episodeMarker(item), item.seriesName?.takeIf(String::isNotBlank), library).joinToString(" · ")
         .ifEmpty { null }
 } else {
     listOfNotNull(caption, library).joinToString(" · ").takeIf(String::isNotEmpty)

@@ -107,6 +107,16 @@ fun detailMediaFacts(
     ::trackMetadataNames
 )
 
+/** CAT-05a for tracks already chosen: the audio and subtitle of [choice], named with their codecs. */
+fun detailMediaFacts(source: MediaSourceInfo?, choice: PlayChoice): app.pictureshow.core.DetailMediaFacts =
+    app.pictureshow.core.detailMediaFactsPolicy(
+        source,
+        choice.audioIndex ?: -1,
+        choice.subtitleIndex ?: -1,
+        ::trackLanguage,
+        ::trackMetadataNames
+    )
+
 /**
  * The audio track Play opens. A remembered Audio Off (-1) is pinned before any media opens ([PlaybackClient]) to
  * [TrackSelection.audioIndex] (the file's default, else the first track); otherwise [StreamDefaults.choose].

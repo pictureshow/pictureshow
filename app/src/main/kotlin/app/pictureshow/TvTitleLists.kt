@@ -83,6 +83,7 @@ import app.pictureshow.tv.ProgressLine
 import app.pictureshow.tv.Rest
 import app.pictureshow.tv.Surface
 import app.pictureshow.tv.WatchedBadge
+import app.pictureshow.tv.toScreenEdges
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.launch
@@ -508,9 +509,9 @@ private fun TvKindRow(
             modifier = Modifier.semantics { heading() }.testTag("collection:row:${row.key}")
         )
         LazyRow(
-            modifier = Modifier.fillMaxWidth().focusRestorer(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)
+            modifier = Modifier.toScreenEdges().fillMaxWidth().focusRestorer(),
+            horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap),
+            contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, top = 8.dp, bottom = 12.dp)
         ) {
             itemsIndexed(shown, key = { index, it -> "$index:${it.id}" }) { index, title ->
                 CatalogCard(

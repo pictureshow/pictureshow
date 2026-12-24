@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
@@ -204,6 +205,13 @@ fun WatchedBadge(modifier: Modifier = Modifier) {
             .testTag("card:watched"),
         contentAlignment = Alignment.Center
     ) { Icon(touchActionIcon("check"), null, Modifier.size(TvLook.badgeTick), tint = DarkLook.onAmber) }
+}
+
+/** A row of cards inside a page's margins that runs on to the screen's edges, as Home's do; pad its content by the margin. */
+fun Modifier.toScreenEdges(): Modifier = layout { measurable, constraints ->
+    val out = TvLook.margin.roundToPx()
+    val row = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + out * 2, maxWidth = constraints.maxWidth + out * 2))
+    layout(constraints.maxWidth, row.height) { row.place(-out, 0) }
 }
 
 /** How many episodes are still to see. */

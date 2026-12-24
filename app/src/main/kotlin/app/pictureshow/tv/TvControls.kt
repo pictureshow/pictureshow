@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -212,7 +214,9 @@ fun RoundButton(
     enabled: Boolean = true,
     icon: @Composable (focused: Boolean) -> Unit
 ) = RoundButton({
-    Text(label, labelModifier, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    // "Mark watched" is a little wider than its cell; it may stand over the gap on both sides rather than break.
+    val widest = (TvLook.roundButtonCell + 12.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Text(label, labelModifier.wrapContentWidth(unbounded = true).widthIn(max = widest), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }, onClick, modifier, enabled, icon)
 
 @Composable
@@ -257,13 +261,14 @@ fun RoundButton(
 fun Pill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    selected: Boolean = false,
+    /** Null for a pill that is only pressed, never set. */
+    selected: Boolean? = null,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Surface(onClick, modifier, onLongClick, enabled, on = selected, shape = CircleShape) {
+    Surface(onClick, selected?.let { chosen -> modifier.semantics { this.selected = chosen } } ?: modifier, onLongClick, enabled, on = selected == true, shape = CircleShape) {
         ProvideTextStyle(TvType.cardTitle) {
             Row(
                 Modifier.heightIn(min = TvLook.pillHeight).padding(horizontal = 14.dp, vertical = 7.dp).align(Alignment.Center),
@@ -294,7 +299,7 @@ fun AssistChip(
     enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
-) = Pill(onClick, modifier, false, enabled, null, leadingIcon, content)
+) = Pill(onClick, modifier, null, enabled, null, leadingIcon, content)
 
 /** A row in a list, a sheet or Settings: name left, value right. */
 @Composable

@@ -6,6 +6,7 @@ package app.pictureshow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -53,7 +54,9 @@ internal fun TvPlayChoiceLine(choice: PlayChoiceState, enabled: Boolean, modifie
         rest = Rest.Clear,
         shape = RowShape
     ) {
-        Text(choice.line, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            choice.parts.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
         Icon(tvIcon("chevron-down"), contentDescription = null, modifier = Modifier.padding(start = 6.dp).size(TvLook.buttonIcon))
     }
     if (open) {

@@ -11,6 +11,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Original line marks for the TV navigation rail and detail actions, drawn in code like the app's other icons.
@@ -56,16 +59,19 @@ fun tvIcon(kind: String): ImageVector {
                     lineTo(19f, 19.5f)
                 }
                 "settings" -> {
-                    // Three sliders.
-                    moveTo(4f, 7f)
-                    lineTo(20f, 7f)
-                    moveTo(4f, 12f)
-                    lineTo(20f, 12f)
-                    moveTo(4f, 17f)
-                    lineTo(20f, 17f)
-                    circle(9f, 7f, 2f)
-                    circle(15f, 12f, 2f)
-                    circle(8f, 17f, 2f)
+                    // A gear: eight teeth around a hole.
+                    val teeth = 8
+                    for (corner in 0 until teeth * 4) {
+                        // Two corners at the tooth's top, two at its foot; the top is the narrower.
+                        val out = corner % 4 < 2
+                        val turn = (corner / 4 + floatArrayOf(-.17f, .17f, .27f, .73f)[corner % 4]) * 2 * PI.toFloat() / teeth
+                        val reach = if (out) 9.3f else 7f
+                        val x = 12f + reach * sin(turn)
+                        val y = 12f - reach * cos(turn)
+                        if (corner == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    close()
+                    circle(12f, 12f, 2.8f)
                 }
                 "requests" -> {
                     circle(12f, 12f, 9f)

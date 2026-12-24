@@ -3,7 +3,9 @@
  */
 package app.pictureshow
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,13 +50,9 @@ internal fun TouchPlayChoiceLine(choice: PlayChoiceState, modifier: Modifier = M
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
         contentPadding = PaddingValues(horizontal = 12.dp)
     ) {
-        Text(
-            choice.line,
-            Modifier.weight(1f, fill = false),
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+        FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            choice.parts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
         Icon(touchActionIcon("chevron-down"), contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }
     if (open) rememberReadyChoice(choice)?.let { ready -> TouchPlayChoiceSheet(ready) { open = false } }

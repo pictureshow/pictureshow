@@ -53,6 +53,7 @@ import app.pictureshow.core.filmographyRows
 import app.pictureshow.core.personFacts
 import app.pictureshow.core.summaryWithoutLinks
 import app.pictureshow.tv.Button
+import app.pictureshow.tv.toScreenEdges
 import app.pictureshow.ui.TvLook
 
 /**
@@ -159,9 +160,9 @@ private fun PersonList(
                         modifier = Modifier.semantics { heading() }.testTag("person:row:$title")
                     )
                     LazyRow(
-                        modifier = Modifier.fillMaxWidth().focusRestorer(),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)
+                        modifier = Modifier.toScreenEdges().fillMaxWidth().focusRestorer(),
+                        horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap),
+                        contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, top = 4.dp, bottom = 12.dp)
                     ) {
                         itemsIndexed(titles, key = { _, it -> it.id }) { index, title ->
                             val requester = remember(title.id) { FocusRequester() }

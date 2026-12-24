@@ -1339,13 +1339,13 @@ internal fun TouchPlayOnMark(status: String?, filled: Boolean, enabled: Boolean,
  */
 @Composable
 private fun TouchPlayerBar(sizes: TouchPlayerSizes, modifier: Modifier, onOpen: (TouchPlayerSheet) -> Unit, end: @Composable () -> Unit) {
-    val style = if (sizes.button > 48.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge
+    val style = if (sizes.button > 48.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall
     val measurer = rememberTextMeasurer()
     val inset = (sizes.button - sizes.icon) / 2
     val sheets = listOf("cc" to TouchPlayerSheet.Tracks, "options" to TouchPlayerSheet.Options)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val names = with(LocalDensity.current) { sheets.sumOf { measurer.measure(it.second.title, style, maxLines = 1).size.width }.toDp() }
-        val named = names + (sizes.icon + inset * 2 + 8.dp) * 2 + sizes.button <= maxWidth + inset * 2
+        val named = names + (sizes.icon + inset * 2 + 8.dp) * 2 + 4.dp + sizes.button <= maxWidth
         Row(Modifier.fillMaxWidth().testTag("touch:secondary"), verticalAlignment = Alignment.CenterVertically) {
             sheets.forEachIndexed { index, (icon, sheet) ->
                 TextButton(

@@ -192,11 +192,11 @@ class CatalogDetailReadRecoveryTest {
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { state.value = state.value.copy(loading = false) }
         awaitFreshRetryPublication()
-        compose.onNodeWithTag("detail:favorite").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        // CAT-05: Mark watched now follows Favorite, away from Play.
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        // CAT-05: Favorite follows Watched, away from Play.
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         advanceFrames(12)
-        compose.onNodeWithTag("detail:played").assertIsFocused()
+        compose.onNodeWithTag("detail:favorite").assertIsFocused()
         compose.onNodeWithTag("detail:retry").assertDoesNotExist()
         compose.mainClock.autoAdvance = true
     }
@@ -344,11 +344,11 @@ class CatalogDetailReadRecoveryTest {
         compose.runOnIdle { state.value = state.value.copy(loading = true) }
         advanceFrames(6)
         compose.onNodeWithTag("detail:retry").assertIsFocused()
-        compose.onNodeWithTag("detail:favorite").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        // CAT-05: Mark watched now follows Favorite, away from Play.
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        // CAT-05: Favorite follows Watched, away from Play.
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         advanceFrames(12)
-        compose.onNodeWithTag("detail:played").assertIsFocused()
+        compose.onNodeWithTag("detail:favorite").assertIsFocused()
         compose.onNodeWithTag("detail:retry").assertDoesNotExist()
         compose.runOnIdle { assertTrue(state.value.loading) }
         compose.mainClock.autoAdvance = true
@@ -760,7 +760,7 @@ class CatalogDetailReadRecoveryTest {
         }
         advanceFrames(12)
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        compose.onNodeWithText("Mark unwatched").assertExists()
+        compose.onNodeWithText("Watched").assertExists()
     }
 
     @Test fun aFailedSeasonActionKeepsItsUnknownValueNeutralUntilTheFreshRead() {
@@ -782,10 +782,10 @@ class CatalogDetailReadRecoveryTest {
         }
         compose.onNodeWithTag("detail:played", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Mark watched").assertDoesNotExist()
-        compose.onNodeWithText("Mark unwatched").assertDoesNotExist()
+        compose.onNodeWithText("Watched").assertDoesNotExist()
         compose.runOnIdle { state.value = state.value.copy(playbackPending = false, readFailed = false, error = null) }
         advanceFrames(12)
-        compose.onNodeWithText("Mark unwatched").assertExists()
+        compose.onNodeWithText("Watched").assertExists()
     }
 
     @Test fun aMovieRetrySaysLoadingItemRatherThanLoadingEpisodes() {

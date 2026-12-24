@@ -1696,7 +1696,7 @@ private fun syncDepartureText(state: SyncPlayPresentation): String {
 /** One real native text layout preserves introspection while wrapping only between known phrases. */
 @Composable
 private fun SyncChipStatus(phase: String, quality: String?, tv: Boolean) {
-    val style = if (tv) TvMaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge
+    val style = if (tv) TvMaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall
     val color = if (tv) androidx.tv.material3.LocalContentColor.current else MaterialTheme.colorScheme.onSurface
     val measurer = rememberTextMeasurer()
     SubcomposeLayout { constraints ->

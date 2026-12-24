@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.core.playback.StillWatching
 import app.pictureshow.core.stillWatchingDue
 import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.look.PanelShape
 
 /**
  * When the viewer last pressed something, for "Are you still watching?" (PLAY-30) and the TV screensaver (SAVER-01).
@@ -61,7 +62,7 @@ internal fun TvStillWatchingPrompt(nextName: String, onContinue: () -> Unit, onS
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column(
-        modifier.width(420.dp).background(DarkLook.panel).padding(20.dp).focusGroup().testTag("still-watching"),
+        modifier.width(420.dp).background(DarkLook.panel, PanelShape).padding(20.dp).focusGroup().testTag("still-watching"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         androidx.tv.material3.Text(

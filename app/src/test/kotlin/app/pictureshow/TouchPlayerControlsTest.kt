@@ -339,14 +339,14 @@ class TouchPlayerControlsTest {
         assertTrue(shown in setOf(before, inAnHour()), "$shown, expected $before")
     }
 
-    @Test fun allSheetsOpenAndDoneDismisses() {
+    @Test fun allSheetsOpenAndClose() {
         launch()
         decided(PlayMethod.DirectPlay)
         settled()
         TouchPlayerSheet.entries.forEach { sheet ->
             openSheet(sheet)
             compose.onNodeWithTag("touch:sheet:$sheet").assertIsDisplayed()
-            compose.onNodeWithText("Done").performClick()
+            compose.closeTouchSheet()
             compose.onNodeWithTag("touch:sheet:$sheet").assertDoesNotExist()
         }
     }

@@ -112,6 +112,7 @@ import app.pictureshow.core.trickplayTile
 import app.pictureshow.tv.Button
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.look.PanelShape
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import org.koin.compose.koinInject
@@ -1081,11 +1082,11 @@ internal fun PlayerItemScreen(
             if (state.bufferingSlow && error == null && !switching) {
                 Text(
                     slowPlaybackMessage(state),
-                    modifier = Modifier.align(Alignment.Center).background(DarkLook.panel).padding(24.dp)
+                    modifier = Modifier.align(Alignment.Center).background(DarkLook.panel, PanelShape).padding(24.dp)
                 )
             }
             if (error != null) {
-                Column(Modifier.align(Alignment.Center).widthIn(max = 720.dp).background(DarkLook.panel).padding(32.dp)) {
+                Column(Modifier.align(Alignment.Center).widthIn(max = 720.dp).background(DarkLook.panel, PanelShape).padding(32.dp)) {
                     Text(error)
                     playbackReportError(state)?.let { Text("Could not save progress: $it") }
                     Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1920,7 +1921,7 @@ internal fun PlayerItemScreen(
                                 selectedAudio = state.audioIndex
                             )
                         }
-                        Column(Modifier.background(DarkLook.panel).padding(32.dp).widthIn(max = 720.dp)) {
+                        Column(Modifier.background(DarkLook.panel, PanelShape).padding(32.dp).widthIn(max = 720.dp)) {
                             TvSubtitleDownloadContent(
                                 search,
                                 target,

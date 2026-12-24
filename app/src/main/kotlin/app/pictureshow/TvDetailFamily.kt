@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.get
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -189,7 +188,7 @@ internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?
     val focused = remember { mutableStateOf(false) }
     PictureCard(
         onClick = onClick,
-        modifier = modifier.onFocusChanged { focused.value = it.isFocused }.width(PersonCardWidth).semantics {
+        modifier = modifier.onFocusChanged { focused.value = it.isFocused }.width(TvLook.personWidth).semantics {
             this.role = Role.Button
             contentDescription = listOfNotNull(person.name, role).joinToString(", ")
         }
@@ -260,7 +259,6 @@ internal fun initials(name: String): String {
     return words.joinToString("") { it.take(1).uppercase() }
 }
 
-private val PersonCardWidth = 120.dp
 private val SeasonHeroHeight = 44.dp
 
 /** The Season page's episode cards: narrower than a shelf's, so the whole strip sits under the header (CAT-06b). */

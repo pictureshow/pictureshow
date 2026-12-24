@@ -45,6 +45,7 @@ import app.pictureshow.core.displayRuntimeMillis
 import app.pictureshow.core.playback.ObservedLiveWindow
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.look.PanelShape
 import app.pictureshow.ui.look.drawSeekBar
 
 /** Only deliberate interactions update the spoken position, so a focused timeline never chatters on every tick. */
@@ -213,7 +214,7 @@ private class SeekCount {
 /** Status labels may appear over the last decoded frame while an output is replaced. */
 @Composable
 internal fun PlaybackStatus(label: String, modifier: Modifier = Modifier) {
-    Text(label, modifier = modifier.background(DarkLook.panel).padding(16.dp))
+    Text(label, modifier = modifier.background(DarkLook.panel, PanelShape).padding(16.dp))
 }
 
 internal fun liveTimelineLabel(paused: Boolean, canTimeShift: Boolean, expired: Boolean, behindMs: Long? = null): String = when {

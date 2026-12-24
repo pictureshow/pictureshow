@@ -28,6 +28,7 @@ import androidx.tv.material3.Text
 import app.pictureshow.core.playback.ConversionNotice
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.look.PanelShape
 import kotlinx.coroutines.delay
 
 internal const val CONVERSION_NOTICE_MS = 10_000L
@@ -131,7 +132,7 @@ internal fun ConversionNoticeCard(
                 }
             }
             .playerTouchClick(onDetails)
-            .background(DarkLook.panel).padding(20.dp),
+            .background(DarkLook.panel, PanelShape).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(notice.title, style = MaterialTheme.typography.titleMedium)

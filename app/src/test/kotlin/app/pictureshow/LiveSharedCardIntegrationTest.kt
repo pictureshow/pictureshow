@@ -43,12 +43,11 @@ class LiveSharedCardIntegrationTest {
 
     @Test fun sharedCardKeepsRecordingCaptionAndMeasuredProgressIndependentOfWatchedState() {
         val show = mutableStateOf(true)
-        var primary = Color.Unspecified
+        val primary = app.pictureshow.ui.DarkLook.amber
         val item = MediaItem("recording", "Generated recording", "Episode", userData = ItemUserData(played = true))
         val account = Account(Server("s", "Demo", "https://media.example.test", "12"), User("u", "Viewer"), "fake")
         compose.setContent {
             TouchTheme {
-                primary = MaterialTheme.colorScheme.primary
                 TouchCatalogCard(
                     item,
                     account,
@@ -63,7 +62,7 @@ class LiveSharedCardIntegrationTest {
             }
         }
         compose.onNodeWithText("Recording metadata").assertIsDisplayed()
-        fun progressPixel() = compose.onNodeWithTag("touch:card:recording").captureToImage().toPixelMap()[40, 102]
+        fun progressPixel() = compose.onNodeWithTag("touch:card:recording").captureToImage().toPixelMap()[40, 90]
         assertEquals(primary, progressPixel(), "Measured recording progress remains visible even when the item was watched")
         compose.runOnIdle { show.value = false }
         assertNotEquals(primary, progressPixel(), "Unmeasured growing recordings must not borrow watched-file progress")

@@ -28,7 +28,7 @@ internal fun LiveTouchNavigation(tab: String, compact: Boolean = false, onTab: (
             ) {
                 androidx.compose.material3.Text(
                     next,
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

@@ -32,6 +32,9 @@ import app.pictureshow.ui.look.CircularProgressIndicator
 /** The primary pill's fixed width on a playback return at 1x type, scaled with larger type ([forDetailFontScale]). */
 internal val DETAIL_PRIMARY_STABLE_WIDTH = 216.dp
 
+/** The same for a title with nothing to resume. */
+internal val DETAIL_PLAY_STABLE_WIDTH = 132.dp
+
 /** The wide primary pill's (Series "Resume S1 E1 · 7m left") playback-return width at 1x type, scaled like the others. */
 internal val DETAIL_PRIMARY_WIDE_STABLE_WIDTH = 300.dp
 

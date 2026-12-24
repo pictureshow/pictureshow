@@ -25,13 +25,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.LocalTextStyle
@@ -44,7 +44,6 @@ import androidx.compose.material3.SegmentedButton as MaterialSegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRowScope
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TextFieldColors
@@ -53,6 +52,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -70,6 +70,9 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.ui.LocalLook
 import app.pictureshow.ui.TouchLook
 import app.pictureshow.ui.TouchType
+
+/** Anything standing over a page or a video: a notice, a menu, a dialog. */
+val PanelShape = RoundedCornerShape(TouchLook.panelRadius)
 
 /** Second to the page's one main button: the quiet fill, no edge. */
 @Composable
@@ -162,7 +165,14 @@ fun Slider(
         interactionSource = interactionSource,
         steps = steps,
         thumb = {
-            if (thumb != null) thumb() else Box(Modifier.size(TouchLook.seekKnob).background(if (enabled) look.main else look.quiet, CircleShape))
+            if (thumb != null) {
+                thumb()
+            } else {
+                // A finger's height, so the whole bar can be taken anywhere along it.
+                Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(TouchLook.seekKnob).background(if (enabled) look.main else look.quiet, CircleShape))
+                }
+            }
         },
         track = { state ->
             val dragged by interactionSource.collectIsDraggedAsState()

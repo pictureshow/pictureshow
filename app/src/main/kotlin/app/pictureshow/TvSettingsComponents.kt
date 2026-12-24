@@ -272,7 +272,7 @@ internal fun TvSettingsSectionHeader(title: String, modifier: Modifier = Modifie
             },
             // One style for every group header (leg 199): an accent label, so a header never reads as a row.
             color = DarkLook.amber,
-            style = MaterialTheme.typography.labelLarge
+            style = MaterialTheme.typography.titleSmall
         )
         supportingText?.let {
             Text(
@@ -896,9 +896,9 @@ internal fun TvSettingsList(
 @Composable
 internal fun TvSettingsRowPlaceholder(modifier: Modifier = Modifier) {
     Column(
-        modifier.tvSettingsVisualBlock().fillMaxWidth().heightIn(min = 64.dp)
+        modifier.tvSettingsVisualBlock().fillMaxWidth().heightIn(min = TvLook.settingsRow)
             .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Text(
@@ -914,7 +914,7 @@ internal fun TvSettingsRowPlaceholder(modifier: Modifier = Modifier) {
             Modifier.clearAndSetSemantics {
             },
             color = Color.Transparent,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             maxLines = 1
         )
     }

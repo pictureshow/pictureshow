@@ -202,7 +202,7 @@ class OfflineDownloadsDesignTest {
         field.performTextReplacement("secret")
         settle()
         val typed = compose.onNode(hasSetTextAction() and hasContentDescription("Password"), useUnmergedTree = true)
-        assertEquals(Color.White, typed.textColor())
+        assertEquals(app.pictureshow.ui.DarkLook.text, typed.textColor())
     }
 
     @Test

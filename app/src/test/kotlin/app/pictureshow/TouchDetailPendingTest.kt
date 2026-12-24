@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
@@ -308,7 +309,7 @@ class TouchDetailPendingTest {
         val page = Page(pending())
         page.tap("on-tv")
         page.tap("on-tv")
-        assertEquals("Play on TV requested", page.label("on-tv"))
+        compose.onNodeWithTag("touch:detail:on-tv").assertContentDescriptionEquals("Play on TV requested")
         compose.onNodeWithTag("touch:detail:primary").assertIsNotEnabled()
         assertTrue(page.remote.isEmpty())
         page.state = fresh(resumable)

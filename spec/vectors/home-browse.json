@@ -3322,7 +3322,7 @@
         "caption": "Next \u00b7 S1 E2",
         "library": "Open Series"
       },
-      "expected": "Open Frames Anthology \u00b7 Open Series \u00b7 Next \u00b7 S1 E2"
+      "expected": "Next \u00b7 S1 E2 \u00b7 Open Frames Anthology \u00b7 Open Series"
     },
     {
       "id": "home-card-subtitle-episode-plain",
@@ -3340,7 +3340,7 @@
         "caption": null,
         "library": null
       },
-      "expected": "Open Frames Anthology \u00b7 S1 E2"
+      "expected": "S1 E2 \u00b7 Open Frames Anthology"
     },
     {
       "id": "home-card-subtitle-movie-library",

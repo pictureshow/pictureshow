@@ -106,7 +106,7 @@ class CardFocusOutlineTest {
     }
 
     @Test
-    fun focusedSelectedSeasonDrawsOnlyItsFocusBorderAndRestingSelectionStaysVisible() {
+    fun focusedSelectedSeasonDrawsOnlyItsFocusAndStillSaysItIsSelectedAtRest() {
         show {
             CatalogDetail(
                 CatalogDetailState(
@@ -127,24 +127,9 @@ class CardFocusOutlineTest {
         innerEdges(selected).forEach {
             assertFalse(close(it, outline), "second outline inside the focused selected season: ${Integer.toHexString(it)}")
         }
-        // Unfocused, the selected season keeps an outline of its own on all four sides of its art.
+        // Unfocused, the selected season says so in words.
         focus("detail:seasons:season-1")
-        val bounds = art(compose.onNodeWithTag("detail:seasons:season-2"))
-        val density = compose.activity.resources.displayMetrics.density
-        val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
-        compose.runOnIdle { compose.activity.window.decorView.draw(Canvas(bitmap)) }
-        val midX = (bounds.left.value + bounds.right.value) / 2
-        val midY = (bounds.top.value + bounds.bottom.value) / 2
-        listOf(
-            bounds.left.value + .5f to midY,
-            bounds.right.value - .5f to midY,
-            midX to bounds.top.value + .5f,
-            midX to bounds.bottom.value - .5f
-        ).forEach { (x, y) ->
-            val pixel = bitmap.getPixel((x * density).toInt(), (y * density).toInt())
-            assertTrue(close(pixel, outline), "selected season lost its resting outline at ($x, $y): ${Integer.toHexString(pixel)}")
-        }
-        bitmap.recycle()
+        compose.onNodeWithText("Selected", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

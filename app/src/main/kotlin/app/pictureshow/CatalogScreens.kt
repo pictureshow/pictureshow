@@ -174,6 +174,7 @@ import app.pictureshow.tv.PictureShape
 import app.pictureshow.tv.ProgressLine
 import app.pictureshow.tv.WatchedBadge
 import app.pictureshow.tv.pictureFocus
+import app.pictureshow.tv.toScreenEdges
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.TvLook
 import app.pictureshow.ui.TvType
@@ -755,7 +756,7 @@ internal fun CatalogHome(
                 RailEntry(
                     "favorites",
                     "Favorites",
-                    tvIcon("heart"),
+                    tvIcon("heart-outline"),
                     "home:favorites",
                     onClick = {
                         selectedRow = "favorites"
@@ -4508,6 +4509,8 @@ private fun DetailActions(
     val bringIntoView = remember { BringIntoViewRequester() }
     val widePrimary = item.type in listOf("Series", "Season")
     var singleRowHeight by remember { mutableStateOf(0) }
+    // A label on two lines makes a row taller than its Play button, but never by a whole button.
+    val secondRow = with(LocalDensity.current) { TvLook.buttonHeight.roundToPx() }
     val scope = rememberCoroutineScope()
     val feedbackHost = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
@@ -4636,7 +4639,7 @@ private fun DetailActions(
             // or label wrapping that move the focused button without another focus event.
             if (!stableLayout && focused) revealFocusedBounds(coordinates, bringIntoView)
             // More than one line of actions: the caller gives the room back by shrinking the hero (T-8).
-            onWrapped(singleRowHeight > 0 && coordinates.size.height > singleRowHeight * 3 / 2)
+            onWrapped(singleRowHeight > 0 && coordinates.size.height > singleRowHeight + secondRow)
         }.focusProperties {
             // Let the parent route a shelf exit to its remembered card, after spatial navigation
             // has exhausted the wrapped action rows. Programmatic requests remain unrestricted.
@@ -4867,6 +4870,8 @@ private fun DetailActions(
                                     // A Resume label's width holds while the fresh read lands; a plain Play stays its own size.
                                     stableWidth = if (stableLayout && showsFromStart) {
                                         if (widePrimary) DETAIL_PRIMARY_WIDE_STABLE_WIDTH else DETAIL_PRIMARY_STABLE_WIDTH
+                                    } else if (stableLayout) {
+                                        DETAIL_PLAY_STABLE_WIDTH
                                     } else {
                                         null
                                     },
@@ -5066,9 +5071,9 @@ private fun DetailRow(
         ShelfWithEnds(title, rowState, items.lastIndex) { endCard, rowSemantics ->
             LazyRow(
                 state = rowState,
-                modifier = Modifier.fillMaxWidth().then(rowSemantics).focusRestorer(),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                contentPadding = PaddingValues(16.dp)
+                modifier = Modifier.toScreenEdges().fillMaxWidth().then(rowSemantics).focusRestorer(),
+                horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap),
+                contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, bottom = 12.dp)
             ) {
                 itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
                     val requester = remember(item.id) { FocusRequester() }
@@ -5128,7 +5133,7 @@ private fun DetailRow(
                                 account,
                                 wide,
                                 onClick = { onOpen(item) },
-                                width = cardWidth ?: if (wide) 240.dp else 144.dp,
+                                width = cardWidth ?: if (wide) TvLook.wideCardWidth else TvLook.posterWidth,
                                 selected = selectedId?.let { item.id == it },
                                 subtitle = subtitles?.get(item.id),
                                 announceSubtitle = subtitles != null,
@@ -5230,8 +5235,7 @@ internal fun CatalogCard(
     /** CAT-02c: fade in the trickplay frame at the viewer's resume point over the ordinary art. */
     showResumeFrame: Boolean = false,
     /**
-     * A shelf card (Home, Recommended): the title on one line, scrolling in full while focused, and the line under it always
-     * held, so every card in a shelf is the same height and the year never drops below the screen.
+     * A shelf card (Home, Recommended): the line under its title is always held, so every card in a shelf is the same height and the year never drops below the screen.
      */
     shelf: Boolean = false,
     /** The card stands in Continue watching (CAT-40). */
@@ -5368,20 +5372,12 @@ internal fun CatalogCard(
                         Modifier.padding(top = TvLook.captionGap),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        if (!nameOnArt && shelf && !unbounded) {
+                        if (!nameOnArt && !unbounded) {
                             ShelfCardTitle(app.pictureshow.core.episodeTitle(item), focusState)
                         } else if (!nameOnArt) {
                             Text(
                                 // CAT-35: "Mario's Paradox", not "2010-12-22 - Mario's Paradox" over its own air date.
                                 app.pictureshow.core.episodeTitle(item),
-                                maxLines = if (unbounded) {
-                                    Int.MAX_VALUE
-                                } else if (wide) {
-                                    1
-                                } else {
-                                    2
-                                },
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }

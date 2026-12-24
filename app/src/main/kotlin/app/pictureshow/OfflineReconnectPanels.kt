@@ -32,6 +32,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.tv.Button
 import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.look.PanelShape
 
 internal const val RECONNECT_STREAM = "Stream from the server"
 internal const val RECONNECT_STAY = "Stay on the download"
@@ -55,7 +56,7 @@ internal fun OfflineReconnectLifetime(reconnect: OfflineReconnect) {
 internal fun OfflineReconnectTvContent(state: OfflineReconnectState, title: String, onStream: () -> Unit, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
     val latest by rememberUpdatedState(state)
-    Column(Modifier.background(DarkLook.panel).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.background(DarkLook.panel, PanelShape).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.headlineSmall,

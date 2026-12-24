@@ -89,6 +89,7 @@ import app.pictureshow.tv.RowShape
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.Motion
 import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.look.PanelShape
 import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -288,7 +289,7 @@ internal fun PlayerPanelContent(
             Modifier.then(if (side) Modifier.widthIn(max = 680.dp).fillMaxWidth(.85f).fillMaxHeight() else Modifier).testTag("player:panel")
                 .then(
                     if (scrollable) {
-                        Modifier.background(DarkLook.panel).verticalScroll(scroll).padding(32.dp)
+                        Modifier.background(DarkLook.panel, PanelShape).verticalScroll(scroll).padding(32.dp)
                     } else {
                         Modifier
                     }
@@ -630,7 +631,7 @@ internal fun SeekPanel(
 internal fun EmptyTrackPanel(notice: String, onClose: () -> Unit, action: Pair<String, () -> Unit>? = null) {
     val close = remember { FocusRequester() }
     Column(
-        Modifier.background(DarkLook.panel).padding(32.dp).testTag("player:track-empty"),
+        Modifier.background(DarkLook.panel, PanelShape).padding(32.dp).testTag("player:track-empty"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(notice, style = MaterialTheme.typography.titleMedium)

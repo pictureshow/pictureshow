@@ -63,6 +63,7 @@ import app.pictureshow.core.seerr.seerrMovieRequestable
 import app.pictureshow.core.seerr.seerrRequestDisplay
 import app.pictureshow.core.seerr.seerrSelectableSeasons
 import app.pictureshow.core.seerr.seerrTakenSeasons
+import app.pictureshow.ui.TvLook
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -259,7 +260,7 @@ private fun SeerrTvShelf(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-        LazyRow(contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        LazyRow(contentPadding = PaddingValues(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap)) {
             itemsIndexed(titles, key = { _, it -> "${it.mediaType}-${it.id}" }) { index, item ->
                 val back = LocalSeerrReturn.current?.takeIf { it.key == "${item.mediaType}-${item.id}" }
                 CatalogCard(

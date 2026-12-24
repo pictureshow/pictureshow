@@ -74,9 +74,10 @@ class CatalogDetailBusyFocusTest {
                 )
             }
         }
-        // CAT-05/08: on a playback return with a resume point, Play from start sits beside Play, then Favorite.
+        // CAT-05/08: on a playback return with a resume point, Play from start sits beside Play, then Watched and Favorite.
         compose.onNodeWithTag("detail:play-pending").performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithTag("detail:from-start-pending").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithTag("detail:played-pending").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithTag("detail:favorite-pending").assertIsFocused()
         compose.onNodeWithTag("detail:played-pending").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onRoot().performKeyInput { keyDown(Key.DirectionCenter) }

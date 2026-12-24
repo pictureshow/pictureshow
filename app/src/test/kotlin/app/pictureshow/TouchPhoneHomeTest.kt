@@ -116,7 +116,7 @@ class TouchPhoneHomeTest {
         fun onScreen(title: String) = compose.onAllNodesWithText(title, useUnmergedTree = true).fetchSemanticsNodes().any {
             it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= width && it.boundsInRoot.width > 0f
         }
-        repeat(2) { compose.onNodeWithTag("touch:card:film-${it * 2 + 1}").performTouchInput { swipeLeft() } }
+        repeat(2) { compose.onNodeWithTag("touch:shelf-row:Continue watching").performTouchInput { swipeLeft() } }
         compose.waitForIdle()
         compose.runOnIdle { assertTrue(!onScreen("Invented Film 1"), "The row was scrolled along") }
 
@@ -146,7 +146,7 @@ class TouchPhoneHomeTest {
                 it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= width && it.boundsInRoot.width > 0f
             }
         }.map { it.id }
-        repeat(2) { compose.onNodeWithTag("touch:card:film-${it * 2 + 1}").performTouchInput { swipeLeft() } }
+        repeat(2) { compose.onNodeWithTag("touch:shelf-row:Continue watching").performTouchInput { swipeLeft() } }
         compose.waitForIdle()
         val before = compose.runOnIdle { shown() }
         assertTrue("film-1" !in before, "The row was scrolled along")
@@ -200,7 +200,7 @@ class TouchPhoneHomeTest {
             error = unreachable,
             unreachable = true
         )
-        compose.setContent { MaterialTheme { TouchCatalogHome(state, account, {}, { retries++ }, onWatchDownloads = { watched++ }) } }
+        compose.setContent { MaterialTheme { TouchCatalogHome(state, account, {}, { retries++ }, onWatchDownloads = { watched++ }, onPlay = {}) } }
         compose.onNodeWithText("Can't reach Pictureshow Demo. Showing what was loaded earlier.").assertIsDisplayed()
         compose.onNodeWithText(unreachable).assertDoesNotExist()
         compose.onNodeWithTag("touch:home:hero", useUnmergedTree = true).assertIsDisplayed()

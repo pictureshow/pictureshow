@@ -149,7 +149,7 @@ class DetailFactsHeaderTest {
         val noServerChoice = movie().copy(mediaSources = listOf(source.copy(defaultSubtitleStreamIndex = null)))
         show(noServerChoice, captionLanguage = "es")
         about()
-        val facts = compose.onNodeWithTag("detail:facts").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        val facts = compose.onNodeWithTag("detail:facts", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
         assertTrue(facts.endsWith("Subtitles: Spanish, SRT, 1 more subtitle"), facts)
     }
 

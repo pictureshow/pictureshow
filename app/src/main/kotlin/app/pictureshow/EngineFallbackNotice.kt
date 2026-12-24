@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.pictureshow.ui.DarkLook
 import app.pictureshow.ui.TvType
+import app.pictureshow.ui.look.PanelShape
 import kotlinx.coroutines.delay
 
 /** PLAY-61's notice, word for word on every platform with a second engine. */
@@ -38,7 +39,7 @@ internal fun EngineFallbackNotice(host: PlaybackHostState, shown: Boolean, modif
         ENGINE_FALLBACK_NOTICE,
         modifier.widthIn(max = 560.dp).testTag("player:engine-fallback-notice")
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .background(DarkLook.panel).padding(20.dp),
+            .background(DarkLook.panel, PanelShape).padding(20.dp),
         style = (if (large) TvType.rowHeading else TvType.body).copy(color = DarkLook.text)
     )
 }

@@ -139,7 +139,7 @@ internal fun LiveChannelRow(
             selected = false, onClick = onTune, headlineContent = { LiveText(channel.name, true, maxLines = 1) },
             modifier = modifier.fillMaxWidth(),
             enabled = tuneEnabled,
-            leadingContent = { Box(Modifier.padding(end = 8.dp)) { LiveChannelMark(channel, account, true) } }, supportingContent = support,
+            leadingContent = { Box(Modifier.padding(end = 4.dp)) { LiveChannelMark(channel, account, true) } }, supportingContent = support,
             trailingContent = { if (channel.userData.isFavorite) LiveText("★", true) },
             onLongClick = if (canFavorite && favoriteEnabled) {
                 { menu = true }

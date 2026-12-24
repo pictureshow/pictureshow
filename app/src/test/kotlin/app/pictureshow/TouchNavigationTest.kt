@@ -553,7 +553,7 @@ class TouchNavigationTest {
         launch(signedIn = true, landing = "libraries")
         compose.onNodeWithText("Home").performClick()
         waitFor("There is nothing in your library yet.")
-        compose.onNodeWithContentDescription("Home options").assertExists()
+        compose.onNodeWithTag("touch:account").assertExists()
         compose.onNodeWithText("Libraries").performClick()
         waitFor("No libraries are available for this account.")
         restoration.emulateSavedInstanceStateRestore()

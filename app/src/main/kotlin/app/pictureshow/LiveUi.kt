@@ -3,7 +3,6 @@
  */
 package app.pictureshow
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -126,30 +125,12 @@ internal fun LiveAction(
     onClick: () -> Unit
 ) {
     if (tv) {
-        val focusedDisabledBorder = androidx.tv.material3.Border(
-            border = BorderStroke(LIVE_DISABLED_FOCUS_BORDER_DP.dp, androidx.tv.material3.MaterialTheme.colorScheme.onSurface),
-            shape = CircleShape
-        )
-        val content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-            androidx.tv.material3.Text(label)
-        }
-        if (primary) {
-            app.pictureshow.tv.Button(
-                onClick,
-                modifier.heightIn(min = 40.dp),
-                enabled = enabled,
-                contentPadding = PaddingValues(16.dp, 10.dp),
-                content = content
-            )
-        } else {
-            app.pictureshow.tv.Button(
-                onClick,
-                modifier.heightIn(min = 40.dp),
-                enabled = enabled,
-                contentPadding = PaddingValues(16.dp, 10.dp),
-                content = content
-            )
-        }
+        app.pictureshow.tv.Button(
+            onClick,
+            modifier.heightIn(min = 40.dp),
+            enabled = enabled,
+            contentPadding = PaddingValues(16.dp, 10.dp)
+        ) { androidx.tv.material3.Text(label) }
     } else {
         if (primary) {
             androidx.compose.material3.Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled) {
