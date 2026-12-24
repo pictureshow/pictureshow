@@ -804,6 +804,16 @@
       "expected": "confirm-replace"
     },
     {
+      "id": "music-queue.other-album-asks-when-nobody-says",
+      "operation": "decision",
+      "input": {
+        "context": "album2",
+        "queueEntries": 4,
+        "queueContext": "album1"
+      },
+      "expected": "confirm-replace"
+    },
+    {
       "id": "music-queue.attached-remote-asks-with-nothing-added",
       "operation": "decision",
       "input": {

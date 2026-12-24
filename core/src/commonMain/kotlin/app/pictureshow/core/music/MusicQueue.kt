@@ -73,8 +73,8 @@ data class MusicPlayRequest(
     val queueContext: String?,
     val remoteAttached: Boolean = false,
     val castAttached: Boolean = false,
-    /** Whether something the listener put in by hand hasn't played yet ([musicByHandWaiting]). */
-    val byHandWaiting: Boolean = false
+    /** Whether something the listener put in by hand hasn't played yet ([musicByHandWaiting]). A caller that doesn't say is asked. */
+    val byHandWaiting: Boolean = true
 )
 
 /**
