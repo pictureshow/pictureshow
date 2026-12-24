@@ -5,7 +5,6 @@
 /** What every picture on the television shares: how it takes the remote, its one badge and its progress line. */
 package app.pictureshow.tv
 
-import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Paint

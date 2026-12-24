@@ -99,9 +99,10 @@ internal val LocalSheetLeaving = androidx.compose.runtime.compositionLocalOf { f
 
 /** The sheet's surface; it slides in from the right as it opens and back as it closes. */
 @Composable
-internal fun Modifier.tvSheetSurface(width: androidx.compose.ui.unit.Dp): Modifier = sheetSlide(LocalSheetLeaving.current).fillMaxHeight().width(
-    width
-).background(tvSheetColor(), RoundedCornerShape(topStart = TvLook.panelRadius, bottomStart = TvLook.panelRadius))
+internal fun Modifier.tvSheetSurface(width: androidx.compose.ui.unit.Dp): Modifier {
+    val shape = RoundedCornerShape(topStart = TvLook.panelRadius, bottomStart = TvLook.panelRadius)
+    return sheetSlide(LocalSheetLeaving.current).fillMaxHeight().width(width).background(tvSheetColor(), shape)
+}
 
 @Composable
 private fun Modifier.sheetSlide(leaving: Boolean): Modifier {
