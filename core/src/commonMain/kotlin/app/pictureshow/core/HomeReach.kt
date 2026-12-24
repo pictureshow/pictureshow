@@ -70,11 +70,13 @@ fun homeNotice(
 /**
  * HOME-09: how long Home waits before it asks an unreachable server again, by how many times it has asked. Quick at
  * first, for a television whose network comes up a moment after its screen, then often enough that a server coming back is
- * soon seen: the question is one ping.
+ * soon seen: the question is one ping. After about three minutes the server is off rather than away, and it is asked less.
  */
-fun homeReachRetryMillis(attempt: Int): Long = HOME_REACH_RETRY_SECONDS[attempt.coerceIn(HOME_REACH_RETRY_SECONDS.indices)] * 1_000L
-
-private val HOME_REACH_RETRY_SECONDS = listOf(3, 5)
+fun homeReachRetryMillis(attempt: Int): Long = when {
+    attempt <= 0 -> 3_000
+    attempt < 36 -> 5_000
+    else -> 30_000
+}
 
 /**
  * HOME-10: a Home row whose heading leads somewhere. The Libraries row opens the Libraries root and a library's Latest

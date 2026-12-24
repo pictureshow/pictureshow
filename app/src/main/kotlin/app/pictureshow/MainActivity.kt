@@ -309,8 +309,10 @@ internal fun playerRoute(item: MediaItem, positionMs: Long, startOrigin: Playbac
 
 /** A Play that had to ask the server first opens the player only while the page it was pressed on is still in front. */
 internal fun NavHostController.ifFront(entry: androidx.navigation.NavBackStackEntry, open: () -> Unit) {
-    if (currentBackStackEntry?.id == entry.id) open()
+    if (isFront(entry)) open()
 }
+
+internal fun NavHostController.isFront(entry: androidx.navigation.NavBackStackEntry) = currentBackStackEntry?.id == entry.id
 
 /** Pictureshow's own navigation only: these keys go to this activity, never to the system. */
 internal fun remoteKeyCode(name: String): Int? = when (name) {
@@ -1601,20 +1603,23 @@ internal fun Pictureshow(
                     val screen by vm.state.collectAsStateWithLifecycle()
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
                     val nothing = rememberListFailure()
+                    val wanted = { nav.isFront(entry) }
                     val play = { titles: List<MediaItem> ->
                         nav.ifFront(entry) { nav.navigate(listPlayerRoute(titles.newestFirst(catalog), name = item.name)) }
                     }
                     val shuffle = {
-                        vm.shuffle({ nav.ifFront(entry) { nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) } }, nothing)
+                        vm.shuffle({
+                            nav.ifFront(entry) { nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }
+                        }, nothing, wanted)
                     }
                     val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
                     val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
                     if (item.type == "Playlist") {
                         CompositionLocalProvider(LocalLeftOn provides rememberLeftOn(entry)) {
-                            TvPlaylistPage(screen, { vm.play(it, play, nothing) }, shuffle, vm::sort, vm::favorite, open, vm::retry)
+                            TvPlaylistPage(screen, { vm.play(it, play, nothing, wanted) }, shuffle, vm::sort, vm::favorite, open, vm::retry)
                         }
                     } else {
-                        TvCollectionPage(screen, { vm.play(0, play, nothing) }, shuffle, vm::favorite, open, openKind, vm::retry)
+                        TvCollectionPage(screen, { vm.play(0, play, nothing, wanted) }, shuffle, vm::favorite, open, openKind, vm::retry)
                     }
                 } else if (!opensDetail(item)) {
                     CompositionLocalProvider(LocalCardFrames provides cardFrames) {

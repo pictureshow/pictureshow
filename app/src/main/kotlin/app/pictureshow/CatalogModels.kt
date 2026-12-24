@@ -580,6 +580,12 @@ private fun List<HomeRow>.keeping(shown: List<HomeRow>, unanswered: Set<String>)
     return result
 }
 
+/** What an older page still has to show under [preferences]: a shelf hidden meanwhile, or merged into another, is gone. */
+private fun List<HomeRow>.stillShown(preferences: app.pictureshow.core.HomePreferences) = filter { row ->
+    app.pictureshow.core.isHomeRowVisible(row.key, preferences) &&
+        if (preferences.mergeWatching) row.key != "resume" && row.key != "nextup" else row.key != "watching"
+}
+
 internal fun catalogUnreachable(results: List<ClientResult<*>>): Boolean =
     results.any { it is ClientResult.Failure && it.error.kind == app.pictureshow.core.ErrorKind.NETWORK }
 
@@ -892,7 +898,7 @@ class CatalogHomeViewModel internal constructor(
                 }
                 val customized =
                     namedLibraries(app.pictureshow.core.customizedHome(rows, preferences.preferences, dated(evidence)), libraries)
-                        .keeping(state.value.rows, unanswered)
+                        .keeping(state.value.rows.stillShown(preferences.preferences), unanswered)
                 StartupProbe.mark("home:named")
                 currentCoroutineContext().ensureActive()
                 val failures = listOf(views, resume.await(), next.await()) + latest.values.map { it.await() } +
@@ -931,7 +937,7 @@ class CatalogHomeViewModel internal constructor(
                         settling = false,
                         refreshing = false,
                         rows = when {
-                            keepRows -> it.rows
+                            keepRows -> it.rows.stillShown(preferences.preferences)
                             held != null -> published.toMutableList().apply {
                                 val index = indexOfFirst { row -> row.key == "watching" }
                                 if (index >= 0) {

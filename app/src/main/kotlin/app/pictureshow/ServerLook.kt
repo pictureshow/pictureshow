@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import app.pictureshow.core.Server
 import app.pictureshow.core.ServerReach
+import app.pictureshow.core.homeReachRetryMillis
 import app.pictureshow.core.serverReach
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
@@ -67,20 +68,19 @@ internal object ServerLook {
 internal fun rememberServerReach(unreachable: Boolean, server: Server): ServerReach? {
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val front = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    val front = lifecycle.isAtLeast(Lifecycle.State.STARTED) && !TvScreensaver.active
     var reach by remember(server) { mutableStateOf<ServerReach?>(null) }
     var returned by remember(server) { mutableStateOf(false) }
     LaunchedEffect(unreachable, front, server) {
+        var looks = 0
         while (unreachable && front) {
             val now = ServerLook.look(context, server)
             // Back after being away: Home is about to be read again. It is slow only if that read can't be had either.
             val back = now == ServerReach.Answers && reach?.lost == true && !returned
             returned = back
             if (!back) reach = now
-            delay(LOOK_AGAIN_MS)
+            delay(homeReachRetryMillis(looks++))
         }
     }
     return reach.takeIf { unreachable }
 }
-
-private const val LOOK_AGAIN_MS = 5_000L

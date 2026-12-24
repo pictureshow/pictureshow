@@ -178,13 +178,15 @@ internal class TitleListViewModel(private val account: Account, private val orig
         { }
     )
 
-    init {
-        viewModelScope.launch {
-            session.homePreferences.read(account).preferences.libraries[preferenceKey]?.let { saved ->
-                mutableState.update { it.copy(sortBy = saved.sortBy, descending = saved.descending) }
-            }
-            load()
+    /** The saved order is read first; the page's reading starts after it. */
+    private val opening = viewModelScope.launch {
+        session.homePreferences.read(account).preferences.libraries[preferenceKey]?.let { saved ->
+            mutableState.update { it.copy(sortBy = saved.sortBy, descending = saved.descending) }
         }
+        load()
+    }
+
+    init {
         viewModelScope.launch {
             var revision = session.changes.value.revision
             session.changes.collect { changes ->
@@ -271,6 +273,7 @@ internal class TitleListViewModel(private val account: Account, private val orig
 
     /** Waits for the page's reading, also for the one another order started meanwhile. */
     private suspend fun settle() {
+        opening.join()
         do {
             val reading = job
             reading?.join()
@@ -301,18 +304,20 @@ internal class TitleListViewModel(private val account: Account, private val orig
     }
 
     /** Everything from [from] (a place in the list as it is shown) to its end; [onFailure] gets what to say when it can't start. */
-    fun play(from: Int = 0, onReady: (List<MediaItem>) -> Unit, onFailure: (String) -> Unit) {
+    fun play(from: Int = 0, onReady: (List<MediaItem>) -> Unit, onFailure: (String) -> Unit, wanted: () -> Boolean = { true }) {
         lateinit var reader: ListReader
         // Another order can be chosen while this waits; the title pressed is still the one meant. Zero is the list's start.
         val pressed = state.value.items.getOrNull(from)?.id?.takeIf { from > 0 }
-        start("play", onReady, onFailure, rest = { first ->
+        start("play", onReady, onFailure, wanted, rest = { first ->
             // The first titles are playing; the list goes on past them, however long a show inside it is.
             goOn(reader, first)
         }) {
             if (!readWhole()) return@start null
             val items = state.value.items
             val place = if (pressed == null || items.getOrNull(from)?.id == pressed) from else items.indexOfFirst { it.id == pressed }
-            reader = listReader(items.drop(place.coerceAtLeast(0)))
+            // The title pressed has left the list: no other plays in its place.
+            if (place < 0) return@start null
+            reader = listReader(items.drop(place))
             val first = listQueue(reader.read(QUEUE_LIMIT))
             // Another title than the one chosen never starts in place of one the server couldn't give.
             if (reader.failed) null else first
@@ -334,23 +339,26 @@ internal class TitleListViewModel(private val account: Account, private val orig
         }
     }
 
-    fun shuffle(onReady: (List<MediaItem>) -> Unit, onFailure: (String) -> Unit) = start("shuffle", onReady, onFailure) {
-        val scope = collectionPlayScope(original.type, original.collectionType)
-        if (scope == null) {
-            if (readWhole()) listQueue(state.value.items.shuffled()) else null
-        } else {
-            // A collection's shows are many episodes the page hasn't read, so the server picks among all of them.
-            val picked = session.call(account) {
-                items(account, BrowseQuery(original.id, scope.includeItemTypes, scope.recursive, sortBy = "Random", limit = LIST_PAGE))
+    fun shuffle(onReady: (List<MediaItem>) -> Unit, onFailure: (String) -> Unit, wanted: () -> Boolean = { true }) =
+        start("shuffle", onReady, onFailure, wanted) {
+            val scope = collectionPlayScope(original.type, original.collectionType)
+            if (scope == null) {
+                if (readWhole()) listQueue(state.value.items.shuffled()) else null
+            } else {
+                // A collection's shows are many episodes the page hasn't read, so the server picks among all of them.
+                val picked = session.call(account) {
+                    items(account, BrowseQuery(original.id, scope.includeItemTypes, scope.recursive, sortBy = "Random", limit = LIST_PAGE))
+                }
+                (picked as? ClientResult.Success)?.value?.let { listQueue(it.items) }
             }
-            (picked as? ClientResult.Success)?.value?.let { listQueue(it.items) }
         }
-    }
 
     private fun start(
         what: String,
         onReady: (List<MediaItem>) -> Unit,
         onFailure: (String) -> Unit,
+        /** False once the viewer has gone to another page: then nothing opens, nothing is said, and the rest isn't read. */
+        wanted: () -> Boolean,
         rest: suspend (List<MediaItem>) -> Unit = {},
         /** Null when the server couldn't say what plays. */
         titles: suspend () -> List<MediaItem>?
@@ -364,6 +372,7 @@ internal class TitleListViewModel(private val account: Account, private val orig
                 settle()
                 val queue = titles()
                 when {
+                    !wanted() -> Unit
                     queue == null -> onFailure(LIST_START_FAILED)
                     queue.isEmpty() -> onFailure(LIST_NOTHING)
                     else -> {

@@ -775,20 +775,21 @@ internal fun TouchPictureshow(
                         val screen by vm.state.collectAsStateWithLifecycle()
                         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
                         val nothing = rememberListFailure()
+                        val wanted = { nav.isFront(entry) }
                         val play = { titles: List<MediaItem> ->
                             nav.ifFront(entry) { nav.navigate(listPlayerRoute(titles.newestFirst(catalog), name = item.name)) }
                         }
                         val shuffle = {
                             vm.shuffle({ titles ->
                                 nav.ifFront(entry) { nav.navigate(listPlayerRoute(titles, shuffled = true, name = item.name)) }
-                            }, nothing)
+                            }, nothing, wanted)
                         }
                         val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
                         val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
                         if (item.type == "Playlist") {
                             TouchPlaylistPage(
                                 screen,
-                                { vm.play(it, play, nothing) },
+                                { vm.play(it, play, nothing, wanted) },
                                 shuffle,
                                 vm::sort,
                                 vm::favorite,
@@ -798,7 +799,7 @@ internal fun TouchPictureshow(
                         } else {
                             TouchCollectionPage(
                                 screen,
-                                { vm.play(0, play, nothing) },
+                                { vm.play(0, play, nothing, wanted) },
                                 shuffle,
                                 vm::favorite,
                                 open,

@@ -202,6 +202,8 @@ internal fun stopKeepingGateway(
     onSettled: () -> Unit,
     /** The viewer went on here from the download itself, so this place is newer than the one it left behind. */
     fromDownload: Boolean,
+    /** What the server last said about this title: the page's copy, or the read this viewing started with. */
+    onServer: () -> app.pictureshow.core.ItemUserData,
     startMs: () -> Long
 ): PlaybackGateway {
     val engine = GlobalContext.getOrNull()?.getOrNull<OfflineEngine>() ?: return server
@@ -217,12 +219,13 @@ internal fun stopKeepingGateway(
         server,
         before = {
             // The place as the server gave it; a start in whole milliseconds has lost the rest of it.
-            val known = item.userData.playbackPositionTicks
+            val server = onServer()
+            val known = server.playbackPositionTicks
             val start = startMs()
             app.pictureshow.core.offline.OfflineUserData(
                 positionTicks = if (start == 0L || known / 10_000 == start) known else start * 10_000,
-                played = item.userData.played,
-                lastPlayedDate = item.userData.lastPlayedDate
+                played = server.played,
+                lastPlayedDate = server.lastPlayedDate
             )
         },
         recorded = recorded,

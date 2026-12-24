@@ -84,7 +84,8 @@ internal class StopKeepingGateway(
     }
 
     private suspend fun during(info: PlaybackProgressInfo, report: suspend () -> ClientResult<Unit>): ClientResult<Unit> {
-        if (info.isPaused) write(info.positionTicks)
+        // A long pause reports the same place every few seconds; once the server has it there is nothing to keep.
+        if (info.isPaused && held?.positionTicks != recorded(info.positionTicks, false).ticks()) write(info.positionTicks)
         val result = report()
         if (result is ClientResult.Success) {
             val first = held == null

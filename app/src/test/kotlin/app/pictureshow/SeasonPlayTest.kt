@@ -305,10 +305,14 @@ class SeasonPlayTest {
             })
         )
         service.detail = app.pictureshow.core.ClientResult.Success(
-            episode("e4", 4, ItemUserData(playbackPositionTicks = 6_000_000_000L))
+            episode("e4", 4, ItemUserData(playbackPositionTicks = 6_000_004_567L))
         )
-        val moved = kotlinx.coroutines.runBlocking { freshStartPositionMs(account, catalog, item, start, origin, localCopy = false) }
+        var onServer = 0L
+        val moved = kotlinx.coroutines.runBlocking {
+            freshStartPositionMs(account, catalog, item, start, origin, localCopy = false) { onServer = it.playbackPositionTicks }
+        }
         assertEquals(600_000L, moved, "the server's position at press time, not the page's")
+        assertEquals(6_000_004_567L, onServer, "to the tick, or it reads as another device's place later")
         service.detail = app.pictureshow.core.ClientResult.Failure(
             app.pictureshow.core.ClientError(app.pictureshow.core.ErrorKind.NETWORK, "Offline")
         )

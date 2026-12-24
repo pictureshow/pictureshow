@@ -153,7 +153,9 @@ internal suspend fun freshStartPositionMs(
     routeStartMs: Long,
     origin: PlaybackStartOrigin,
     localCopy: Boolean,
-    timeoutMs: Long = FRESH_START_TIMEOUT_MS
+    timeoutMs: Long = FRESH_START_TIMEOUT_MS,
+    /** What the server says about this title now, to the tick. */
+    onRead: (app.pictureshow.core.ItemUserData) -> Unit = {}
 ): Long {
     if (origin != PlaybackStartOrigin.SavedResume || localCopy || item.type == "TvChannel") return routeStartMs
     catalog.unsavedStopMs(item.id)?.let { return it }
@@ -167,7 +169,7 @@ internal suspend fun freshStartPositionMs(
     }
     val freshTicks = ((fresh as? ClientResult.Success)?.value)
         ?.takeIf { it.id.equals(item.id, ignoreCase = true) }
-        ?.userData?.playbackPositionTicks
+        ?.userData?.also(onRead)?.playbackPositionTicks
     return app.pictureshow.core.pressStartPositionMs(false, catalog.lastStopTicks(id) ?: (routeStartMs * 10_000), freshTicks)
 }
 
@@ -335,6 +337,8 @@ internal class PlaybackHostState(
         watching = true
         if (wait == ServerWait.Preparing || wait == ServerWait.Stalled) delay(USUAL_WAIT_MS)
         val since = android.os.SystemClock.elapsedRealtime()
+        // Counted from the first drop: a server that comes and goes doesn't start the half hour over each time.
+        val first = lookingSince ?: since.also { lookingSince = it }
         var looks = 0
         var missed = 0
         while (true) {
@@ -342,7 +346,8 @@ internal class PlaybackHostState(
             val now = look()
             looks++
             missed = if (now.lost) missed + 1 else 0
-            val waited = android.os.SystemClock.elapsedRealtime() - since
+            val clock = android.os.SystemClock.elapsedRealtime()
+            val waited = clock - since
             // One look that failed can be a busy server.
             if (now != ServerReach.Unreachable || missed > 1 || wait == ServerWait.Failed || wait == ServerWait.Reconnecting) {
                 if (now != before) PlaybackDiagnostics.write("server-reach item=${item.id} reach=$now wait=$wait")
@@ -364,8 +369,9 @@ internal class PlaybackHostState(
                 }
             }
             if (waited >= LONG_WAIT_MS) waitedLong = true
-            val next = PlaybackReconnect.lookMs(looks, waited, network = now != ServerReach.NoNetwork)
+            val next = PlaybackReconnect.lookMs(looks, clock - first, network = now != ServerReach.NoNetwork)
             if (next == null) {
+                lookAfresh()
                 watching = false
                 return
             }
@@ -373,7 +379,15 @@ internal class PlaybackHostState(
         }
     }
 
+    private var lookingSince: Long? = null
+
+    /** The next wait gets its whole half hour: playback went on, the viewer asked again, or came back to the app. */
+    fun lookAfresh() {
+        lookingSince = null
+    }
+
     fun forgetReach() {
+        lookAfresh()
         reach = null
         waitedLong = false
     }
@@ -606,6 +620,7 @@ internal class PlaybackHostState(
     val retries get() = setupError == null && state.error != null && !isLive && !exitRequested
 
     fun retry() {
+        lookAfresh()
         if (retries) controller?.retry()
     }
     val nextEpisode get() = remoteNext ?: (nextLookup?.result as? ClientResult.Success)?.value
@@ -963,7 +978,10 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             } else {
                 keptStartMs(account, item.id).also { if (it == null) catalog.stopSettled(item.id) }
             }
-            val freshStart = async { freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy || handoff != null) }
+            var onServer = item.userData
+            val freshStart = async {
+                freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy || handoff != null) { onServer = it }
+            }
             try {
                 val chosenLoad = if (offline == null && handoff == null && !localCopy && item.type in PLAY_CHOICE_TYPES) {
                     async {
@@ -1094,7 +1112,8 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                             localOwner.playbackGateway,
                             ::recorded,
                             { catalog.stopSettled(item.id) },
-                            fromDownload = handoff != null
+                            fromDownload = handoff != null,
+                            onServer = { onServer }
                         ) { startMs }
                     },
                     localOwner.playbackOutput,
@@ -1276,6 +1295,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             when {
                 serverWait == null -> host.forgetReach()
                 foreground -> host.watchServer(serverWait) { ServerLook.look(context, account.server) }
+                else -> host.lookAfresh()
             }
         }
         LaunchedEffect(player) {
