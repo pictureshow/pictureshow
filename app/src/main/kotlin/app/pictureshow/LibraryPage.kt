@@ -647,7 +647,7 @@ internal fun TabbedLibrary(
                 onUpToTabs = { tabFocus[tab]?.requestFocus() },
                 onOpen = { item -> onOpen(item, titlesState) },
                 onRetry = recommended::retry,
-                topReserve = tabsHeight
+                topReserve = tabsHeight + 8.dp
             )
         } else {
             val canShuffle = tab == LibraryTab.LIBRARY &&

@@ -5,6 +5,9 @@ package app.pictureshow
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -18,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +56,7 @@ import app.pictureshow.core.presentDetailFailure
 import app.pictureshow.core.resumeLabel
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.seasonPageEpisode
+import app.pictureshow.core.tr
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -318,6 +323,8 @@ internal fun rememberTouchDetailPresentation(
         return accepted
     }
 
+    var askingWholeShow by rememberSaveable(item?.id) { mutableStateOf(false) }
+
     /** Ready controls stay live while a write is busy: a tap joins the same ordered consumer. */
     fun queueReadyMutation(watched: Boolean) {
         if (!mutationDataReady) {
@@ -581,7 +588,16 @@ internal fun rememberTouchDetailPresentation(
                 enabled = playedEnabled,
                 state = detailActionDescription(if (currentItem?.isWatched == true) "Watched" else "Unwatched", stateKnown),
                 icon = "check",
-                onClick = { if (pendingEnabled) captureMutation(true) else queueReadyMutation(true) }
+                onClick = {
+                    // The page's own episode is marked at once; a whole show asks first (CAT-09).
+                    if (marked == null && currentItem?.type == "Series") {
+                        askingWholeShow = true
+                    } else if (pendingEnabled) {
+                        captureMutation(true)
+                    } else {
+                        queueReadyMutation(true)
+                    }
+                }
             )
         )
         add(
@@ -642,6 +658,28 @@ internal fun rememberTouchDetailPresentation(
             )
         )
         add(remote())
+    }
+
+    val wholeShow = item?.takeIf { it.type == "Series" }
+    if (askingWholeShow && wholeShow != null) {
+        val (question, lost) = wholeShowQuestion(wholeShow)
+        AlertDialog(
+            onDismissRequest = { askingWholeShow = false },
+            title = { Text(question) },
+            text = { Text(lost) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        askingWholeShow = false
+                        if (pendingEnabled) captureMutation(true) else queueReadyMutation(true)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("touch:confirm-show-mark")
+                ) { Text(if (wholeShow.isWatched) tr("Mark unwatched") else tr("Mark watched")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { askingWholeShow = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Cancel")) }
+            }
+        )
     }
 
     // Failure text keeps one truthful reason for an episode; a transport refinement cannot contradict it.

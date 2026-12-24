@@ -36,6 +36,7 @@ import app.pictureshow.core.playback.PlaybackClient
 import app.pictureshow.core.playback.PlaybackProgressInfo
 import app.pictureshow.core.playback.PlaybackStopInfo
 import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import io.ktor.client.HttpClient
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +72,34 @@ internal class SeasonMenuActions(
     val onDownload: ((MediaItem) -> Unit)?
 )
 
+/**
+ * CAT-09: marking a whole show asks first, whichever way: the places in its episodes, or which of them were watched, are
+ * gone afterwards. The question, then what is lost.
+ */
+internal fun wholeShowQuestion(show: MediaItem): Pair<String, String> {
+    val count = show.recursiveItemCount?.takeIf { it > 0 }
+    return if (show.isWatched) {
+        val question = count?.let { trn(it, "Mark {n} episode unwatched?", "Mark all {n} episodes unwatched?") }
+        (question ?: tr("Mark the whole show unwatched?")) to tr("The show starts again from its first episode.")
+    } else {
+        val question = count?.let { trn(it, "Mark {n} episode watched?", "Mark all {n} episodes watched?") }
+        (question ?: tr("Mark the whole show watched?")) to tr("Episodes you are partway through lose their place.")
+    }
+}
+
+/** [wholeShowQuestion] as a page of a menu. */
+internal fun wholeShowPage(show: MediaItem, cancel: () -> Unit, mark: () -> Unit): TitleMenuPage {
+    val (question, lost) = wholeShowQuestion(show)
+    return TitleMenuPage(
+        question,
+        listOf(
+            TitleMenuRow("show-mark", if (show.isWatched) tr("Mark unwatched") else tr("Mark watched"), onClick = mark),
+            TitleMenuRow("show-cancel", tr("Cancel"), onClick = cancel)
+        ),
+        note = lost
+    )
+}
+
 /** A menu of pages over a title's page or its card, drawn as a side sheet on TV and a bottom sheet on touch. */
 internal interface TitleMenuHost {
     val isOpen: Boolean
@@ -103,7 +132,7 @@ internal class TitleMenuState(
     private val watching: WatchingChoice?,
     private val onShare: () -> Unit
 ) : TitleMenuHost {
-    enum class Place { Closed, Menu, Playlists, NewPlaylist, Collections, NewCollection, Rating, File }
+    enum class Place { Closed, Menu, Playlists, NewPlaylist, Collections, NewCollection, Rating, File, WholeShow }
 
     /** Outlives the page's refreshes, which make a new menu around the same open sheet. */
     class Memory {
@@ -150,6 +179,10 @@ internal class TitleMenuState(
                 },
                 memory.note
             )
+            Place.WholeShow -> wholeShowPage(item, cancel = ::back) {
+                close()
+                season?.onPlayed?.invoke()
+            }
             Place.File -> TitleMenuPage("File details", facts = source?.let(::fileFacts).orEmpty())
             else -> TitleMenuPage(item.name, menu(), memory.note)
         }
@@ -175,8 +208,9 @@ internal class TitleMenuState(
         emptyList()
     } else {
         listOfNotNull(
-            closing("show-played", if (item.isWatched) tr("Mark show unwatched") else tr("Mark show watched"), actions.onPlayed)
-                .takeUnless { item.isEmptyContainer },
+            TitleMenuRow("show-played", if (item.isWatched) tr("Mark show unwatched") else tr("Mark show watched"), opens = true) {
+                go(Place.WholeShow)
+            }.takeUnless { item.isEmptyContainer },
             closing(
                 "show-favorite",
                 if (item.userData.isFavorite) tr("Remove show from favorites") else tr("Add show to favorites"),

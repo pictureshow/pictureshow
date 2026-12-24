@@ -188,6 +188,10 @@ private fun TouchEpisodesMore(label: String, tag: String, onClick: () -> Unit) {
     OutlinedButton(onClick, Modifier.padding(horizontal = touchMargin()).heightIn(min = 48.dp).testTag(tag)) { Text(label) }
 }
 
+/** The row's words for a screen reader: what the card says, and how long the episode is. */
+internal fun episodeAnnouncement(item: MediaItem): String =
+    listOf(catalogAnnouncement(item), app.pictureshow.core.runtimeLabel(item.runTimeTicks)).filter(String::isNotBlank).joinToString(", ")
+
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun TouchEpisodeRow(item: MediaItem, account: Account, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
@@ -195,7 +199,7 @@ private fun TouchEpisodeRow(item: MediaItem, account: Account, enabled: Boolean,
     Box(
         modifier.clip(MaterialTheme.shapes.medium).testTag("touch:card:${item.id}")
             .combinedClickable(enabled = enabled, onLongClick = menu, onLongClickLabel = "Options", role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = catalogAnnouncement(item) }
+            .semantics(mergeDescendants = true) { contentDescription = episodeAnnouncement(item) }
             .padding(horizontal = touchMargin() - TOUCH_EPISODE_EDGE, vertical = TOUCH_EPISODE_EDGE)
     ) {
         Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

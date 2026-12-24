@@ -83,7 +83,8 @@ internal fun <T> TvTabBar(
             .then(if (fadeEdges) Modifier.scrollEdgeFade(scroll) else Modifier)
             .horizontalScroll(scroll)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // The words stand 24 dp apart, each with half of that for its white fill.
+        horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { tab ->
@@ -123,7 +124,7 @@ internal fun <T> TvTabBar(
     }
 }
 
-internal val TabPadding = 14.dp
+internal val TabPadding = 12.dp
 private val TabEdgeFade = 32.dp
 
 /** Masks [TabEdgeFade] at whichever end of a horizontal scroll has more content beyond it. */

@@ -53,10 +53,26 @@ internal class CardMenuState(
     private var moved = false
     override var isOpen by mutableStateOf(true)
         private set
-    override val inside = false
-    override val page get() = TitleMenuPage(app.pictureshow.core.episodeTitle(item), rows(), note)
+    private var asking by mutableStateOf(false)
+    override val inside get() = asking
+    override val page
+        get() = if (asking) {
+            wholeShowPage(item, cancel = ::back) {
+                asking = false
+                markWatched()
+            }
+        } else {
+            TitleMenuPage(app.pictureshow.core.episodeTitle(item), rows(), note)
+        }
 
-    override fun back() = close()
+    override fun back() {
+        if (asking) asking = false else close()
+    }
+
+    private fun markWatched() {
+        session.playedChoice(item.id)
+        change { played(account, item.id, !item.userData.played) }
+    }
 
     /** The page behind hears of the changes once the menu is gone, so its card never leaves from under an open menu. */
     override fun close() {
@@ -83,8 +99,7 @@ internal class CardMenuState(
         if (!item.isMissing && !item.isEmptyContainer) {
             add(
                 TitleMenuRow("watched", if (item.isWatched) "Mark unwatched" else "Mark watched") {
-                    session.playedChoice(item.id)
-                    change { played(account, item.id, !item.userData.played) }
+                    if (item.type == "Series") asking = true else markWatched()
                 }
             )
         }

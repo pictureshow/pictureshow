@@ -8,6 +8,7 @@ package app.pictureshow
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -298,7 +299,7 @@ private val TOUCH_HOME_LOGO = 372.dp
 
 /**
  * The top of Home on a phone and a tablet: the title to go on with over its own picture, with one button. The logo and the
- * facts open its page.
+ * facts open its page, and holding them opens its menu, as on the card this stands in for (HOME-02a).
  */
 @Composable
 private fun TouchHomeHero(
@@ -315,7 +316,14 @@ private fun TouchHomeHero(
         val open = if (item == null) {
             Modifier
         } else {
-            Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Open", role = Role.Button) { onOpen(item) }
+            Modifier.combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClickLabel = "Open",
+                onLongClickLabel = "Options",
+                role = Role.Button,
+                onLongClick = LocalCardMenus.current?.hold(item, item.isResumable)
+            ) { onOpen(item) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = logoLine)) {
             // The account's circle stands on the margin; its target reaches past it.

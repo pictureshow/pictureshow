@@ -5195,7 +5195,11 @@ private fun DetailRow(
     /** CAT-33: chapters by card id, drawn as compact time pills when no chapter has a picture. */
     timePills: Map<String, app.pictureshow.core.ChapterCard>? = null
 ) {
-    Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        // The strip ends the first screen of a show's page: the next heading starts below it, not in a sliver at its foot.
+        modifier = Modifier.accessibilityGroup().padding(bottom = if (heading) 0.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         if (heading) CatalogHeading(title, large = false)
         ShelfWithEnds(title, rowState, items.lastIndex) { endCard, rowSemantics ->
             LazyRow(
