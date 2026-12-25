@@ -21,13 +21,13 @@ struct TVPlayerStrip: View {
                     ForEach(Array(shown.titles.enumerated()), id: \.offset) { place, item in
                         VStack(alignment: .leading, spacing: 14) {
                             Button { controller.pick(place); close() } label: { StripPicture(item: item, width: 320) }
-                                .buttonStyle(.card)
+                                .buttonStyle(.lookCard)
                                 .focused($focused, equals: place)
                                 .accessibilityLabel([StripPicture.title(item), place == shown.now ? "Playing now" : nil].compactMap { $0 }.joined(separator: ", "))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(StripPicture.title(item)).font(.caption.weight(.semibold)).lineLimit(1)
-                                Text(place == shown.now ? "Playing now" : StripPicture.detail(item)).font(.caption2)
-                                    .foregroundStyle(place == shown.now ? Theme.accent : Theme.muted).lineLimit(1)
+                                Text(StripPicture.title(item)).look(.small, .semibold).lineLimit(1)
+                                Text(place == shown.now ? "Playing now" : StripPicture.detail(item)).look(.small)
+                                    .foregroundStyle(place == shown.now ? Theme.amber : Theme.muted).lineLimit(1)
                             }
                             .frame(width: 320, alignment: .leading).accessibilityHidden(true)
                         }
@@ -62,7 +62,6 @@ struct StripPicture: View {
     var body: some View {
         ResumeCardImage(item: item, width: width)
             .frame(width: width, height: width * 9 / 16)
-            .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(width > 200 ? 8 : 4) }
-            .overlay(alignment: .bottom) { if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(width > 200 ? 10 : 5) } }
+            .cardMarks(item, small: width <= 200)
     }
 }

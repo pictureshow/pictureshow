@@ -35,25 +35,23 @@ internal object StartupProbe {
 }
 
 /** With the probe on, every image request logs its start and its end: kind (Primary, Backdrop, Logo...), source and size. */
-internal fun probeImageLoader() {
+internal fun imageProbe(): coil3.EventListener {
     val count = java.util.concurrent.atomic.AtomicInteger()
     fun kind(request: coil3.request.ImageRequest) =
         Regex("/Images/([A-Za-z]+)").find(request.data.toString())?.groupValues?.get(1) ?: "other"
-    coil3.SingletonImageLoader.setSafe { ctx ->
-        coil3.ImageLoader.Builder(ctx).eventListener(object : coil3.EventListener() {
-            override fun onStart(request: coil3.request.ImageRequest) {
-                StartupProbe.mark("img:start ${kind(request)}")
-            }
+    return object : coil3.EventListener() {
+        override fun onStart(request: coil3.request.ImageRequest) {
+            StartupProbe.mark("img:start ${kind(request)}")
+        }
 
-            override fun onSuccess(request: coil3.request.ImageRequest, result: coil3.request.SuccessResult) {
-                StartupProbe.mark(
-                    "img:ok#${count.incrementAndGet()} ${kind(request)} ${result.dataSource} ${result.image.width}x${result.image.height}"
-                )
-            }
+        override fun onSuccess(request: coil3.request.ImageRequest, result: coil3.request.SuccessResult) {
+            StartupProbe.mark(
+                "img:ok#${count.incrementAndGet()} ${kind(request)} ${result.dataSource} ${result.image.width}x${result.image.height}"
+            )
+        }
 
-            override fun onError(request: coil3.request.ImageRequest, result: coil3.request.ErrorResult) {
-                StartupProbe.mark("img:error ${kind(request)} ${result.throwable.javaClass.simpleName}")
-            }
-        }).build()
+        override fun onError(request: coil3.request.ImageRequest, result: coil3.request.ErrorResult) {
+            StartupProbe.mark("img:error ${kind(request)} ${result.throwable.javaClass.simpleName}")
+        }
     }
 }

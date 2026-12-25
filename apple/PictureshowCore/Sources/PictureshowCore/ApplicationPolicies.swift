@@ -200,9 +200,11 @@ public struct PublicUser: Codable, Sendable, Identifiable { public var id: Strin
 /// CAT-14: the search groups in their fixed order. Music groups (MUS-01) come after every video group; CAT-14b (`SearchGroupOrder`) reorders within each half by what was typed.
 public enum SearchKind: String, CaseIterable, Sendable {
     case movies = "Movie", shows = "Series", episodes = "Episode", people = "Person", collections = "BoxSet"
-    case albums = "MusicAlbum", artists = "MusicArtist", songs = "Audio", playlists = "Playlist"
+    /// Of video or of music.
+    case playlists = "Playlist"
+    case albums = "MusicAlbum", artists = "MusicArtist", songs = "Audio"
     public var title: String { switch self { case .movies:return "Movies";case .shows:return "Shows";case .episodes:return "Episodes";case .collections:return "Collections";case .people:return "People";case .albums:return "Albums";case .artists:return "Artists";case .songs:return "Songs";case .playlists:return "Playlists" } }
-    public var isMusic: Bool { [.albums, .artists, .songs, .playlists].contains(self) }
+    public var isMusic: Bool { [.albums, .artists, .songs].contains(self) }
 }
 public struct TrickplayInfo: Codable, Equatable, Sendable {
     public var width: Int; public var height: Int; public var tileWidth: Int; public var tileHeight: Int; public var thumbnailCount: Int; public var interval: Int

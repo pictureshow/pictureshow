@@ -28,7 +28,9 @@ import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.PlaybackStopInfo
 import app.pictureshow.core.playback.PlaybackStops
 import app.pictureshow.core.playback.SeekSteps
+import app.pictureshow.core.playback.StartPatience
 import app.pictureshow.core.playback.TranscodeSeek
+import app.pictureshow.core.tr
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +64,15 @@ internal interface PlaybackGateway {
     suspend fun keepEncoding(sessionId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun played(): ClientResult<Unit> = ClientResult.Success(Unit)
 
+    /** The viewing ends at [positionTicks], and its last reports follow. [ended] is a playback that ran to its end, asked again when needed. */
+    suspend fun leaving(positionTicks: Long, ended: () -> Boolean) = Unit
+
+    /** The viewing stands at [positionTicks] while the server is gone, and nothing is reported. */
+    suspend fun standing(positionTicks: Long) = Unit
+
+    /** The decoder stopped partway with data enough: a file offered to it on trust isn't offered again (PLAY-68). */
+    fun decoderHung() = Unit
+
     /** The viewing is over and never played, so there is no stop to report. */
     suspend fun leftUnstarted() = Unit
 
@@ -86,6 +97,11 @@ internal class ServerPlaybackGateway(
     private val diagnostic: (String) -> Unit = {},
     private val markPlayed: suspend () -> ClientResult<Unit>
 ) : PlaybackGateway {
+    @Volatile private var hung = false
+    override fun decoderHung() {
+        hung = true
+    }
+
     override suspend fun prepare(request: PlaybackRequest): ClientResult<PlayOutcome> {
         val snapshot = capabilities()
         val context = engine().let { it.copy(audio = it.audio || request.audio) }
@@ -123,7 +139,7 @@ internal class ServerPlaybackGateway(
     }
 
     private suspend fun prepare(snapshot: DeviceCapabilities, request: PlaybackRequest): ClientResult<PlayOutcome> {
-        val prepared = client.prepare(account, itemId, snapshot, request)
+        val prepared = client.prepare(account, itemId, snapshot, request.copy(hdr10Base = !hung))
         // Explicit player choices, including Off, survive seeks, route changes and decoder fallback.
         if (captionLanguage == null || request.subtitleStreamIndex != null) return prepared
         val decision = ((prepared as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision ?: return prepared
@@ -134,7 +150,12 @@ internal class ServerPlaybackGateway(
         // Only fill an unusable/missing server selection; a valid track or remembered Off wins.
         // Never open the first URL. A fresh PlaybackInfo with the source and track pinned lets the server
         // negotiate extraction, remuxing or burn-in, just as it does for an explicit track choice.
-        return client.prepare(account, itemId, snapshot, request.copy(mediaSourceId = sourceId, subtitleStreamIndex = index))
+        return client.prepare(
+            account,
+            itemId,
+            snapshot,
+            request.copy(mediaSourceId = sourceId, subtitleStreamIndex = index, hdr10Base = !hung)
+        )
     }
     override suspend fun start(info: PlaybackProgressInfo) = client.reportStart(account, info)
     override suspend fun progress(info: PlaybackProgressInfo) = client.reportProgress(account, info)
@@ -154,6 +175,9 @@ internal class ServerPlaybackGateway(
 }
 
 internal const val PLAYBACK_SERVER_UNREACHED = "Couldn't reach your server. Check your connection and try again."
+
+/** The same failure when the server turns out to be there. */
+internal const val PLAYBACK_SERVER_SLOW = "The server took too long to answer. Try again, or go back."
 
 /**
  * Why playback couldn't start, in the viewer's terms. A request that never got an answer says the server wasn't reached: blaming the
@@ -195,6 +219,12 @@ internal interface PlaybackOutput {
 
     /** A request for picture or sound that the server hasn't answered yet: jumping inside a file takes several. */
     fun unanswered(): Boolean = false
+
+    /** The file's tracks and index are read, so what comes now is picture and sound; true when the output can't tell. */
+    fun opened(): Boolean = true
+
+    /** It still wants more data than it has; false when the output can't tell. */
+    fun taking(): Boolean = false
     fun pause()
 
     /** The app stopped it for its own reasons, not the viewer: a failure, or leaving. */
@@ -224,7 +254,6 @@ internal enum class ConvertedAfter { SlowStart, Failure, SoundFailure }
 
 private const val BUFFER_STEP_MS = 1_000L
 private const val SLOW_BUFFER_MS = 10_000L
-private const val SILENT_SERVER_MS = 45_000L
 
 /** How far playback moves on before a picked track counts as playing. */
 private const val PICK_PLAYED_MS = 1_000L
@@ -240,9 +269,9 @@ internal const val CONNECTION_LOST = "connection-lost"
 
 /** What a slow wait says; a server that hasn't sent anything yet is a different wait from a stalled one. */
 internal fun slowPlaybackMessage(state: PlaybackState): String = if (state.serverSilent) {
-    "Waiting for the server to send this title. You can go back and try again."
+    tr("The server hasn't sent any of this title yet")
 } else {
-    "Still waiting for playback. You can go back and try again."
+    tr("This is taking a while")
 }
 
 /**
@@ -322,6 +351,9 @@ internal class PlaybackSession(
     private var reconnectTries = 0
     private var streamBreaks = 0
     private var reconnectTimer: Job? = null
+
+    /** The viewer had it paused when the server went quiet, so it comes back paused. */
+    private var pausedWhenLost = false
     private var audioRecoveryRequest: PlaybackRequest? = null
     private var audioRecoveryStage = 0
     private var audioRecoveryCopiesVideo = false
@@ -399,7 +431,12 @@ internal class PlaybackSession(
         ticker = owner.launch {
             while (true) {
                 delay(10_000)
-                progress()
+                // A silent server keeps a report waiting for half a minute; the film plays on, so its place is written down meanwhile.
+                if (!reporting) {
+                    progress()
+                } else if (ready && pendingSeek == null && !seeking) {
+                    gateway.standing(output.position().milliseconds * 10_000)
+                }
             }
         }
     }
@@ -410,6 +447,7 @@ internal class PlaybackSession(
         moving = source
         reconnectTries = 0
         streamBreaks = 0
+        pausedWhenLost = false
         if (ready && !started) reportStart()
     }
 
@@ -426,49 +464,56 @@ internal class PlaybackSession(
         } else if (bufferingTimer == null) {
             val generation = ++bufferingGeneration
             bufferingTimer = owner.launch {
-                // A server whose disks were asleep sends nothing for a while. That says nothing about the file, so the
-                // ten seconds a start gets begin with its first byte, however late it is, and stand still while a later
-                // request waits for its answer; only silence ends at the deadline.
+                // A server whose disks were asleep sends nothing for a while, and then slowly. That says nothing about the
+                // file, so an original's start goes by [StartPatience].
                 val original = source?.method != PlayMethod.Transcode
                 val silent = { !ready && original && output.received() == 0L }
                 val unanswered = { !ready && original && output.unanswered() }
+                val patience = StartPatience(source?.mediaSource?.bitrate?.toLong())
+                var next = StartPatience.Next.Wait
+                var received = output.received()
                 var waited = 0L
-                var arriving = 0L
-                var silence = 0L
                 var answered = !silent()
-                while (arriving < SLOW_BUFFER_MS && silence < SILENT_SERVER_MS) {
+                while (next == StartPatience.Next.Wait) {
                     delay(BUFFER_STEP_MS)
                     if (source !== decision || generation != bufferingGeneration || closing) return@launch
                     waited += BUFFER_STEP_MS
                     val first = !answered && !silent()
                     if (first) answered = true
-                    if (!answered || unanswered()) {
-                        silence += BUFFER_STEP_MS
+                    val before = received
+                    received = output.received()
+                    val starting = !ready && original
+                    if (first) {
+                        patience.heard()
                     } else {
-                        silence = 0
-                        if (!first) arriving += BUFFER_STEP_MS
+                        next = patience.second(
+                            answered = answered && !unanswered(),
+                            opened = !starting || output.opened(),
+                            taking = starting && output.taking(),
+                            bytes = received?.minus(before ?: 0)
+                        )
                     }
                     if (waited >= SLOW_BUFFER_MS) {
                         mutable.value = mutable.value.copy(bufferingSlow = true, serverSilent = silent() || unanswered())
                     }
                 }
-                val tried = arriving >= SLOW_BUFFER_MS
-                // A sparse sync-sample index can require decoding from the beginning. Let the
-                // server perform this initial seek once instead of waiting for the terminal timer.
+                val tried = next == StartPatience.Next.Convert
+                // Once: the conversion's own start waits for the terminal timer.
                 if (tried &&
                     !ready &&
-                    requested.startPosition.inWholeMilliseconds > 0 &&
+                    source?.isLive != true &&
                     source?.method != PlayMethod.Transcode &&
                     !fallbackUsed
                 ) {
                     enqueue {
-                        if (source === decision && !ready) recoverStart(requireNotNull(source), "initial-seek-timeout")
+                        if (source === decision && !ready) recoverStart(requireNotNull(source), "start-timeout")
                     }
                 }
                 if (tried) delay(35_000)
                 if (source !== decision || generation != bufferingGeneration || closing) return@launch
                 capture()
                 val reason = if (tried) "buffering-timeout" else "server-silent"
+                if (tried && !output.taking()) gateway.decoderHung()
                 trace("failure", "reason=$reason positionMs=${lastPosition.milliseconds}")
                 // Detach immediately, even while the command consumer awaits a slow report.
                 mutable.value = mutable.value.copy(
@@ -548,6 +593,7 @@ internal class PlaybackSession(
             requested = requested.copy(startPosition = target.milliseconds)
             lastPosition = lastPosition.copy(milliseconds = target)
             mutable.value = mutable.value.copy(seekTargetMs = target)
+            enqueue { if (decision == null) standing() }
             return true
         }
         if (closing ||
@@ -763,7 +809,7 @@ internal class PlaybackSession(
             fallbackUsed = true
             trace("fallback", "reason=$reason targetMs=$target")
             retireStream(releaseOutput = false)
-            converted(ConvertedAfter.SlowStart.takeIf { reason == "initial-seek-timeout" } ?: ConvertedAfter.Failure)
+            converted(ConvertedAfter.SlowStart.takeIf { reason == "start-timeout" } ?: ConvertedAfter.Failure)
             negotiate(
                 requested.copy(
                     mediaSourceId = source.mediaSourceId,
@@ -800,27 +846,63 @@ internal class PlaybackSession(
         val source = decision ?: reportingDecision
         val wait = PlaybackReconnect.waitMs(reconnectTries, started, source?.isLive == true)
         if (closing || wait == null) return false
-        reconnectTries++
+        if (reconnectTries++ == 0) pausedWhenLost = lastPosition.paused
         trace("reconnect", "reason=$reason try=$reconnectTries waitMs=$wait targetMs=${request.startPosition.inWholeMilliseconds}")
         mutable.value = mutable.value.copy(preparing = true, reconnecting = true, error = null)
         if (decision != null) retireStream(releaseOutput = false)
         requested = request
         lastPosition = lastPosition.copy(milliseconds = request.startPosition.inWholeMilliseconds)
+        standing()
         reconnectTimer?.cancel()
         reconnectTimer = owner.launch {
             delay(wait)
-            enqueue {
-                if (decision == null && mutable.value.reconnecting && mutable.value.error == null) {
-                    negotiate(requested, lastPosition.paused)
-                }
-            }
+            askAgain()
         }
         return true
     }
 
+    /** Nobody is told where the title stands, so an app closed now would lose it. */
+    private suspend fun standing() {
+        if (started) gateway.standing(lastPosition.milliseconds * 10_000)
+    }
+
+    /** The server is back before the next try was due. */
+    fun serverBack() {
+        reconnectTimer?.cancel()
+        askAgain()
+    }
+
+    /** The viewer doesn't wait for the next try. A press while one is under way adds none, and none uses up the player's own. */
+    fun askNow() {
+        if (asking) return
+        reconnectTimer?.cancel()
+        askAgain(byViewer = true)
+    }
+
+    /** A try at the lost server is under way. */
+    @Volatile private var asking = false
+
+    private fun askAgain(byViewer: Boolean = false) = enqueue {
+        if (decision == null && mutable.value.reconnecting && mutable.value.error == null) {
+            if (byViewer) reconnectTries = minOf(reconnectTries, 1)
+            asking = true
+            try {
+                negotiate(requested, lastPosition.paused)
+            } finally {
+                asking = false
+            }
+        }
+    }
+
+    /** Whether picture or sound of this viewing ever moved. */
+    val hasPlayed: Boolean get() = started
+
     /** The error's Try again: the same title, version and tracks from the place it stopped, as the original file first. */
-    fun retry() = enqueue {
+    fun retry(asLeft: Boolean = false) = enqueue {
         if (mutable.value.error == null || decision != null) return@enqueue
+        // Going on by itself ([asLeft]) keeps a pause; a viewer who asks wants it to play.
+        val paused = asLeft && pausedWhenLost
+        pausedWhenLost = false
         trace("retry", "targetMs=${lastPosition.milliseconds}")
         reconnectTries = 0
         streamBreaks = 0
@@ -843,8 +925,20 @@ internal class PlaybackSession(
                 allowAudioStreamCopy = true,
                 requireVideoStreamCopy = false
             ),
-            false
+            paused
         )
+    }
+
+    /**
+     * PLAY-02: the viewer doesn't wait any longer for a slow start or a stalled picture: the same request again, now, from
+     * the same place. While the server is away there is nothing to start over, and [askNow] is the next try at once.
+     */
+    fun startOver() = enqueue {
+        if (closing || decision == null || mutable.value.error != null || !mutable.value.bufferingSlow) return@enqueue
+        capture()
+        trace("start-over", "targetMs=${lastPosition.milliseconds}")
+        retireStream(releaseOutput = false)
+        negotiate(requested.copy(startPosition = lastPosition.milliseconds.milliseconds), lastPosition.paused)
     }
 
     fun audioFailed(source: PlayDecision? = decision, retryLocally: Boolean = false) = handleFailure(
@@ -1031,7 +1125,7 @@ internal class PlaybackSession(
                 closed = true
                 ticker?.cancel()
                 cancelBuffering()
-                val stopped = finishDecision()
+                val stopped = finishDecision(completed = { ending || completing && shouldAdvance() })
                 // Back/Stop can cancel a switch while the final Stop request is suspended.
                 if (stopped && completing && shouldAdvance()) {
                     val completion = owner.launch { reportPlayed() }
@@ -1211,6 +1305,9 @@ internal class PlaybackSession(
         diagnostic(PlaybackDiagnostics.line(decision ?: reportingDecision, event, fields))
     }
 
+    /** A start or progress report is on its way. */
+    private var reporting = false
+
     private suspend fun reportProgress(start: Boolean = false): ClientResult<Unit> {
         if (!started) return ClientResult.Success(Unit)
         val info = progressInfo()
@@ -1222,7 +1319,12 @@ internal class PlaybackSession(
                 info.subtitleStreamIndex,
                 info.isPaused
             )
-        return if (start) gateway.start(info, observe) else gateway.progress(info, observe)
+        reporting = true
+        try {
+            return if (start) gateway.start(info, observe) else gateway.progress(info, observe)
+        } finally {
+            reporting = false
+        }
     }
 
     /** Capture the same immutable fields/provenance as the body, before suspending in HTTP. */
@@ -1279,7 +1381,13 @@ internal class PlaybackSession(
         current?.let { closeLive(it) }
     }
 
-    private suspend fun finishDecision(failed: Boolean = false, releaseOutput: Boolean = true): Boolean {
+    private suspend fun finishDecision(
+        failed: Boolean = false,
+        releaseOutput: Boolean = true,
+        completed: () -> Boolean = {
+            ending
+        }
+    ): Boolean {
         cancelBuffering()
         ticker?.cancel()
         val current = decision ?: reportingDecision ?: return false
@@ -1289,9 +1397,17 @@ internal class PlaybackSession(
         pickedAtMs = null
         audioPickOwed = false
         subtitleBeforePick = null
+        val reports = PlaybackStops.reports(started, failed, current.isLive)
+        val stoppedFailed = PlaybackStops.failed(started, failed, current.isLive, current.mediaSource.runTimeTicks)
+        if (reports) {
+            gateway.leaving(
+                PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, stoppedFailed).positionTicks,
+                completed
+            )
+        }
         if (ready) reportProgress()
-        val stopped = if (PlaybackStops.reports(started, failed, current.isLive)) {
-            reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed))
+        val stopped = if (reports) {
+            reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, stoppedFailed))
         } else {
             trace("stop-unstarted", "positionMs=${lastPosition.milliseconds}")
             gateway.leftUnstarted()

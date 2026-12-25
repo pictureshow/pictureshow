@@ -15,7 +15,7 @@ struct WatchTogetherButton: View {
         Button { showing = true } label: { Label("Watch together", systemImage: "person.2") }
             .secondaryAction(captioned: captioned)
             .accessibilityIdentifier("watch-together")
-            .sheet(isPresented: $showing) { WatchTogetherSheet(sync: app.syncPlay, item: item).environmentObject(app) }
+            .lookSheet(isPresented: $showing) { WatchTogetherSheet(sync: app.syncPlay, item: item).environmentObject(app) }
     }
 }
 
@@ -29,19 +29,8 @@ struct WatchTogetherSheet: View {
     @State private var name = ""
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if sync.participating { current } else { chooser }
-                Section {
-                    Text("Groups live on your server. Other people on this server who can use Watch together can see a group's name and who is in it.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Watch together")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            #endif
+        LookSheet("Watch together", close: "Done") {
+            if sync.participating { current } else { chooser }
         }
         .task {
             if name.isEmpty, let user = app.account?.username { name = "\(user)'s group" }
@@ -52,20 +41,25 @@ struct WatchTogetherSheet: View {
     // MARK: In a group
 
     @ViewBuilder private var current: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(sync.groupName ?? "Group").font(.headline)
-                Text(SyncLabels.phase(sync.phase)).font(.subheadline).foregroundStyle(.secondary)
-                if let quality = SyncLabels.quality(sync.quality) {
-                    Text(quality).font(.footnote).foregroundStyle(.secondary)
-                }
+        SettingsBlock {
+            SettingsFact(sync.groupName ?? "Group", [SyncLabels.phase(sync.phase), SyncLabels.quality(sync.quality)].compactMap { $0 }.joined(separator: "\n"))
+            if let notice = sync.notice { SettingsNote(notice, warning: true) }
+            if let reminder = sync.stayReminder, reminder.rejoin {
+                SettingsButton("Watch") { sync.watch(); dismiss() }
             }
-            .accessibilityElement(children: .combine)
-            if let notice = sync.notice { Text(notice).font(.footnote) }
         }
         let transport = sync.transport
         if transport.visible {
-            Section {
+            SettingsBlock("For everyone") {
+                #if os(tvOS)
+                if let primary = transport.primary {
+                    SettingsButton(primary == "pause" ? "Pause" : "Play") { sync.requestPlayPause() }.disabled(!transport.playEnabled)
+                }
+                if transport.nextEnabled || transport.previousEnabled {
+                    SettingsButton("Next") { sync.requestNext() }.disabled(!transport.nextEnabled)
+                    SettingsButton("Previous") { sync.requestPrevious() }.disabled(!transport.previousEnabled)
+                }
+                #else
                 HStack(spacing: 12) {
                     transportButton("Previous", systemImage: "backward.end.fill", enabled: transport.previousEnabled, id: "sync-previous") { sync.requestPrevious() }
                     if let primary = transport.primary {
@@ -75,90 +69,77 @@ struct WatchTogetherSheet: View {
                     transportButton("Next", systemImage: "forward.end.fill", enabled: transport.nextEnabled, id: "sync-next") { sync.requestNext() }
                 }
                 .frame(maxWidth: .infinity)
-            } header: {
-                Text("Group playback")
-            } footer: {
-                Text("Changes here apply to everyone.")
+                #endif
             }
         }
         let people = SyncPresentation.people(sync.participants)
-        Section(SyncPresentation.watchingCount(sync.participants.count)) {
-            ForEach(people.names, id: \.self) { Text($0) }
-            if people.remaining > 0 { Text("and \(people.remaining) more").foregroundStyle(.secondary) }
+        SettingsBlock(SyncPresentation.watchingCount(sync.participants.count)) {
+            SettingsNote((people.names + (people.remaining > 0 ? ["and \(people.remaining) more"] : [])).joined(separator: "\n"))
         }
-        Section {
-            Toggle(isOn: Binding(get: { sync.waitForMe }, set: { sync.setWaitForMe($0) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Wait for me")
-                    Text("When off, the group doesn't wait while this device loads. Nobody else is affected.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            if let reminder = sync.stayReminder, reminder.rejoin {
-                Button("Watch") { sync.watch(); dismiss() }
-            }
-            Button("Leave group", role: .destructive) { sync.leave(); dismiss() }
+        SettingsBlock {
+            SettingsToggle("Wait for me", note: "When off, the group plays on while this \(DeviceIdentity.name) loads.",
+                           isOn: Binding(get: { sync.waitForMe }, set: { sync.setWaitForMe($0) }))
+            SettingsButton("Leave group", role: .destructive) { sync.leave(); dismiss() }
                 .accessibilityIdentifier("leave-group")
-        } footer: {
-            Text("Play, pause and seeking move everyone in the group. To use AirPlay, leave the group first.")
         }
     }
 
+    #if os(iOS)
     private func transportButton(_ title: String, systemImage: String, enabled: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage).labelStyle(.iconOnly).font(.title3).frame(minWidth: 56, minHeight: 48)
+            Label(title, systemImage: systemImage).labelStyle(.iconOnly).look(.rowHeading).frame(minWidth: 56, minHeight: 48)
         }
         .buttonStyle(.bordered)
         .disabled(!enabled)
         .accessibilityLabel(title)
         .accessibilityIdentifier(id)
     }
+    #endif
 
     // MARK: Choosing a group
 
     @ViewBuilder private var chooser: some View {
         let access = sync.access
-        if let message = SyncLabels.access(access.notice) {
-            Section { Text(message).font(.subheadline) }
+        if SyncLabels.access(access.notice) != nil || sync.notice != nil {
+            SettingsBlock {
+                if let message = SyncLabels.access(access.notice) { SettingsNote(message) }
+                if let notice = sync.notice { SettingsNote(notice, warning: true) }
+            }
         }
-        if let notice = sync.notice { Section { Text(notice).font(.footnote) } }
         if access.canJoin {
-            Section("Groups on this server") {
-                if sync.groups.isEmpty {
-                    Text(sync.listFailed ? "Couldn't load the groups." : "No groups right now.").foregroundStyle(.secondary)
-                }
+            SettingsBlock("Groups on this server") {
                 ForEach(sync.groups, id: \.id) { group in
-                    Button {
+                    SettingsButton(group.name.isEmpty ? "Unnamed group" : group.name, value: SyncLabels.members(group.participants.count)) {
                         sync.join(group)
                         dismiss()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(group.name.isEmpty ? "Unnamed group" : group.name)
-                            Text(SyncLabels.members(group.participants.count)).font(.footnote).foregroundStyle(.secondary)
-                        }
                     }
                     .accessibilityLabel("Join \(group.name), \(SyncLabels.members(group.participants.count))")
                 }
+                if sync.groups.isEmpty { SettingsNote(sync.listFailed ? "Couldn't load the groups." : "No groups right now.") }
+                refresh
             }
         }
         if access.canCreate {
-            Section("New group") {
-                TextField("Group name", text: $name)
+            SettingsBlock("New group") {
+                SettingsField("Group name", text: $name)
                     #if os(iOS)
                     .textInputAutocapitalization(.sentences)
                     #endif
-                Button(item == nil ? "Create group" : "Create group and watch this") {
+                SettingsButton(item == nil ? "Create group" : "Create group and watch this") {
                     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
                     sync.create(name: trimmed.isEmpty ? "Watch together" : trimmed, item: item, startTicks: item?.userData.playbackPositionTicks ?? 0)
                     dismiss()
                 }
                 .accessibilityIdentifier("create-group")
+                SettingsNote("Everyone on your server can see the group and who is in it.")
             }
         }
-        Section {
-            Button(sync.listing ? "Checking…" : "Refresh") { Task { await sync.refresh() } }
-                .disabled(!access.canRefresh)
-        }
+        if !access.canJoin { SettingsBlock { refresh } }
+    }
+
+    private var refresh: some View {
+        SettingsButton(sync.listing ? "Checking…" : "Refresh") { Task { await sync.refresh() } }
+            .disabled(!sync.access.canRefresh)
     }
 }
 
@@ -196,9 +177,9 @@ struct SyncStayBanner: View {
 private extension SyncStayBanner {
     func label(_ reminder: SyncStayReminder) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "person.2.fill").foregroundStyle(Theme.accent).accessibilityHidden(true)
+            Image(systemName: "person.2.fill").foregroundStyle(Theme.amber).accessibilityHidden(true)
             Text(reminder.leaveUnconfirmed ? "Leaving \(reminder.groupName ?? "the group")…" : "Still in \(reminder.groupName ?? "a group")")
-                .font(.subheadline.weight(.semibold))
+                .look(.cardTitle)
                 .lineLimit(2)
         }
     }
@@ -221,7 +202,7 @@ struct SyncAirPlayButton: View {
     var body: some View {
         let consent = sync.airPlayConsent
         Button { sync.askToLeaveForAirPlay(route) } label: {
-            Image(systemName: "airplayvideo").font(.title3).frame(width: 44, height: 44)
+            Image(systemName: "airplayvideo").look(.rowHeading).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("AirPlay")
         .accessibilityIdentifier("sync-airplay")
@@ -263,7 +244,7 @@ struct SyncGroupChip: View {
                 }
                 Image(systemName: "person.2.fill")
             }
-            .font(.caption.weight(.semibold))
+            .look(.small, .semibold)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Capsule().fill(.black.opacity(0.55)))
             .contentShape(Capsule())

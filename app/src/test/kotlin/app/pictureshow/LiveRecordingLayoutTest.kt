@@ -347,8 +347,8 @@ class LiveRecordingLayoutTest {
             PictureshowTheme { CatalogDetail(CatalogDetailState(account, recording, loading = false), {}, {}, {}, {}, {}) }
         }
         val hero = compose.onNodeWithTag("detail:hero", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        // CAT-05 (leg 196): compact hero so the first shelf shows above the fold; an episode keeps 112 dp for its own name.
-        assertEquals(112.dp, hero.bottom - hero.top)
+        // CAT-05 (leg 196): the logo's line, with the facts and the overview under it, leaves the first shelf above the fold.
+        assertEquals(198.dp, hero.bottom - hero.top)
     }
 
     @Test fun recordingCardLongPressAndMenuOpenOptionsWithoutActivatingPlayback() {

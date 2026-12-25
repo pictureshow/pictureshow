@@ -154,7 +154,7 @@ public struct MusicUnreachable: Equatable, Sendable {
     public var message: String
 }
 
-public let MUSIC_UNREACHABLE_TEXT = "Can't reach the server. Your queue is saved: press Play to try again."
+public var MUSIC_UNREACHABLE_TEXT: String { tr("Can't reach the server. Your queue is saved: press Play to try again.") }
 
 /// The current track isn't downloaded and the server can't be reached. A queue with a downloaded track still ahead on this
 /// traversal (the wrap included under Repeat All, entries already skipped left out) skips it, saying why: the queue's error
@@ -165,7 +165,8 @@ public func musicUnreachable(queue q: [String: Any], local: Set<String>, title: 
     let entries = q["entries"] as? [[String: Any]] ?? []
     var media: [String: String] = [:]
     for e in entries { if let id = e["id"] as? String, let m = e["media"] as? String { media[id] = m } }
-    let name = title.isEmpty ? "This track" : title
+    // For translators: stands where a song's title would: "Skipped This track: it isn't downloaded".
+    let name = title.isEmpty ? tr("This track") : title
     if !entries.contains(where: { local.contains($0["media"] as? String ?? "") }) { return MusicUnreachable(step: "pause", message: MUSIC_UNREACHABLE_TEXT) }
     let order = q["order"] as? [String] ?? []
     let failed = Set(q["failed"] as? [String] ?? [])
@@ -178,8 +179,8 @@ public func musicUnreachable(queue q: [String: Any], local: Set<String>, title: 
     }
     let downloadedAhead = ahead.contains { !failed.contains($0) && local.contains(media[$0] ?? "\u{0}") }
     return downloadedAhead
-        ? MusicUnreachable(step: "skip", message: "Skipped \(name): it isn't downloaded, and the server can't be reached.")
-        : MusicUnreachable(step: "pause", message: "\(name) isn't downloaded, and the server can't be reached. Nothing after it is downloaded.")
+        ? MusicUnreachable(step: "skip", message: tr("Skipped {title}: it isn't downloaded, and the server can't be reached.", ["title": name]))
+        : MusicUnreachable(step: "pause", message: tr("{title} isn't downloaded, and the server can't be reached. Nothing after it is downloaded.", ["title": name]))
 }
 
 /// Runs `spec/vectors/music-offline.json`: what a queue does without its server, and the album/playlist snapshot a download keeps.
@@ -199,6 +200,7 @@ public enum MusicOfflineVectorRunner {
         func box<T>(_ value: T?) -> Any { value.map { $0 as Any } ?? NSNull() }
         switch operation {
         case "unreachable":
+            // Not shown: vector runner error.
             guard let queue = input["queue"] as? [String: Any], let local = input["local"] as? [String] else { throw OfflineError.invalidArgument("unreachable input") }
             let result = musicUnreachable(queue: queue, local: Set(local), title: try string("title"))
             return ["step": result.step, "message": result.message]
@@ -216,6 +218,7 @@ public enum MusicOfflineVectorRunner {
             guard let bytes = (input["bytes"] as? NSNumber)?.int64Value else { throw OfflineError.invalidArgument("bytes") }
             return ["refusal": box(budget.refusal(bytes: bytes)), "room": box(budget.roomBytes())]
         default:
+            // Not shown: vector runner error.
             throw OfflineError.invalidArgument("Unknown music-offline operation: \(operation)")
         }
     }

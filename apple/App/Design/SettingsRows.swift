@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
+import PictureshowCore
 import SwiftUI
 
 // The rows Settings is made of. Every row says what it is, its value, and under it, when the name isn't enough, one short
@@ -9,9 +10,6 @@ import SwiftUI
 /// One page of settings: a system form on touch, a scrolling column on Apple TV.
 struct SettingsPage<Content: View>: View {
     var title: String?
-    #if os(iOS)
-    @Environment(\.settingsPane) private var pane
-    #endif
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -19,7 +17,7 @@ struct SettingsPage<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
                 if let title {
-                    Text(title).font(.title3.weight(.semibold)).padding(.horizontal, TVRow.inset).padding(.bottom, 16)
+                    Text(title).look(.rowHeading).padding(.horizontal, TVRow.inset).padding(.bottom, 16)
                         .accessibilityAddTraits(.isHeader)
                 }
                 content()
@@ -28,18 +26,135 @@ struct SettingsPage<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         #else
-        VStack(alignment: .leading, spacing: 0) {
-            if pane, let title {
-                Text(title).font(.largeTitle.weight(.bold)).padding(.leading, 40).padding(.top, 20)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            Form { Group { content() }.listRowBackground(Theme.surface) }
-                .scrollContentBackground(.hidden)
-                .contentMargins(.top, pane ? 12 : nil, for: .scrollContent)
+        SettingsForm { content() }.settingsTitle(title ?? "", inline: false).pageBackground()
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct SettingsForm<Content: View>: View {
+    @Environment(\.settingsPane) private var pane
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        Form { Group { content() }.listRowBackground(Theme.surface) }
+            .scrollContentBackground(.hidden)
+            .contentMargins(.top, pane ? 12 : nil, for: .scrollContent)
+    }
+}
+
+/// The name of a page opened from Settings, and the way back. Beside the list of groups the page has a line of its own for them:
+/// the system's bar would lie under the iPad's tab bar, with the back button out of reach.
+private struct SettingsTitle: ViewModifier {
+    let title: String, back: Bool, inline: Bool
+    @Environment(\.settingsPane) private var pane
+
+    func body(content: Content) -> some View {
+        if pane {
+            VStack(alignment: .leading, spacing: 0) { PaneTitle(title: title, back: back); content }
+                .pageBackground()
+                .toolbar(.hidden, for: .navigationBar)
+        } else {
+            content.navigationTitle(title).navigationBarTitleDisplayMode(inline ? .inline : .automatic)
         }
-        .pageBackground()
-        .navigationTitle(title ?? "")
-        .toolbar(pane ? .hidden : .automatic, for: .navigationBar)
+    }
+}
+
+/// `dismiss` is held here and not by the page: one that opens others and holds it is laid out for ever.
+private struct PaneTitle: View {
+    let title: String, back: Bool
+    @Environment(\.isPresented) private var opened
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if opened, back {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.backward").look(.button).foregroundStyle(Theme.text).frame(width: 44, height: 44).contentShape(Circle())
+                }
+                .buttonStyle(.plain).hoverEffect(.highlight).accessibilityLabel(tr("Back"))
+            }
+            Text(title).look(.pageName).accessibilityAddTraits(.isHeader)
+        }
+        .frame(minHeight: 44)
+        .padding(.leading, opened && back ? 20 : 40).padding(.top, 12)
+    }
+}
+#endif
+
+extension View {
+    @ViewBuilder func settingsTitle(_ title: String, back: Bool = true, inline: Bool = true) -> some View {
+        #if os(iOS)
+        modifier(SettingsTitle(title: title, back: back, inline: inline))
+        #else
+        navigationTitle(title)
+        #endif
+    }
+}
+
+/// A sheet's or page's own list, in the same colors as Settings.
+struct LookForm<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        #if os(iOS)
+        Form { Group { content() }.listRowBackground(Theme.surface) }.scrollContentBackground(.hidden).pageBackground()
+        #else
+        ScrollView { VStack(alignment: .leading, spacing: 4) { content() }.frame(maxWidth: .infinity, alignment: .leading) }
+        #endif
+    }
+}
+
+/// Rows over the page they belong to: a sheet with its own bar on iPhone and iPad, the panel at the side on Apple TV, where
+/// Back closes it. Shown with `lookSheet`.
+struct LookSheet<Content: View>: View {
+    let title: String
+    var close: String
+    @ViewBuilder var content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+    init(_ title: String, close: String = "Cancel", @ViewBuilder content: @escaping () -> Content) {
+        self.title = title; self.close = close; self.content = content
+    }
+
+    var body: some View {
+        #if os(tvOS)
+        TVPanel(title, width: 860) { content() }
+        #else
+        NavigationStack {
+            LookForm { content() }
+                .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: close == "Done" ? .confirmationAction : .cancellationAction) { Button(close) { dismiss() } } }
+        }
+        .environment(\.settingsPane, false)
+        #endif
+    }
+}
+
+/// A line to type in, among the rows.
+struct SettingsField: View {
+    let title: String
+    @Binding var text: String
+    var submit: () -> Void = {}
+    init(_ title: String, text: Binding<String>, submit: @escaping () -> Void = {}) { self.title = title; _text = text; self.submit = submit }
+    var body: some View {
+        TextField(title, text: $text).onSubmit(submit)
+            #if os(tvOS)
+            .padding(.horizontal, TVRow.inset).padding(.vertical, 6)
+            #endif
+    }
+}
+
+extension View {
+    @ViewBuilder func lookSheet<Sheet: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Sheet) -> some View {
+        #if os(tvOS)
+        fullScreenCover(isPresented: isPresented, content: content)
+        #else
+        sheet(isPresented: isPresented, content: content)
+        #endif
+    }
+    @ViewBuilder func lookSheet<Item: Identifiable, Sheet: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Sheet) -> some View {
+        #if os(tvOS)
+        fullScreenCover(item: item, content: content)
+        #else
+        sheet(item: item, content: content)
         #endif
     }
 }
@@ -61,7 +176,7 @@ struct SettingsBlock<Content: View>: View {
         #if os(tvOS)
         VStack(alignment: .leading, spacing: 4) {
             if let title {
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                Text(title).look(.small, .semibold).foregroundStyle(Theme.muted)
                     .padding(.horizontal, TVRow.inset).padding(.top, 22).padding(.bottom, 4)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -69,7 +184,7 @@ struct SettingsBlock<Content: View>: View {
         }
         #else
         if let title {
-            Section { content() } header: { Text(title).foregroundStyle(Theme.accent).textCase(nil) }
+            Section { content() } header: { Text(title).foregroundStyle(Theme.muted).textCase(nil) }
         } else {
             Section { content() }
         }
@@ -86,10 +201,10 @@ struct SettingsNote: View {
     var body: some View {
         Text(text)
             #if os(tvOS)
-            .font(.caption)
+            .look(.small)
             .padding(.horizontal, TVRow.inset).padding(.vertical, 8)
             #else
-            .font(.footnote)
+            .look(.note)
             #endif
             .foregroundStyle(warning ? Theme.warning : Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
@@ -108,9 +223,9 @@ struct SettingsFact: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
                 #if os(tvOS)
-                .font(.callout.weight(.medium))
+                .look(.body)
                 #endif
-            Text(value).font(platformValue(tv: .caption, touch: .footnote)).foregroundStyle(Theme.muted)
+            Text(value).look(.note).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         #if os(tvOS)
@@ -151,7 +266,7 @@ struct SettingsLink<Destination: View>: View {
     }
 
     var body: some View {
-        NavigationLink { destination() } label: {
+        NavigationLink { destination().modifier(MiniPlayerClearance()) } label: {
             #if os(tvOS)
             TVRowLabel(title: title, note: note, trailing: .value(value ?? ""))
             #else
@@ -233,6 +348,7 @@ struct SettingsChoice<Value: Hashable>: View {
                     }
                 }
                 .navigationBarTitleDisplayMode(.inline)
+                .modifier(MiniPlayerClearance())
             } label: { SettingsRowText(title: title, value: current, note: note) }
         } else {
             Menu {
@@ -264,9 +380,9 @@ struct SettingsRowText: View {
     var body: some View {
         let words = VStack(alignment: .leading, spacing: 3) {
             Text(title)
-            if textSize.isAccessibilitySize, let value { Text(value).foregroundStyle(Theme.accent) }
+            if textSize.isAccessibilitySize, let value { Text(value).foregroundStyle(Theme.muted) }
             if let note {
-                Text(note).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                Text(note).look(.note).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         if let value, !textSize.isAccessibilitySize {
@@ -275,9 +391,9 @@ struct SettingsRowText: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 5) {
                     Text(value).multilineTextAlignment(.trailing)
-                    if opensMenu { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).accessibilityHidden(true) }
+                    if opensMenu { Image(systemName: "chevron.up.chevron.down").look(.small, .semibold).accessibilityHidden(true) }
                 }
-                .foregroundStyle(opensMenu ? Theme.accent : Theme.muted)
+                .foregroundStyle(Theme.muted)
             }
         } else { words }
     }
@@ -302,7 +418,7 @@ struct SettingsOptionRows<Value: Hashable>: View {
                     SettingsRowText(title: option.1, note: optionNote(option.0))
                     Spacer(minLength: 0)
                     if option.0 == selection {
-                        Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.accent).accessibilityHidden(true)
+                        Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.amber).accessibilityHidden(true)
                     }
                 }
                 .contentShape(Rectangle())
@@ -315,10 +431,21 @@ struct SettingsOptionRows<Value: Hashable>: View {
 #endif
 
 #if os(tvOS)
+/// What is chosen while the remote is elsewhere has an amber picture.
+struct ChosenLabel: LabelStyle {
+    let chosen: Bool
+    var ink: Color = Theme.text
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 14) { configuration.icon.foregroundStyle(chosen ? Theme.amber : ink); configuration.title }
+    }
+}
+
 /// The one row shape on Apple TV's own pages and panels: settings, what to play, a title's More, filters.
 enum TVRow {
+    /// A long text under the remote is ringed, not filled.
+    static let ring = DesignTokens.ringWidth
     static let inset: CGFloat = 28
-    static let corner: CGFloat = 16
+    static let corner = Theme.panelCorner
 }
 
 struct TVRowStyle: ButtonStyle {
@@ -337,13 +464,13 @@ private struct TVRowBody: View {
 
     var body: some View {
         configuration.label
+            .labelStyle(ChosenLabel(chosen: selected && !focused, ink: focused ? Theme.onFocused : Theme.text))
             .padding(.horizontal, TVRow.inset).padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            .foregroundStyle(focused ? Theme.onFocused : (selected ? Theme.onSelected : Color.white))
-            .background(RoundedRectangle(cornerRadius: TVRow.corner, style: .continuous)
-                .fill(focused ? Theme.focused : (selected ? Theme.selected.opacity(0.55) : .clear)))
+            .frame(maxWidth: .infinity, minHeight: DesignTokens.settingsRow, alignment: .leading)
+            .foregroundStyle(focused ? Theme.onFocused : Theme.text)
+            .background(RoundedRectangle(cornerRadius: TVRow.corner, style: .continuous).fill(focused ? Theme.focused : .clear))
             .opacity(enabled || !dims ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
+            .animation(Theme.focusMotion(focused), value: focused)
     }
 }
 
@@ -375,25 +502,25 @@ struct TVRowLabel: View {
     var body: some View {
         HStack(spacing: 24) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.callout.weight(.medium))
-                    .foregroundStyle(destructive ? AnyShapeStyle(DestructiveLabel.color(focused: focused)) : AnyShapeStyle(.foreground))
-                if let note { Text(note).font(.caption2).foregroundStyle(quiet).fixedSize(horizontal: false, vertical: true) }
+                Text(title).look(.body)
+                    .foregroundStyle(destructive ? DestructiveLabel.color(focused: focused) : focused ? Theme.onFocused : Theme.text)
+                if let note { Text(note).look(.small).foregroundStyle(quiet).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .multilineTextAlignment(.leading)
             switch trailing {
             case .none: EmptyView()
-            case .plain(let text): Text(text).font(.caption).foregroundStyle(quiet).lineLimit(1)
+            case .plain(let text): Text(text).look(.small).foregroundStyle(quiet).lineLimit(1)
             case .value(let text):
                 HStack(spacing: 14) {
-                    if !text.isEmpty { Text(text).font(.caption).foregroundStyle(quiet).lineLimit(1) }
-                    Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(quiet).accessibilityHidden(true)
+                    if !text.isEmpty { Text(text).look(.small).foregroundStyle(quiet).lineLimit(1) }
+                    Image(systemName: "chevron.forward").look(.small, .semibold).foregroundStyle(quiet).accessibilityHidden(true)
                 }
                 .frame(maxWidth: 420, alignment: .trailing)
                 .fixedSize(horizontal: true, vertical: false)
             case .toggle(let on): TVSwitch(on: on, focused: focused)
             case .radio(let on):
-                Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.body).foregroundStyle(focused ? Theme.onFocused : (on ? Theme.accent : Theme.muted))
+                Image(systemName: on ? "largecircle.fill.circle" : "circle").look(.body).foregroundStyle(focused ? Theme.onFocused : (on ? Theme.amber : Theme.muted))
                     .accessibilityHidden(true)
             }
         }
@@ -405,12 +532,12 @@ private struct TVSwitch: View {
     let focused: Bool
     var body: some View {
         Capsule()
-            .fill(on ? DesignTokens.switchOn : (focused ? Theme.onFocused.opacity(0.25) : Color.white.opacity(0.16)))
-            .overlay { if !on { Capsule().strokeBorder(focused ? Theme.onFocused.opacity(0.6) : Theme.outline, lineWidth: 2) } }
-            .frame(width: 72, height: 42)
+            .fill(on ? (focused ? Theme.onFocused : Theme.amber) : (focused ? Theme.onFocused.opacity(0.25) : Theme.track))
+            .frame(width: DesignTokens.switchWidth, height: DesignTokens.switchHeight)
             .overlay(alignment: on ? .trailing : .leading) {
-                Circle().fill(on ? DesignTokens.switchKnob : (focused ? Theme.onFocused : Theme.muted))
-                    .frame(width: on ? 30 : 22, height: on ? 30 : 22).padding(on ? 6 : 10)
+                Circle().fill(on ? (focused ? Theme.amber : Theme.onAmber) : (focused ? Theme.focused : DesignTokens.switchOffKnob))
+                    .frame(width: DesignTokens.switchKnob, height: DesignTokens.switchKnob)
+                    .padding((DesignTokens.switchHeight - DesignTokens.switchKnob) / 2)
             }
             .animation(LookSettings.motion(.easeOut(duration: 0.15)), value: on)
             .accessibilityHidden(true)
@@ -434,7 +561,7 @@ struct TVPanel<Content: View>: View {
             Color.black.opacity(shown ? 0.55 : 0).ignoresSafeArea()
             if shown {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(title).font(.title3.weight(.semibold)).lineLimit(2).padding(.horizontal, TVRow.inset)
+                    Text(title).look(.rowHeading).lineLimit(2).padding(.horizontal, TVRow.inset)
                         .accessibilityAddTraits(.isHeader)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) { content() }.padding(.bottom, 60)
@@ -512,14 +639,14 @@ private struct TVChipBody: View {
 
     var body: some View {
         configuration.label
-            .font(.caption.weight(.semibold)).lineLimit(1).fixedSize()
-            .padding(.horizontal, 24).frame(minWidth: 66, minHeight: 58)
-            .foregroundStyle(focused ? Theme.onFocused : (selected && outlined ? Theme.onSelected : (selected || outlined ? Color.white : Theme.muted)))
-            .background(Capsule().fill(focused ? Theme.focused : (selected && outlined ? Theme.selected : .clear)))
-            .overlay(alignment: .bottom) { if selected, !outlined { Capsule().fill(focused ? Theme.onFocused : Theme.accent).frame(width: 34, height: 5).padding(.bottom, 6) } }
-            .overlay { if outlined, !focused, !selected { Capsule().strokeBorder(Theme.outline.opacity(0.7), lineWidth: 2) } }
+            .labelStyle(ChosenLabel(chosen: selected && !focused, ink: focused ? Theme.onFocused : Theme.text))
+            .look(.cardTitle).lineLimit(1).fixedSize()
+            .padding(.horizontal, 24).frame(minWidth: DesignTokens.pillHeight, minHeight: DesignTokens.pillHeight)
+            .foregroundStyle(focused ? Theme.onFocused : (selected || outlined ? Theme.text : Theme.muted))
+            .background(Capsule().fill(focused ? Theme.focused : (outlined ? Theme.quietButton : .clear)))
+            .overlay(alignment: .bottom) { if selected, !outlined, !focused { Theme.amber.frame(height: DesignTokens.chosenBar).padding(.horizontal, 24) } }
             .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
+            .animation(Theme.focusMotion(focused), value: focused)
     }
 }
 
@@ -579,12 +706,29 @@ private struct TVQuietBody: View {
     @Environment(\.isFocused) private var focused
     var body: some View {
         configuration.label
-            .font(.callout).lineLimit(1)
-            .foregroundStyle(focused ? Theme.onFocused : Color.white.opacity(0.8))
+            .look(.body).lineLimit(1)
+            .foregroundStyle(focused ? Theme.onFocused : Theme.muted)
             .padding(.horizontal, 22).frame(minHeight: 58)
             .background(RoundedRectangle(cornerRadius: TVRow.corner, style: .continuous).fill(focused ? Theme.focused : .clear))
             .padding(.leading, -22)
-            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
+            .animation(Theme.focusMotion(focused), value: focused)
+    }
+}
+
+/// A small round button beside a row: quiet until the remote is on it.
+struct TVBesideRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { TVBesideRowBody(configuration: configuration) }
+}
+
+private struct TVBesideRowBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var focused
+    var body: some View {
+        configuration.label.labelStyle(.iconOnly).font(.system(size: 26, weight: .semibold)).frame(width: 60, height: 60)
+            .foregroundStyle(focused ? Theme.onFocused : Theme.muted)
+            .background(Circle().fill(focused ? Theme.focused : .clear))
+            .scaleEffect(configuration.isPressed ? DesignTokens.pressScale : 1)
+            .animation(Theme.focusMotion(focused), value: focused)
     }
 }
 
@@ -602,6 +746,22 @@ private struct TVLetterBody: View {
             .frame(width: 40, height: 33)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(focused ? Theme.focused : .clear).padding(.horizontal, -4))
             .scaleEffect(focused ? 1.25 : 1)
+    }
+}
+#endif
+
+#if os(iOS)
+/// A page's tabs on touch: the open one has the amber bar.
+struct LookTabStyle: ButtonStyle {
+    let open: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .look(.cardTitle).lineLimit(1)
+            .foregroundStyle(open ? Theme.text : Theme.muted)
+            .frame(minHeight: DesignTokens.tabHeight)
+            .overlay(alignment: .bottom) { if open { Theme.amber.frame(height: DesignTokens.chosenBar) } }
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(Rectangle())
     }
 }
 #endif

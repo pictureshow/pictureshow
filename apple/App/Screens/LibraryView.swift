@@ -7,7 +7,9 @@ import PictureshowCore
 /// The Libraries tab: every library the viewer can see.
 struct LibrariesView: View {
     @EnvironmentObject private var app: AppModel
-    @State private var reachNotice: HomeNotice?
+    @State private var outOfReach = false
+    @StateObject private var reach = PageReach()
+    private var reachNotice: HomeNotice? { outOfReach ? reach.notice(app, hasContent: libraries.value?.isEmpty == false) : nil }
     @State private var retry = HomeReachRetry()
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
@@ -31,13 +33,13 @@ struct LibrariesView: View {
                                 reading: libraries.reading) { Task { await reload(retrying: true) } }
             }
             switch libraries.phase {
-            case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .loading: LoadingShapes(page: .wide)
             case .failed: EmptyView()
             case .loaded(let items):
                 ScrollView {
                     #if os(tvOS)
                     // tvOS pins a navigation title while the page scrolls under it, so the TV title is content.
-                    Text("Libraries").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                    Text("Libraries").look(.pageName).accessibilityAddTraits(.isHeader)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.gutter)
                     #endif
                     SyncStayBanner(sync: app.syncPlay).padding(.top, 12)
@@ -70,14 +72,18 @@ struct LibrariesView: View {
         #endif
         #if os(iOS)
         .navigationTitle("Libraries")
-        .navigationDestination(isPresented: $app.showingDownloads) { DownloadsView() }
+        .navigationDestination(isPresented: $app.showingDownloads) { DownloadsView().modifier(MiniPlayerClearance()) }
         #endif
         .task(id: app.catalogRevision) { await reload() }
-        .task(id: [scenePhase == .active, reachNotice != nil, app.player == nil, app.editingHome]) {
+        .task(id: outOfReach) {
+            guard outOfReach, let account = app.account, let client = app.client else { return reach.forget() }
+            _ = await reach.look(app, account, client)
+        }
+        .task(id: [scenePhase == .active, outOfReach, app.player == nil, app.editingHome, app.showsScreensaver]) {
             guard let account = app.account, let client = app.client else { return }
-            try? await retry.run(inFront: scenePhase == .active && app.player == nil && !app.editingHome,
-                                 unreachable: reachNotice != nil) {
-                await client.homeServerAnswers(account.server)
+            try? await retry.run(inFront: scenePhase == .active && app.player == nil && !app.editingHome && !app.showsScreensaver,
+                                 unreachable: outOfReach) {
+                await reach.look(app, account, client)
             } retry: {
                 guard !libraries.reading, !app.editingHome, app.account == account else { return }
                 await Task { await reload(retrying: true) }.value
@@ -102,17 +108,16 @@ struct LibrariesView: View {
                 let fresh = try await client.views(account: account)
                 try Task.checkCancellation()
                 guard app.account == account else { throw CancellationError() }
-                reachNotice = nil
+                outOfReach = false
                 return fresh
             } catch ClientError.network {
                 guard app.account == account, !Task.isCancelled else { throw CancellationError() }
                 let previous = libraries.value ?? []
-                reachNotice = HomeNotice(unreachable: true, error: ClientError.network.localizedDescription, hasContent: !previous.isEmpty,
-                                         hasDownloads: app.downloads.hasReady(account), serverName: account.server.name)
+                outOfReach = true
                 if previous.isEmpty { throw ClientError.network }
                 return previous
             } catch {
-                if app.account == account && !Task.isCancelled { reachNotice = nil }
+                if app.account == account && !Task.isCancelled { outOfReach = false }
                 throw error
             }
         }
@@ -276,10 +281,9 @@ struct LibrariesView: View {
     }
 }
 
-/// How a library shows its titles, the same choice for every library on this device.
+/// How a library shows its titles.
 enum LibraryLook: String, CaseIterable {
     case posters, wide, list
-    static let key = "libraryLook"
     var title: String {
         switch self { case .posters: return "Posters"; case .wide: return "Wide pictures"; case .list: return "List" }
     }
@@ -317,25 +321,25 @@ struct LibraryView: View {
     @FocusState private var standing: String?
     @State private var pastControls = false
     #endif
-    /// How this device draws posters; whether a library is a list is the account's, on every device.
-    @AppStorage(LibraryLook.key) private var pictures = LibraryLook.posters
-    private var look: LibraryLook {
-        guard let kept = app.homeLayout.libraries[model.key] else { return pictures }
-        return kept.list ? .list : pictures == .list ? .posters : pictures
-    }
+    private var display: LibraryDisplay { app.homeLayout.libraries[model.key] ?? .init() }
+    private var look: LibraryLook { display.list ? .list : display.wide ? .wide : .posters }
     private var chosenLook: Binding<LibraryLook> {
-        Binding(get: { look }, set: { next in
-            if next != .list { pictures = next }
-            let query = model.query, key = model.key
-            Task {
-                await app.editHomeLayout {
-                    var display = $0.libraries[key] ?? .init()
-                    if $0.libraries[key] == nil { display.sortBy = query.sort.rawValue; display.descending = query.descending }
-                    display.list = next == .list
-                    $0.libraries[key] = display
-                }
+        Binding(get: { look }, set: { next in draw { $0.list = next == .list; if next != .list { $0.wide = next == .wide } } })
+    }
+    private var chosenSize: Binding<LibraryDisplay.PosterSize> {
+        Binding(get: { display.size }, set: { next in draw { $0.size = next } })
+    }
+    /// Each library keeps its own, on every device of this viewer.
+    private func draw(_ change: @escaping (inout LibraryDisplay) -> Void) {
+        let query = model.query, key = model.key
+        Task {
+            await app.editHomeLayout {
+                var display = $0.libraries[key] ?? .init()
+                if $0.libraries[key] == nil { display.sortBy = query.sort.rawValue; display.descending = query.descending }
+                change(&display)
+                $0.libraries[key] = display
             }
-        })
+        }
     }
     @AppStorage(LookSettings.libraryOpens) private var opens = LookSettings.LibraryOpens.recommended
 
@@ -382,12 +386,18 @@ struct LibraryView: View {
 
     var body: some View {
         page
-            .pageBackground()
+            .background { PageBackdrop(url: behind, covered: 1).ignoresSafeArea() }
             .task(id: app.catalogRevision) { await model.reset(app: app) }
             .task { await model.loadGenres(app: app) }
             .task(id: app.catalogRevision) { await loadPicks() }
             .task { await loadCollections() }
             .onChange(of: model.query) { if model.query != model.asked { Task { await model.reset(app: app) } } }
+    }
+
+    /// A handful of titles leaves most of the page empty, so a dimmed picture of one of them fills it.
+    private var behind: URL? {
+        guard tab == .library, let total = model.total, (1...6).contains(total), let account = app.account else { return nil }
+        return model.items.lazy.compactMap { app.client?.artworkURL(account: account, item: $0, kind: .backdrop, width: platformValue(tv: 1920, touch: 1280)) }.first
     }
 
     // MARK: Apple TV
@@ -416,7 +426,7 @@ struct LibraryView: View {
             // Further down the line with the count has scrolled away; that is where a viewer wants it.
             .overlay(alignment: .topTrailing) {
                 if pastControls, tab == .library, let place {
-                    Text(place).font(.caption).monospacedDigit().padding(.horizontal, 18).padding(.vertical, 8)
+                    Text(place).look(.small, digits: true).padding(.horizontal, 18).padding(.vertical, 8)
                         .background(Theme.background, in: Capsule()).padding(.trailing, 12).offset(y: -20).accessibilityHidden(true)
                 }
             }
@@ -440,7 +450,14 @@ struct LibraryView: View {
             }
         }
         .fullScreenCover(isPresented: $viewing) {
-            TVPanel("View") { TVOptionList(selection: chosenLook, options: LibraryLook.allCases.map { ($0, $0.title) }) { viewing = false } }
+            TVPanel("View") {
+                VStack(alignment: .leading, spacing: 28) {
+                    TVOptionList(selection: chosenLook, options: LibraryLook.allCases.map { ($0, $0.title) }) { viewing = false }
+                    if look != .list {
+                        SettingsBlock("Size") { TVOptionList(selection: chosenSize, options: LibraryDisplay.PosterSize.allCases.map { ($0, $0.rawValue) }, opens: false) { viewing = false } }
+                    }
+                }
+            }
         }
         .fullScreenCover(isPresented: $filtering) {
             TVPanel("Filter") { LibraryFilterRows(model: model, library: library) { filtering = false } }.environmentObject(app)
@@ -452,7 +469,7 @@ struct LibraryView: View {
             // The side bar's button sits here and already names the library.
             Color.clear.frame(width: 190, height: 1)
         } else {
-            Text(title).font(.title3.weight(.bold)).lineLimit(1).padding(.trailing, 18).accessibilityAddTraits(.isHeader)
+            Text(title).look(.pageName).lineLimit(1).padding(.trailing, 18).accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -465,17 +482,17 @@ struct LibraryView: View {
     private var tabRow: some View { TVTabs(tabs: tabs.map { ($0, $0 == .library ? "All" : $0.rawValue) }, open: tab, choose: choose) }
 
     @ViewBuilder private var controls: some View {
-        if let count = place ?? count { Text(count).font(.caption).monospacedDigit().foregroundStyle(Theme.muted).lineLimit(1).fixedSize().padding(.trailing, 10) }
+        if let count = place ?? count { Text(count).look(.small, digits: true).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().padding(.trailing, 10) }
         Button { sorting = true } label: {
             HStack(spacing: 10) {
                 Text(model.query.sort.title)
-                if model.query.sort != .random { Image(systemName: model.query.descending ? "arrow.down" : "arrow.up").font(.caption2.weight(.bold)) }
+                if model.query.sort != .random { Image(systemName: model.query.descending ? "arrow.down" : "arrow.up").look(.small, .bold) }
             }
         }
         .buttonStyle(TVChipStyle()).accessibilityLabel("Sort: \(model.query.sort.title)")
         Button { filtering = true } label: { Label(model.filterCount == 0 ? "Filter" : "Filter · \(model.filterCount)", systemImage: "line.3.horizontal.decrease") }
             .buttonStyle(TVChipStyle(selected: model.filterCount > 0))
-        Button { viewing = true } label: { Image(systemName: look.symbol) }
+        Button { viewing = true } label: { Label("View", systemImage: look.symbol) }
             .buttonStyle(TVChipStyle()).accessibilityLabel("View: \(look.title)")
         if canShuffle { ShuffleButton(library: library, query: model.query).buttonStyle(TVChipStyle()) }
     }
@@ -503,7 +520,7 @@ struct LibraryView: View {
                 }
                 .padding(.horizontal, Theme.gutter).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.background.opacity(0.97).ignoresSafeArea(edges: .horizontal))
+                .background(Theme.background.opacity(0.97).ignoresSafeArea(edges: [.horizontal, .top]))
             }
         }
         .navigationTitle(title)
@@ -523,9 +540,16 @@ struct LibraryView: View {
                 Picker("Show", selection: Binding(get: { tab }, set: choose)) { tabNames }
             } label: { LibraryChip(text: tab == .library ? "All" : tab.rawValue, symbol: nil, opens: true) }
         } else {
-            Picker("Show", selection: Binding(get: { tab }, set: choose)) { tabNames }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 460)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 24) {
+                    ForEach(tabs, id: \.self) { each in
+                        Button(each == .library ? "All" : each.rawValue) { choose(each) }
+                            .buttonStyle(LookTabStyle(open: each == tab))
+                            .accessibilityAddTraits(each == tab ? .isSelected : [])
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
     }
 
@@ -547,9 +571,10 @@ struct LibraryView: View {
             Button { filtering = true } label: { LibraryChip(text: model.filterCount == 0 ? "Filter" : "Filter · \(model.filterCount)", symbol: "line.3.horizontal.decrease", leading: true, on: model.filterCount > 0) }
             Menu {
                 Picker("View", selection: chosenLook) { ForEach(LibraryLook.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) } }
-            } label: { LibraryChip(text: nil, symbol: look.symbol) }
+                if look != .list { Picker("Size", selection: chosenSize) { ForEach(LibraryDisplay.PosterSize.allCases, id: \.self) { Text($0.rawValue).tag($0) } } }
+            } label: { LibraryChip(text: "View", symbol: look.symbol, leading: true) }
             .accessibilityLabel("View: \(look.title)")
-            if let count { Text(count).font(.footnote).foregroundStyle(Theme.muted).padding(.leading, 6) }
+            if let count { Text(count).look(.note).foregroundStyle(Theme.muted).padding(.leading, 6) }
         }
         .buttonStyle(.plain)
     }
@@ -591,7 +616,7 @@ struct LibraryView: View {
                 }
                 .padding(.vertical, platformValue(tv: 20, touch: 12))
             } else if picks == nil {
-                ProgressView().frame(maxWidth: .infinity).padding(60)
+                LoadingShapes(page: .shelves).frame(height: Theme.posterWidth * 4)
             } else {
                 MessageView(symbol: "sparkles.tv", title: "Nothing recommended in \(library.name) yet", actionTitle: "See all titles") { choose(.library) }
             }
@@ -619,7 +644,7 @@ struct LibraryView: View {
                 #endif
                 .frame(maxWidth: .infinity).padding(.top, 12)
         }
-        LazyVGrid(columns: look == .list ? [GridItem(.flexible())] : columns(wide: wide), alignment: .leading, spacing: look == .list ? platformValue(tv: 8, touch: 2) : rowSpacing) {
+        LazyVGrid(columns: look == .list ? [GridItem(.flexible())] : columns(wide: wide, scale: display.size.scale), alignment: .leading, spacing: look == .list ? platformValue(tv: 8, touch: 2) : rowSpacing) {
             ForEach(model.items) { item in
                 Group { if look == .list { listRow(item) } else { gridCard(item, wide: wide) } }
                     #if os(tvOS)
@@ -629,7 +654,7 @@ struct LibraryView: View {
             }
         }
         .padding(gridInsets)
-        if model.loading { ProgressView().frame(maxWidth: .infinity).padding(30) }
+        if model.loading, model.items.isEmpty { LoadingShapes(page: .posters).frame(height: Theme.posterWidth * 3.4) }
         if model.items.isEmpty, !model.loading {
             if let error = model.error {
                 MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load this library", message: error, actionTitle: "Try again") { Task { await model.reset(app: app) } }
@@ -659,7 +684,7 @@ struct LibraryView: View {
                           bottom: platformValue(tv: 60, touch: 24), trailing: rail ? platformValue(tv: 30, touch: 32) : Theme.gutter)
     }
 
-    private func columns(wide: Bool) -> [GridItem] {
+    private func columns(wide: Bool, scale: CGFloat = 1) -> [GridItem] {
         #if os(tvOS)
         let (least, most, gap): (CGFloat, CGFloat, CGFloat) = wide ? (380, 420, 40) : (248, 260, 40)
         #else
@@ -667,12 +692,12 @@ struct LibraryView: View {
         let large = textSize.isAccessibilitySize
         let (least, most, gap): (CGFloat, CGFloat, CGFloat) = wide ? (roomy ? 220 : (large ? 300 : 160), 520, 14) : (roomy ? 142 : (large ? 150 : 104), 220, 14)
         #endif
-        return [GridItem(.adaptive(minimum: least, maximum: most), spacing: gap, alignment: .top)]
+        return [GridItem(.adaptive(minimum: least * scale, maximum: most * max(1, scale)), spacing: gap, alignment: .top)]
     }
 
     @ViewBuilder private func gridCard(_ item: MediaItem, wide: Bool) -> some View {
         #if os(tvOS)
-        ItemCard(item: item, wide: wide, width: wide ? 380 : nil, route: item.route(in: model.query))
+        ItemCard(item: item, wide: wide, width: wide ? 380 * display.size.scale : nil, route: item.route(in: model.query))
         #else
         NavigationLink(value: item.route(in: model.query)) { GridPoster(item: item, wide: wide) }
             .buttonStyle(.plain)
@@ -684,7 +709,7 @@ struct LibraryView: View {
         let facts = [item.cardSubtitle, item.type == "Series" ? nil : Format.remaining(item) ?? Format.runtime(item.runTimeTicks), item.officialRating].compactMap { $0 }.joined(separator: " · ")
         return NavigationLink(value: item.route(in: model.query)) {
             HStack(spacing: platformValue(tv: 28, touch: 14)) {
-                ArtworkImage(url: app.account.flatMap { app.client?.artworkURL(account: $0, item: item, kind: .poster, width: 200) }, placeholderSymbol: item.symbol)
+                ItemArtwork(item: item, width: 200)
                     .frame(width: platformValue(tv: 84, touch: 54), height: platformValue(tv: 126, touch: 81))
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 #if os(tvOS)
@@ -728,7 +753,7 @@ struct LibraryView: View {
 
     @ViewBuilder private func chip(_ text: String, _ symbol: String?) -> some View {
         #if os(tvOS)
-        HStack(spacing: 10) { Text(text); if let symbol { Image(systemName: symbol).font(.caption2) } }
+        HStack(spacing: 10) { Text(text); if let symbol { Image(systemName: symbol).look(.small) } }
         #else
         LibraryChip(text: text, symbol: symbol)
         #endif
@@ -768,8 +793,8 @@ private struct GenreCard: View {
     var body: some View {
         #if os(tvOS)
         VStack(alignment: .leading, spacing: 14) {
-            NavigationLink(value: Route.genre(library, genre)) { picture.frame(width: 380, height: 214) }.buttonStyle(.card).accessibilityLabel(genre)
-            Text(genre).font(.caption.weight(.semibold)).lineLimit(1).accessibilityHidden(true)
+            NavigationLink(value: Route.genre(library, genre)) { picture.frame(width: 380, height: 214) }.buttonStyle(.lookCard).accessibilityLabel(genre)
+            Text(genre).look(.small, .semibold).lineLimit(1).accessibilityHidden(true)
         }
         .task(id: genre) { await load() }
         #else
@@ -777,7 +802,7 @@ private struct GenreCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { picture }
                     .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-                Text(genre).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(genre).look(.cardTitle).lineLimit(2)
             }
         }
         .buttonStyle(.plain)
@@ -809,16 +834,16 @@ struct LibraryChip: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if leading, let symbol { Image(systemName: symbol).font(.footnote.weight(.semibold)) }
+            if leading, let symbol { Image(systemName: symbol).look(.note, .semibold).foregroundStyle(on ? Theme.amber : Theme.text) }
             if let text { Text(text).lineLimit(1) }
-            if !leading, let symbol { Image(systemName: symbol).font(text == nil ? .subheadline : .caption.weight(.bold)) }
-            if opens { Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Theme.muted) }
+            if !leading, let symbol { Image(systemName: symbol).look(text == nil ? .facts : .small).foregroundStyle(on ? Theme.amber : Theme.text) }
+            if opens { Image(systemName: "chevron.down").look(.small, .bold).foregroundStyle(Theme.muted) }
         }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(on ? Theme.onSelected : .primary)
-        .padding(.horizontal, 13)
-        .frame(minHeight: 36)
-        .background(Capsule().fill(on ? Theme.selected : Theme.surface))
+        .look(.cardTitle)
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 14)
+        .frame(minHeight: DesignTokens.pillHeight)
+        .background(Capsule().fill(Theme.quietButton))
         .padding(.vertical, 4)
         .contentShape(Rectangle())
     }
@@ -843,6 +868,7 @@ private struct LibraryFilterSheet: View {
                         .primaryAction().padding(.horizontal, 20).padding(.vertical, 10)
                 }
         }
+        .environment(\.playingBarsHeight, 0)
     }
 }
 #endif
@@ -946,13 +972,12 @@ struct GridPoster: View {
             Color.clear
                 .aspectRatio(wide ? 16 / 9 : 2 / 3, contentMode: .fit)
                 .overlay {
-                    ArtworkImage(url: app.account.flatMap { app.client?.artworkURL(account: $0, item: item, kind: wide ? .wide : .poster, width: 480) }, placeholderSymbol: item.symbol)
+                    ItemArtwork(item: item, wide: wide, width: 480)
                 }
-                .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(6) }
-                .overlay(alignment: .bottom) { if item.progress > 0, !item.isWatched { ProgressStrip(value: item.progress).padding(6) } }
+                .cardMarks(item)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            Text(item.name).font(.footnote.weight(.semibold)).lineLimit(2)
-            if let subtitle = item.cardSubtitle { Text(subtitle).font(.caption2).foregroundStyle(Theme.muted).lineLimit(1) }
+            Text(item.name).look(.cardTitle).lineLimit(1)
+            if let subtitle = item.cardSubtitle { Text(subtitle).look(.small).foregroundStyle(Theme.muted).lineLimit(1) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -987,7 +1012,7 @@ struct LetterRail: View {
         VStack(spacing: 0) {
             ForEach(shown, id: \.self) { letter in
                 Text(letter).font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(letters.contains(letter) ? Theme.accent : Theme.muted.opacity(0.4))
+                    .foregroundStyle(letters.contains(letter) ? Theme.text : Theme.quiet.opacity(0.5))
                     .frame(width: 28, height: height)
                     .accessibilityHidden(!letters.contains(letter))
                     .accessibilityLabel("Jump to \(letter)")
@@ -1006,8 +1031,8 @@ struct LetterRail: View {
             .onEnded { _ in if let under { jump(under) }; under = nil })
         .overlay(alignment: .leading) {
             if let under {
-                Text(under).font(.system(size: 34, weight: .bold)).foregroundStyle(Theme.onSelected)
-                    .frame(width: 64, height: 64).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.selected))
+                Text(under).font(.system(size: 34, weight: .bold)).foregroundStyle(Theme.text)
+                    .frame(width: 64, height: 64).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.raised))
                     .offset(x: -76).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
@@ -1031,7 +1056,7 @@ struct LetterStrip: View {
             HStack(spacing: 0) {
                 ForEach(letters, id: \.self) { letter in
                     Button { jump(letter) } label: {
-                        Text(letter).font(.headline).padding(.horizontal, textSize.isAccessibilitySize ? 12 : 0)
+                        Text(letter).look(.button).padding(.horizontal, textSize.isAccessibilitySize ? 12 : 0)
                             .frame(minWidth: 44, minHeight: 44)
                     }.accessibilityLabel("Jump to \(letter)")
                 }
@@ -1136,7 +1161,7 @@ private struct LibraryNamePicker: View {
             HStack {
                 Text(name)
                 Spacer(minLength: 0)
-                if item != nil, name == chosen { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                if item != nil, name == chosen { Image(systemName: "checkmark").foregroundStyle(Theme.amber) }
             }
             .contentShape(.rect)
         }

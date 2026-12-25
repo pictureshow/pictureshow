@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -67,19 +68,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isEditable
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setText
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -96,7 +96,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.AccountSnapshot
@@ -105,10 +104,13 @@ import app.pictureshow.core.CatalogService
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
-import app.pictureshow.core.discoveredServerLabel
 import app.pictureshow.core.playback.PassthroughEncoding
 import app.pictureshow.core.serverDisplayName
-import app.pictureshow.core.shortServerHost
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.TvType
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -160,6 +162,13 @@ class MainActivity : ComponentActivity() {
     private var searchEntry by mutableStateOf<String?>(null)
     private var entrySequence by mutableStateOf(0L)
     private val remoteTarget: RemoteTargetHost by lazy { org.koin.core.context.GlobalContext.get().get() }
+
+    // A new language arrives as a new activity, so the words are read here, before its first screen.
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        AppLanguage.load(base)
+        AppLanguage.override(base)?.let(::applyOverrideConfiguration)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -307,6 +316,13 @@ internal fun playerRoute(item: MediaItem, resume: Boolean) = playerRoute(
 internal fun playerRoute(item: MediaItem, positionMs: Long, startOrigin: PlaybackStartOrigin = PlaybackStartOrigin.ExplicitPosition) =
     "player?item=${Uri.encode(Json.encodeToString(item))}&start=$positionMs&savedResume=${startOrigin == PlaybackStartOrigin.SavedResume}"
 
+/** A Play that had to ask the server first opens the player only while the page it was pressed on is still in front. */
+internal fun NavHostController.ifFront(entry: androidx.navigation.NavBackStackEntry, open: () -> Unit) {
+    if (isFront(entry)) open()
+}
+
+internal fun NavHostController.isFront(entry: androidx.navigation.NavBackStackEntry) = currentBackStackEntry?.id == entry.id
+
 /** Pictureshow's own navigation only: these keys go to this activity, never to the system. */
 internal fun remoteKeyCode(name: String): Int? = when (name) {
     "MoveUp" -> android.view.KeyEvent.KEYCODE_DPAD_UP
@@ -382,7 +398,7 @@ internal fun recoverPlaybackEntry(nav: NavHostController, item: MediaItem) {
 }
 
 /** On a sign-in's entry: the viewer chose the password form, so it no longer goes to the code by itself. */
-private const val SIGN_IN_WITH_PASSWORD = "signInWithPassword"
+internal const val SIGN_IN_WITH_PASSWORD = "signInWithPassword"
 
 /** On a sign-in's entry: the viewer opened the code from the form, so Back from it lands on that button. */
 private const val SIGN_IN_FROM_CODE = "signInFromCode"
@@ -403,12 +419,18 @@ private fun quickRoute(server: Server, username: String, ended: Boolean): String
 
 internal fun serverRoute(screen: String, server: Server) = "$screen?server=${Uri.encode(Json.encodeToString(server))}"
 
-internal fun navigateToSignIn(nav: NavHostController, connectEntry: NavBackStackEntry, connected: ConnectedServer) {
+internal fun navigateToSignIn(
+    nav: NavHostController,
+    connectEntry: NavBackStackEntry,
+    connected: ConnectedServer,
+    username: String = "",
+    withPassword: Boolean = false
+) {
     if (nav.currentBackStackEntry != connectEntry) return
-    nav.navigate(serverRoute("login", connected.server))
-    connected.sealedHeaders?.let {
-        checkNotNull(nav.currentBackStackEntry).savedStateHandle[SIGN_IN_HEADERS] = it
-    }
+    nav.navigate(serverRoute("login", connected.server) + "&username=${Uri.encode(username)}")
+    val opened = checkNotNull(nav.currentBackStackEntry).savedStateHandle
+    if (withPassword) opened[SIGN_IN_WITH_PASSWORD] = true
+    connected.sealedHeaders?.let { opened[SIGN_IN_HEADERS] = it }
 }
 
 internal fun accountDestination(snapshot: AccountSnapshot): String {
@@ -480,6 +502,9 @@ internal fun Pictureshow(
         remember(state.snapshot.currentKey, state.snapshot.currentAccount?.accessToken) {
             CatalogSession(catalogService, accounts) {
                 (context.applicationContext as? PictureshowApplication)?.refreshWatchNext()
+            }.also { session ->
+                val viewer = state.snapshot.currentAccount
+                session.onPlaceReplaced = { id -> viewer?.let { offlineEngine?.placeReplaced(it, id) } }
             }
         }
     if (!state.loading) StartupProbe.first("accounts:loaded")
@@ -551,6 +576,9 @@ internal fun Pictureshow(
 
             ParsedPlaybackEntry.Invalid -> Toast.makeText(context, ENTRY_INVALID, Toast.LENGTH_SHORT).show()
 
+            // A television shows such a code, it doesn't read one.
+            is ParsedPlaybackEntry.Join -> Unit
+
             is ParsedPlaybackEntry.Play -> when (val resolved = resolvePlaybackEntry(entry.entry, account, catalog)) {
                 ResolvedPlaybackEntry.NormalStartup -> Unit
 
@@ -585,6 +613,8 @@ internal fun Pictureshow(
     val remoteTarget: RemoteTargetHost = koinInject()
     RemoteTargetBinding(state.snapshot.currentAccount, catalog, nav, remoteTarget)
     val music: MusicHost = koinInject()
+    // Absent only in test hosts that build their own graph without it.
+    val joining = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<TvJoining>() }
     val openNow: () -> Unit = { nav.navigate(MUSIC_NOW_ROUTE) { launchSingleTop = true } }
     val accessibleNavigation = rememberAssistiveServiceInUse()
     val musicState by music.state.collectAsStateWithLifecycle()
@@ -651,12 +681,17 @@ internal fun Pictureshow(
         composable("servers") { entry ->
             val vm: ServerViewModel = koinViewModel()
             val screen by vm.state.collectAsStateWithLifecycle()
+            // The found server a viewer chose, until they say it is theirs (AUTH-02).
+            var asking by rememberSaveable { mutableStateOf<String?>(null) }
             var editingHeaders by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { vm.scan() }
             val activity = LocalActivity.current
             DisposableEffect(vm, activity) { onDispose { vm.leave(preserveDrafts = activity?.isChangingConfigurations == true) } }
             LaunchedEffect(screen.connected) {
-                if (screen.connected != null) vm.consumeConnected()?.let { navigateToSignIn(nav, entry, it) }
+                if (screen.connected != null) {
+                    asking = null
+                    vm.consumeConnected()?.let { navigateToSignIn(nav, entry, it) }
+                }
             }
             if (editingHeaders) {
                 TvServerHeadersDialog(
@@ -667,88 +702,165 @@ internal fun Pictureshow(
                     onDismiss = { editingHeaders = false }
                 )
             }
-            val remembered = state.snapshot.rememberedServers
-            // A server this TV already knows stands once, under its own name.
-            val found = screen.discovered.filter { server -> remembered.none { it.id == server.id } }
-            val start = remembered.indexOf(state.snapshot.lastServer).coerceAtLeast(0)
-            val discoveryFocus = rememberDiscoveryFocus(found.firstOrNull()?.id.takeIf { remembered.isEmpty() }, screen.connecting)
-            // The first server, or the search when there is none: what Left from the address comes to, never the line of text.
-            val beside = remember { FocusRequester() }
-            val addressField = remember { FocusRequester() }
-            ServerDiscoveryPage(
-                modifier = discoveryFocus.container,
-                beside = beside,
-                addressField = addressField,
-                servers = {
-                    remembered.forEachIndexed { index, server ->
-                        val named = state.snapshot.serverDisplayName(server) ?: shortServerHost(server.url)
+            val choices = app.pictureshow.core.serverChoices(
+                state.snapshot.rememberedServers,
+                state.snapshot.serverAtHand,
+                screen.discovered
+            )
+            val room = state.snapshot.serverAtHand ?: choices.used.firstOrNull()
+            val none = choices.used.isEmpty() && choices.found.isEmpty()
+            val discoveryFocus =
+                rememberDiscoveryFocus(choices.found.firstOrNull()?.id.takeIf { choices.used.isEmpty() }, screen.connecting)
+            var typing by rememberSaveable { mutableStateOf(false) }
+            var searched by remember { mutableStateOf(false) }
+            // Back from the address stands on the button that opened it.
+            var typed by rememberSaveable { mutableStateOf(false) }
+            // And back from "Is this yours?" on the server it was asked of.
+            var asked by rememberSaveable { mutableStateOf<String?>(null) }
+            asking?.let { address ->
+                val leave = {
+                    asking = null
+                    vm.cancelConnect()
+                    // What went wrong there says nothing about the list.
+                    vm.address(screen.address)
+                }
+                BackHandler(onBack = leave)
+                TvAskPage(address) {
+                    screen.error?.let { RoomLine(it, error = true) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Action(
-                            "Sign in to $named",
-                            if (index == 0) Modifier.focusRequester(beside) else Modifier,
-                            initial = index == start,
+                            if (screen.connecting) tr("Connecting…") else tr("Yes, that's mine"),
+                            initial = true,
+                            enabled = !screen.connecting
+                        ) { vm.connectDiscovered(address) }
+                        Action(tr("Go back"), onClick = leave)
+                    }
+                }
+                return@composable
+            }
+            if (typing) {
+                BackHandler {
+                    typing = false
+                    vm.cancelConnect()
+                }
+                TvAddressPage(room) {
+                    RemoteField(
+                        tr("Server address"),
+                        screen.address,
+                        vm::address,
+                        initial = true,
+                        typing = screen.address.isBlank(),
+                        onDone = { vm.connect() }
+                    )
+                    screen.error?.let { RoomLine(it, error = true) }
+                    RoomButtons { first ->
+                        Action(
+                            if (screen.connecting) tr("Connecting…") else tr("Connect"),
+                            first,
+                            enabled = !screen.connecting
+                        ) { vm.connect() }
+                        // Few need them: a proxy in front of the server asks for them (AUTH-21).
+                        Action(
+                            customHeadersTitle(screen.draftHeaderNames.size),
+                            enabled = !screen.connecting,
+                            modifier = Modifier.testTag("servers:custom-headers")
+                        ) { editingHeaders = true }
+                    }
+                }
+                return@composable
+            }
+            // Once: a server that drops out of the search and comes back doesn't take the remote.
+            var stood by remember { mutableStateOf(false) }
+            var joined by remember { mutableStateOf(false) }
+            SignInCompletion(joined, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
+            Box {
+                TvServerPage(room, discoveryFocus.container) {
+                    choices.used.forEachIndexed { index, server ->
+                        val (named, where) = usedServerLines(state.snapshot, server)
+                        val card = remember { FocusRequester() }
+                        TvServerCard(
+                            named,
+                            where,
+                            Modifier.focusRequester(card),
                             enabled = !screen.connecting
                         ) {
                             nav.navigate(serverRoute("login", server)) { launchSingleTop = true }
                         }
-                    }
-                    found.forEachIndexed { index, server ->
-                        Action(
-                            discoveredServerLabel(server, screen.discovered),
-                            enabled = !screen.connecting,
-                            modifier = when {
-                                index > 0 -> Modifier
-                                remembered.isEmpty() -> discoveryFocus.firstServer.focusRequester(beside)
-                                else -> discoveryFocus.firstServer
-                            }
-                        ) { vm.connectDiscovered(server.address) }
-                    }
-                    StatusLine(
-                        when {
-                            screen.scanning -> "Looking for servers…"
-                            screen.discovered.isEmpty() -> "No servers found on your network."
-                            found.isEmpty() -> "No other servers found."
-                            else -> "Search finished."
+                        if (index == choices.start) {
+                            LaunchedEffect(Unit) { if (!screen.connecting && !typed && asked == null) card.requestFocus() }
                         }
-                    )
-                    Action(
-                        "Search again",
-                        if (remembered.isEmpty() && found.isEmpty()) Modifier.focusRequester(beside) else Modifier,
-                        enabled = !screen.scanning,
-                        onClick = vm::scan
-                    )
-                    if (remembered.isNotEmpty()) {
-                        Action("Remembered accounts") {
-                            // Reuse the original chooser; discard this entire Add a server flow.
-                            if (!nav.popBackStack("accounts", false)) {
-                                nav.navigate("accounts") {
-                                    popUpTo(nav.graph.id) { inclusive = true }
-                                    launchSingleTop = true
+                    }
+                    if (choices.found.isNotEmpty() || screen.scanning) FoundHere()
+                    choices.found.forEachIndexed { index, server ->
+                        val (name, address) = foundServerLines(server, screen.discovered)
+                        val card = remember { FocusRequester() }
+                        TvServerCard(
+                            name,
+                            address,
+                            (if (index == 0) discoveryFocus.firstServer else Modifier).focusRequester(card),
+                            enabled = !screen.connecting
+                        ) {
+                            typed = false
+                            asked = server.address
+                            asking = server.address
+                        }
+                        LaunchedEffect(Unit) {
+                            if (asked == server.address && !stood) card.requestFocus()
+                        }
+                    }
+                    when {
+                        screen.scanning -> LookingForServers(any = choices.found.isNotEmpty())
+                        none && screen.error == null -> RoomLine(tr("No server found on this network"))
+                    }
+                    screen.error?.let { RoomLine(it, error = true) }
+                    val address = remember { FocusRequester() }
+                    TvServerCard(
+                        tr("Type an address"),
+                        null,
+                        Modifier.focusRequester(address),
+                        enabled = !screen.connecting,
+                        icon = KeyboardGlyph
+                    ) {
+                        vm.address(screen.address)
+                        asked = null
+                        typed = true
+                        typing = true
+                    }
+                    val gone = asked != null && choices.found.none { it.address == asked }
+                    LaunchedEffect(Unit) { stood = true }
+                    LaunchedEffect(Unit) { if (typed || gone || choices.start < 0) address.requestFocus() }
+                    RoomButtons { first ->
+                        // A search the viewer started keeps its button, or the remote would lose its place.
+                        val searching = screen.scanning && !searched
+                        if (!searching) {
+                            Action(
+                                if (screen.scanning) tr("Searching…") else tr("Search again"),
+                                first,
+                                enabled = !screen.connecting
+                            ) {
+                                searched = true
+                                vm.scan()
+                            }
+                        }
+                        if (choices.used.isNotEmpty()) {
+                            Action(tr("Who's watching?"), if (searching) first else Modifier) {
+                                // Reuse the original chooser; discard this entire Add a server flow.
+                                if (!nav.popBackStack("accounts", false)) {
+                                    nav.navigate("accounts") {
+                                        popUpTo(nav.graph.id) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
                                 }
                             }
                         }
                     }
-                },
-                address = {
-                    RemoteField(
-                        "Server address",
-                        screen.address,
-                        vm::address,
-                        initial = remembered.isEmpty(),
-                        focus = addressField,
-                        onDone = { vm.connect() }
-                    )
-                    Action(
-                        if (screen.connecting) "Connecting…" else "Connect",
-                        enabled = !screen.connecting
-                    ) { vm.connect() }
-                    Message(screen.error)
-                    Action(
-                        if (screen.draftHeaderNames.isEmpty()) "Custom headers" else "Custom headers (${screen.draftHeaderNames.size})",
-                        enabled = !screen.connecting,
-                        modifier = Modifier.testTag("servers:custom-headers")
-                    ) { editingHeaders = true }
                 }
-            )
+                NewTvCode(
+                    onSignedIn = { joined = true },
+                    onPassword = { connected, user -> navigateToSignIn(nav, entry, connected, user, withPassword = true) },
+                    Modifier.align(Alignment.TopStart).padding(start = 600.dp, end = TvLook.margin, top = 104.dp)
+                )
+            }
         }
         composable("accounts") { entry ->
             val pinStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<app.pictureshow.core.ProfileLockStore>() }
@@ -827,54 +939,25 @@ internal fun Pictureshow(
             }
             if (removingAccount != null || removingServer != null) {
                 androidx.compose.runtime.key("removal") {
-                    ConfirmationFocus("Cancel") {
+                    ConfirmationFocus(tr("Cancel")) {
                         BackHandler(enabled = !screen.busy) { cancelRemoval() }
                         // While committing, hardware Back must not expose controls from the parent page.
                         BackHandler(enabled = screen.busy) { }
-                        val description = if (removingAccount != null) {
-                            "This removes ${removingAccount.user.name}${onServer(state.snapshot, removingAccount.server)} from this TV."
-                        } else {
-                            requireNotNull(removingServer)
-                            val count = state.snapshot.accounts.count {
-                                it.server.id == removingServer.id && it.server.url == removingServer.url
+                        val removal = removingAccount?.let { accountRemoval(state.snapshot, it) }
+                            ?: serverRemoval(state.snapshot, requireNotNull(removingServer))
+                        Page(removal.question, announceTitle = false) {
+                            // The first button reads all of it, so nothing is said twice.
+                            for (line in listOf(removal.takes, removal.stays, removal.downloads)) {
+                                Text(line, modifier = Modifier.semantics { hideFromAccessibility() })
                             }
-                            if (count == 0) {
-                                "This removes ${serverPhrase(state.snapshot, removingServer)} from this TV."
-                            } else {
-                                "This removes ${serverPhrase(state.snapshot, removingServer)} and $count remembered " +
-                                    "${if (count == 1) "account" else "accounts"} from this TV."
-                            }
-                        }
-                        Page(
-                            if (removingAccount != null) "Remove remembered account?" else "Remove server?",
-                            announceTitle = false
-                        ) {
-                            Text(description, modifier = Modifier.semantics { hideFromAccessibility() })
-                            Text(
-                                "Other accounts stay signed in. You can add it again later.",
-                                modifier = Modifier.semantics {
-                                    hideFromAccessibility()
-                                }
-                            )
-                            Text(
-                                "Downloads saved for it on this device are deleted.",
-                                modifier = Modifier.semantics {
-                                    hideFromAccessibility()
-                                }
-                            )
                             Message(screen.error)
-                            val question = if (removingAccount != null) "Remove remembered account?" else "Remove server?"
                             Action(
-                                "Cancel",
+                                tr("Cancel"),
                                 initial = true,
                                 enabled = !screen.busy,
-                                modifier = Modifier.semantics {
-                                    contentDescription =
-                                        "$question $description Other accounts stay signed in. You can add it again later. " +
-                                        "Downloads saved for it on this device are deleted."
-                                }
+                                modifier = Modifier.semantics { contentDescription = removal.spoken }
                             ) { cancelRemoval() }
-                            Action(if (removingAccount != null) "Remove account" else "Remove server", enabled = !screen.busy) {
+                            Action(removal.confirm, enabled = !screen.busy) {
                                 // The account-store publication drives navigation and dismisses this page.
                                 returnFocus = null
                                 if (removingAccount != null) {
@@ -901,8 +984,11 @@ internal fun Pictureshow(
                             server = serverName.takeIf { severalServers },
                             status = accountCardStatus(account),
                             account = account,
-                            spoken = account.user.name + serverName?.let { " on $it" }.orEmpty() +
-                                accountCardStatus(account)?.let { " · $it" }.orEmpty()
+                            spoken = listOfNotNull(
+                                serverName?.let { tr("{user} on {server}", "user" to account.user.name, "server" to it) }
+                                    ?: account.user.name,
+                                accountCardStatus(account)
+                            ).joinToString(" · ")
                         )
                     }
                     val initialKey = returnFocus ?: when {
@@ -974,7 +1060,7 @@ internal fun Pictureshow(
                         val servers = state.snapshot.rememberedServers
                         val severalServers = servers.distinctBy { it.id }.size > 1
                         val profileEntries = state.snapshot.accounts.mapIndexed { index, account ->
-                            val label = "Remove ${account.user.name}${onServer(state.snapshot, account.server)}"
+                            val label = removeAccountLabel(state.snapshot, account)
                             val serverName = state.snapshot.serverDisplayName(account.server)
                             val sub = listOfNotNull(
                                 serverName.takeIf { severalServers },
@@ -1012,15 +1098,13 @@ internal fun Pictureshow(
                         }
                         val serverEntries = servers.mapIndexed { index, server ->
                             val identity = "server:${server.id}:${server.url}"
-                            val signInLabel = "Sign in another user${onServer(state.snapshot, server)}"
-                            val removeLabel = state.snapshot.serverDisplayName(server)
-                                ?.let { "Remove server $it" }
-                                ?: "Remove this server"
+                            val signInLabel = signInAnotherLabel(state.snapshot, server)
+                            val removeLabel = removeServerLabel(state.snapshot, server)
                             val origin = app.pictureshow.core.serverHeaderOrigin(server.url)
                             val headerCount = origin?.let { savedHeadersByOrigin[it]?.size } ?: 0
                             ManageServerEntry(
                                 identity = identity,
-                                displayName = state.snapshot.serverDisplayName(server) ?: "Jellyfin server",
+                                displayName = state.snapshot.serverDisplayName(server) ?: tr("Jellyfin server"),
                                 signInLabel = signInLabel,
                                 removeLabel = removeLabel,
                                 initialSignIn = returnFocus == identity ||
@@ -1103,60 +1187,60 @@ internal fun Pictureshow(
                     nav.navigate(quickRoute(server, savedName, sessionEnded)) { launchSingleTop = true }
                 }
             }
-            Page(
-                "Sign in to ${state.snapshot.serverDisplayName(server) ?: "Jellyfin"}"
-            ) {
-                // Sign in again after Sign out (AUTH-10): the saved name is filled, so Password is where the viewer starts.
-                val knownUser = state.snapshot.accounts.any {
-                    it.signedOut &&
-                        it.server.id == server.id &&
-                        it.server.url == server.url &&
-                        it.user.name == entry.arguments?.getString("username")
+            val title = tr("Sign in to {server}", "server" to (state.snapshot.serverDisplayName(server) ?: "Jellyfin"))
+            if (toCode) {
+                TvCodePage(title, server, sessionEnded, code = null, waiting = true) {
+                    Action(tr("Use a password"), initial = true) { entry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true }
                 }
-                if (sessionEnded) StatusLine("Your session ended. Sign in again.")
-                if (screen.loading) StatusLine("Loading sign-in options…")
-                if (toCode) {
-                    Action("Use a password", initial = true) { entry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true }
-                    Action("Back") { leaveLogin(nav) }
-                    return@Page
-                }
-                if (screen.quickConnect) {
-                    Action("Use Quick Connect", initial = quickFocus, enabled = !screen.busy) {
-                        entry.savedStateHandle[SIGN_IN_FROM_CODE] = true
-                        // Back from the code comes back here from now on.
-                        entry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true
-                        nav.navigate(quickRoute(server, savedName, sessionEnded)) { launchSingleTop = true }
-                    }
-                    Text("Or use your name and password:")
-                }
+                return@composable
+            }
+            // Sign in again after Sign out (AUTH-10): the saved name is filled, so Password is where the viewer starts.
+            val knownUser = state.snapshot.accounts.any {
+                it.signedOut &&
+                    it.server.id == server.id &&
+                    it.server.url == server.url &&
+                    it.user.name == entry.arguments?.getString("username")
+            }
+            TvPasswordPage(title, server, screen.users, enabled = !screen.busy, onUser = { vm.username(it.name) }) {
+                if (sessionEnded) RoomLine(tr("Your session ended. Sign in again."))
                 RemoteField(
-                    "Username",
+                    tr("Username"),
                     screen.username,
                     vm::username,
                     initial = !quickFocus && !knownUser && !sessionEnded,
                     enabled = !screen.busy,
+                    fills = ContentType.Username,
                     onDone = { focusManager.moveFocus(FocusDirection.Down) }
                 )
                 RemoteField(
-                    "Password",
+                    tr("Password"),
                     screen.password,
                     vm::password,
                     password = true,
                     initial = !quickFocus && (knownUser || sessionEnded),
                     enabled = !screen.busy,
+                    fills = ContentType.Password,
                     onDone = vm::signIn
-                )
-                Action(
-                    if (screen.busy) "Signing in…" else "Sign in",
-                    enabled = !screen.busy,
-                    onClick = vm::signIn
                 )
                 Message(screen.error)
                 Message(screen.notice)
-                if (screen.retryHeaders) Action("Try again", enabled = !screen.busy, onClick = vm::loadOptions)
-                if (screen.users.isNotEmpty()) Text("Or choose a public user:")
-                screen.users.forEach { user -> Action(user.name, enabled = !screen.busy) { vm.username(user.name) } }
-                Action("Back", enabled = !screen.busy) { leaveLogin(nav) }
+                RoomButtons { first ->
+                    Action(
+                        if (screen.busy) tr("Signing in…") else tr("Sign in"),
+                        first,
+                        enabled = !screen.busy,
+                        onClick = vm::signIn
+                    )
+                    if (screen.quickConnect) {
+                        Action(tr("Use a code"), initial = quickFocus, enabled = !screen.busy) {
+                            entry.savedStateHandle[SIGN_IN_FROM_CODE] = true
+                            // Back from the code comes back here from now on.
+                            entry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true
+                            nav.navigate(quickRoute(server, savedName, sessionEnded)) { launchSingleTop = true }
+                        }
+                    }
+                    if (screen.retryHeaders) Action(tr("Try again"), enabled = !screen.busy, onClick = vm::loadOptions)
+                }
             }
         }
         composable(
@@ -1197,62 +1281,42 @@ internal fun Pictureshow(
             BackHandler(onBack = back)
             SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
             val title = if (signingIn.isNotBlank()) {
-                "Sign in as $signingIn"
+                tr("Sign in as {name}", "name" to signingIn)
             } else {
-                "Quick Connect" + (state.snapshot.serverDisplayName(server)?.let { " · $it" } ?: "")
+                tr("Sign in to {server}", "server" to (state.snapshot.serverDisplayName(server) ?: "Jellyfin"))
             }
             val qrUrl = remember(server.url, screen.code) {
                 screen.code?.let { app.pictureshow.core.quickConnectApprovalUrl(server.url, it) }
             }
-            Box(
-                Modifier.fillMaxSize().background(AppBackground).padding(horizontal = 56.dp, vertical = 40.dp),
-                contentAlignment = Alignment.Center
+            TvCodePage(
+                title,
+                server,
+                sessionEnded,
+                screen.code.takeUnless { screen.disabled },
+                waiting = screen.busy,
+                qrUrl = qrUrl.takeUnless { screen.disabled },
+                note = {
+                    if (screen.renewed) StatusLine(tr("New code ready"), flushStart = true)
+                    if (screen.disabled) StatusLine(tr("Quick Connect is disabled on this server."), flushStart = true)
+                    screen.error?.let { StatusLine(it, color = DarkLook.error, flushStart = true) }
+                }
             ) {
-                Row(
-                    Modifier.fillMaxWidth().widthIn(max = 880.dp),
-                    horizontalArrangement = Arrangement.spacedBy(64.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Trying again takes its button away: the remote steps to the next one first.
+                val password = remember { FocusRequester() }
+                if (screen.error != null) {
+                    Action(tr("Try again"), initial = screen.code == null) {
+                        password.requestFocus()
+                        vm.start()
+                    }
+                }
+                Action(
+                    tr("Use a password"),
+                    Modifier.focusRequester(password),
+                    initial = screen.error == null || screen.code != null
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.headlineLarge,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        if (sessionEnded) {
-                            StatusLine("Your session ended. Sign in again.", flushStart = true)
-                        }
-                        screen.code?.let { code ->
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    androidx.compose.ui.res.stringResource(R.string.quick_connect_where_tv),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = Color(0xFFC3C9D6)
-                                )
-                                QuickConnectCode(code)
-                            }
-                        }
-                        if (screen.renewed) StatusLine("New code ready", flushStart = true)
-                        if (screen.busy) {
-                            StatusLine("Getting a code…", flushStart = true)
-                        } else if (!screen.disabled && screen.error == null) {
-                            StatusLine("Waiting for approval", color = Color(0xFFC3C9D6), flushStart = true)
-                        }
-                        if (screen.disabled) StatusLine("Quick Connect is disabled on this server.", flushStart = true)
-                        screen.error?.let { StatusLine(it, color = Color(0xFFFFCCB8), flushStart = true) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
-                            Action("Use a password", initial = screen.error == null || screen.code != null) {
-                                loginEntry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true
-                                loginEntry.savedStateHandle[SIGN_IN_FROM_CODE] = false
-                                nav.popBackStack()
-                            }
-                            Action("Back", onClick = back)
-                        }
-                    }
-                    if (qrUrl != null && !screen.disabled) {
-                        QuickConnectQrCard(qrUrl)
-                    }
+                    loginEntry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true
+                    loginEntry.savedStateHandle[SIGN_IN_FROM_CODE] = false
+                    nav.popBackStack()
                 }
             }
         }
@@ -1366,6 +1430,24 @@ internal fun Pictureshow(
         aboutScreens(nav)
         supporterScreen(nav)
         seerrTvScreens(nav) { state.snapshot.currentAccount?.takeUnless { it.expired } }
+        composable(ADD_DEVICE_ROUTE) {
+            state.snapshot.currentAccount?.let { account ->
+                joining?.let { TvAddDevice(it, koinInject(), account) { nav.popBackStack() } }
+            }
+        }
+        composable(DEVICES_ROUTE) {
+            state.snapshot.currentAccount?.let { account ->
+                val http: io.ktor.client.HttpClient = koinInject()
+                if (joining != null) {
+                    TvDevicesScreen(
+                        remember { signedInDevices(context, http) },
+                        joining,
+                        account,
+                        onAdd = { nav.navigate(ADD_DEVICE_ROUTE) { launchSingleTop = true } }
+                    ) { nav.popBackStack() }
+                }
+            }
+        }
         composable("this-tv") {
             ThisTvScreen(koinInject()) { nav.popBackStack() }
         }
@@ -1405,11 +1487,12 @@ internal fun Pictureshow(
                         onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
                         onSwitchServer = { nav.navigate("servers") { launchSingleTop = true } },
                         onSignOut = profile::signOut,
+                        onAddDevice = { nav.navigate(ADD_DEVICE_ROUTE) }.takeIf { joinWorks && account.signedIn },
+                        onDevices = { nav.navigate(DEVICES_ROUTE) }.takeIf { account.signedIn },
                         home = home.first,
                         onHome = home.second,
                         onEditHome = rememberHomeEditor(nav, account, catalog, catalogService),
                         downloads = account.takeIf { offlineEngine != null },
-                        onStorage = { nav.navigate(OFFLINE_STORAGE_ROUTE) },
                         seerrUser = rememberSeerrConnection(account.key)?.user?.name.orEmpty(),
                         onSeerr = { nav.navigate(SEERR_CONNECT_ROUTE) },
                         onThisDevice = { nav.navigate("this-tv") },
@@ -1592,17 +1675,24 @@ internal fun Pictureshow(
                         viewModel(key = "titles:${account.key}:${item.id}") { TitleListViewModel(account, item, catalog) }
                     val screen by vm.state.collectAsStateWithLifecycle()
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
-                    val nothing = rememberNothingToPlay()
-                    val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles, name = item.name)) }
-                    val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }, nothing) }
+                    val nothing = rememberListFailure()
+                    val wanted = { nav.isFront(entry) }
+                    val play = { titles: List<MediaItem> ->
+                        nav.ifFront(entry) { nav.navigate(listPlayerRoute(titles.newestFirst(catalog), name = item.name)) }
+                    }
+                    val shuffle = {
+                        vm.shuffle({
+                            nav.ifFront(entry) { nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }
+                        }, nothing, wanted)
+                    }
                     val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
                     val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
                     if (item.type == "Playlist") {
                         CompositionLocalProvider(LocalLeftOn provides rememberLeftOn(entry)) {
-                            TvPlaylistPage(screen, { vm.play(it, play, nothing) }, shuffle, vm::sort, vm::favorite, open, vm::retry)
+                            TvPlaylistPage(screen, { vm.play(it, play, nothing, wanted) }, shuffle, vm::sort, vm::favorite, open, vm::retry)
                         }
                     } else {
-                        TvCollectionPage(screen, { vm.play(0, play, nothing) }, shuffle, vm::favorite, open, openKind, vm::retry)
+                        TvCollectionPage(screen, { vm.play(0, play, nothing, wanted) }, shuffle, vm::favorite, open, openKind, vm::retry)
                     }
                 } else if (!opensDetail(item)) {
                     CompositionLocalProvider(LocalCardFrames provides cardFrames) {
@@ -1617,7 +1707,7 @@ internal fun Pictureshow(
                                 nav.navigate(if (photo) photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
                             },
                             onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) },
-                            onShufflePlay = { playable -> nav.navigate(playerRoute(playable, false)) },
+                            onShufflePlay = { playable -> nav.ifFront(entry) { nav.navigate(playerRoute(playable, false)) } },
                             kind = entry.arguments?.getString("kind")
                         )
                     }
@@ -1648,7 +1738,11 @@ internal fun Pictureshow(
                             awaitCancellation()
                         }
                     }
-                    CompositionLocalProvider(LocalCardFrames provides cardFrames, LocalLeftOn provides rememberLeftOn(entry)) {
+                    CompositionLocalProvider(
+                        LocalCardFrames provides cardFrames,
+                        LocalLeftOn provides rememberLeftOn(entry),
+                        LocalLeftInSeason provides rememberLeftInSeason(entry)
+                    ) {
                         val choice = rememberPlayChoice(account, screen, catalog, local = false)
                         val opened = choice?.applied(screen) ?: screen
                         val menu = rememberTitleMenu(
@@ -1661,7 +1755,7 @@ internal fun Pictureshow(
                             onChanged = vm::reload,
                             session = catalog,
                             onWatchTogether = sync::show,
-                            season = SeasonMenuActions(vm::played, vm::favorite) { season ->
+                            season = SeasonMenuActions(vm::played, vm::favorite, vm::season) { season ->
                                 offlineDownloadRoute(season, season.id, season.name)?.let { nav.navigate(it) }
                             }
                         )
@@ -1689,7 +1783,7 @@ internal fun Pictureshow(
                             onDownload = { shown, season, seasonName ->
                                 offlineDownloadRoute(shown, season, seasonName)?.let { nav.navigate(it) }
                             },
-                            discovery = discoveryRows(screen.item ?: item, discovery),
+                            discovery = discoveryRows(screen.item ?: item, discovery, account.server),
                             onDiscovery = { chosen ->
                                 openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) }
                             },
@@ -1698,7 +1792,7 @@ internal fun Pictureshow(
                             onEpisodeShown = vm::episodeShown,
                             onShuffle = {
                                 vm.shufflePlay(
-                                    onReady = { nav.navigate(playerRoute(it, false)) },
+                                    onReady = { nav.ifFront(entry) { nav.navigate(playerRoute(it, false)) } },
                                     onNothing = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                                 )
                             },
@@ -1731,47 +1825,8 @@ internal fun Pictureshow(
         catalog,
         suppressed = isPlayerRoute(tvRoute) || tvRoute?.startsWith("photo?") == true || tvRoute == "live-tv"
     )
-}
-
-/** The servers to choose from beside the address to type: both in view at once, each side scrolling under the heading by itself. */
-@Composable
-private fun ServerDiscoveryPage(
-    beside: FocusRequester,
-    addressField: FocusRequester,
-    modifier: Modifier = Modifier,
-    servers: @Composable ColumnScope.() -> Unit,
-    address: @Composable ColumnScope.() -> Unit
-) {
-    Column(
-        modifier.fillMaxSize().background(AppBackground).padding(horizontal = 48.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(
-            "Find your Jellyfin server",
-            style = MaterialTheme.typography.headlineLarge,
-            modifier = Modifier.padding(horizontal = 8.dp).semantics { heading() }
-        )
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
-            Column(
-                // Named both ways: by position alone, Right finds the wider line of text under a server, and Left the
-                // focused button that has grown past the field's edge.
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp).focusProperties {
-                    left = FocusRequester.Cancel
-                    right = addressField
-                },
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                content = servers
-            )
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp).focusProperties {
-                    left = beside
-                    right = FocusRequester.Cancel
-                },
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                content = address
-            )
-        }
-    }
+    // Over the screensaver too: whoever picked this TV on a new phone is waiting for the code.
+    joining?.let { TvJoiningHost(it, activeAccount?.takeUnless { account -> account.signedOut }, tvRoute, musicState.sounding) }
 }
 
 @Composable
@@ -1824,7 +1879,7 @@ internal fun Action(label: String, modifier: Modifier = Modifier, initial: Boole
 
 @Composable
 internal fun Message(message: String?) {
-    if (message != null) StatusLine(message, color = Color(0xFFFFCCB8))
+    if (message != null) StatusLine(message, color = DarkLook.error)
 }
 
 @Composable
@@ -1834,12 +1889,11 @@ internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null
     val announcer by rememberUpdatedState(announce)
     var published by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
-    val label = "Quick Connect code ${code.toList().joinToString(" ")}"
-    Text(
+    val label = tr("Quick Connect code {code}", "code" to code.toList().joinToString(" "))
+    CodeFigures(
         code,
-        style = MaterialTheme.typography.displayLarge.copy(letterSpacing = 6.sp),
-        color = Color.White,
-        modifier = if (published) {
+        DarkLook.text,
+        if (published) {
             Modifier.semantics { contentDescription = label }
         } else {
             Modifier.clearAndSetSemantics { hideFromAccessibility() }
@@ -1906,6 +1960,10 @@ internal fun RemoteField(
     password: Boolean = false,
     enabled: Boolean = true,
     focus: FocusRequester = remember { FocusRequester() },
+    /** Opens the keyboard at once, for a page that was opened to type on. */
+    typing: Boolean = false,
+    /** What a password manager may fill in here. */
+    fills: ContentType? = null,
     onDone: () -> Unit = {}
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1918,15 +1976,15 @@ internal fun RemoteField(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // The field supplies this label in both traversal directions. Clear the caption
         // text too: TalkBack counts hidden text when deciding whether a group is a stop.
-        Text(label, modifier = Modifier.clearAndSetSemantics {})
+        Text(label, Modifier.clearAndSetSemantics {}, color = DarkLook.second, style = TvType.cardTitle)
         BasicTextField(
             value = value,
             onValueChange = onValue,
             enabled = enabled,
             readOnly = !editing,
             singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
-            cursorBrush = SolidColor(Color.White),
+            textStyle = TvType.body.copy(color = DarkLook.text),
+            cursorBrush = SolidColor(DarkLook.amber),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
                 autoCorrectEnabled = false,
@@ -1972,11 +2030,16 @@ internal fun RemoteField(
                         else -> false
                     }
                 }
-                .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0x33FFFFFF), RoundedCornerShape(8.dp))
-                .background(Color(0xFF202635), RoundedCornerShape(8.dp))
-                .padding(16.dp)
+                .border(
+                    if (focused) 2.dp else 1.dp,
+                    if (focused) DarkLook.focus else DarkLook.fieldEdge,
+                    RoundedCornerShape(TvLook.panelRadius)
+                )
+                .background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius))
+                .padding(horizontal = 16.dp, vertical = 13.dp)
                 .semantics {
                     contentDescription = label
+                    fills?.let { contentType = it }
                     // The field remains read-only for hardware focus until activated, but is editable
                     // through accessibility. Preserve BasicTextField's password transformation.
                     isEditable = enabled
@@ -1992,16 +2055,14 @@ internal fun RemoteField(
                 }
         )
     }
-    LaunchedEffect(Unit) { if (initial) focus.requestFocus() }
+    LaunchedEffect(Unit) {
+        if (initial) focus.requestFocus()
+        if (initial && typing) {
+            withFrameNanos { }
+            editing = true
+        }
+    }
 }
-
-/** " on <server>" for a viewer-facing label, or nothing when the server has no name worth showing (SHELL-01). */
-internal fun onServer(snapshot: app.pictureshow.core.AccountSnapshot, server: Server): String =
-    snapshot.serverDisplayName(server)?.let { " on $it" }.orEmpty()
-
-/** A server in a sentence: its display name, or "this server" (SHELL-01: the address is not a name). */
-internal fun serverPhrase(snapshot: app.pictureshow.core.AccountSnapshot, server: Server): String =
-    snapshot.serverDisplayName(server) ?: "this server"
 
 /**
  * What shows while saved sign-ins load: the same navy and centred mark as the starting window, so a cold start reads as
@@ -2010,7 +2071,7 @@ internal fun serverPhrase(snapshot: app.pictureshow.core.AccountSnapshot, server
 @Composable
 internal fun StartupMark() {
     Box(
-        Modifier.fillMaxSize().background(AppBackground).semantics { contentDescription = "Pictureshow is loading" },
+        Modifier.fillMaxSize().background(AppBackground).semantics { contentDescription = tr("Pictureshow is loading") },
         contentAlignment = Alignment.Center
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

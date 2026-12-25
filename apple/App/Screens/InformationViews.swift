@@ -32,7 +32,7 @@ struct DeviceInfoView: View {
                     SettingsFact("Pictureshow", "\(AppInfo.version) (\(AppInfo.build))", reads: true)
                 }
                 SettingsBlock {
-                    SettingsButton(showProfile ? "Hide technical details" : "Technical details", note: "What Pictureshow tells your server before every video.") { showProfile.toggle() }
+                    SettingsButton(showProfile ? "Hide technical details" : "Technical details") { showProfile.toggle() }
                     if showProfile {
                         // Chunks of lines keep a long report light to draw; on Apple TV each chunk takes focus
                         // so the remote can scroll through all of it.
@@ -120,10 +120,11 @@ struct AboutView: View {
                 SettingsFact("Made by", "Legitimate LLC")
             }
             SettingsBlock {
-                SettingsLink("Open-source license", note: "Mozilla Public License 2.0") { LicenseView() }
+                SettingsLink("Open-source license") { LicenseView() }
+                SettingsLink("Font license") { LicenseView(title: "Font license", file: "OFL", words: "Fraunces, the lettering of names, is used under the SIL Open Font License.") }
                 #if os(iOS)
-                Link(destination: URL(string: "https://github.com/pictureshow/pictureshow")!) { SettingsRowText(title: "Source code", note: "github.com/pictureshow/pictureshow") }
-                Link(destination: URL(string: "https://pictureshow.app/privacy/")!) { SettingsRowText(title: "Privacy policy", note: "pictureshow.app/privacy") }
+                Link(destination: URL(string: "https://github.com/pictureshow/pictureshow")!) { SettingsRowText(title: "Source code") }
+                Link(destination: URL(string: "https://pictureshow.app/privacy/")!) { SettingsRowText(title: "Privacy policy") }
                 #else
                 // Apple TV has no browser, so show the addresses to open on another device.
                 SettingsFact("Source code", "github.com/pictureshow/pictureshow")

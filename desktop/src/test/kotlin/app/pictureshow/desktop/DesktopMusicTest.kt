@@ -232,7 +232,7 @@ class DesktopMusicTest {
     }
 
     @Test
-    fun `playing another album asks before replacing the queue, and the same album jumps inside it`() = runBlocking {
+    fun `another album replaces the queue at once unless songs added by hand wait in it, and the same album jumps inside it`() = runBlocking {
         Host(dir()).use { h ->
             h.signIn()
             h.music.request(albumPlay())
@@ -241,10 +241,14 @@ class DesktopMusicTest {
             h.music.request(albumPlay(start = 2))
             h.until("the jump") { h.music.state.value.current?.track?.id == "c" }
             assertEquals(first, h.music.state.value.queue!!.entries.map { it.id })
+            h.music.request(DesktopMusicPlay(account.key, listOf(track("p"), track("q")), null, "MusicAlbum:third", "Third"))
+            h.until("the third album") { h.music.state.value.queue!!.entries.map { it.media } == listOf("p", "q") }
+            h.music.append(account, listOf(track("z")))
+            h.until("the added song") { h.music.state.value.queue!!.entries.size == 3 }
             val other = DesktopMusicPlay(account.key, listOf(track("x"), track("y")), null, "MusicAlbum:other", "Other")
             h.music.request(other)
             h.until("the prompt") { h.music.state.value.prompt != null }
-            assertEquals(first, h.music.state.value.queue!!.entries.map { it.id })
+            assertEquals(3, h.music.state.value.queue!!.entries.size)
             h.music.confirm()
             h.until("the replacement") { h.music.state.value.queue!!.entries.map { it.media } == listOf("x", "y") }
             assertNull(h.music.state.value.prompt)

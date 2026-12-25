@@ -4,49 +4,54 @@
 import PictureshowCore
 import SwiftUI
 
-/// AUTH-15: Settings → Account → Approve a TV sign-in. The viewer types the code a TV shows and approves it with this device's
+/// AUTH-15: Settings → Account → Add a device → Enter a Quick Connect code. The viewer types the code a TV shows and approves it with this device's
 /// own sign-in; the TV then signs in as them.
 struct QuickConnectApproveView: View {
     @EnvironmentObject private var app: AppModel
     let account: Account
+    /// A new device was on the page before: its code has six places too.
+    var nearby = false
     @State private var code = ""
     @State private var busy = false
     @State private var outcome: QuickConnectApproval.Result?
     @FocusState private var focused: Bool
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Form {
-            Section {
-                Text("On the TV, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as \(account.username)\(account.server.displayName(among: app.servers).map { " on " + $0 } ?? "").")
+        page.onChange(of: phase) { _, now in if now == .background, app.hasPin(account) { dismiss() } }
+            .untouched { if $0, app.hasPin(account) { dismiss() } }
+    }
+
+    private var page: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Text("What code does it show?").look(.pageName).accessibilityAddTraits(.isHeader)
+                Text("Six letters and numbers. It signs in as \(account.username) and can do everything you can.").look(.body).foregroundStyle(Theme.muted)
                 TextField("Code", text: $code)
-                    .font(.title2.monospaced().weight(.semibold))
+                    .font(.system(size: 30, weight: .bold, design: .monospaced)).multilineTextAlignment(.center)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .keyboardType(.asciiCapable)
                     .textContentType(.oneTimeCode)
+                    .lookField(focused: focused)
                     .focused($focused)
                     .submitLabel(.go)
                     .onSubmit(approve)
-                    .onChange(of: code) { outcome = nil }
+                    .onChange(of: code) { outcome = nil; ViewerInput.shared.record() }
                     .accessibilityLabel("Code")
-                Button(action: approve) {
-                    HStack {
-                        Text(busy ? "Approving…" : "Approve")
-                        if busy { Spacer(); ProgressView() }
-                    }
+                if let outcome {
+                    Label(message(outcome), systemImage: outcome == .approved ? "checkmark.circle.fill" : "exclamationmark.triangle").look(.body)
+                        .foregroundStyle(outcome == .approved ? Theme.text : Theme.warning)
                 }
-                .disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(action: approve) { if busy { ProgressView().tint(Theme.onMain).frame(maxWidth: .infinity) } else { Text("Let it in").frame(maxWidth: .infinity) } }
+                    .primaryAction()
+                    .disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            if let outcome {
-                Section {
-                    Label(message(outcome), systemImage: outcome == .approved ? "checkmark.circle.fill" : "exclamationmark.triangle")
-                        .foregroundStyle(outcome == .approved ? Theme.accent : Theme.warning)
-                }
-            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 480).padding(.horizontal, Theme.gutter).padding(.vertical, 28).frame(maxWidth: .infinity)
         }
-        .navigationTitle("Approve a TV sign-in")
-        .navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden)
+        .settingsTitle("Quick Connect")
         .pageBackground()
         .onAppear { focused = true }
     }
@@ -67,13 +72,13 @@ struct QuickConnectApproveView: View {
 
     private func message(_ result: QuickConnectApproval.Result) -> String {
         switch result {
-        case .approved: return "Approved. The TV signs in as \(account.username) in a moment."
-        case .invalidInput: return "Codes are 6 letters and numbers. Check the code on the TV."
-        case .wrongOrExpired: return "That code didn't work. It may have expired: the TV shows a new one by itself, so enter the code it shows now."
-        case .disabled: return "Quick Connect is turned off on this server. A server administrator can turn it on in the server's Dashboard."
+        case .approved: return "Done. The other device signs in as \(account.username) in a moment."
+        case .invalidInput: return "Codes are 6 letters and numbers. Check it on the other device."
+        case .wrongOrExpired: return nearby ? "Is this the code from a new TV? Pick it on the page before." : "That code didn't work. It may have run out: the other device shows a new one by itself, so enter the one it shows now."
+        case .disabled: return "Signing in with a code is turned off on this server. Whoever runs it can turn on Quick Connect in its Dashboard."
         case .offline: return "Pictureshow can't reach your server right now. Check your connection and try again."
-        case .signInRequired: return "Your sign-in on this device has ended. Sign in again, then approve the code."
-        case .failed: return "The server couldn't approve the code. Try again in a moment."
+        case .signInRequired: return "Your sign-in on this device has ended. Sign in again, then enter the code."
+        case .failed: return "The server couldn't take the code. Try again in a moment."
         }
     }
 }

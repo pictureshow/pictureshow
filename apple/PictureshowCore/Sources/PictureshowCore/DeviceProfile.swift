@@ -10,6 +10,11 @@ public struct DeviceCapabilities: Decodable, Sendable {
     public var audioDecoders: [AudioDecoder]
     public var audioOutput: AudioOutput
     public var settings: DeviceSettings?
+    public init(name: String, videoDecoders: [VideoDecoder], display: DisplayCapabilities, audioDecoders: [AudioDecoder],
+                audioOutput: AudioOutput, settings: DeviceSettings? = nil) {
+        self.name = name; self.videoDecoders = videoDecoders; self.display = display
+        self.audioDecoders = audioDecoders; self.audioOutput = audioOutput; self.settings = settings
+    }
 }
 public struct CodecLevel: Codable, Equatable, Comparable, Sendable { public var major: Int; public var minor: Int = 0
     enum CodingKeys: CodingKey { case major, minor }
@@ -22,11 +27,31 @@ public struct VideoTuple: Decodable, Sendable { public var profile:String; publi
 public struct VideoDecoder: Decodable, Sendable {
     public var codec:String; public var profiles:[String]; public var maxLevel:CodecLevel?; public var maxWidth:Int; public var maxHeight:Int; public var maxFrameRate:Double
     public var maxFrameRateAtMaxSize:Double?; public var maxBitDepth:Int?; public var hdrFormats:[String]?; public var dolbyVisionProfiles:[Int]?; public var hardware:Bool?; public var sustainablePerformance:VideoPerformance?; public var profileCapabilities:[VideoTuple]?
+    public init(codec: String, profiles: [String], maxLevel: CodecLevel? = nil, maxWidth: Int, maxHeight: Int, maxFrameRate: Double,
+                maxFrameRateAtMaxSize: Double? = nil, maxBitDepth: Int? = nil, hdrFormats: [String]? = nil,
+                dolbyVisionProfiles: [Int]? = nil, hardware: Bool? = nil, sustainablePerformance: VideoPerformance? = nil,
+                profileCapabilities: [VideoTuple]? = nil) {
+        self.codec = codec; self.profiles = profiles; self.maxLevel = maxLevel; self.maxWidth = maxWidth; self.maxHeight = maxHeight
+        self.maxFrameRate = maxFrameRate; self.maxFrameRateAtMaxSize = maxFrameRateAtMaxSize; self.maxBitDepth = maxBitDepth
+        self.hdrFormats = hdrFormats; self.dolbyVisionProfiles = dolbyVisionProfiles; self.hardware = hardware
+        self.sustainablePerformance = sustainablePerformance; self.profileCapabilities = profileCapabilities
+    }
     var rateAtSize:Double { maxFrameRateAtMaxSize ?? maxFrameRate }; var depth:Int { maxBitDepth ?? 8 }; var isHardware:Bool { hardware ?? true }; var hdr:[String] { hdrFormats ?? [] }; var dv:[Int] { dolbyVisionProfiles ?? [] }
 }
-public struct DisplayCapabilities: Decodable, Sendable { public var maxWidth:Int; public var maxHeight:Int; public var maxRefreshRate:Double; public var hdrFormats:[String]? }
-public struct AudioDecoder: Decodable, Sendable { public var codec:String; public var maxChannels:Int; public var hardware:Bool? }
-public struct AudioOutput: Decodable, Sendable { public var pcmChannels:Int; public var passthrough:[String]? }
+public struct DisplayCapabilities: Decodable, Sendable {
+    public var maxWidth:Int; public var maxHeight:Int; public var maxRefreshRate:Double; public var hdrFormats:[String]?
+    public init(maxWidth: Int, maxHeight: Int, maxRefreshRate: Double, hdrFormats: [String]? = nil) {
+        self.maxWidth = maxWidth; self.maxHeight = maxHeight; self.maxRefreshRate = maxRefreshRate; self.hdrFormats = hdrFormats
+    }
+}
+public struct AudioDecoder: Decodable, Sendable {
+    public var codec:String; public var maxChannels:Int; public var hardware:Bool?
+    public init(codec: String, maxChannels: Int, hardware: Bool? = nil) { self.codec = codec; self.maxChannels = maxChannels; self.hardware = hardware }
+}
+public struct AudioOutput: Decodable, Sendable {
+    public var pcmChannels:Int; public var passthrough:[String]?
+    public init(pcmChannels: Int, passthrough: [String]? = nil) { self.pcmChannels = pcmChannels; self.passthrough = passthrough }
+}
 public struct DeviceSettings: Decodable, Sendable {
     public var maxStreamingBitrate:Int?; public var passthroughEnabled:Bool?
     enum CodingKeys: String,CodingKey { case maxStreamingBitrate,passthroughEnabled }

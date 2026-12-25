@@ -4,6 +4,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Some Wi-Fi chips drop the announcements of new devices without it (JOIN-02). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Play takes that permission for a need, and would hide the app from a TV with only a cable. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <!-- A phone or tablet reads the QR of a new television with it (JOIN-04), and Android asks only when somebody wants to scan. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- Two foreground types: dataSync for downloads (OFF-03c), mediaPlayback so music keeps playing with the screens gone (MUS-04). The Cast SDK's own services stay removed below. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -77,6 +86,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="pictureshow" android:host="play" />
+            </intent-filter>
+            <!-- JOIN-04: a new screen's code, read with the phone's own camera. The site's assetlinks.json names this app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="pictureshow.app" />
+                <data android:path="/join" />
             </intent-filter>
         </activity>
         <service

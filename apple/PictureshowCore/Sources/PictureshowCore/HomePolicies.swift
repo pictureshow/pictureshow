@@ -17,13 +17,24 @@ public struct LibraryDisplay: Codable, Equatable, Sendable {
     public var sortBy = "SortName"
     public var descending = false
     public var list = false
+    /// Wide pictures instead of posters; a list ignores it.
+    public var wide = false
+    public var size = PosterSize.medium
+    /// How large a library draws its pictures.
+    public enum PosterSize: String, Codable, CaseIterable, Sendable {
+        case small = "Small", medium = "Medium", large = "Large"
+        /// How much narrower or wider than usual a card is, which decides how many fit across.
+        public var scale: Double { switch self { case .small: 0.74; case .medium: 1; case .large: 1.45 } }
+    }
     public init() {}
-    enum CodingKeys: String, CodingKey { case sortBy, descending, list }
+    enum CodingKeys: String, CodingKey { case sortBy, descending, list, wide, size }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         sortBy = try c.decodeIfPresent(String.self, forKey: .sortBy) ?? "SortName"
         descending = try c.decodeIfPresent(Bool.self, forKey: .descending) ?? false
         list = try c.decodeIfPresent(Bool.self, forKey: .list) ?? false
+        wide = try c.decodeIfPresent(Bool.self, forKey: .wide) ?? false
+        size = (try? c.decodeIfPresent(PosterSize.self, forKey: .size)) ?? .medium
     }
 }
 public struct HomePreferences: Codable, Equatable, Sendable {
@@ -120,7 +131,7 @@ extension Catalog {
         return Set(episodes.values.filter { Set($0.compactMap(\.seriesId)).count > 1 }.flatMap { $0 }.map(\.id) + titles.values.filter { $0.count > 1 }.flatMap { $0 }.map(\.id))
     }
     public static func homeCardSubtitle(item: MediaItem, caption: String?, library: String?) -> String? {
-        let parts = item.type == "Episode" ? [item.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, library, caption ?? item.episodeMarker] : [caption, library]
+        let parts = item.type == "Episode" ? [caption ?? item.episodeMarker, item.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, library] : [caption, library]
         return parts.compactMap { $0 }.joined(separator: " · ").nilIfEmpty
     }
     public static func detailPlayItem(item: MediaItem?, nextUp: [MediaItem], episodes: [MediaItem]) -> MediaItem? {
@@ -215,18 +226,22 @@ public struct HomeNotice: Equatable, Sendable {
     public var watchDownloads: Bool
     public var retry: Bool { kind != .none }
 
-    public init(unreachable: Bool, error: String?, hasContent: Bool, hasDownloads: Bool, serverName: String?) {
+    public init(unreachable: Bool, error: String?, hasContent: Bool, hasDownloads: Bool, serverName: String?,
+                reach: ServerReach? = nil, device: String = "this device") {
         watchDownloads = unreachable && hasDownloads
         if unreachable && hasContent {
             kind = .showingEarlier
-            let name = (serverName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let id = name.filter { $0 != "-" }
-            let machine = id.count >= 12 && id.allSatisfy(\.isHexDigit) && id.contains(where: \.isNumber)
-            let spoken = name.isEmpty ? "the server" : (machine ? "your server" : name)
-            text = "Can't reach \(spoken). Showing what was loaded earlier."
+            text = "\((reach ?? .unreachable).lead(device: device, serverName: serverName)) Showing what was loaded earlier."
         } else if watchDownloads {
             kind = .downloadsFirst
-            text = "Could not reach the server. Your downloads still play."
+            if let reach, reach != .unreachable {
+                text = "\(reach.lead(device: device, serverName: serverName)) Your downloads still play."
+            } else {
+                text = "Could not reach the server. Your downloads still play."
+            }
+        } else if unreachable, let reach {
+            kind = .error
+            text = reach.lead(device: device, serverName: serverName)
         } else {
             kind = error == nil ? .none : .error
             text = error

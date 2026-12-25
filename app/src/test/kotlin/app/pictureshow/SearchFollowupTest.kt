@@ -279,7 +279,7 @@ class SearchFollowupTest {
                     )
                 }
             }
-            compose.onNodeWithText("2012 · R · ★ 6,9 · 2h 51m").assertExists()
+            compose.onNodeWithText("2012 · 2h 51m · R · ★ 6,9", useUnmergedTree = true).assertExists()
         } finally {
             Locale.setDefault(previous)
         }

@@ -6,9 +6,9 @@ Android TV settings use the components in `app/src/main/kotlin/app/pictureshow/T
 - `TvSettingsToggleRow` gives the whole row one focus target and exposes the actual checked state to Android accessibility. Its trailing switch is an indicator, rather than a second focus target.
 - `TvSettingsActionRow` provides a single action target, with an optional navigation chevron. `TvSettingsSectionHeader` aligns its text with the row labels.
 - `TvSettingsPanel` provides the full-height right-side panel, Back handling and initial focus. The caller attaches its supplied `FocusRequester` to the first setting. A picker instead attaches focus to its current value. There is no Done row competing for initial focus.
-- `TvSettingsList` supplies vertical scrolling, conditional edge fades and a position indicator. Supporting text belongs under the row it explains. Keep current values short enough for the trailing column; put qualifications and consequences in supporting text or the picker.
+- `TvSettingsList` supplies vertical scrolling, conditional edge fades and a position indicator. A row's name says what it does, so no sentence stands under it on a settings page; a second line is only for a fact that changes, such as the space in use. Explanations stay beside the options in a picker.
 
-Pass viewer-facing labels through the `label` callback, rather than displaying enum names. Keep values and persistence in the owning screen. Keep supporting text beside the choice that causes its consequence.
+Pass viewer-facing labels through the `label` callback, rather than displaying enum names. Keep values and persistence in the owning screen.
 
 `TvSettingsComponentsTest` checks row interaction, current-value focus, selection, Back restoration, panel focus and geometry. `TvSettingsAccessibilityTest` checks the native Android checked-state export and measured radio contrast with native rendering. These tests accompany the reusable component implementation; feature screens retain their own persistence and navigation tests.
 

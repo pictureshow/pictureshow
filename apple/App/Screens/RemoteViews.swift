@@ -52,7 +52,7 @@ struct PlayOnSheet: View {
                                 Button("Add to queue") { remote.queue(waiting, on: target, next: false) }
                                 Spacer(minLength: 0)
                             }
-                            .buttonStyle(.borderless).tint(Theme.accent).padding(.leading, DeviceRow.inset)
+                            .buttonStyle(.borderless).tint(Theme.text).padding(.leading, DeviceRow.inset)
                         }
                     }
                 }
@@ -118,7 +118,7 @@ private struct DeviceRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.title3).foregroundStyle(Theme.muted).frame(width: 30).accessibilityHidden(true)
+                Image(systemName: symbol).look(.rowHeading).foregroundStyle(Theme.muted).frame(width: 30).accessibilityHidden(true)
                 SettingsRowText(title: title, note: notes.compactMap { $0 }.joined(separator: "\n").nilIfBlank)
                 Spacer(minLength: 0)
             }
@@ -167,10 +167,10 @@ struct RemoteScreen: View {
         VStack(spacing: 6) {
             Image(systemName: "tv").font(.system(size: 40)).foregroundStyle(.secondary)
             if let viewer = remote.otherViewerName {
-                Text("Signed in as \(viewer)").font(.footnote).foregroundStyle(.secondary)
+                Text("Signed in as \(viewer)").look(.note).foregroundStyle(.secondary)
             }
             // A fixed-height line, so a status appearing or clearing never moves a control (REM-04).
-            Text(remote.status ?? " ").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            Text(remote.status ?? " ").look(.note).foregroundStyle(.secondary).lineLimit(2)
                 .frame(minHeight: 36, alignment: .top).multilineTextAlignment(.center)
         }
     }
@@ -182,7 +182,7 @@ struct RemoteScreen: View {
 
     private var lost: some View {
         VStack(spacing: 12) {
-            Text("\(remote.targetName) isn't connected any more").font(.headline)
+            Text("\(remote.targetName) isn't connected any more").look(.button)
             Text("It may have restarted or closed Pictureshow. Choose it again to keep controlling it.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             Button("Choose a TV") { remote.choose() }.primaryAction()
@@ -191,12 +191,10 @@ struct RemoteScreen: View {
 
     private var transport: some View {
         VStack(spacing: 16) {
-            Text(remote.now?["title"] as? String ?? "Playing").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+            Text(remote.now?["title"] as? String ?? "Playing").look(.rowHeading).multilineTextAlignment(.center)
             if remote.durationSeconds > 0 {
                 VStack(spacing: 4) {
-                    Slider(value: Binding(get: { scrub ?? remote.positionSeconds }, set: { scrub = $0 }), in: 0...remote.durationSeconds) { editing in
-                        if !editing, let target = scrub { remote.seek(toSeconds: target); scrub = nil }
-                    }
+                    SeekBar(position: { remote.positionSeconds }, total: remote.durationSeconds, finger: $scrub) { remote.seek(toSeconds: $0) }
                     .disabled(!remote.canSeek)
                     .accessibilityLabel("Position")
                     HStack {
@@ -204,7 +202,7 @@ struct RemoteScreen: View {
                         Spacer()
                         Text(Self.clock(remote.durationSeconds))
                     }
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .look(.small, digits: true).foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 0) {
@@ -239,7 +237,7 @@ struct RemoteScreen: View {
                     trackMenu("Subtitles", subtitles, selected: remote.now?["subtitle"] as? Int, off: true) { remote.subtitle($0) }
                 }
                 if remote.now?["audio"] is NSNull || remote.now?["subtitle"] is NSNull {
-                    Text("The TV shows its choice here after you pick one.").font(.footnote).foregroundStyle(.secondary)
+                    Text("The TV shows its choice here after you pick one.").look(.note).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -259,7 +257,7 @@ struct RemoteScreen: View {
                 Text(title)
                 Spacer()
                 Text(label ?? "Not reported").foregroundStyle(.secondary).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(.secondary)
+                Image(systemName: "chevron.up.chevron.down").look(.note).foregroundStyle(.secondary)
             }
             .frame(minHeight: 44)
         }
@@ -276,7 +274,7 @@ struct RemoteScreen: View {
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
             }
         } else if remote.now != nil {
-            Text("Use the TV's own remote for volume.").font(.footnote).foregroundStyle(.secondary)
+            Text("Use the TV's own remote for volume.").look(.note).foregroundStyle(.secondary)
         }
     }
 
@@ -288,7 +286,7 @@ struct RemoteScreen: View {
             }
             Button { remote.disconnect(); dismiss() } label: { Text("Disconnect").frame(maxWidth: .infinity, minHeight: 48) }
                 .secondaryAction()
-            Text("Disconnecting leaves the TV playing.").font(.footnote).foregroundStyle(.secondary)
+            Text("Disconnecting leaves the TV playing.").look(.note).foregroundStyle(.secondary)
         }
         .padding(.top, 8)
     }

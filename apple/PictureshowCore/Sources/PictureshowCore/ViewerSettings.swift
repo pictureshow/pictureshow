@@ -10,15 +10,15 @@ public enum SettingsGroup: String, CaseIterable, Identifiable, Hashable, Sendabl
 
     public var title: String {
         switch self {
-        case .account: return "Account"
-        case .home: return "Home"
-        case .appearance: return "Appearance"
-        case .playback: return "Playback"
-        case .subtitles: return "Subtitles & languages"
-        case .sound: return "Sound & picture"
-        case .downloads: return "Downloads"
-        case .devices: return "Devices & services"
-        case .help: return "Help & about"
+        case .account: return tr("Account")
+        case .home: return tr("Home")
+        case .appearance: return tr("Appearance")
+        case .playback: return tr("Playback")
+        case .subtitles: return tr("Subtitles & languages")
+        case .sound: return tr("Sound & picture")
+        case .downloads: return tr("Downloads")
+        case .devices: return tr("Devices & services")
+        case .help: return tr("Help & about")
         }
     }
 
@@ -69,6 +69,7 @@ public struct PlayerChoices: Equatable, Sendable {
         skipBackSeconds = f.allowed("skipBackSeconds", Self.skips) ?? 10
         skipForwardSeconds = f.allowed("skipForwardSeconds", Self.skips) ?? 10
         controlsSeconds = f.allowed("controlsSeconds", Self.controls)
+        // Not shown: stored preference values.
         arrows = f.choice("arrows", ["Skip", "ShowControls"])
         defaultSpeed = (fields["defaultSpeed"] as? NSNumber).map(\.doubleValue).flatMap { PlaybackSpeeds.choices.contains($0) ? $0 : nil } ?? 1
     }
@@ -83,10 +84,12 @@ public struct PlayerChoices: Equatable, Sendable {
 /// SET-34: which videos the server converts even though this device could play them, and what it converts them to.
 public struct ConversionChoices: Equatable, Sendable {
     public enum Videos: String, CaseIterable, Sendable {
+        // Not shown: stored preference values.
         case whenNeeded = "WhenNeeded", fourK = "FourK", av1 = "Av1", fourKAndAv1 = "FourKAndAv1", everything = "Everything"
         public var skipsFourK: Bool { self == .fourK || self == .fourKAndAv1 }
         public var skipsAv1: Bool { self == .av1 || self == .fourKAndAv1 }
     }
+    // Not shown: stored preference values.
     public enum Format: String, CaseIterable, Sendable { case automatic = "Automatic", h264 = "H264", hevc = "Hevc" }
     public let videos: Videos
     public let playOriginals: Bool
@@ -105,7 +108,8 @@ public struct ConversionChoices: Equatable, Sendable {
 
 /// CAT-38: what a viewer narrows results to. Collections stay under All.
 public enum SearchType: String, CaseIterable, Sendable {
-    case all = "All", movies = "Movies", shows = "Shows", episodes = "Episodes", people = "People", music = "Music"
+    // Not shown: search filter identifiers.
+    case all = "All", movies = "Movies", shows = "Shows", episodes = "Episodes", people = "People", playlists = "Playlists", music = "Music"
 
     public func holds(_ kind: SearchKind) -> Bool {
         switch self {
@@ -114,6 +118,7 @@ public enum SearchType: String, CaseIterable, Sendable {
         case .shows: return kind == .shows
         case .episodes: return kind == .episodes
         case .people: return kind == .people
+        case .playlists: return kind == .playlists
         case .music: return kind.isMusic
         }
     }

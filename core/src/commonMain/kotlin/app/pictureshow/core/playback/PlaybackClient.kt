@@ -36,7 +36,9 @@ data class PlaybackRequest(
     /** A track: its file is opened from the audio route. */
     val audio: Boolean = false,
     /** PLAY-60: whose device profile to send; the decision carries it back. */
-    val engine: PlaybackEngine = PlaybackEngine.Media3
+    val engine: PlaybackEngine = PlaybackEngine.Media3,
+    /** PLAY-68: the player can show an [Hdr10Base] file through a plain HEVC decoder, so it may be offered as it is. */
+    val hdr10Base: Boolean = false
 )
 
 /** Jellyfin ticks are 100 ns. */
@@ -68,7 +70,13 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
         itemId: String,
         capabilities: DeviceCapabilities,
         playback: PlaybackRequest = PlaybackRequest()
-    ): ClientResult<PlayOutcome> = negotiate(account, itemId, playbackInfoRequest(account, capabilities, playback), playback)
+    ): ClientResult<PlayOutcome> = negotiate(
+        account,
+        itemId,
+        playbackInfoRequest(account, capabilities, playback),
+        playback,
+        capabilities.takeIf { playback.hdr10Base && !playback.audio && playback.engine == PlaybackEngine.Media3 }
+    )
 
     /**
      * The same negotiation for an output that isn't this device, such as a Cast receiver: [profile] is that output's
@@ -103,7 +111,8 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
         account: Account,
         itemId: String,
         requestBody: PlaybackInfoRequest,
-        playback: PlaybackRequest
+        playback: PlaybackRequest,
+        hdr10Base: DeviceCapabilities? = null
     ): ClientResult<PlayOutcome> {
         var body = requestBody.copy(audioStreamIndex = requestBody.audioStreamIndex?.takeIf { it >= 0 })
         var info = playbackInfo(account, itemId, body)
@@ -138,6 +147,32 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
                     boundSourceId = source.id
                     body = body.copy(mediaSourceId = source.id, audioStreamIndex = audio)
                     info = playbackInfo(account, itemId, body)
+                }
+            }
+        }
+        // PLAY-68. Nothing was opened yet, so asking again starts no encoder. A failed or converting answer changes nothing.
+        if (hdr10Base != null && body.enableDirectPlay && info is ClientResult.Success && info.value.errorCode == null) {
+            val source = info.value.mediaSources.firstOrNull {
+                (boundSourceId == null || it.id == boundSourceId) &&
+                    (it.requiresOpening || it.supportsDirectPlay || it.supportsDirectStream || !it.transcodingUrl.isNullOrBlank())
+            }
+            val video = source?.mediaStreams?.firstOrNull { it.type == MediaStreamType.Video }
+            if (source != null &&
+                !source.id.isNullOrBlank() &&
+                !source.requiresOpening &&
+                !Hdr10Base.keep(source) &&
+                video != null &&
+                Hdr10Base.plays(video, hdr10Base)
+            ) {
+                val again = playbackInfo(
+                    account,
+                    itemId,
+                    body.copy(mediaSourceId = source.id, deviceProfile = DeviceProfileBuilder.buildForHdr10Base(hdr10Base))
+                )
+                val opened = (again as? ClientResult.Success)?.value?.takeIf { it.errorCode == null }
+                if (opened?.mediaSources?.any { it.id == source.id && Hdr10Base.keep(it) } == true) {
+                    boundSourceId = source.id
+                    info = again
                 }
             }
         }

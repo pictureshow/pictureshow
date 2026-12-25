@@ -25,7 +25,7 @@ import UIKit
             for title in titles.prefix(10) {
                 guard !Task.isCancelled else { return }
                 guard let url = client.artworkURL(account: account, item: title, kind: .wide, width: 800),
-                      let data = try? await client.imageData(account: account, url: url),
+                      let data = try? await client.imageData(account: account, url: url), PictureData.whole(data),
                       let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.86) else { continue }
                 guard !Task.isCancelled else { return }
                 let token = UUID()

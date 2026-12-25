@@ -77,6 +77,8 @@ public enum HomeVectorRunner {
                 if op == "home-rows-captioned" { result["title"] = row.title; result["captions"] = row.captions }
                 return result
             }
+        case "watched-since":
+            return try WatchingRemoval.watchedSince(decode(ItemUserData.self, i["before"]!), decode(ItemUserData.self, i["now"]!))
         case "watching-removal":
             return try object(WatchingRemoval(decode(MediaItem.self, i["item"]!), showLastWatched: i["showLastWatched"] as? String))
         case "home-card-caption":
@@ -161,8 +163,13 @@ public enum HomeVectorRunner {
             return ["includeItemTypes": scope.includeItemTypes, "recursive": scope.recursive, "filtered": scope.filtered] as [String: Any]
         case "queue-limit": return Catalog.queueLimit
         case "home-notice":
+            let reach = try (i["reach"] as? String).map { raw -> ServerReach in
+                guard let value = ServerReach(rawValue: raw) else { throw ClientError.invalidResponse }
+                return value
+            }
             let notice = HomeNotice(unreachable: bool("unreachable"), error: i["error"] as? String, hasContent: bool("hasContent"),
-                                    hasDownloads: bool("hasDownloads"), serverName: i["serverName"] as? String)
+                                    hasDownloads: bool("hasDownloads"), serverName: i["serverName"] as? String,
+                                    reach: reach, device: i["device"] as? String ?? "this device")
             return ["kind": notice.kind.rawValue, "text": notice.text as Any? ?? NSNull(), "watchDownloads": notice.watchDownloads, "retry": notice.retry]
         case "server-display-name":
             let server = try decode(Server.self, i["server"]!)
