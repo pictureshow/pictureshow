@@ -49,6 +49,7 @@ import app.pictureshow.core.music.reducePlaylistEdit
 import app.pictureshow.core.musicInstantMixSeed
 import app.pictureshow.core.musicMostPlayedAlbumIds
 import app.pictureshow.core.musicMostPlayedArtistIds
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -746,12 +747,13 @@ internal fun musicRepeatLabel(mode: String): String = when (mode) {
     else -> "Repeat: off"
 }
 
-internal val musicQualityOptions = listOf(
-    "auto" to "Auto (256 kbps on metered networks)",
-    "original" to "Original",
-    "256" to "256 kbps",
-    "128" to "128 kbps"
-)
+internal val musicQualityOptions
+    get() = listOf(
+        "auto" to tr("Auto (256 kbps on metered networks)"),
+        "original" to tr("Original"),
+        "256" to tr("{n} kbps", "n" to 256),
+        "128" to tr("{n} kbps", "n" to 128)
+    )
 
 internal fun musicQualityLabel(value: String): String = musicQualityOptions.firstOrNull { it.first == value }?.second ?: value
 

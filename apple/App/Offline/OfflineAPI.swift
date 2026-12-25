@@ -18,7 +18,7 @@ struct OfflineAPI {
     struct Policy: Equatable { var downloads, playback, video, audio: Bool }
     struct UserData: Equatable { var positionTicks: Int64; var played: Bool; var playCount: Int; var lastPlayedDate: String? }
 
-    let deviceName: String
+    var deviceName: String
     let version: String
     var session: URLSession = .shared
 
@@ -151,11 +151,13 @@ struct OfflineAPI {
         return UserData(positionTicks: position, played: played, playCount: (d["PlayCount"] as? NSNumber)?.intValue ?? 0, lastPlayedDate: d["LastPlayedDate"] as? String)
     }
 
-    /// Dirty fields only; a field left out stays as the server has it.
-    func writeUserData(_ account: Account, itemID: String, positionTicks: Int64?, played: Bool?) async throws -> Int {
+    /// Dirty fields only; a field left out stays as the server has it. `date` is when it was watched: without it the server
+    /// sorts the title last in Continue watching.
+    func writeUserData(_ account: Account, itemID: String, positionTicks: Int64?, played: Bool?, date: String?) async throws -> Int {
         var body: [String: Any] = [:]
         if let positionTicks { body["PlaybackPositionTicks"] = positionTicks }
         if let played { body["Played"] = played }
+        if let date { body["LastPlayedDate"] = date }
         do {
             _ = try await call(account.server, "UserItems/\(itemID)/UserData", query: [URLQueryItem(name: "userId", value: account.userId)],
                                auth: viewer(account), method: "POST", body: try JSONSerialization.data(withJSONObject: body))

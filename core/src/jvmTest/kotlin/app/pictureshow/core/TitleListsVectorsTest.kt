@@ -48,6 +48,15 @@ class TitleListsVectorsTest {
                 input["nextUp"]?.jsonArray?.map { json.decodeFromJsonElement<MediaItem>(it) }.orEmpty()
             )?.id
         )
+        "show-page-episode" -> JsonPrimitive(
+            showPageEpisode(
+                json.decodeFromJsonElement<MediaItem>(input.getValue("title")),
+                input["season"]?.let { json.decodeFromJsonElement<MediaItem>(it) },
+                input.items("episodes"),
+                input.text("shown"),
+                input.items("nextUp")
+            )?.id
+        )
         "series-next-up" -> input.items("nextUp").let { next ->
             ids(seriesNextUp(next, next.firstOrNull { it.id == input.text("playing") }))
         }
@@ -61,6 +70,22 @@ class TitleListsVectorsTest {
             }
         )
         "list-queue" -> ids(listQueue(input.items("items"), input.number("from")))
+        "list-read" -> kotlinx.coroutines.runBlocking {
+            val pages = input.getValue("pages").jsonObject.mapValues { it.value.jsonArray.toMutableList() }
+            val asked = mutableListOf<Int>()
+            val reader = ListReader(input.items("titles")) { title, offset ->
+                asked += offset
+                (pages.getValue(title.id).removeAt(0) as? JsonObject)?.let { ItemPage(it.items("items"), it.number("total")) }
+            }
+            var read = reader.read(300)
+            val again = (input["again"] as? JsonPrimitive)?.int
+            repeat(again ?: 0) { read = reader.read(300) }
+            buildJsonObject {
+                put("ids", ids(read))
+                put("failed", reader.failed)
+                if (again != null) put("asked", JsonArray(asked.map { JsonPrimitive(it) }))
+            }
+        }
         "list-place" -> JsonPrimitive(
             listPlace(
                 input.getValue("queue").jsonArray.map { it.jsonPrimitive.content },

@@ -47,12 +47,14 @@ final class ClientTests: XCTestCase {
             return (200, self.json(#"{"Items":[\#(page.joined(separator: ","))],"TotalRecordCount":250}"#))
         }
         let show = MediaItem(id: "show", name: "Show", type: "Series"), film = MediaItem(id: "film", name: "Film", type: "Movie")
-        let all = try await client.expandedList(account: account, [show, film])
+        let read = try await client.read(ListReader([show, film]), account: account, upTo: 300), all = read.out
+        XCTAssertTrue(read.finished)
         XCTAssertEqual(asked, ["0", "200"])
         XCTAssertEqual(all.count, 241)
         XCTAssertEqual(all.first?.id, "e10"); XCTAssertEqual(all.last?.id, "film")
         StubProtocol.handler = { _ in (500, Data()) }
-        do { _ = try await client.expandedList(account: account, [show, film]); XCTFail("A show that can't be read isn't passed over") } catch {}
+        let failed = try await client.read(ListReader([show, film]), account: account, upTo: 300)
+        XCTAssertTrue(failed.failed, "A show that can't be read isn't passed over"); XCTAssertTrue(failed.out.isEmpty)
     }
     /// BROWSE-08: a viewer who has only started a film still gets Continue watching and rows that start from it. The Apple
     /// page once asked for neither, and nothing on it said a row was missing.
@@ -188,6 +190,18 @@ final class ClientTests: XCTestCase {
             XCTFail("A foreign final response must not be accepted")
         } catch { XCTAssertEqual(error as? ClientError, .unsafeStreamURL) }
         XCTAssertEqual(calls, 2)
+    }
+    /// The server is still writing a size it was asked for the first time: what comes meanwhile isn't kept, and asked for again.
+    func testAPictureThatIsStillBeingWrittenIsAskedForAgain() async throws {
+        let whole = Data([0xff, 0xd8, 0xff, 0xe0] + [UInt8](repeating: 7, count: 400) + [0xff, 0xd9]), url = URL(string: "https://example.test/base/Items/i/Images/Primary")!
+        for early in [Data(), whole.prefix(200), whole.prefix(200) + Data(count: whole.count - 200)] {
+            var calls = 0
+            StubProtocol.handler = { _ in calls += 1; return (200, calls == 1 ? early : whole) }
+            let got = try await client.imageData(account: account, url: url)
+            XCTAssertEqual(got, whole); XCTAssertEqual(calls, 2)
+        }
+        StubProtocol.handler = { _ in (200, Data()) }
+        do { _ = try await client.imageData(account: account, url: url); XCTFail("Nothing is no picture") } catch { XCTAssertEqual(error as? ClientError, .invalidResponse) }
     }
     // Ports AccountDeviceRequestsTest / DetailResumeHttpTest: account identity and list UserData survive process recreation.
     func testDetailUsesListUserDataAndAccountBoundIdentity() async throws {

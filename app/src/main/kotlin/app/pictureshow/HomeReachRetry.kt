@@ -36,9 +36,13 @@ internal fun HomeReachRetry(unreachable: Boolean, serverAnswers: suspend () -> B
     val retry by rememberUpdatedState(onRetry)
     var attempt by remember { mutableIntStateOf(0) }
     var reads by remember { mutableIntStateOf(0) }
-    val front = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val front = lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !TvScreensaver.active
     LaunchedEffect(unreachable, front) {
-        if (!front) return@LaunchedEffect
+        if (!front) {
+            // Somebody is looking again when this comes back, so it is asked quickly again.
+            attempt = 0
+            return@LaunchedEffect
+        }
         if (!unreachable) {
             delay(REACH_STEADY_MILLIS)
             attempt = 0

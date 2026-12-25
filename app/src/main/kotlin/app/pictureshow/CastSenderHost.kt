@@ -222,7 +222,9 @@ internal data class CastLiveOwnership(val itemId: String, val mediaSourceId: Str
 internal interface CastEnvironment {
     val tvInterface: Boolean
     val osSupported: Boolean
-    fun services(): String
+
+    /** ok, missing or update-required. Google's own check reads packages from the disk, so it never runs on the main thread. */
+    suspend fun services(): String
     fun localNetworkAllowed(): Boolean
     fun senderVpn(): CastSenderVpn
     fun link(): CastLink
@@ -398,7 +400,8 @@ internal class CastSenderHost(
         val stored = viewing ?: environment.viewing
         val leaving = stored?.takeIf { next == null || it.server != next.server.id || it.viewer != next.user.id }
         // With Google Cast turned off this app stays away from Cast devices: the session still goes, the receiver is left alone.
-        val mayJoin = environment.enabled && environment.services() == "ok"
+        // Where nothing has asked Google's services yet, the rejoin itself asks first.
+        val mayJoin = environment.enabled && (services ?: "ok") == "ok"
         val rejoined = when {
             active && state?.link == "connected" -> {
                 if (loadStarted || state.owner.owner.kind == "cast") link?.stop { }
@@ -465,13 +468,18 @@ internal class CastSenderHost(
     private fun rejoinToStop(record: CastViewingRecord) {
         retiring = record
         retireEmptySeen = false
-        val current = ensureLink()
-        current.startDiscovery()
         retireJob?.cancel()
         retireAnswer?.complete(null)
         val answer = CompletableDeferred<CastStatus?>()
         retireAnswer = answer
         retireJob = scope.launch {
+            if (askServices() != "ok") {
+                if (retiring === record) retiring = null
+                answer.complete(null)
+                return@launch
+            }
+            val current = ensureLink()
+            current.startDiscovery()
             val found = withTimeoutOrNull(CAST_SEARCH_MS) { current.routes.first { routes -> routes.any { it.id == record.route } } }
             val selected = found != null && current.select(record.route)
             current.stopDiscovery()
@@ -623,11 +631,13 @@ internal class CastSenderHost(
 
     private fun reattachIfLive() {
         if (environment.tvInterface || !environment.mayBeLive || cast != null) return
-        if (environment.services() != "ok" || !environment.enabled) return
-        ensureLink()
-        // Without a session to resume there's nothing to wait for. The viewing is still offered, so it can still be ended.
+        if (!environment.enabled) return
         restoreJob?.cancel()
         restoreJob = scope.launch {
+            services = environment.services()
+            if (services != "ok" || !environment.enabled || account == null || cast != null) return@launch
+            ensureLink()
+            // Without a session to resume there's nothing to wait for. The viewing is still offered, so it can still be ended.
             delay(CAST_SEARCH_MS)
             if (cast == null && !awaitingReattach) restoreDetached()
         }
@@ -680,10 +690,16 @@ internal class CastSenderHost(
         mutable.update { it.copy(chooserOpen = true, blockedReach = null, pickRefusal = null) }
         if (playRequest == null) return
         refreshCapability()
-        startSearch()
+        if (environment.tvInterface) return
+        openJob?.cancel()
+        openJob = scope.launch {
+            services = environment.services()
+            if (request != null) startSearch()
+        }
     }
 
     fun closeChooser() {
+        openJob?.cancel()
         request = null
         stopSearch()
         mutable.update { it.copy(chooserOpen = false, blockedReach = null, pickRefusal = null) }
@@ -713,7 +729,21 @@ internal class CastSenderHost(
 
     fun refreshCapability() {
         mutable.update { it.copy(capability = capability(it.routes.size)) }
+        if (environment.tvInterface || servicesJob?.isActive == true) return
+        servicesJob = scope.launch {
+            val answer = environment.services()
+            if (answer == services) return@launch
+            services = answer
+            mutable.update { it.copy(capability = capability(it.routes.size)) }
+        }
     }
+
+    /** What Google's check last said. Until it has answered, Cast reads as usable and nothing is searched for. */
+    private var services: String? = null
+
+    private suspend fun askServices(): String = services ?: environment.services().also { services = it }
+    private var servicesJob: Job? = null
+    private var openJob: Job? = null
 
     private fun capability(targets: Int): CastCapability {
         // The TV interface answers before anything else is asked of the device.
@@ -722,7 +752,7 @@ internal class CastSenderHost(
             CastCapabilityInput(
                 surface = "touch",
                 osSupported = environment.osSupported,
-                services = environment.services(),
+                services = services ?: "ok",
                 viewerEnabled = environment.enabled,
                 localNetworkAllowed = environment.localNetworkAllowed(),
                 discovery = discovery,
@@ -746,6 +776,14 @@ internal class CastSenderHost(
 
     private fun startSearch() {
         discovery = "idle"
+        if (services == null) {
+            searchJob?.cancel()
+            searchJob = scope.launch {
+                askServices()
+                startSearch()
+            }
+            return
+        }
         if (!capability(0).canDiscover) return refreshCapability()
         discovery = "searching"
         ensureLink().startDiscovery()

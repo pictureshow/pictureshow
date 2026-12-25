@@ -14,7 +14,7 @@ enum PendingSpecCaseManifest {
         live-presentation.review-surface-normal|live-presentation/tv-review-surface|Measures Android TV review text alignment and rendered focus contrast.
         live-presentation.review-surface-large|live-presentation/tv-review-surface|Measures Android TV review text alignment and rendered focus contrast.
         live-presentation.review-surface-wrapped|live-presentation/tv-review-surface|Measures Android TV review text alignment and rendered focus contrast.
-        playback-settings-layout.subtitle-landscape-360-font1.3|playback-settings-layout/settings-first-row-visible|Checks visible Compose dialog rows, preview centering and dialog count.
+        playback-settings-layout.subtitle-landscape-360-font1.3|playback-settings-layout/settings-first-row-visible|Checks visible Compose dialog rows, preview placement and dialog count.
         playback-settings-layout.choice-consequence-target|playback-settings-layout/settings-choice-target|Measures Compose choice hit rectangles and consequence text bounds.
         playback-settings-layout.radio-first-line-font1.3|playback-settings-layout/settings-radio-first-line|Measures the Android radio control against rendered text baselines.
         playback-settings-layout.choice-returns-to-scrolled-opener|playback-settings-layout/settings-choice-scroll-return|Checks Compose scroll restoration and focus on the opening control.
@@ -103,12 +103,6 @@ enum PendingSpecCaseManifest {
         viewer-settings.louder.plain-gain|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
         viewer-settings.louder.never-clips|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
         viewer-settings.louder.bends-before-full-scale|viewer-settings/louder-sample|AVPlayer gives an app no way to raise the sound of a stream, so Apple has no Stereo volume setting to run this for.
-        viewer-settings.discovered-server.named-keeps-its-address|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
-        viewer-settings.discovered-server.a-container-id-is-its-address|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
-        viewer-settings.discovered-server.an-ip-address-drops-the-port|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
-        viewer-settings.discovered-server.two-unnamed-at-one-host-keep-their-ports|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
-        viewer-settings.discovered-server.a-blank-name-is-its-address|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
-        viewer-settings.discovered-server.a-word-of-hex-letters-stays-a-name|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
         """
         return rows.split(separator: "\n").map { row in
             let fields = row.split(separator: "|", maxSplits: 2).map(String.init)

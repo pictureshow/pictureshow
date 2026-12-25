@@ -135,14 +135,22 @@ public enum PlayChoices {
         let spoken = source.tracks("Audio").first { $0.index == choice.audio }.flatMap { track -> String? in
             let name = languageName(track.language)
             guard [track.title, track.displayTitle].compactMap({ $0 }).contains(where: { $0.lowercased().contains("commentary") }) else { return name }
-            let words = [name, "commentary"].compactMap { $0 }.joined(separator: " ")
+            guard let name else {
+                // For translators: the makers talking over the film.
+                return tr("Commentary")
+            }
+            // For translators: {language} is a language's name with a capital: "English commentary", "Commentary: English".
+            let words = tr("{language} commentary", ["language": name])
             return words.prefix(1).uppercased() + words.dropFirst()
         }
         var words: String?
         if !subtitles.isEmpty {
-            words = "Subtitles off"
+            words = tr("Subtitles off")
             if let shown = subtitles.first(where: { $0.index == choice.subtitle }) {
-                words = languageName(shown.language).map { $0 + " subtitles" } ?? "Subtitles on"
+                words = languageName(shown.language).map {
+                    // For translators: {language} is a language's name with a capital: "English subtitles", "Subtitles: English".
+                    tr("{language} subtitles", ["language": $0])
+                } ?? tr("Subtitles on")
             }
         }
         return [versionName(source, sources), spoken, words].compactMap { $0 }.joined(separator: " · ")

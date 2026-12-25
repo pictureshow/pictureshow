@@ -94,13 +94,14 @@ protocol LiveTVService: AnyObject {
     }
 
     /// Reads everything again for `start`'s window. A quiet refresh leaves the current snapshot (and its actions) in place
-    /// until the new one lands, and a failed quiet refresh changes nothing.
-    func refresh(start: Int64? = nil, quiet: Bool = false) {
+    /// until the new one lands, and a failed quiet refresh changes nothing. After a change that was saved the actions stay too
+    /// (a button that goes grey loses the remote), but a failure is shown: the lists lack what was just saved.
+    func refresh(start: Int64? = nil, quiet: Bool = false, saved: Bool = false) {
         load?.cancel()
         generation += 1
         let version = generation
         let start = start ?? state.windowStart
-        if !quiet {
+        if !quiet && !saved {
             state.loading = true
             state.error = nil
             state.windowStart = start
@@ -120,7 +121,7 @@ protocol LiveTVService: AnyObject {
             guard version == generation, !Task.isCancelled else { return }
             if !policy.access {
                 state = State(loading: false, policy: policy, windowStart: start,
-                              error: "Live TV access is disabled for this viewer. Ask your server administrator.")
+                              error: tr("Live TV access is disabled for this viewer. Ask your server administrator."))
                 return
             }
             state.policy = policy
@@ -201,7 +202,7 @@ protocol LiveTVService: AnyObject {
         do {
             let policy = try await service.policy(account: account)
             state.policy = policy
-            guard policy.access, policy.manage else { state.notice = "Recording management is disabled for this viewer."; return nil }
+            guard policy.access, policy.manage else { state.notice = tr("Recording management is disabled for this viewer."); return nil }
             let fresh = try await service.program(account: account, id: program.id)
             let defaults = try await service.defaults(account: account, programID: program.id)
             guard let draft = LiveRules.timerDraft(defaults: defaults, program: fresh, series: series) else {
@@ -248,7 +249,7 @@ protocol LiveTVService: AnyObject {
             state.policy = policy
             let allowed = deleting ? (itemDeleteAllowed == true || (policy.deleteContent && itemDeleteAllowed != false)) : policy.manage
             guard policy.access, allowed else {
-                state.notice = "This viewer does not have permission for this recording change."
+                state.notice = tr("This viewer does not have permission for this recording change.")
                 return LiveWrite("denied", message: state.notice)
             }
         } catch {
@@ -266,7 +267,7 @@ protocol LiveTVService: AnyObject {
             : (result.message.map(LivePresentation.visibleError) ?? Self.outcomeMessage(result.outcome, deleting: deleting))
         state.writeVersion += 1
         state.lastWriteOutcome = result.outcome
-        refresh()
+        refresh(saved: result.outcome == "ok")
         return result
     }
 
@@ -276,7 +277,7 @@ protocol LiveTVService: AnyObject {
         defer { state.writing = false }
         do {
             let policy = try await service.policy(account: account)
-            guard policy.userData else { state.notice = "Favorites are disabled for this viewer."; return }
+            guard policy.userData else { state.notice = tr("Favorites are disabled for this viewer."); return }
             _ = try await service.favorite(account: account, id: channel.id, favorite: !channel.userData.isFavorite)
             refresh()
         } catch {
@@ -298,16 +299,16 @@ protocol LiveTVService: AnyObject {
     /// Viewer copy never carries HTTP status numbers (round 3).
     nonisolated static func message(_ error: Error) -> String {
         if let failure = error as? LiveTVError, !failure.message.isEmpty { return LivePresentation.visibleError(failure.message) }
-        if error is URLError { return "Couldn't reach the server." }
-        return "Couldn't reach the server."
+        if error is URLError { return tr("Couldn't reach the server.") }
+        return tr("Couldn't reach the server.")
     }
 
     nonisolated static func outcomeMessage(_ outcome: String, deleting: Bool) -> String? {
         switch outcome {
-        case "ok": return deleting ? "Recording deleted." : nil
-        case "unknown": return "The server didn't confirm this change. Refresh before trying again."
-        case "denied": return "This viewer does not have permission for this recording change."
-        default: return "The server refused this change."
+        case "ok": return deleting ? tr("Recording deleted.") : nil
+        case "unknown": return tr("The server didn't confirm this change. Refresh before trying again.")
+        case "denied": return tr("This viewer does not have permission for this recording change.")
+        default: return tr("The server refused this change.")
         }
     }
 }

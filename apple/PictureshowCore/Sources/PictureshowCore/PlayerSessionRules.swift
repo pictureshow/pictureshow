@@ -5,6 +5,7 @@ import Foundation
 /// Belongs to the viewing session so that a timed choice survives an episode change.
 public struct PlayerSleepTimer: Sendable {
     public enum Choice: String, Sendable {
+        // Not shown: stored sleep timer choice names.
         case off = "Off", end = "EndOfEpisode", thirty = "Minutes30", sixty = "Minutes60", ninety = "Minutes90"
         public var minutes: Int? {
             switch self {
@@ -15,8 +16,8 @@ public struct PlayerSleepTimer: Sendable {
             }
         }
         public func label(movie: Bool) -> String {
-            if self == .end { return movie ? "End of movie" : "End of episode" }
-            return minutes.map { "\($0) minutes" } ?? "Off"
+            if self == .end { return movie ? tr("End of movie") : tr("End of episode") }
+            return minutes.map { trn($0, "{n} minute", "{n} minutes") } ?? trIn("sleep timer", "Off")
         }
     }
     public private(set) var choice = Choice.off
@@ -40,8 +41,11 @@ public struct PlayerSleepTimer: Sendable {
     }
     public func allowsAutomaticNext(item: String) -> Bool { !asleep && choice != .end && heldItem != item }
     public func caption(nowMs: Int, movie: Bool = false) -> String? {
-        if choice == .end { return movie ? "Sleep after this movie" : "Sleep after this episode" }
-        return remaining(nowMs: nowMs).map { "Sleep \(max(1, ($0 + 59_999) / 60_000)) min" }
+        if choice == .end { return movie ? tr("Sleep after this movie") : tr("Sleep after this episode") }
+        return remaining(nowMs: nowMs).map {
+            // For translators: the sleep timer pauses playback in {n} minutes. A short note beside the clock.
+            tr("Sleep {n} min", ["n": max(1, ($0 + 59_999) / 60_000)])
+        }
     }
 }
 
@@ -52,6 +56,7 @@ public struct DialogueCompressor: Sendable {
     private let threshold, ratio, knee: Double
     public let makeupDb: Double
     public static func availability(encodedAudio: Bool, engineSupports: Bool) -> String {
+        // Not shown: internal policy states for vectors.
         engineSupports ? (encodedAudio ? "Passthrough" : "Applies") : "Unsupported"
     }
     public func gainDb(_ level: Double) -> Double {
@@ -64,6 +69,7 @@ public struct DialogueCompressor: Sendable {
 
 public struct PlaybackEnginePolicy: Sendable {
     public enum Engine { case platform, mpv }
+    // Not shown: internal policy action names.
     public enum FirstFrameAction: String { case wait = "Wait", withoutPassthrough = "WithoutPassthrough", platform = "Platform" }
     private let eligible, explicit: Bool
     public init(preferMpv: Bool, available: Bool, live: Bool, offline: Bool, syncPlay: Bool, audio: Bool, failed: Bool = false) {

@@ -21,10 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +43,8 @@ import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.LibraryTab
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.withoutConstraint
+import app.pictureshow.ui.look.PrimaryScrollableTabRow
+import app.pictureshow.ui.look.TopAppBar
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -114,7 +114,7 @@ internal fun TouchLibraryPage(
     val tab = chosen.takeIf { it in tabs } ?: LibraryTab.RECOMMENDED
     Column(Modifier.fillMaxSize().testTag("touch:library")) {
         TopAppBar(
-            title = { TouchCatalogHeading(library.name, section = true) },
+            title = { TouchCatalogHeading(library.name) },
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("touch:back")) { Icon(touchActionIcon("back"), "Back") }
             },
@@ -215,10 +215,10 @@ private fun TouchRecommended(
     ) {
         if (state.rows.isEmpty()) {
             item("notice") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = touchMargin()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     TouchCatalogError(state.error, onRetry)
                     if (state.loading) {
-                        TouchCatalogLoading("Finding something to watch…")
+                        TouchCatalogLoading("Finding something to watch…", Arriving.Shelves)
                     } else if (state.error == null) {
                         Text("Nothing recommended in ${library.name} yet.")
                         androidx.compose.material3.Button(onAll, Modifier.heightIn(min = 48.dp)) { Text("See all titles") }
@@ -246,13 +246,17 @@ private fun TouchGenres(state: CatalogGridState, artwork: Map<String, String>, o
     LazyVerticalGrid(
         GridCells.Adaptive(cardMinimum(148.dp)),
         Modifier.fillMaxSize().testTag("touch:genres"),
-        contentPadding = PaddingValues(20.dp),
+        contentPadding = PaddingValues(horizontal = touchMargin(), vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (state.error != null || state.loading) {
             item("notice", span = { GridItemSpan(maxLineSpan) }) {
-                if (state.loading) TouchCatalogLoading("Loading genres…") else TouchCatalogError(state.error, onRetry)
+                if (state.loading) {
+                    TouchCatalogLoading("Loading genres…", Arriving.Wide.takeIf { state.items.isEmpty() }, cardMinimum(148.dp))
+                } else {
+                    TouchCatalogError(state.error, onRetry)
+                }
             }
         }
         items(state.items, key = MediaItem::id) { genre ->

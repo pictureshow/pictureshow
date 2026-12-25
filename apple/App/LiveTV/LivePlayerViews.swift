@@ -21,22 +21,22 @@ struct LiveTimeline: View {
                 if live.atEdge && !live.paused {
                     HStack(spacing: 6) {
                         Circle().fill(LiveStatusBadge.liveRed).frame(width: 8, height: 8)
-                        Text("LIVE").font(.caption.weight(.bold))
+                        Text(tr("Live")).textCase(.uppercase).look(.small, .bold)
                     }
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Capsule().fill(Color.black.opacity(0.45)))
                 }
                 if !readout.clock.isEmpty {
-                    Text(readout.clock).font(.footnote.weight(.bold).monospacedDigit()).accessibilityHidden(true)
+                    Text(readout.clock).look(.note, .bold, digits: true).accessibilityHidden(true)
                 }
                 // The pill already says Live; the status text only adds what the pill doesn't.
                 if !(live.atEdge && !live.paused) {
-                    Text(visual).font(.footnote.weight(.semibold).monospacedDigit()).lineLimit(1)
+                    Text(visual).look(.note, .semibold, digits: true).lineLimit(1)
                 }
                 Spacer()
                 if live.canGoLive {
-                    Button { controller.goLive(); interacted() } label: { Label("Go live", systemImage: "dot.radiowaves.forward") }
-                        .font(.footnote.weight(.semibold))
+                    Button { controller.goLive(); interacted() } label: { Label(tr("Go live"), systemImage: "dot.radiowaves.forward") }
+                        .look(.note, .semibold)
                         .buttonStyle(.borderedProminent)
                         .tint(Color(red: 0.78, green: 0.13, blue: 0.13)) // white label at about 6:1
                 }
@@ -50,9 +50,9 @@ struct LiveTimeline: View {
                         interacted()
                     }
                 }
-                .tint(Theme.accent)
+                .tint(Theme.amber)
                 .disabled(live.expired)
-                .accessibilityLabel("Live position")
+                .accessibilityLabel(tr("Live position"))
                 .accessibilityValue(LivePresentation.timelineLabel(paused: live.paused, canTimeShift: true, expired: live.expired, behindMs: live.behindMs))
                 let ends = LivePresentation.bufferEndpointLabels(window: live.window, position: live.positionMs, expired: live.expired)
                 HStack {
@@ -60,7 +60,7 @@ struct LiveTimeline: View {
                     Spacer()
                     Text(ends.1)
                 }
-                .font(.caption.monospacedDigit())
+                .look(.small, digits: true)
                 .opacity(0.85)
                 .accessibilityHidden(true)
             }

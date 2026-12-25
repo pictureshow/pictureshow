@@ -23,6 +23,21 @@ public enum PlaybackReconnect {
         }
     }
 
+    private static let watchMs: Int64 = 30 * 60_000
+
+    /// How long until the player looks for the server again, after `looks` looks over `forMs`; nil when it stops looking and
+    /// leaves going on to the viewer. A device without a network looks more often, for that look costs nothing.
+    public static func lookMs(looks: Int, forMs: Int64, network: Bool) -> Int64? {
+        guard forMs < watchMs else { return nil }
+        if !network { return 2_000 }
+        switch looks {
+        case ...1: return 3_000
+        case 2: return 5_000
+        case 3: return 10_000
+        default: return 15_000
+        }
+    }
+
     /// No answer at all, or a proxy saying that the server behind it gave none.
     public static func unanswered(network: Bool, status: Int?) -> Bool {
         guard let status else { return network }
@@ -61,4 +76,39 @@ extension JellyfinClient {
             return true
         } catch { return !PlaybackReconnect.unanswered(error) }
     }
+}
+
+extension JellyfinClient {
+    /// One small question over a connection of its own (PLAY-66, HOME-09): one kept from before can look open long after the
+    /// server is gone. `network` is what the system says about this device's.
+    public func look(_ server: Server, network: Bool) async -> ServerReach {
+        guard let url = try? ServerURLs.endpoint(server, path: "System/Ping", query: []) else { return .unreachable }
+        let setup = URLSessionConfiguration.ephemeral
+        setup.timeoutIntervalForRequest = 5
+        setup.timeoutIntervalForResource = 8
+        let line = LookedLine()
+        let session = URLSession(configuration: setup, delegate: line, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (_, response) = try await session.data(for: addingHeaders(to: URLRequest(url: url)))
+            return .classify(connected: true, status: (response as? HTTPURLResponse)?.statusCode, network: network)
+        } catch {
+            // Still open when the time was up is a slow server; one that takes the connection and drops it is none.
+            return .classify(connected: (error as? URLError)?.code == .timedOut && line.asked, status: nil, network: network)
+        }
+    }
+}
+
+/// Whether the question got onto a connection. An answer that leads elsewhere is an answer; it isn't followed.
+private final class LookedLine: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var sent = false
+    var asked: Bool { lock.withLock { sent } }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        lock.withLock { sent = metrics.transactionMetrics.contains { $0.requestStartDate != nil } }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }

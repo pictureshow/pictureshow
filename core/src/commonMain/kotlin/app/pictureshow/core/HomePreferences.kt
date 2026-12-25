@@ -98,7 +98,13 @@ fun homeLanding(ready: Boolean, applied: Boolean, selection: String, libraryIds:
 
 /** Empty or unavailable saved pins remain removable without redisplaying their saved metadata. */
 fun homeEditorPinLabel(pin: HomePin, rows: List<HomeRow>): String =
-    rows.firstOrNull { it.key == pin.key && it.items.isNotEmpty() }?.title ?: "Pinned ${pin.kind.name.lowercase()}"
+    rows.firstOrNull { it.key == pin.key && it.items.isNotEmpty() }?.title ?: when (pin.kind) {
+        HomePinKind.COLLECTION -> tr("Pinned collection")
+        HomePinKind.PLAYLIST -> tr("Pinned playlist")
+        HomePinKind.FAVORITES -> tr("Pinned favorites")
+        HomePinKind.GENRE -> tr("Pinned genre")
+        HomePinKind.STUDIO -> tr("Pinned studio")
+    }
 
 /** Unknown fields and other clients' custom values survive every save. */
 /**
@@ -356,6 +362,20 @@ fun watchingRemoval(item: MediaItem, showLastWatched: String? = null): WatchingR
     val newest = listOfNotNull(item.userData.lastPlayedDate, showLastWatched).map(String::trim)
         .mapNotNull { text -> runCatching { Instant.parse(text) }.getOrNull()?.let { it to text } }.maxByOrNull { it.first }?.second
     return WatchingRemoval(0L.takeIf { item.isResumable }, series, newest.orEmpty().takeIf { series != null })
+}
+
+/**
+ * HOME-32: whether a title was finished between being taken out ([before]) and [now]: it is watched, and newly so. Checked on
+ * Jellyfin 12 (2026-12-23): our own write of the place moves none of the three, marking it watched sets only the mark, and a start
+ * moves the date and the count but not the mark. So one stopped in its first moments isn't finished; one that was watched
+ * before it was taken out looks the same after that as after a whole viewing, and counts as finished.
+ */
+fun watchedSince(before: ItemUserData, now: ItemUserData): Boolean {
+    fun date(data: ItemUserData) = data.lastPlayedDate?.let { text -> runCatching { Instant.parse(text.trim()) }.getOrNull() }
+    val then = date(before)
+    val latest = date(now)
+    return now.played &&
+        (!before.played || now.playCount > before.playCount || (latest != null && (then == null || latest > then)))
 }
 
 /** Most recent evidenced activity per series wins; hiding Next Up never removes a Resume entry or marks it played. */
@@ -630,13 +650,13 @@ fun homeCardCaption(row: String, item: MediaItem, caption: String?): String? = c
     ?: detailPillTimeLeft(item)?.takeIf { row in STARTED_ROWS && item.type in setOf("Movie", "Video", "MusicVideo") }
 
 /**
- * The line under a Home card's title. An episode reads "Series · Library · S1 E2", its library only when
+ * The line under a Home card's title. An episode reads "S1 E2 · Series · Library", its library only when
  * [homeDuplicateIds] flagged it and the caption standing in for "S1 E2" in the merged row ("Next · S1 E2").
  * A dated episode shows its air date in place of the code, and one with neither shows no stand-in word ([episodeMarker]).
  * Anything else names only its library, or nothing.
  */
 fun homeCardSubtitle(item: MediaItem, caption: String?, library: String?): String? = if (item.type == "Episode") {
-    listOfNotNull(item.seriesName?.takeIf(String::isNotBlank), library, caption ?: episodeMarker(item)).joinToString(" · ")
+    listOfNotNull(caption ?: episodeMarker(item), item.seriesName?.takeIf(String::isNotBlank), library).joinToString(" · ")
         .ifEmpty { null }
 } else {
     listOfNotNull(caption, library).joinToString(" · ").takeIf(String::isNotEmpty)

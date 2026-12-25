@@ -289,7 +289,11 @@ class SyncPlayTvRhythmRegressionTest {
         val groupNode = text(R.string.sync_group_playback)
         val group = layout(groupNode).layoutInput.style
         assertEquals(titleSmall.fontSize, group.fontSize, "Use the actual production section heading as the hierarchy reference")
-        assertEquals(AppAccent.toArgb(), group.color.toArgb(), "The actual section keeps the one TV section-header ink (leg 199)")
+        assertEquals(
+            app.pictureshow.ui.DarkLook.amber.toArgb(),
+            group.color.toArgb(),
+            "The actual section keeps the one TV section-header ink (leg 199)"
+        )
         assertTrue(groupNode.fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
         assertFalse(text(R.string.sync_repeat).fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
         assertEquals(bodyLarge.fontSize, row.fontSize, "The actual sibling row uses the TV setting-title scale")

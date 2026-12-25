@@ -27,7 +27,7 @@ extension AppModel {
     /// can be taken out again.
     func isTakenOut(_ item: MediaItem) -> Bool {
         guard let account, let before = takenOut[account, item.id] else { return false }
-        return !(item.isResumable && WatchingRemoval.watchedSince(before.userData, item.userData))
+        return !(item.isResumable && WatchingRemoval.playedSince(before.userData, item.userData))
     }
 
     /// Forgets where the viewer stopped and nothing else: watched, the play count and the favorite stay. An episode's show stays
@@ -48,7 +48,7 @@ extension AppModel {
             // The show first: with only the place forgotten, its next episode would stand where this one was.
             if let series = removal.seriesId, await !keepPutAway({ $0.putAway[series] = removal.lastWatched ?? "" }) {
                 await editHomeLayout { $0.putAway[series] = earlier }
-                if self.account == account { watchingNote = WatchingNote(text: "Couldn’t remove it. Try again.") }
+                if self.account == account { watchingNote = WatchingNote(text: tr("Couldn’t remove it. Try again.")) }
                 return false
             }
             guard self.account == account else { return false }
@@ -62,7 +62,7 @@ extension AppModel {
             takenOut[account, item.id] = before
             guard self.account == account else { return true }
             watchingNote = WatchingNote(text: Self.removedNote(before), item: item)
-            viewerChanged(itemID: item.id)
+            viewerChanged(itemID: item.id, account: account, watched: true)
             return true
         } catch { watchingFailed(error, account: account); return false }
     }
@@ -80,7 +80,7 @@ extension AppModel {
             guard self.account == account else { return true }
             if let series = before.seriesId { await editHomeLayout { $0.putAway[series] = nil } }
             watchingNote = nil
-            viewerChanged(itemID: item.id)
+            viewerChanged(itemID: item.id, account: account, watched: true)
             return true
         } catch { watchingFailed(error, account: account); return false }
     }
@@ -108,8 +108,10 @@ extension AppModel {
 
     /// An episode takes its show with it, so the note says when the show is back.
     static func removedNote(_ item: MediaItem) -> String {
-        let show = item.type == "Episode" ? item.seriesName?.nilIfBlank : nil
-        return "Removed from Continue watching." + (show.map { " \($0) comes back when you watch it again." } ?? "")
+        if item.type == "Episode", let show = item.seriesName?.nilIfBlank {
+            return tr("Removed from Continue watching. {show} comes back when you watch it again.", ["show": show])
+        }
+        return tr("Removed from Continue watching.")
     }
 }
 
@@ -120,11 +122,11 @@ struct WatchingNoteOverlay: ViewModifier {
         content.overlay(alignment: .bottom) {
             if let note = app.watchingNote {
                 HStack(spacing: 16) {
-                    Text(note.text).font(platformValue(tv: .callout, touch: .subheadline)).fixedSize(horizontal: false, vertical: true)
+                    Text(note.text).look(platformValue(tv: .body, touch: .facts)).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     #if os(iOS)
                     if let item = note.item {
-                        Button("Undo") { Task { await app.putBackInWatching(item) } }.font(.subheadline.weight(.semibold)).tint(Theme.accent)
+                        Button(tr("Undo")) { Task { await app.putBackInWatching(item) } }.look(.cardTitle).tint(Theme.text)
                     }
                     #endif
                 }

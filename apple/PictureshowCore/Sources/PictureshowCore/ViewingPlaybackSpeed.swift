@@ -44,7 +44,7 @@ public struct ViewingPlaybackSpeed: Sendable {
     public mutating func apply(canChangeSpeed: Bool = true) {
         guard canChangeSpeed else {
             viewerSpeed = 1
-            message = "This player cannot change playback speed."
+            message = tr("This player cannot change playback speed.")
             return
         }
         nativeRate = encodedAudio == true ? 1 : temporaryRate ?? viewerSpeed
@@ -55,7 +55,7 @@ public struct ViewingPlaybackSpeed: Sendable {
         nativeRate = speed
         if speed != viewerSpeed {
             viewerSpeed = speed
-            message = "The current audio output adjusted playback speed to \(PlaybackSpeeds.label(speed))."
+            message = tr("The current audio output adjusted playback speed to {speed}.", ["speed": PlaybackSpeeds.label(speed)])
         }
     }
 }

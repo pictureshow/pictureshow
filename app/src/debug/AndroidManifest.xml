@@ -5,6 +5,10 @@
             android:name=".SyncPlayFixtureActivity"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <activity
+            android:name=".JoiningFixtureActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <provider
             android:name=".ResourceLeakProvider"
             android:authorities="${applicationId}.resourceleaks"

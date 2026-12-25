@@ -17,7 +17,7 @@ settings:
     CURRENT_PROJECT_VERSION: 1
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_CFBundleDisplayName: Pictureshow
-    INFOPLIST_KEY_NSLocalNetworkUsageDescription: Pictureshow connects to the Jellyfin server you choose.
+    INFOPLIST_KEY_NSLocalNetworkUsageDescription: Pictureshow finds your Jellyfin server and your other devices with Pictureshow on this network.
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     CODE_SIGNING_ALLOWED: NO
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
@@ -36,17 +36,35 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         ITSAppUsesNonExemptEncryption: false
+        UIAppFonts: [fraunces.ttf]
         UIBackgroundModes: [audio]
+        NSBonjourServices: [_pictureshow._tcp]
+        NSFaceIDUsageDescription: Pictureshow makes sure it's you before it signs this device in.
+        NSCameraUsageDescription: Pictureshow reads the code on a new device, so that you can let it in.
     sources:
       - App
       - path: Config/Supporter.storekit
         buildPhase: resources
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Config/iOS-Assets.xcassets
+      - path: ../spec/design/fonts/fraunces.ttf
+        buildPhase: resources
+      - path: ../spec/design/fonts/OFL.txt
+        buildPhase: resources
+      - path: ../spec/design/signin-wall
+        type: folder
+        buildPhase: resources
+      - path: ../spec/words/po
+        type: folder
+        buildPhase: resources
+        optional: true
     dependencies:
       - package: PictureshowCore
       - package: PictureshowTransport
     settings:
       base:
+        CODE_SIGN_ENTITLEMENTS: Config/iOS.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Empty unless tools/testflight.sh names the App Store profile (packages refuse a CLI-wide profile).
         PROVISIONING_PROFILE_SPECIFIER: $(PICTURESHOW_PROFILE)
@@ -68,12 +86,27 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         ITSAppUsesNonExemptEncryption: false
+        UIAppFonts: [fraunces.ttf]
+        NSBonjourServices: [_pictureshow._tcp]
     sources:
       - App
       - TopShelf/ShelfCache.swift
       - path: Config/Supporter.storekit
         buildPhase: resources
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Config/tvOS-Assets.xcassets
+      - path: ../spec/design/fonts/fraunces.ttf
+        buildPhase: resources
+      - path: ../spec/design/fonts/OFL.txt
+        buildPhase: resources
+      - path: ../spec/design/signin-wall
+        type: folder
+        buildPhase: resources
+      - path: ../spec/words/po
+        type: folder
+        buildPhase: resources
+        optional: true
     dependencies:
       - target: Pictureshow-TopShelf
         embed: true
@@ -104,6 +137,8 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.tv-top-shelf
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ContentProvider
+        # App Store Connect asks for it in the extension too.
+        UIRequiredDeviceCapabilities: [arm64]
   Pictureshow-iOS-UnitTests:
     type: bundle.unit-test
     platform: iOS

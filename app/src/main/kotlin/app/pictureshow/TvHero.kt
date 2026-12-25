@@ -4,25 +4,23 @@
 package app.pictureshow
 
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -33,16 +31,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositeShader
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.LinearGradientShader
-import androidx.compose.ui.graphics.Shader
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -51,7 +44,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,11 +62,19 @@ import app.pictureshow.core.heroFacts
 import app.pictureshow.core.heroLogo
 import app.pictureshow.core.heroSummary
 import app.pictureshow.core.imageRefUrl
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.LogoFit
+import app.pictureshow.ui.Motion
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.look.sizeOf
 import app.pictureshow.ui.rememberPictureInMemory
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.asPainter
+import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.transformations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -226,8 +226,15 @@ internal fun HeroSwitchEffects(state: HeroSwitchState, account: Account) {
                 s.wantedArt(now).forEach { ref ->
                     if (ref !in pending && !state.settleHeld(ref)) {
                         pending[ref] = SingletonImageLoader.get(context).enqueue(
-                            ImageRequest.Builder(context)
-                                .data(heroArtUrl(account, ref))
+                            (
+                                if (ref.type ==
+                                    "Logo"
+                                ) {
+                                    logoRequest(context, heroArtUrl(account, ref))
+                                } else {
+                                    ImageRequest.Builder(context).data(heroArtUrl(account, ref))
+                                }
+                                )
                                 .listener(
                                     onSuccess = { _, result -> state.settled(ref, true, result.image) },
                                     onError = { _, _ -> state.settled(ref, false) }
@@ -257,7 +264,9 @@ internal fun HeroSwitchEffects(state: HeroSwitchState, account: Account) {
     LaunchedEffect(state) {
         snapshotFlow { state.switchCount }.collectLatest {
             if (state.fade < 1f) {
-                animate(state.fade, 1f, animationSpec = tween(HERO_SWITCH_FADE_MILLIS)) { value, _ -> state.advanceFade(value) }
+                animate(state.fade, 1f, animationSpec = tween(HERO_SWITCH_FADE_MILLIS, easing = Motion.curve)) { value, _ ->
+                    state.advanceFade(value)
+                }
             }
         }
     }
@@ -308,7 +317,7 @@ internal fun ArtPlaceholder(item: MediaItem, ref: ImageRef?, modifier: Modifier 
     }
 }
 
-private val PlaylistSurface = Brush.linearGradient(listOf(Color(0xFF232A3A), Color(0xFF171C28)))
+private val PlaylistSurface = Brush.linearGradient(listOf(DarkLook.raised, DarkLook.panel))
 
 /** A dim, slightly coloured gradient seeded by [seed]; dark enough that white text on it stays readable. */
 internal fun placeholderTint(seed: String): Brush {
@@ -350,7 +359,8 @@ internal fun HeroBackdrop(
      * The hero switch this backdrop follows: with it, its pictures change from the switch's own state and fade, and the
      * three times above are ignored; null draws exactly as this has always drawn.
      */
-    switch: HeroSwitchState? = null
+    switch: HeroSwitchState? = null,
+    shade: HeroShade = HeroShade.HOME
 ) {
     if (!appearance().backdrops) {
         Box(modifier.background(background))
@@ -358,7 +368,7 @@ internal fun HeroBackdrop(
     }
     val ref = item?.let(::heroBackdrop)
     if (switch != null) {
-        HeroSwitchedBackdrop(item, switch, account, background, modifier)
+        HeroSwitchedBackdrop(item, switch, account, background, shade, modifier)
         return
     }
     val target = ref?.let { BackdropArt(it, blurHashFor(item, it)) }
@@ -414,7 +424,7 @@ internal fun HeroBackdrop(
                 )
             }
         }
-        HeroScrims(background)
+        PictureShade(shade, current?.let { heroArtUrl(account, it.ref) }, current?.ref in loaded, background)
     }
 }
 
@@ -425,7 +435,15 @@ internal fun HeroBackdrop(
  * ordinary [BackdropImage] path (BlurHash, then the picture) at the same fade.
  */
 @Composable
-private fun HeroSwitchedBackdrop(item: MediaItem?, switch: HeroSwitchState, account: Account, background: Color, modifier: Modifier) {
+private fun HeroSwitchedBackdrop(
+    item: MediaItem?,
+    switch: HeroSwitchState,
+    account: Account,
+    background: Color,
+    shade: HeroShade,
+    modifier: Modifier
+) {
+    var firstArrived by remember { mutableStateOf<ImageRef?>(null) }
     // Keyed on ImageRef, not the item: the page may hand over a fresher copy of the same title (rememberHomeHeroShown).
     val incomingArt = item?.let { shown -> heroBackdrop(shown)?.let { BackdropArt(it, blurHashFor(shown, it)) } }
     // The outgoing hero's picture stays whole under the incoming one for the whole fade, then goes. Two episodes of one
@@ -445,10 +463,17 @@ private fun HeroSwitchedBackdrop(item: MediaItem?, switch: HeroSwitchState, acco
         // keeping its slot is what stops a picture still loading from being dropped and loaded again (a BlurHash blink).
         listOfNotNull(outgoingArt, incomingArt).forEach { art ->
             key(art.ref) {
-                SwitchedArt(art, account, switch, alpha = if (art === incomingArt) fade else outgoingAlpha)
+                SwitchedArt(art, account, switch, alpha = if (art === incomingArt) fade else outgoingAlpha) { firstArrived = art.ref }
             }
         }
-        HeroScrims(background)
+        PictureShade(
+            shade,
+            incomingArt?.let {
+                heroArtUrl(account, it.ref)
+            },
+            incomingCovers || firstArrived == incomingArt?.ref,
+            background
+        )
     }
 }
 
@@ -459,7 +484,7 @@ private fun HeroSwitchedBackdrop(item: MediaItem?, switch: HeroSwitchState, acco
  * decoded incoming picture covers it).
  */
 @Composable
-private fun SwitchedArt(art: BackdropArt, account: Account, switch: HeroSwitchState, alpha: Float) {
+private fun SwitchedArt(art: BackdropArt, account: Account, switch: HeroSwitchState, alpha: Float, onLoaded: () -> Unit) {
     val held = switch.image(art.ref)
     if (held != null) {
         val context = LocalContext.current
@@ -469,13 +494,13 @@ private fun SwitchedArt(art: BackdropArt, account: Account, switch: HeroSwitchSt
             painter = painter,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
+            alignment = BackdropAlignment,
             alpha = alpha,
             modifier = Modifier.fillMaxSize()
         )
     } else {
         // Not held (the first hero of a page, or a picture that failed or ran out of the switch's budget).
-        BackdropImage(art, account, alpha = alpha, placeholder = true, onLoaded = {})
+        BackdropImage(art, account, alpha = alpha, placeholder = true, onLoaded = onLoaded)
     }
 }
 
@@ -497,7 +522,7 @@ internal const val HERO_SWITCH_READY_MILLIS = 250L
  * How long a HeroSwitch-driven backdrop crossfades: a HeroSwitch-driven hero has its art ready, so a short crossfade
  * keeps the picture with its title.
  */
-internal const val HERO_SWITCH_FADE_MILLIS = 250
+internal val HERO_SWITCH_FADE_MILLIS = Motion.hero
 
 private data class BackdropArt(val ref: ImageRef, val blurHash: String?)
 
@@ -511,7 +536,7 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, plac
             ready,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
+            alignment = BackdropAlignment,
             alpha = alpha,
             modifier = Modifier.fillMaxSize()
         )
@@ -540,7 +565,7 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, plac
         model = heroImageRequest(url),
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        alignment = Alignment.TopCenter,
+        alignment = BackdropAlignment,
         alpha = shown.value * alpha,
         onSuccess = { state ->
             arrival = state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE
@@ -548,41 +573,6 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, plac
         },
         modifier = Modifier.fillMaxSize()
     )
-}
-
-@Composable
-private fun BoxScope.HeroScrims(background: Color) {
-    // The left and bottom fades are one colour, so a single draw of the bottom fade composited over the left one is the
-    // same picture as the two drawn in turn, at half the fill over the whole hero. Android's GPU renderer composes two
-    // gradients in one shader from Android 9 (API 28, "Same type shaders inside ComposeShader" in the hardware
-    // acceleration docs); before that, as on Fire OS 6, it draws them in turn.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val brush = remember(background) { HeroScrimBrush(background) }
-        Box(Modifier.matchParentSize().background(brush))
-    } else {
-        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(*heroScrimLeft(background))))
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(*heroScrimBottom(background))))
-    }
-}
-
-private fun heroScrimLeft(background: Color) = arrayOf(0f to background, .38f to background.copy(alpha = .72f), .7f to Color.Transparent)
-
-private fun heroScrimBottom(background: Color) = arrayOf(.45f to Color.Transparent, .82f to background.copy(alpha = .8f), 1f to background)
-
-private class HeroScrimBrush(private val background: Color) : ShaderBrush() {
-    override fun createShader(size: Size): Shader = CompositeShader(
-        dst = heroScrimLeft(background).let { stops ->
-            LinearGradientShader(Offset.Zero, Offset(size.width, 0f), stops.map { it.second }, stops.map { it.first })
-        },
-        src = heroScrimBottom(background).let { stops ->
-            LinearGradientShader(Offset.Zero, Offset(0f, size.height), stops.map { it.second }, stops.map { it.first })
-        },
-        blendMode = BlendMode.SrcOver
-    )
-
-    override fun equals(other: Any?) = other is HeroScrimBrush && other.background == background
-
-    override fun hashCode() = background.hashCode()
 }
 
 /**
@@ -596,6 +586,10 @@ internal fun heroImageRequest(url: String): ImageRequest {
     val context = LocalContext.current
     return remember(url) { ImageRequest.Builder(context).data(url).build() }
 }
+
+/** A logo cut to its drawing, at the size the server sent; one the page colour would swallow fails, and its name shows. */
+internal fun logoRequest(context: android.content.Context, url: String, page: Color = DarkLook.page): ImageRequest.Builder =
+    ImageRequest.Builder(context).data(url).size(coil3.size.Size.ORIGINAL).allowHardware(false).transformations(TrimLogo(page))
 
 /** HOME-21: "S1 E1 · 2012 · 24m · TV-Y7 · ★ 6.4", without the end time, which [endsAtLabel] adds in its own style. */
 internal fun heroFactsLine(facts: HeroFacts): String = listOfNotNull(
@@ -614,11 +608,11 @@ internal fun endsAtLabel(epochMillis: Long): String {
 }
 
 /**
- * The title block a hero shows: the logo when the server has one (the title text stands in until it loads, and stays the
- * spoken name), the facts line with when it would end, and a short summary.
+ * The title block a browse page's hero shows: the logo (or the name) standing on the bottom of its slot, the facts line and
+ * a short summary; an episode's own name comes first and leaves its summary one line, so both fill the same height.
  *
  * With a [switch] the whole block comes up on the switch's [HeroSwitchState.fade] in colour alpha, so it rises with the
- * picture behind it rather than a frame or two ahead of it; without one it draws exactly as it always has.
+ * picture behind it rather than a frame or two ahead of it.
  */
 @Composable
 internal fun HeroTitleBlock(
@@ -626,76 +620,75 @@ internal fun HeroTitleBlock(
     account: Account,
     modifier: Modifier = Modifier,
     nowEpochMillis: Long = System.currentTimeMillis(),
-    summaryLines: Int = 3,
-    logoHeight: Dp = 72.dp,
+    summaryLines: Int = 2,
+    /** The slot the logo or name stands in. */
+    logoHeight: Dp = TvLook.homeLogo.maxHeight,
     subtitle: String? = null,
     /** One line of smaller title type, for large font scales where every dp of height goes to the shelves. */
     compact: Boolean = false,
     /** The line under the facts; Home passes homeHeroSummary, which falls back to genres (HOME-28). */
     summary: String? = heroSummary(item),
     /** How many lines a title without a logo may take; Home keeps one so the summary is never pushed out. */
-    titleMaxLines: Int = 2,
+    titleMaxLines: Int = 1,
     /** False hides the facts line (Home: a bare "TV-14" with nothing else, HOME-28). */
     showFacts: Boolean = true,
     /** True when the switch already loaded the logo, so the name starts hidden instead of flashing for a frame. */
     logoReady: Boolean = false,
-    /**
-     * The hero switch this block follows: with it, the block comes up on its fade with the backdrop; null draws
-     * exactly as this has always drawn.
-     */
+    /** The hero switch this block follows; null draws it at rest. */
     switch: HeroSwitchState? = null
 ) {
     val fade = switch?.fade ?: 1f
     val facts = remember(item, nowEpochMillis / 60_000) { heroFacts(item, nowEpochMillis) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier) {
         HeroLogoOrTitle(
             item,
             account,
             logoHeight,
-            // The block keeps its summary to the left half, clear of the picture, but a one-line title may run on past it:
-            // cut to the block's width, "James Acaster: Make a Ne…" stopped with half the screen empty beside it.
+            // The words keep to the left, clear of the picture, but a one-line title may run on past them: cut to their
+            // width, "James Acaster: Make a Ne…" stopped with half the screen empty beside it.
             Modifier.testTag("home:hero:title").overhang(HERO_TITLE_OVERHANG),
             compact = compact,
             maxLines = titleMaxLines,
             logoReady = logoReady,
-            switch = switch
+            switch = switch,
+            fit = if (compact) null else TvLook.homeLogo
         )
         subtitle?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = fade),
+                color = DarkLook.text.copy(alpha = fade),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp).overhang(HERO_TITLE_OVERHANG)
             )
         }
         // A title that was started says what is left of it, not how long it was from the beginning.
         val line = heroFactsLine(detailPillTimeLeft(item)?.let { facts.copy(runtime = it) } ?: facts)
-        if (showFacts && (line.isNotEmpty() || facts.endsAtEpochMillis != null)) {
+        if (showFacts && line.isNotEmpty()) {
             Text(
-                listOfNotNull(line.takeIf(String::isNotEmpty), facts.endsAtEpochMillis?.let { endsAtLabel(it) }).joinToString(" · "),
+                line,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFFE3E7F2).copy(alpha = fade),
+                color = DarkLook.text.copy(alpha = fade),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("home:hero:facts")
+                modifier = Modifier.padding(top = if (subtitle == null) 10.dp else 4.dp).testTag("home:hero:facts")
             )
         }
         summary?.takeIf { summaryLines > 0 }?.let {
             Text(
                 it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFC9CFDD).copy(alpha = fade),
-                maxLines = summaryLines,
+                style = MaterialTheme.typography.bodyLarge,
+                color = DarkLook.text.copy(alpha = fade),
+                maxLines = if (subtitle == null) summaryLines else 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("home:hero:summary")
+                modifier = Modifier.padding(top = if (subtitle == null) 6.dp else 4.dp).testTag("home:hero:summary")
             )
         }
     }
 }
 
-/** How far past its block a hero title may run: the block is 56% of the screen beside the rail, so 84% of it. */
+/** How far past its block a hero title may run: 400 dp of words, 600 of title. */
 private const val HERO_TITLE_OVERHANG = 1.5f
 
 /** Measures with [factor] times the width offered and reports no more than was offered, so the content overhangs. */
@@ -706,7 +699,8 @@ private fun Modifier.overhang(factor: Float) = layout { measurable, constraints 
 }
 
 /**
- * The logo image when the title has one; the name in display type until it loads or when it fails.
+ * The logo image when the title has one; the name in display type until it loads or when it fails. Both stand on the
+ * bottom of a slot [logoHeight] tall.
  *
  * With a [switch] the whole thing (logo or name) comes up on its fade; the logo is drawn straight from the art the
  * switch kept, so it is there in the frame the name would have been in, with no request of its own.
@@ -722,53 +716,66 @@ internal fun HeroLogoOrTitle(
     maxLines: Int = 2,
     /** True when the switch already loaded the logo, so the name starts hidden instead of flashing for a frame. */
     logoReady: Boolean = false,
-    /**
-     * The hero switch this title follows: with it, the block comes up on its fade; null draws exactly as this has
-     * always drawn.
-     */
-    switch: HeroSwitchState? = null
+    /** The hero switch this title follows; null draws it at rest. */
+    switch: HeroSwitchState? = null,
+    /** How large a logo is; null fits it in the slot. */
+    fit: LogoFit? = null
 ) {
     val logo = shownLogo(item)
     val fade = switch?.fade ?: 1f
     // The logo the switch already decoded: drawn straight from it, so it is there in the frame the name would have been.
     val held = logo?.let { switch?.image(it) }
     var logoShown by remember(logo) { mutableStateOf(logoReady) }
-    Box(modifier.heightIn(min = if (logo != null) logoHeight else 0.dp), contentAlignment = Alignment.BottomStart) {
+    Box(modifier.heightIn(min = logoHeight), contentAlignment = Alignment.BottomStart) {
         Text(
             title,
             style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White.copy(alpha = fade),
+            color = DarkLook.text.copy(alpha = fade),
             maxLines = if (compact) 1 else maxLines,
             overflow = TextOverflow.Ellipsis,
             // Show/hide of the name under its logo stays the 0/1 alpha it has always been (never a layer alpha).
             modifier = Modifier.alpha(if (logoShown || held != null) 0f else 1f).semantics { heading() }
         )
         if (logo != null) {
-            if (held != null) {
-                val context = LocalContext.current
-                // Built once per held logo, so a frame of the fade doesn't build another one.
-                val painter = remember(held) { held.asPainter(context) }
-                Image(
-                    painter = painter,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.BottomStart,
-                    alpha = fade,
-                    modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(logoHeight).clearAndSetSemantics {}
-                )
-            } else {
-                AsyncImage(
-                    model = heroImageRequest(heroArtUrl(account, logo)),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.BottomStart,
-                    alpha = fade,
-                    onSuccess = { logoShown = true },
-                    onError = { logoShown = false },
-                    modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(logoHeight).clearAndSetSemantics {}
-                )
+            HeroLogo(logo, account, fit?.within(logoHeight) ?: LogoFit(Float.MAX_VALUE, 420.dp, logoHeight, 0.dp), held, fade) {
+                logoShown =
+                    it
             }
         }
     }
 }
+
+/** A title's clear art at [fit]; [onShown] says whether there is one to see, so the name stands in for it. */
+@Composable
+internal fun HeroLogo(
+    logo: ImageRef,
+    account: Account,
+    fit: LogoFit,
+    held: coil3.Image? = null,
+    fade: Float = 1f,
+    onShown: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val painter = if (held != null) {
+        // Built once per held logo, so a frame of the fade doesn't build another one.
+        remember(held) { held.asPainter(context) }
+    } else {
+        rememberAsyncImagePainter(
+            remember(logo) { logoRequest(context, heroArtUrl(account, logo)).build() },
+            onSuccess = { onShown(true) },
+            onError = { onShown(false) }
+        ).also { it.state.collectAsState().value }
+    }
+    val drawn = painter.intrinsicSize
+    if (!drawn.isSpecified || drawn.isEmpty()) return
+    Image(
+        painter = painter,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        alignment = Alignment.BottomStart,
+        alpha = fade,
+        modifier = Modifier.size(fit.sizeOf(drawn.width, drawn.height)).clearAndSetSemantics {}
+    )
+}
+
+internal fun LogoFit.within(slot: Dp) = if (maxHeight <= slot) this else LogoFit(area, maxWidth, slot, minOf(minHeight, slot))

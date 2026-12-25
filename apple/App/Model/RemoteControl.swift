@@ -35,7 +35,7 @@ final class RemoteControl: ObservableObject {
 
     var now: [String: Any]? { target?.reducerValue["now"] as? [String: Any] }
     var commands: [String] { target?.reducerValue["commands"] as? [String] ?? [] }
-    var targetName: String { target?.name ?? "TV" }
+    var targetName: String { target?.name ?? tr("TV") }
 
     /// The TV's account, shown as supporting context only when it isn't this viewer.
     var otherViewerName: String? { target?.sameViewer == false ? target?.viewerName : nil }
@@ -73,7 +73,7 @@ final class RemoteControl: ObservableObject {
     /// Puts a title behind what a TV is already playing: right after it, or at the end.
     func queue(_ item: MediaItem, on chosen: RemotePlaybackTarget, next: Bool) {
         guard choosing, control(chosen) else { return }
-        send(next ? "play-next" : "add-to-queue", itemID: item.id, sending: next ? "Playing \(item.displayEpisodeTitle) next…" : "Adding \(item.displayEpisodeTitle) to the queue…")
+        send(next ? "play-next" : "add-to-queue", itemID: item.id, sending: next ? tr("Playing {title} next…", ["title": item.displayEpisodeTitle]) : tr("Adding {title} to the queue…", ["title": item.displayEpisodeTitle]))
         open()
     }
 
@@ -112,7 +112,7 @@ final class RemoteControl: ObservableObject {
     func play(_ item: MediaItem, ticks: Int64?) {
         let ticks = ticks ?? (item.userData.playbackPositionTicks > 0 ? item.userData.playbackPositionTicks : nil)
         awaiting = (RemoteTarget.compact(item.id), Date())
-        send("play-now", itemID: item.id, ticks: ticks, sending: "Starting \(item.displayEpisodeTitle) on \(targetName)…")
+        send("play-now", itemID: item.id, ticks: ticks, sending: tr("Starting {title} on {device}…", ["title": item.displayEpisodeTitle, "device": targetName]))
     }
 
     func togglePause() { send(paused ? "play" : "pause") }
@@ -143,11 +143,23 @@ final class RemoteControl: ObservableObject {
             let result: String?
             do {
                 let outcome = try await client.sendRemotePlayback(account: account, target: target, operation: op, itemID: itemID, ticks: ticks, index: index, level: level)
-                result = outcome.succeeded ? nil : "\(name) didn't take that\(outcome.status.map { " (\($0))" } ?? "")."
+                if outcome.succeeded {
+                    result = nil
+                } else if let status = outcome.status {
+                    // For translators: {reason} is a status code or short reason from the TV.
+                    result = tr("{device} didn't take that ({reason}).", ["device": name, "reason": status])
+                } else {
+                    result = tr("{device} didn't take that.", ["device": name])
+                }
             } catch let refused as RemoteCommandRefused {
-                result = refused.reason == "unsupported" ? "\(name) can't do that." : "\(name) didn't take that (\(refused.reason))."
+                if refused.reason == "unsupported" {
+                    result = tr("{device} can't do that.", ["device": name])
+                } else {
+                    // For translators: {reason} is a status code or short reason from the TV.
+                    result = tr("{device} didn't take that ({reason}).", ["device": name, "reason": refused.reason])
+                }
             } catch {
-                result = "Couldn't reach \(name). Check that Pictureshow is open on it."
+                result = tr("Couldn't reach {device}. Check that Pictureshow is open on it.", ["device": name])
             }
             // The viewer may have disconnected or picked another TV meanwhile; this result belongs to the old one.
             guard link == .attached, session == sentTo else { return }
@@ -182,7 +194,7 @@ final class RemoteControl: ObservableObject {
         target = current
         if let wait = awaiting {
             if (now?["item"] as? String) == wait.item { awaiting = nil; status = nil }
-            else if Date().timeIntervalSince(wait.since) > 20 { awaiting = nil; status = "\(current.name) didn't start it. Check the TV." }
+            else if Date().timeIntervalSince(wait.since) > 20 { awaiting = nil; status = tr("{device} didn't start it. Check the TV.", ["device": current.name]) }
         }
     }
 }

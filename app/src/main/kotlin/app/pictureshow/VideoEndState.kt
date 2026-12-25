@@ -6,8 +6,13 @@
 package app.pictureshow
 
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.decoder.DecoderInputBuffer
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 
 /** Snapshot is published by the playback thread, never by the UI's extrapolated position. */
@@ -38,14 +43,29 @@ internal data class VideoEndSnapshot(
         "inputMisses=$inputMisses outputMisses=$outputMisses droppedInput=$droppedInput final=$final ended=$ended"
 }
 
-internal class EndVideoRenderer(builder: MediaCodecVideoRenderer.Builder, private val probe: VideoCodecProbe) :
-    SoftwareSurfaceVideoRenderer(builder) {
+internal class EndVideoRenderer(
+    builder: MediaCodecVideoRenderer.Builder,
+    private val probe: VideoCodecProbe,
+    private val plainHevc: Boolean = false
+) : SoftwareSurfaceVideoRenderer(builder) {
     @Volatile var endSnapshot = VideoEndSnapshot()
         private set
     private var lastQueuedUs = C.TIME_UNSET
     private var lastRenderedUs = C.TIME_UNSET
 
     private var progressVersion = 0L
+
+    /**
+     * PLAY-68: for a Dolby Vision track Media3 prefers a Dolby Vision decoder when the display has one, and that decoder
+     * would apply the layer this file gets wrong. Both the choice and the setup of the decoder see ordinary HEVC instead.
+     */
+    override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int =
+        super.supportsFormat(mediaCodecSelector, if (plainHevc) format.asPlainHevc() else format)
+
+    override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+        if (plainHevc) formatHolder.format = formatHolder.format?.asPlainHevc()
+        return super.onInputFormatChanged(formatHolder)
+    }
 
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
         lastQueuedUs = buffer.timeUs - streamOffsetUs
@@ -100,4 +120,11 @@ internal class EndVideoRenderer(builder: MediaCodecVideoRenderer.Builder, privat
             isEnded
         )
     }
+}
+
+/** The same samples without the Dolby Vision name; the codec string goes too, because it only describes that layer. */
+internal fun Format.asPlainHevc(): Format = if (sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
+    buildUpon().setSampleMimeType(MimeTypes.VIDEO_H265).setCodecs(null).build()
+} else {
+    this
 }

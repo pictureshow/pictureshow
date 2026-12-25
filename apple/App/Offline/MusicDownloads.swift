@@ -22,64 +22,103 @@ enum MusicDownloadAsk: Equatable {
 }
 
 enum MusicDownloadWords {
-    static func tracks(_ n: Int) -> String { n == 1 ? "1 track" : "\(n) tracks" }
+    static func tracks(_ n: Int) -> String { trn(n, "{n} track", "{n} tracks") }
+
+    private static func doneOf(_ done: Int, _ total: Int) -> String {
+        trn(total, "{done} of {n} track", "{done} of {n} tracks", ["done": done])
+    }
 
     /// Nil when nothing of this album or playlist is on the device; a removal under way counts as gone.
     static func status(_ manifest: OfflineManifest?, collectionID: String, progress: (String) -> DownloadProgress? = { _ in nil },
                        networkUp: Bool = true) -> MusicDownloadStatus? {
         guard let manifest, let p = manifest.collectionProgress(collectionID) else { return nil }
         let stored = p.tracks - p.absent
-        let counted = p.absent > 0 ? "\(p.ready) of \(tracks(p.tracks))" : tracks(p.ready)
+        let counted = p.absent > 0 ? doneOf(p.ready, p.tracks) : tracks(p.ready)
         let own: [OfflineEntry] = manifest.collections.first { $0.id == collectionID }.map { c in
             let ids = Set(c.itemIds.map { offlineEntryId(itemId: $0, preset: c.preset) })
             return manifest.entries.filter { ids.contains($0.id) }
         } ?? []
-        func words(_ entry: OfflineEntry?) -> String {
-            guard let entry else { return "" }
-            if entry.job.phase == .waitingNetwork, !networkUp { return "Waiting for a connection" }
+        func words(_ entry: OfflineEntry?) -> String? {
+            guard let entry else { return nil }
+            if entry.job.phase == .waitingNetwork, !networkUp { return tr("Waiting for a connection") }
             return DownloadWords.state(entry, progress(entry.id), wifiOnly: manifest.wifiOnly)
         }
         let fraction = min(1, max(0, Double(p.ready) / Double(max(1, stored))))
-        let done = "\(p.ready) of \(tracks(stored))"
+        let done = doneOf(p.ready, stored)
         switch p.phase {
         case "ready":
-            return MusicDownloadStatus(text: "Downloaded · \(counted) · \(DownloadWords.bytes(p.readyBytes))", fraction: nil, error: false, ready: true)
+            return MusicDownloadStatus(text: tr("Downloaded") + " · " + counted + " · " + DownloadWords.bytes(p.readyBytes), fraction: nil, error: false, ready: true)
         case "waiting":
             let waiting = own.first { $0.job.phase == .waitingNetwork || $0.job.phase == .waitingStorage }
-            return MusicDownloadStatus(text: "\(done) downloaded. \(words(waiting))", fraction: fraction, error: false, ready: false)
+            let arrived = trn(stored, "{done} of {n} track downloaded.", "{done} of {n} tracks downloaded.", ["done": p.ready])
+            return MusicDownloadStatus(text: sentences([arrived, words(waiting)].compactMap { $0 }), fraction: fraction, error: false, ready: false)
         case "paused":
             let byCap = own.contains { $0.job.phase == .paused && $0.job.pausedByCap }
-            return MusicDownloadStatus(text: "Download paused" + (byCap ? ": over your storage limit" : "") + " · \(done)", fraction: fraction, error: false, ready: false)
+            let paused = byCap ? tr("Download paused: over your storage limit") : tr("Download paused")
+            return MusicDownloadStatus(text: paused + " · " + done, fraction: fraction, error: false, ready: false)
         case "failed":
             let failed = own.first { $0.job.phase == .failed || $0.job.phase == .missing }
-            return MusicDownloadStatus(text: "Download stopped · \(done). \(words(failed))", fraction: fraction, error: true, ready: false)
+            let stopped = tr("Download stopped") + " · " + done + "."
+            return MusicDownloadStatus(text: sentences([stopped, words(failed)].compactMap { $0 }), fraction: fraction, error: true, ready: false)
         default:
-            return MusicDownloadStatus(text: "Downloading · \(done)", fraction: fraction, error: false, ready: false)
+            return MusicDownloadStatus(text: tr("Downloading") + " · " + done, fraction: fraction, error: false, ready: false)
         }
     }
 
     /// What Download asks, from the server's answer: refused rights, nothing downloadable, too big for the limit, or the question
     /// with the count, size and what's left out. Original quality only: compatible audio hasn't passed its checks (OFF-02).
     static func question(allowed: Bool, tracks facts: [OfflineAPI.TrackFacts], manifest: OfflineManifest?, name: String) -> MusicDownloadAsk {
-        guard allowed else { return .notice("Your account can't download from this server.") }
+        guard allowed else { return .notice(tr("Your account can't download from this server.")) }
         let selection = offlineSelect(items: facts.map(\.candidate), preset: .original)
-        guard !selection.itemIds.isEmpty else { return .notice("None of these tracks can be downloaded.") }
+        guard !selection.itemIds.isEmpty else { return .notice(tr("None of these tracks can be downloaded.")) }
         let stored = Set(manifest?.entries.map(\.id) ?? [])
         let chosen = Set(selection.itemIds)
         // What's already here costs nothing more.
         let fresh = facts.filter { chosen.contains($0.item.id) && !stored.contains(offlineEntryId(itemId: $0.item.id, preset: .original)) }
         let needed = offlineSelect(items: fresh.map(\.candidate), preset: .original).knownBytes
         if let budget = manifest?.budget, budget.refusal(bytes: needed) != nil {
-            return .notice("\(name) needs about \(DownloadWords.bytes(needed)), and your download limit has \(DownloadWords.bytes(budget.roomBytes() ?? 0)) left. "
-                           + "Remove downloads or raise the limit in Downloads, then try again.")
+            return .notice(
+                tr(
+                    "{name} needs about {size}, and your download limit has {left} left. "
+                        + "Remove downloads or raise the limit in Downloads, then try again.",
+                    [
+                        "name": name,
+                        "size": DownloadWords.bytes(needed),
+                        "left": DownloadWords.bytes(budget.roomBytes() ?? 0),
+                    ]
+                )
+            )
         }
         let count = selection.itemIds.count
-        let size: String
-        if selection.unknownCount == count { size = "size not known" }
-        else if selection.estimated { size = "about \(DownloadWords.bytes(selection.knownBytes))" }
-        else { size = DownloadWords.bytes(selection.knownBytes) }
-        let skipped = selection.skipped.isEmpty ? "" : " \(tracks(selection.skipped.count)) can't be downloaded and will stream as usual."
-        return .confirm("Download \(tracks(count)) (\(size)) in their original quality?\(skipped)", selection.itemIds)
+        let formattedSize = DownloadWords.bytes(selection.knownBytes)
+        let question: String
+        if selection.unknownCount == count {
+            question = trn(
+                count,
+                "Download {n} track (size not known) in their original quality?",
+                "Download {n} tracks (size not known) in their original quality?"
+            )
+        } else if selection.estimated {
+            question = trn(
+                count,
+                "Download {n} track (about {size}) in their original quality?",
+                "Download {n} tracks (about {size}) in their original quality?",
+                ["size": formattedSize]
+            )
+        } else {
+            question = trn(
+                count,
+                "Download {n} track ({size}) in their original quality?",
+                "Download {n} tracks ({size}) in their original quality?",
+                ["size": formattedSize]
+            )
+        }
+        let skipped: String? = selection.skipped.isEmpty ? nil : trn(
+            selection.skipped.count,
+            "{n} track can't be downloaded and will stream as usual.",
+            "{n} tracks can't be downloaded and will stream as usual."
+        )
+        return .confirm(sentences([question, skipped].compactMap { $0 }), selection.itemIds)
     }
 
     /// Downloads' Play on a music row: the album or playlist it came with, ready tracks in their saved order, starting at this one
@@ -199,7 +238,7 @@ struct DownloadGroup: Identifiable {
                 facts = tracks
                 ask = MusicDownloadWords.question(allowed: allowed, tracks: tracks, manifest: downloads.manifest(account), name: name)
             } catch {
-                ask = .notice("Can't reach the server. Downloads need it to start; what's already saved still plays.")
+                ask = .notice(tr("Can't reach the server. Downloads need it to start; what's already saved still plays."))
             }
         }
     }
@@ -210,7 +249,7 @@ struct DownloadGroup: Identifiable {
         let keep = Set(wanted)
         collection.itemIds = collection.itemIds.filter { keep.contains($0) }
         if !downloads.downloadCollection(account: account, collection: collection, tracks: facts.filter { keep.contains($0.item.id) }) {
-            ask = .notice("Downloads can't start until the download list on this device can be read. Open Downloads to see why.")
+            ask = .notice(tr("Downloads can't start until the download list on this device can be read. Open Downloads to see why."))
         }
     }
 
@@ -220,7 +259,13 @@ struct DownloadGroup: Identifiable {
     func askRemove(id: String, name: String, ready: Bool) {
         collectionID = id
         ask = ready
-            ? .remove("Remove \(name) from this device? You can still stream it from your server.", confirm: "Remove")
-            : .remove("Stop downloading \(name) and remove what's saved so far?", confirm: "Stop download")
+            ? .remove(
+                tr("Remove {name} from this device? You can still stream it from your server.", ["name": name]),
+                confirm: tr("Remove")
+            )
+            : .remove(
+                tr("Stop downloading {name} and remove what's saved so far?", ["name": name]),
+                confirm: tr("Stop download")
+            )
     }
 }

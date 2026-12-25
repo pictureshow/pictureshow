@@ -13,7 +13,8 @@ extension Catalog {
 }
 
 public func homeReachRetryMillis(attempt: Int) -> Int64 {
-    [3_000, 5_000, 10_000, 20_000, 30_000][min(max(0, attempt), 4)]
+    // The first three minutes somebody may be waiting for it.
+    attempt <= 0 ? 3_000 : attempt < 36 ? 5_000 : 30_000
 }
 
 /// HOME-09. Keep one per page. Restart the task on visibility or reachability changes.
@@ -42,7 +43,7 @@ public func homeReachRetryMillis(attempt: Int) -> Int64 {
         }
         while !Task.isCancelled {
             let delay = homeReachRetryMillis(attempt: attempt)
-            attempt = min(4, attempt + 1)
+            attempt = min(36, attempt + 1)
             try await wait(delay)
             try Task.checkCancellation()
             let answered = await serverAnswers()
@@ -56,16 +57,6 @@ public func homeReachRetryMillis(attempt: Int) -> Int64 {
                 await retry()
             }
         }
-    }
-}
-
-extension JellyfinClient {
-    public func homeServerAnswers(_ server: Server) async -> Bool {
-        do {
-            _ = try await request(server: server, path: "System/Info/Public", timeout: 5)
-            return true
-        } catch ClientError.network { return false }
-        catch { return true }
     }
 }
 

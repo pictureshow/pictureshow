@@ -12,10 +12,15 @@ enum MediaRequests {
     /// players use for them; it's set only for a server the viewer gave headers to.
     private static let fieldsKey = "AVURLAssetHTTPHeaderFieldsKey"
 
-    static func asset(_ url: URL, fields: [String: String]? = nil) -> AVURLAsset {
+    static func asset(_ url: URL, fields: [String: String]? = nil, precise: Bool = false) -> AVURLAsset {
         let fields = fields ?? HeaderStore.fields(for: url)
-        return fields.isEmpty ? AVURLAsset(url: url) : AVURLAsset(url: url, options: [fieldsKey: fields])
+        var options: [String: Any] = fields.isEmpty ? [:] : [fieldsKey: fields]
+        if !fields.keys.contains(where: { $0.caseInsensitiveCompare("User-Agent") == .orderedSame }) { options[AVURLAssetHTTPUserAgentKey] = agent }
+        if precise { options[AVURLAssetPreferPreciseDurationAndTimingKey] = true }
+        return AVURLAsset(url: url, options: options)
     }
+    /// The server keeps a conversion for each name that asks: what the app asks for and what its player asks for must be one.
+    private static let agent = "Pictureshow"
 
     /// Where a stream of such a server really is. The system's player follows a redirect wherever it leads and takes the
     /// headers along (OBSERVED on iOS 27), so the app follows it first: an address that leaves the server is opened as
@@ -27,6 +32,24 @@ enum MediaRequests {
         let place = await followed(url, fields: fields)
         if ServerURLs.isSameOrigin(url, place), !(await keepsItsPieces(place, at: seconds, fields: fields)) { throw ClientError.unsafeStreamURL }
         return place
+    }
+
+    /// Asks for the piece a converted film starts with before the player does. A player reads the stream's header first, for
+    /// which the server starts converting at 0, and then, for the place itself, again. A server that takes long over it is
+    /// left to the player, which tells the viewer.
+    @discardableResult static func begin(_ url: URL, at seconds: Double, session: URLSession) async -> Task<Void, Never>? {
+        guard seconds > 1, HeaderStore.fields(for: url).isEmpty else { return nil }
+        let asked = Task { _ = await keepsItsPieces(url, at: seconds, fields: [:], session: session) }
+        await withTaskGroup(of: Void.self) { first in
+            let done = AsyncStream<Void> { line in
+                Task { await asked.value; line.finish() }
+            }
+            first.addTask { for await _ in done {} }
+            first.addTask { try? await Task.sleep(for: .seconds(8)) }
+            await first.next()
+            first.cancelAll()
+        }
+        return asked
     }
 
     private static func followed(_ url: URL, fields: [String: String]) async -> URL {
@@ -41,12 +64,12 @@ enum MediaRequests {
 
     /// Whether a playlist and the piece playback starts with come from the server itself. An answer that can't be had is
     /// left to the player, which says what is wrong.
-    static func keepsItsPieces(_ playlist: URL, at seconds: Double, fields: [String: String]) async -> Bool {
+    static func keepsItsPieces(_ playlist: URL, at seconds: Double, fields: [String: String], session: URLSession = staying) async -> Bool {
         guard playlist.pathExtension.lowercased() == "m3u8" else { return true }
         var next: URL? = playlist
         while let list = next {
             next = nil
-            guard let (data, response) = try? await staying.data(for: adding(URLRequest(url: list, timeoutInterval: 30), fields: fields)),
+            guard let (data, response) = try? await session.data(for: adding(URLRequest(url: list, timeoutInterval: 30), fields: fields)),
                   let answer = response as? HTTPURLResponse else { return true }
             if (300..<400).contains(answer.statusCode) { return false }
             guard answer.statusCode == 200, let place = answer.url else { return true }
@@ -57,17 +80,18 @@ enum MediaRequests {
             guard let first = pieces.first.flatMap(address) else { return true }
             var request = adding(URLRequest(url: first, timeoutInterval: 30), fields: fields)
             request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-            guard let (bytes, reply) = try? await staying.bytes(for: request) else { return true }
+            guard let (bytes, reply) = try? await session.bytes(for: request) else { return true }
             bytes.task.cancel()
             return !(300..<400).contains((reply as? HTTPURLResponse)?.statusCode ?? 200)
         }
         return true
     }
-    private static let staying = URLSession(configuration: .ephemeral, delegate: OriginRedirects(), delegateQueue: nil)
+    static let staying = URLSession(configuration: .ephemeral, delegate: OriginRedirects(), delegateQueue: nil)
 
     static func adding(_ request: URLRequest, fields: [String: String]? = nil) -> URLRequest {
         guard let url = request.url else { return request }
         var result = request
+        result.setValue(agent, forHTTPHeaderField: "User-Agent")
         for (name, value) in fields ?? HeaderStore.fields(for: url) { result.setValue(value, forHTTPHeaderField: name) }
         return result
     }

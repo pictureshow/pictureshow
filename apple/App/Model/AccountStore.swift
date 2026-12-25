@@ -56,7 +56,7 @@ enum AccountStoreError: LocalizedError, Equatable {
     case keychain(OSStatus)
     var errorDescription: String? {
         switch self {
-        case .keychain(let status): return "Your sign-in couldn't be saved securely on this device (Keychain error \(status)). You're signed in for now; try again, or you'll need to sign in next time."
+        case .keychain(let status): return tr("Your sign-in couldn't be saved securely on this device (Keychain error {status}). You're signed in for now; try again, or you'll need to sign in next time.", ["status": status])
         }
     }
 }
@@ -204,10 +204,23 @@ enum DeviceIdentity {
     static func make() -> String { UUID().uuidString.lowercased() }
     @MainActor static var name: String {
         #if os(tvOS)
+        // Not shown: Apple product name, also sent as the default device name.
         return "Apple TV"
         #else
         return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         #endif
+    }
+    /// What other devices and the server call this one: the name the viewer gave it, else what it is (SET-32).
+    @MainActor static var called: String { given ?? name }
+    private static let givenKey = "device-name"
+    @MainActor static var given: String? {
+        get { UserDefaults.standard.string(forKey: givenKey)?.nilIfBlank }
+        set { UserDefaults.standard.set(newValue.flatMap(clean).flatMap { $0 == name ? nil : $0 }, forKey: givenKey) }
+    }
+    /// The name travels in a quoted header value, so quotes and line breaks can't be part of it.
+    static func clean(_ typed: String) -> String? {
+        let kept = typed.filter { $0 != "\"" && $0 != "\\" && !$0.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) }
+        return String(kept.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)).nilIfBlank
     }
     @MainActor static var systemName: String {
         #if os(tvOS)
@@ -217,5 +230,8 @@ enum DeviceIdentity {
         #endif
     }
     /// Troubleshooting page title, as the spec names it per device class.
-    @MainActor static var thisDevice: String { "This \(name)" }
+    @MainActor static var thisDevice: String {
+        // For translators: {device} is a product name such as iPhone, iPad or Apple TV.
+        tr("This {device}", ["device": name])
+    }
 }

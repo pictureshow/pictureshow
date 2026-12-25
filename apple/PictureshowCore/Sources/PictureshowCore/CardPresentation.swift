@@ -13,7 +13,7 @@ extension MediaItem {
 
     public var cardCaption: String? {
         switch type {
-        case "Episode": return [seriesName, episodeMarker, Catalog.runtimeLabel(runTimeTicks).nilIfEmpty].compactMap { $0 }.joined(separator: " · ")
+        case "Episode": return [episodeMarker, seriesName, Catalog.runtimeLabel(runTimeTicks).nilIfEmpty].compactMap { $0 }.joined(separator: " · ")
         case "Series": return seriesYears
         case "Movie","Video","MusicVideo","Trailer": return productionYear.map(String.init)
         default: return nil
