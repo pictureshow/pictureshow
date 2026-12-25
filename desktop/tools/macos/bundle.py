@@ -3,17 +3,43 @@
 # Copyright (c) Legitimate LLC.
 """Stage, relocate, and sign the Mach-O objects in a jpackage macOS image."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
+import platform
 import plistlib
 import re
 import shutil
 import struct
 import subprocess
-import tempfile
+import sys
 import uuid
 from zipfile import ZipFile
+
+
+# The launcher's options say where these are (package-macos.sh).
+JAR_LIBRARIES = ("libjnidispatch.jnilib", "libskiko-macos-arm64.dylib" if platform.machine() == "arm64" else "libskiko-macos-x64.dylib")
+
+
+# Under macOS's own question, which speaks the computer's language and not the one chosen in the app.
+WHY_THE_NETWORK = "Pictureshow finds your Jellyfin server and your other devices with Pictureshow on this network."
+
+
+def write_languages(contents, info):
+    """Every language of the app (spec/words/po), so that the system's questions and panels come in it too."""
+    root = Path(__file__).resolve().parents[3]
+    sys.path.insert(0, str(root / "tools"))
+    from words import po
+    why = {"en": WHY_THE_NETWORK}
+    for path in sorted((root / "spec/words/po").glob("*.po")):
+        said = next((forms[0] for _, sentence, _, forms, fuzzy in po(path) if sentence == WHY_THE_NETWORK and not fuzzy), "")
+        why[path.stem] = said or WHY_THE_NETWORK
+    info["CFBundleDevelopmentRegion"] = "en"
+    info["CFBundleLocalizations"] = list(why)
+    info["NSLocalNetworkUsageDescription"] = WHY_THE_NETWORK
+    for language, sentence in why.items():
+        folder = contents / "Resources" / f"{language}.lproj"
+        folder.mkdir()
+        (folder / "InfoPlist.strings").write_bytes(plistlib.dumps({"NSLocalNetworkUsageDescription": sentence}))
 
 
 def run(*args):
@@ -184,52 +210,42 @@ def foreign_native(header, name):
     )
 
 
-def signed_jar(jar, work, identity, bundle, output):
-    archive_name = str(jar.relative_to(bundle))
+def take_libraries(jar, destination):
+    """Move the libraries out of a JAR and into the app, where they are signed with it and load as they are. What an app in Apple's
+    sandbox unpacks for itself is quarantined, and macOS then holds the app at its first library."""
     with ZipFile(jar) as archive:
-        changes = {}
+        gone = set()
         for entry in archive.infolist():
             if entry.is_dir():
                 continue
             with archive.open(entry) as stream:
                 header = stream.read(8)
             if foreign_native(header, entry.filename):
-                changes[entry.filename] = None
+                gone.add(entry.filename)
             elif mach_kind(header):
-                native = work / Path(entry.filename).name
+                gone |= {entry.filename, f"{entry.filename}.sha256"}
+                native = destination / Path(entry.filename).name
+                if native.exists():
+                    raise ValueError(f"Two libraries are named {native.name}")
                 native.write_bytes(archive.read(entry))
+                native.chmod(0o755)
                 if subprocess.run(["lipo", "-verify_arch", run("uname", "-m").strip(), str(native)],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-                    changes[entry.filename] = None
-                    if f"{entry.filename}.sha256" in archive.namelist():
-                        changes[f"{entry.filename}.sha256"] = None
                     native.unlink()
                     continue
+                if native.name not in JAR_LIBRARIES:
+                    raise ValueError(f"{jar.name}: nothing tells the app where {native.name} is")
                 ids = load_commands(native).get("LC_ID_DYLIB", ())
                 if ids and ids != {f"@rpath/{native.name}"}:
                     run("install_name_tool", "-id", f"@rpath/{native.name}", str(native))
-                audit_mach(native, bundle, f"{archive_name}!/{entry.filename}", output)
-                sign(native, identity)
-                run("codesign", "--verify", "--strict", str(native))
-                signed = native.read_bytes()
-                changes[entry.filename] = signed
-                checksum = f"{entry.filename}.sha256"
-                if checksum in archive.namelist():
-                    changes[checksum] = hashlib.sha256(signed).hexdigest().encode("ascii")
-                native.unlink()
-        if not changes:
+        if not gone:
             return
-        staged = work / jar.name
+        staged = jar.with_suffix(".staged")
         with ZipFile(staged, "w") as replacement:
             for entry in archive.infolist():
-                if entry.filename in changes:
-                    data = changes[entry.filename]
-                elif re.fullmatch(r"META-INF/(?:[^/]+\.(?:SF|RSA|DSA|EC)|SIG-[^/]+)", entry.filename, re.IGNORECASE):
-                    continue
-                else:
-                    data = archive.read(entry)
-                if data is not None:
-                    replacement.writestr(entry, data)
+                signature = re.fullmatch(r"META-INF/(?:[^/]+\.(?:SF|RSA|DSA|EC)|SIG-[^/]+)", entry.filename, re.IGNORECASE)
+                if entry.filename not in gone and not signature:
+                    replacement.writestr(entry, archive.read(entry))
     shutil.move(staged, jar)
 
 
@@ -240,19 +256,27 @@ def main():
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--identity", required=True)
     parser.add_argument("--entitlements", required=True, type=Path)
+    parser.add_argument("--version", required=True)
     parser.add_argument("--build", required=True)
     parser.add_argument("--store-bridge", type=Path)
     args = parser.parse_args()
     contents = args.app / "Contents"
     plist = contents / "Info.plist"
     info = plistlib.loads(plist.read_bytes())
+    # jpackage takes no version that begins with 0, so it was given 1.0 and the real one is written here.
+    config = contents / "app" / "Pictureshow.cfg"
+    text = config.read_text()
+    if text.count("-Djpackage.app-version=1.0\n") != 1:
+        raise ValueError("Expected jpackage's version once in the launcher configuration")
+    config.write_text(text.replace("-Djpackage.app-version=1.0\n", f"-Djpackage.app-version={args.version}\n"))
     info.update(
+        CFBundleShortVersionString=args.version,
         CFBundleVersion=args.build,
         LSApplicationCategoryType="public.app-category.entertainment",
         LSMinimumSystemVersion="15.0",
-        NSLocalNetworkUsageDescription="Pictureshow uses your local network to find and connect to your Jellyfin server.",
         NSHumanReadableCopyright="Copyright © Legitimate LLC.",
     )
+    write_languages(contents, info)
     plist.write_bytes(plistlib.dumps(info))
     launcher = contents / "MacOS" / info["CFBundleExecutable"]
     set_launcher_uuid(launcher, info["CFBundleIdentifier"], args.evidence / "launcher-uuid.txt")
@@ -267,9 +291,11 @@ def main():
     relocate_hotspot_dependencies(contents / "runtime")
     (args.evidence / "player-libraries.json").write_text(json.dumps(players, indent=2) + "\n")
     output = []
-    with tempfile.TemporaryDirectory(prefix="pictureshow-sign-jar-") as folder:
-        for jar in sorted((contents / "app").glob("*.jar")):
-            signed_jar(jar, Path(folder), args.identity, args.app, output)
+    for jar in sorted((contents / "app").glob("*.jar")):
+        take_libraries(jar, contents / "Frameworks")
+    missing = [name for name in JAR_LIBRARIES if not (contents / "Frameworks" / name).is_file()]
+    if missing:
+        raise ValueError(f"Expected in the JARs: {missing}")
     for path in sorted(contents.rglob("*")):
         if path.is_file() and not path.is_symlink() and is_mach(path):
             audit_mach(path, args.app, str(path.relative_to(args.app)), output)

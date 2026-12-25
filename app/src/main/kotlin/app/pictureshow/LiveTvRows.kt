@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
@@ -37,6 +38,9 @@ import app.pictureshow.core.livetv.RecordingTone
 import app.pictureshow.core.livetv.canTune
 import app.pictureshow.core.livetv.recordingStatus
 import app.pictureshow.core.livetv.recordingTone
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 import java.time.Instant
 import kotlinx.serialization.json.contentOrNull
@@ -65,7 +69,7 @@ internal fun LiveChannelMark(channel: LiveChannel, account: Account, tv: Boolean
                 } else {
                     44.dp
                 }
-            ).clip(RoundedCornerShape(6.dp)).background(LiveAccent.copy(alpha = .12f)),
+            ).clip(RoundedCornerShape(TvLook.pictureRadius)).background(LiveAccent.copy(alpha = .12f)),
             Alignment.Center
         ) {
             if (liveChannelMonogramVisible(artLoaded)) LiveText(channel.name.take(1).uppercase(), tv)
@@ -128,23 +132,21 @@ internal fun LiveChannelRow(
                     }
                 }
             }
-            next?.let { LiveText("Next ${time.clock(it.startDate)} · ${it.name}", tv, small = true, maxLines = 1) }
+            next?.let { LiveText(tr("Next {time}", "time" to time.clock(it.startDate)) + " · ${it.name}", tv, small = true, maxLines = 1) }
         }
     }
     if (tv) {
-        androidx.tv.material3.ListItem(
+        app.pictureshow.tv.ListItem(
             selected = false, onClick = onTune, headlineContent = { LiveText(channel.name, true, maxLines = 1) },
             modifier = modifier.fillMaxWidth(),
             enabled = tuneEnabled,
-            leadingContent = { Box(Modifier.padding(end = 8.dp)) { LiveChannelMark(channel, account, true) } }, supportingContent = support,
+            leadingContent = { Box(Modifier.padding(end = 4.dp)) { LiveChannelMark(channel, account, true) } }, supportingContent = support,
             trailingContent = { if (channel.userData.isFavorite) LiveText("★", true) },
             onLongClick = if (canFavorite && favoriteEnabled) {
                 { menu = true }
             } else {
                 null
-            },
-            colors = androidx.tv.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-            scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f)
+            }
         )
     } else {
         androidx.compose.material3.ListItem(
@@ -170,7 +172,7 @@ internal fun LiveChannelRow(
             tv,
             { menu = false },
             listOf(
-                (if (channel.userData.isFavorite) "Remove favorite" else "Add favorite") to {
+                (if (channel.userData.isFavorite) tr("Remove favorite") else tr("Add favorite")) to {
                     menu = false
                     onFavorite()
                 }
@@ -179,12 +181,15 @@ internal fun LiveChannelRow(
     }
 }
 
+internal fun liveScheduleChannel(schedule: LiveSchedule): String =
+    schedule.channelName ?: tr("Channel {number}", "number" to schedule.channelId)
+
 @Composable
 internal fun LiveScheduleRow(schedule: LiveSchedule, tv: Boolean, modifier: Modifier, seriesRule: Boolean = false, onClick: () -> Unit) {
     val time = liveTime()
     val supporting: @Composable () -> Unit = {
         LiveText(
-            "${schedule.channelName ?: "Channel ${schedule.channelId}"} · ${time.range(schedule.startDate, schedule.endDate)}",
+            liveScheduleChannel(schedule) + " · " + time.range(schedule.startDate, schedule.endDate),
             tv,
             small = true
         )
@@ -197,15 +202,13 @@ internal fun LiveScheduleRow(schedule: LiveSchedule, tv: Boolean, modifier: Modi
         }
     }
     if (tv) {
-        androidx.tv.material3.ListItem(
+        app.pictureshow.tv.ListItem(
             selected = false,
             onClick = onClick,
             headlineContent = { LiveText(schedule.name, tv, maxLines = 1) },
             modifier = modifier.fillMaxWidth(),
             supportingContent = supporting,
-            trailingContent = badge,
-            colors = androidx.tv.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-            scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f)
+            trailingContent = badge
         )
     } else {
         androidx.compose.material3.ListItem(
@@ -215,7 +218,7 @@ internal fun LiveScheduleRow(schedule: LiveSchedule, tv: Boolean, modifier: Modi
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         LiveText(
-                            schedule.channelName ?: "Channel ${schedule.channelId}",
+                            liveScheduleChannel(schedule),
                             false,
                             Modifier.weight(1f, fill = false),
                             small = true,
@@ -239,7 +242,7 @@ internal fun LiveScheduleRow(schedule: LiveSchedule, tv: Boolean, modifier: Modi
 /** Series rules have no per-airing Status on Jellyfin; a missing field is not an unknown server enum. */
 internal fun liveScheduleStatus(schedule: LiveSchedule, seriesRule: Boolean): String =
     schedule.fields["Status"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let(::recordingStatus)
-        ?: if (seriesRule) "Series rule" else "Status unavailable"
+        ?: if (seriesRule) tr("Series rule") else tr("Status unavailable")
 
 @Composable
 internal fun LiveStatus(label: String, tv: Boolean, status: String? = null) {
@@ -250,31 +253,31 @@ internal fun LiveStatus(label: String, tv: Boolean, status: String? = null) {
         val colors = androidx.tv.material3.MaterialTheme.colorScheme
         container = when (tone) {
             RecordingTone.Error -> colors.errorContainer
-            RecordingTone.Live -> colors.primaryContainer
+            RecordingTone.Live -> colors.surfaceVariant
             RecordingTone.Muted -> colors.surfaceVariant
             else -> colors.surfaceVariant
         }
         content = when (tone) {
             RecordingTone.Error -> colors.onErrorContainer
-            RecordingTone.Live -> colors.onPrimaryContainer
+            RecordingTone.Live -> colors.onSurface
             else -> colors.onSurfaceVariant
         }
     } else {
         val colors = androidx.compose.material3.MaterialTheme.colorScheme
         container = when (tone) {
             RecordingTone.Error -> colors.errorContainer
-            RecordingTone.Live -> colors.primaryContainer
+            RecordingTone.Live -> colors.surfaceVariant
             RecordingTone.Muted -> colors.surfaceContainerHigh
             else -> colors.surfaceVariant
         }
         content = when (tone) {
             RecordingTone.Error -> colors.onErrorContainer
-            RecordingTone.Live -> colors.onPrimaryContainer
+            RecordingTone.Live -> colors.onSurface
             else -> colors.onSurfaceVariant
         }
     }
     Row(
-        Modifier.clip(RoundedCornerShape(4.dp)).background(container).padding(horizontal = 6.dp, vertical = 4.dp),
+        Modifier.clip(RoundedCornerShape(TvLook.pictureRadius)).background(container).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -288,7 +291,7 @@ internal fun LiveStatus(label: String, tv: Boolean, status: String? = null) {
             Box(
                 Modifier.size(
                     6.dp
-                ).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(0xFFFF6B6B))
+                ).clip(androidx.compose.foundation.shape.CircleShape).background(DarkLook.error)
             )
         }
         if (tv) {
@@ -311,25 +314,25 @@ internal fun LiveMenu(
     tv: Boolean,
     onDismiss: () -> Unit,
     actions: List<Pair<String, () -> Unit>>,
-    destructiveLabels: Set<String> = emptySet(),
+    destructiveIndex: Int? = null,
     selectedIndex: Int? = null,
     uniformRows: Boolean = false
 ) {
     if (!tv) {
-        LiveTouchChoiceMenu(title, onDismiss, actions, destructiveLabels, selectedIndex)
+        LiveTouchChoiceMenu(title, onDismiss, actions, destructiveIndex, selectedIndex)
         return
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.heightIn(max = if (tv) 460.dp else 640.dp).clip(RoundedCornerShape(12.dp)).background(LiveBackground)
+            Modifier.heightIn(max = if (tv) 460.dp else 640.dp).clip(RoundedCornerShape(TvLook.panelRadius)).background(LiveBackground)
                 .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             LiveText(title, tv, heading = true)
-            val rows = if (uniformRows) actions + ("Close" to onDismiss) else actions
+            val rows = if (uniformRows) actions + (tr("Close") to onDismiss) else actions
             rows.forEachIndexed { index, action ->
-                val destructive = action.first in destructiveLabels
-                androidx.tv.material3.ListItem(
+                val destructive = index == destructiveIndex
+                app.pictureshow.tv.ListItem(
                     selected = false,
                     onClick = action.second,
                     headlineContent = {
@@ -352,8 +355,8 @@ internal fun LiveMenu(
                             androidx.tv.material3.Icon(
                                 when {
                                     destructive -> liveIcon("trash")
-                                    action.first == "Play" -> touchActionIcon("play")
-                                    else -> liveIcon("back")
+                                    index == rows.lastIndex -> liveIcon("back")
+                                    else -> touchActionIcon("play")
                                 },
                                 null,
                                 if (uniformRows) Modifier.size(24.dp) else Modifier,
@@ -368,19 +371,10 @@ internal fun LiveMenu(
                         null
                     },
                     modifier = Modifier.fillMaxWidth().then(if (uniformRows) Modifier.height(48.dp) else Modifier)
-                        .liveFocus("menu:$index", index == 0),
-                    colors = androidx.tv.material3.ListItemDefaults.colors(
-                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                        focusedContainerColor = if (destructive) {
-                            androidx.tv.material3.MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            androidx.tv.material3.MaterialTheme.colorScheme.inverseSurface
-                        }
-                    ),
-                    scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f)
+                        .liveFocus("menu:$index", index == 0)
                 )
             }
-            if (!uniformRows) LiveQuietAction("Close", tv, onClick = onDismiss)
+            if (!uniformRows) LiveQuietAction(tr("Close"), tv, onClick = onDismiss)
         }
     }
 }
@@ -388,9 +382,9 @@ internal fun LiveMenu(
 /** Missing current coverage is not the same as an absent guide. */
 internal fun liveChannelIdleLabel(hasPrograms: Boolean, unavailable: Boolean = false): String = when {
     unavailable -> liveGuideEmptyMessage(true)
-    hasPrograms -> "Nothing on now"
+    hasPrograms -> tr("Nothing on now")
     else -> liveGuideEmptyMessage(false)
 }
 
 /** Only a successful empty guide establishes missing guide data; a failed read cannot diagnose server configuration. */
-internal fun liveGuideEmptyMessage(unavailable: Boolean): String = if (unavailable) "Guide unavailable" else NO_LIVE_GUIDE
+internal fun liveGuideEmptyMessage(unavailable: Boolean): String = if (unavailable) tr("Guide unavailable") else noLiveGuideText

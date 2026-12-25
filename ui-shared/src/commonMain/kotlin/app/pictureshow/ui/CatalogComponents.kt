@@ -5,24 +5,21 @@ package app.pictureshow.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,8 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -52,6 +50,7 @@ import app.pictureshow.core.imageUrl
 import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isWatched
 import app.pictureshow.core.progress
+import app.pictureshow.core.tr
 import coil3.compose.AsyncImage
 
 /** Episodes and photos are landscape pictures: a 2:3 poster crop cut most of a landscape photo away (pilot 172). */
@@ -77,50 +76,50 @@ fun CatalogCard(
     artworkUrl: String? = null,
     artwork: (@Composable (Modifier) -> Unit)? = null,
     /** CAT-40: a long press opens the title's menu. */
-    onHold: (() -> Unit)? = null
+    onHold: (() -> Unit)? = null,
+    /** SET-28: the viewer can turn the watched ticks off. */
+    ticks: Boolean = true
 ) {
-    val body: @Composable ColumnScope.() -> Unit = {
+    val press = if (onHold == null) {
+        Modifier.clickable(role = Role.Button, onClick = onClick)
+    } else {
+        Modifier.combinedClickable(role = Role.Button, onLongClickLabel = tr("More"), onLongClick = onHold, onClick = onClick)
+    }
+    // No box: the picture, then its words on the page, all starting on the picture's left edge.
+    Column(
+        modifier.heightIn(min = TouchLook.minimumTargetHeight).testTag(tag).clip(MaterialTheme.shapes.medium).then(press)
+            .semantics(mergeDescendants = true) { contentDescription = announcement }
+    ) {
         val poster = catalogCardIsPoster(item, wide)
         val artModifier = if (artHeight != null && (poster || wide)) {
             Modifier.fillMaxWidth().height(artHeight)
         } else {
             Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f)
         }
-        if (artwork == null) {
-            CatalogArtwork(item, account, wide, artModifier, artworkUrl = artworkUrl)
-        } else {
-            artwork(artModifier)
-        }
-        // Always 4 dp tall, so progress on one card doesn't step it out of its row.
-        Box(Modifier.fillMaxWidth().height(4.dp)) {
-            if (showProgress) CatalogResumeBar(item, artworkProgress)
+        Box(artModifier.clip(MaterialTheme.shapes.medium)) {
+            if (artwork == null) {
+                CatalogArtwork(item, account, wide, Modifier.fillMaxSize(), artworkUrl = artworkUrl)
+            } else {
+                artwork(Modifier.fillMaxSize())
+            }
+            if (ticks) CatalogWatchedBadge(item, Modifier.align(Alignment.TopEnd))
+            if (showProgress) CatalogResumeBar(item, artworkProgress, Modifier.align(Alignment.BottomStart))
         }
         if (caption != null) {
             caption()
         } else {
-            val bodyHeight =
-                with(LocalDensity.current) {
-                    MaterialTheme.typography.titleSmall.lineHeight.toDp() * 2 + MaterialTheme.typography.bodySmall.lineHeight.toDp()
-                } + 4.dp
             Column(
-                Modifier.padding(12.dp).heightIn(min = if (reserveLines) bodyHeight else 0.dp).clearAndSetSemantics {
-                },
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                Modifier.padding(top = TouchLook.captionGap).clearAndSetSemantics {},
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // Reserve the whole body height, leaving spare space below metadata.
-                // A short title stays next to its subtitle while row heights match.
                 Text(
                     episodeTitle(item),
                     style = MaterialTheme.typography.titleSmall,
-                    minLines = 1,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val line = subtitle ?: if (item.type == "Episode") {
-                    cardCaption(item).orEmpty()
-                } else {
-                    listOfNotNull(item.productionYear?.toString(), if (item.isWatched) "Watched" else null).joinToString(" · ")
-                }
+                val line = subtitle ?: if (item.type == "Episode") cardCaption(item).orEmpty() else item.productionYear?.toString().orEmpty()
+                // Held even when empty, so the cards of a row are one height.
                 if (reserveLines || line.isNotBlank()) {
                     Text(
                         line,
@@ -133,22 +132,6 @@ fun CatalogCard(
             }
         }
     }
-    val shape = modifier.heightIn(min = 48.dp).testTag(tag)
-    val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-    if (onHold == null) {
-        Card(onClick, shape.semantics(mergeDescendants = true) { contentDescription = announcement }, colors = colors, content = body)
-        return
-    }
-    Card(
-        shape.clip(CardDefaults.shape).combinedClickable(
-            role = Role.Button,
-            onLongClickLabel = "More",
-            onLongClick = onHold,
-            onClick = onClick
-        ).semantics(mergeDescendants = true) { contentDescription = announcement },
-        colors = colors,
-        content = body
-    )
 }
 
 @Composable
@@ -190,8 +173,8 @@ fun CatalogArtwork(
             } else {
                 Text(
                     item.name.take(1).uppercase(),
-                    style = MaterialTheme.typography.displayMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.clearAndSetSemantics {
                     }
                 )
@@ -201,36 +184,39 @@ fun CatalogArtwork(
 }
 
 /**
- * The resume bar a card shows under its art: the viewer's progress, hidden once watched unless the caller
- * supplies its own fraction. Decorative; the card's announcement carries the state (CAT-02).
+ * How far the viewer is, inside the foot of the picture over a shade that shows it on any art; hidden once watched unless
+ * the caller supplies its own fraction. Decorative; the card's announcement carries the state (CAT-02).
  */
 @Composable
 fun CatalogResumeBar(item: MediaItem, artworkProgress: Float? = null, modifier: Modifier = Modifier) {
     val fraction = (artworkProgress ?: progress(item)).coerceIn(0f, 1f)
     if (fraction > 0 && (artworkProgress != null || !item.isWatched) && !item.isEmptyContainer) {
-        LinearProgressIndicator(progress = {
-            fraction
-        }, modifier = modifier.fillMaxWidth().testTag("catalog:resume").clearAndSetSemantics {})
+        Box(
+            modifier.fillMaxWidth().height(TouchLook.progressShadeHeight)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, DarkLook.page.copy(alpha = .8f))))
+                .testTag("catalog:resume").clearAndSetSemantics {},
+            contentAlignment = Alignment.BottomStart
+        ) {
+            // On a picture in both themes, so the dark theme's colours.
+            Box(
+                Modifier.padding(TouchLook.progressInset).fillMaxWidth().height(TouchLook.progressHeight)
+                    .background(DarkLook.track, CircleShape)
+            ) { Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(DarkLook.amber, CircleShape)) }
+        }
     }
 }
 
-/** A watched mark for art, shown only for a really watched item (an empty container's vacuous flag never counts). */
+/** Seen: an amber disc with a tick, ringed in page colour. Only for a really watched title (an empty container's flag never counts). */
 @Composable
 fun CatalogWatchedBadge(item: MediaItem, modifier: Modifier = Modifier) {
     if (!item.isWatched || item.isEmptyContainer) return
-    Row(
-        modifier.background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.9f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp).testTag("catalog:watched").clearAndSetSemantics {},
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    Box(
+        modifier.padding(TouchLook.badgeInset - TouchLook.badgeRing).size(TouchLook.badge + TouchLook.badgeRing * 2)
+            .background(DarkLook.badge, CircleShape).padding(TouchLook.badgeRing).background(DarkLook.amber, CircleShape)
+            .testTag("catalog:watched").clearAndSetSemantics {},
+        contentAlignment = Alignment.Center
     ) {
-        Icon(
-            CatalogGlyphs.Check,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.inverseOnSurface,
-            modifier = Modifier.size(14.dp)
-        )
-        Text("Watched", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.inverseOnSurface)
+        Icon(CatalogGlyphs.Check, contentDescription = null, tint = DarkLook.onAmber, modifier = Modifier.size(TouchLook.badgeTick))
     }
 }
 

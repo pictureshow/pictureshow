@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -23,6 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.sync.SyncStayReminder
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
 import org.koin.compose.koinInject
 
 /** SYN-08 reminder routes: Home, Libraries and title pages. */
@@ -54,22 +54,23 @@ internal fun tvShowsSyncStay(route: String?): Boolean {
     return sync.stayReminder != null
 }
 
-@Composable
 private fun syncStayLine(reminder: SyncStayReminder): String = when {
-    reminder.leaveUnconfirmed -> reminder.groupName?.let { stringResource(R.string.sync_stay_leave_unconfirmed, it) }
-        ?: stringResource(R.string.sync_stay_leave_unconfirmed_unnamed)
-    else -> reminder.groupName?.let { stringResource(R.string.sync_stay_still_in, it) }
-        ?: stringResource(R.string.sync_stay_still_in_unnamed)
+    reminder.leaveUnconfirmed -> reminder.groupName?.let { tr("Leaving {group} wasn’t confirmed", "group" to it) }
+        ?: tr("Leaving the group wasn’t confirmed")
+    else -> reminder.groupName?.let { tr("Still in {group}", "group" to it) }
+        ?: tr("Still in your Watch together group")
 }
 
-@Composable
-private fun syncStayGroup(reminder: SyncStayReminder): String = reminder.groupName ?: stringResource(R.string.sync_departure_group)
+private fun syncStayWatch(reminder: SyncStayReminder): String =
+    reminder.groupName?.let { tr("Watch with {group}", "group" to it) } ?: tr("Watch with the group")
+
+private fun syncStayLeave(reminder: SyncStayReminder): String =
+    reminder.groupName?.let { tr("Leave {group}", "group" to it) } ?: tr("Leave the group")
 
 @Composable
 internal fun TouchSyncStayBar(reminder: SyncStayReminder, onWatch: () -> Unit, onLeave: () -> Unit) {
-    val group = syncStayGroup(reminder)
-    val watchDescription = stringResource(R.string.sync_stay_watch_description, group)
-    val leaveDescription = stringResource(R.string.sync_stay_leave_description, group)
+    val watchDescription = syncStayWatch(reminder)
+    val leaveDescription = syncStayLeave(reminder)
     Row(
         Modifier.fillMaxWidth()
             .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -96,7 +97,10 @@ internal fun TouchSyncStayBar(reminder: SyncStayReminder, onWatch: () -> Unit, o
             androidx.compose.material3.TextButton(
                 onClick = onWatch,
                 modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = watchDescription }.testTag("sync:stay:watch")
-            ) { androidx.compose.material3.Text(stringResource(R.string.sync_stay_watch)) }
+            ) {
+                // For translators: a button: go back to watching with the group.
+                androidx.compose.material3.Text(tr("Watch"))
+            }
         }
         androidx.compose.material3.TextButton(
             onClick = onLeave,
@@ -104,17 +108,16 @@ internal fun TouchSyncStayBar(reminder: SyncStayReminder, onWatch: () -> Unit, o
             colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
                 contentColor = androidx.compose.material3.MaterialTheme.colorScheme.error
             )
-        ) { androidx.compose.material3.Text(stringResource(R.string.sync_stay_leave)) }
+        ) { androidx.compose.material3.Text(tr("Leave")) }
     }
 }
 
 @Composable
 internal fun TvSyncStayBar(reminder: SyncStayReminder, onWatch: () -> Unit, onLeave: () -> Unit) {
-    val group = syncStayGroup(reminder)
-    val watchDescription = stringResource(R.string.sync_stay_watch_description, group)
-    val leaveDescription = stringResource(R.string.sync_stay_leave_description, group)
+    val watchDescription = syncStayWatch(reminder)
+    val leaveDescription = syncStayLeave(reminder)
     Row(
-        Modifier.fillMaxWidth().background(Color(0xFF1B2130)).padding(horizontal = 48.dp, vertical = 8.dp).testTag("sync:stay"),
+        Modifier.fillMaxWidth().background(DarkLook.panel).padding(horizontal = 48.dp, vertical = 8.dp).testTag("sync:stay"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -126,14 +129,17 @@ internal fun TvSyncStayBar(reminder: SyncStayReminder, onWatch: () -> Unit, onLe
             overflow = TextOverflow.Ellipsis
         )
         if (reminder.rejoin) {
-            androidx.tv.material3.Button(
+            app.pictureshow.tv.Button(
                 onClick = onWatch,
                 modifier = Modifier.semantics { contentDescription = watchDescription }.testTag("sync:stay:watch")
-            ) { androidx.tv.material3.Text(stringResource(R.string.sync_stay_watch)) }
+            ) {
+                // For translators: a button: go back to watching with the group.
+                androidx.tv.material3.Text(tr("Watch"))
+            }
         }
-        androidx.tv.material3.OutlinedButton(
+        app.pictureshow.tv.Button(
             onClick = onLeave,
             modifier = Modifier.semantics { contentDescription = leaveDescription }.testTag("sync:stay:leave")
-        ) { androidx.tv.material3.Text(stringResource(R.string.sync_stay_leave)) }
+        ) { androidx.tv.material3.Text(tr("Leave")) }
     }
 }

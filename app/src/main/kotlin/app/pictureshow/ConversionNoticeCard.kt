@@ -17,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -28,18 +27,31 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.playback.ConversionNotice
 import app.pictureshow.core.playback.PlayDecision
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.look.PanelShape
 import kotlinx.coroutines.delay
 
 internal const val CONVERSION_NOTICE_MS = 10_000L
 
-/** The TV app names the device this way everywhere (Settings "This TV", "This TV's audio output"). */
-internal const val CONVERSION_NOTICE_DEVICE = "this TV"
+/** Which device this is, for core and [forDevice]. A name in the code: what the viewer reads is a whole sentence for each. */
+internal const val CONVERSION_NOTICE_DEVICE = "this TV" // Not shown: core gets it.
+
+/** The sentence for the device named [device], whole for each, because other languages bend "this TV" to fit its place. */
+internal fun forDevice(device: String, tv: String, phone: String, tablet: String, other: String = tv): String = when (device) {
+    CONVERSION_NOTICE_DEVICE -> tv
+    TOUCH_PHONE_DEVICE -> phone
+    TOUCH_TABLET_DEVICE -> tablet
+    else -> other
+}
 
 /**
  * Down always opens the player controls (OK may skip an intro instead); since round 4 Playback info is a row in the
  * Options sheet the gear opens. Six words, so the longest reason and fix still fit the 30-word line.
  */
-internal const val CONVERSION_NOTICE_ACTION = "Press Down, then Options, Playback info."
+internal val CONVERSION_NOTICE_ACTION: String
+    // For translators: Down is a button on the remote; Options and Playback info are names on the screen.
+    get() = tr("Press Down, then Options, Playback info.")
 
 /** What the player composes: the viewer's switch (SET-11) decides whether a qualifying decision becomes a notice. */
 @Composable
@@ -125,13 +137,13 @@ internal fun ConversionNoticeCard(
         modifier.widthIn(max = 560.dp).testTag("player:conversion-notice")
             .semantics(mergeDescendants = true) {
                 if (announce) liveRegion = LiveRegionMode.Polite
-                onClick(label = "Open Playback info") {
+                onClick(label = tr("Open Playback info")) {
                     onDetails()
                     true
                 }
             }
             .playerTouchClick(onDetails)
-            .background(Color(0xE610131C)).padding(20.dp),
+            .background(DarkLook.panel, PanelShape).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(notice.title, style = MaterialTheme.typography.titleMedium)
@@ -153,9 +165,19 @@ internal fun conversionReason(
     tuning: app.pictureshow.core.playback.PlaybackTuning,
     maxBitrate: Int
 ): String = when (state.converted) {
-    ConvertedAfter.SlowStart -> "The original didn't start in time, so the server is converting it this time."
-    ConvertedAfter.Failure -> "The original wouldn't play on $device, so the server is converting it."
-    ConvertedAfter.SoundFailure -> "The original sound wouldn't play on $device, so the server is converting it."
+    ConvertedAfter.SlowStart -> tr("The original didn't start in time, so the server is converting it this time.")
+    ConvertedAfter.Failure -> forDevice(
+        device,
+        tr("The original wouldn't play on this TV, so the server is converting it."),
+        tr("The original wouldn't play on this phone, so the server is converting it."),
+        tr("The original wouldn't play on this tablet, so the server is converting it.")
+    )
+    ConvertedAfter.SoundFailure -> forDevice(
+        device,
+        tr("The original sound wouldn't play on this TV, so the server is converting it."),
+        tr("The original sound wouldn't play on this phone, so the server is converting it."),
+        tr("The original sound wouldn't play on this tablet, so the server is converting it.")
+    )
     null -> ConversionNotice.of(decision, state.subtitleIndex, device, tuning)?.reason
         ?: app.pictureshow.core.playback.PlaybackInformation.explanation(
             decision,

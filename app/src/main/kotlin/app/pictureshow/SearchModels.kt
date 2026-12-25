@@ -19,6 +19,7 @@ import app.pictureshow.core.SearchService
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.searchSuggestionItems
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -146,8 +147,8 @@ class SearchViewModel(
                     .take(12)
                 val picks = searchSuggestionItems(suggested, popular, nextUp = emptyList(), limit = 16)
                 val built = buildList {
-                    if (nextUp.isNotEmpty()) add(HomeRow("suggest:nextup", "Up next", nextUp, wide = true))
-                    if (picks.isNotEmpty()) add(HomeRow("suggest:picks", "Suggested for you", picks))
+                    if (nextUp.isNotEmpty()) add(HomeRow("suggest:nextup", tr("Next up"), nextUp, wide = true))
+                    if (picks.isNotEmpty()) add(HomeRow("suggest:picks", tr("Suggested for you"), picks))
                 }
                 mutableState.update { it.copy(suggestions = built) }
             }
@@ -169,6 +170,7 @@ class SearchViewModel(
             async {
                 val ancestors = session.call(account) {
                     (this as? SearchService)?.searchAncestors(account, id)
+                        // Not shown: only whether the read worked counts.
                         ?: ClientResult.Failure(app.pictureshow.core.ClientError(app.pictureshow.core.ErrorKind.SERVER, "No library"))
                 }
                 val name = (ancestors as? ClientResult.Success)?.value?.let { app.pictureshow.core.searchLibraryName(it, emptyList()) }
@@ -277,7 +279,7 @@ class SearchViewModel(
                 accounts.recordSearch(account.key, term)
                 mutableState.update { it.copy(storageError = null) }
             } catch (_: Exception) {
-                mutableState.update { it.copy(storageError = "Could not save recent searches.") }
+                mutableState.update { it.copy(storageError = tr("Could not save recent searches.")) }
             }
         }
     }
@@ -288,14 +290,17 @@ class SearchViewModel(
                 accounts.clearSearches(account.key)
                 mutableState.update { it.copy(storageError = null) }
             } catch (_: Exception) {
-                mutableState.update { it.copy(storageError = "Could not clear recent searches. Try again.") }
+                mutableState.update { it.copy(storageError = tr("Could not clear recent searches. Try again.")) }
             }
         }
     }
 }
 
+internal val SEARCH_NOTHING_HINT get() = tr("Check the spelling, or try an actor's name.")
+
 /** CAT-37: says plainly that these aren't results for what was typed. */
-internal fun searchCorrectionLine(typed: String, meant: String) = "No results for “$typed”. Showing “$meant”."
+internal fun searchCorrectionLine(typed: String, meant: String) =
+    tr("No results for “{typed}”. Showing “{meant}”.", "typed" to typed, "meant" to meant)
 
 data class PersonState(val grid: CatalogGridState, val person: MediaItem)
 

@@ -782,7 +782,29 @@
       "expected": "play"
     },
     {
-      "id": "music-queue.other-album-asks-before-replacing",
+      "id": "music-queue.other-album-replaces-at-once",
+      "operation": "decision",
+      "input": {
+        "context": "album2",
+        "queueEntries": 4,
+        "queueContext": "album1",
+        "byHandWaiting": false
+      },
+      "expected": "play"
+    },
+    {
+      "id": "music-queue.other-album-asks-while-an-added-song-waits",
+      "operation": "decision",
+      "input": {
+        "context": "album2",
+        "queueEntries": 4,
+        "queueContext": "album1",
+        "byHandWaiting": true
+      },
+      "expected": "confirm-replace"
+    },
+    {
+      "id": "music-queue.other-album-asks-when-nobody-says",
       "operation": "decision",
       "input": {
         "context": "album2",
@@ -790,6 +812,18 @@
         "queueContext": "album1"
       },
       "expected": "confirm-replace"
+    },
+    {
+      "id": "music-queue.attached-remote-asks-with-nothing-added",
+      "operation": "decision",
+      "input": {
+        "context": "album2",
+        "queueEntries": 4,
+        "queueContext": "album1",
+        "byHandWaiting": false,
+        "remoteAttached": true
+      },
+      "expected": "confirm-destination"
     },
     {
       "id": "music-queue.same-album-jumps-inside",

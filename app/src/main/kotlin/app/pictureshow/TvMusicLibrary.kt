@@ -56,12 +56,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.JUMP_LETTERS
@@ -76,21 +73,14 @@ import app.pictureshow.core.music.musicHasLetters
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.trackArtistLine
 import app.pictureshow.core.music.trackIsAvailable
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.launch
 
 private const val RECOMMENDED = "RECOMMENDED"
 private const val GRID_COLUMNS = 6
-
-/** What a tab holds, in words: "3,863 albums". */
-private fun shelfCount(section: MusicSection, total: Int): String = when (section) {
-    MusicSection.ALBUMS -> musicCount(total, "album")
-    MusicSection.ALBUM_ARTISTS -> musicCount(total, "album artist")
-    MusicSection.ARTISTS -> musicCount(total, "artist")
-    MusicSection.SONGS -> musicCount(total, "song")
-    MusicSection.GENRES -> musicCount(total, "genre")
-    MusicSection.PLAYLISTS -> musicCount(total, "playlist")
-    MusicSection.FAVORITES -> musicCount(total, "favorite")
-}
 
 /**
  * A music library on TV: what's new and most played first, then every album, artist and song as covers with their count,
@@ -105,7 +95,7 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
     val section = MusicSection.entries.firstOrNull { it.name == tab }
     val shelf = section?.let(vm.tvBrowse::shelf)
     val tabs = remember {
-        listOf(TvTabItem(RECOMMENDED, "Recommended", "music:tab:RECOMMENDED")) +
+        listOf(TvTabItem(RECOMMENDED, tr("Recommended"), "music:tab:RECOMMENDED")) +
             MusicSection.entries.map { TvTabItem(it.name, it.title, "music:tab:${it.name}") }
     }
     val tabFocus = remember { (listOf(RECOMMENDED) + MusicSection.entries.map(MusicSection::name)).associateWith { FocusRequester() } }
@@ -131,12 +121,12 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
 
     Column(Modifier.fillMaxSize().background(MusicInk).testTag("music:library")) {
         Column(
-            Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 18.dp, bottom = 2.dp),
+            Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 18.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MusicHeading(state.library.name, style = MusicType.title("", 32.sp))
-                val said = trouble ?: state.message ?: shelf?.total?.let { shelfCount(shelf.section, it) }.orEmpty()
+                MusicHeading(state.library.name, style = TvPageName)
+                val said = trouble ?: state.message ?: shelf?.total?.let { musicCounted(shelf.section, it) }.orEmpty()
                 Text(
                     said,
                     Modifier.weight(1f).padding(start = 6.dp, top = 6.dp).testTag("music:count"),
@@ -146,21 +136,24 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
                     overflow = TextOverflow.Ellipsis
                 )
                 if (shelf != null && shelf.sorts.size > 1) {
-                    HeaderPill("Sort: ${shelf.sort.title}", touchActionIcon("sort"), "music:sort") { sorting = true }
+                    HeaderPill(tr("Sort: {order}", "order" to shelf.sort.title), touchActionIcon("sort"), "music:sort") { sorting = true }
                 }
-                HeaderPill("Shuffle all", tvIcon("shuffle"), "music:shuffle-all", enabled = !state.shuffling) {
+                HeaderPill(tr("Shuffle all"), tvIcon("shuffle"), "music:shuffle-all", enabled = !state.shuffling) {
                     vm.shuffleAll { tracks ->
-                        account.musicPlay(tracks, null, "shuffle:${state.library.id}", "Shuffle all", shuffle = true)?.let(host::request)
+                        val name = tr("Shuffle all")
+                        account.musicPlay(tracks, null, "shuffle:${state.library.id}", name, shuffle = true)?.let(host::request)
                     }
                 }
                 if (ui.visible) {
                     val sounding = ui.sounding
                     HeaderPill(
-                        if (sounding) "Now playing" else "Paused",
+                        if (sounding) tr("Now playing") else tr("Paused"),
                         null,
                         "music:open-now",
                         bars = sounding,
-                        description = "${if (sounding) "Now playing" else "Paused"}: ${ui.current?.track?.title.orEmpty()}",
+                        description = ui.current?.track?.title.orEmpty().let {
+                            if (sounding) tr("Now playing: {title}", "title" to it) else tr("Paused: {title}", "title" to it)
+                        },
                         onClick = onNow
                     )
                 }
@@ -203,7 +196,7 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
                                     songs,
                                     songs.firstOrNull(),
                                     "SONGS:${state.library.id}:${shelf.sort.by}",
-                                    "Songs"
+                                    tr("Songs")
                                 )?.let(host::request)
                             },
                             onFailed = { trouble = it }
@@ -232,7 +225,7 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
     }
     if (sorting && shelf != null) {
         TvSettingsChoicePicker(
-            "Sort ${shelf.section.title.lowercase()}",
+            sortTitle(shelf.section),
             shelf.sort,
             shelf.sorts,
             MusicSort::title,
@@ -263,19 +256,8 @@ private fun HeaderPill(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0x24FFFFFF),
-            contentColor = Color.White,
-            focusedContainerColor = MusicFocus,
-            focusedContentColor = MusicInk,
-            pressedContainerColor = MusicFocus,
-            pressedContentColor = MusicInk,
-            disabledContainerColor = Color(0x14FFFFFF),
-            disabledContentColor = Color.White.copy(alpha = .5f)
-        ),
-        modifier = Modifier.testTag(tag).semantics { contentDescription = description }
+        modifier = Modifier.testTag(tag).semantics { contentDescription = description },
+        shape = CircleShape
     ) {
         Row(
             Modifier.heightIn(min = 38.dp).padding(horizontal = 15.dp),
@@ -426,7 +408,7 @@ private fun MusicLibrarySong(song: MediaItem?, account: Account, ui: MusicUi, mo
         } else if (open) {
             listOfNotNull(trackArtistLine(song) ?: albumArtistLine(song), song.album).filter(String::isNotBlank).joinToString(", ")
         } else {
-            "Not available"
+            tr("Not available")
         },
         belowAlways = true,
         time = song?.runTimeTicks?.takeIf { it > 0 }?.let { formatMusicTime(it / 10_000) },
@@ -436,16 +418,26 @@ private fun MusicLibrarySong(song: MediaItem?, account: Account, ui: MusicUi, mo
         onClick = { if (song != null) onPlay() },
         onHold = onMenu,
         outer = modifier,
-        actions = listOf(MusicRowAction(tvIcon("more"), "More for ${song?.name.orEmpty()}", "music:more:${song?.id}", run = onMenu)),
+        actions = listOf(
+            MusicRowAction(
+                tvIcon("more"),
+                tr("More for {name}", "name" to song?.name.orEmpty()),
+                "music:more:${song?.id}",
+                run = onMenu
+            )
+        ),
         lead = { color ->
             Box(Modifier.padding(end = 14.dp)) {
                 if (song == null) {
-                    Box(Modifier.size(42.dp).background(Color.White.copy(alpha = .06f), RoundedCornerShape(6.dp)))
+                    Box(Modifier.size(42.dp).background(DarkLook.quietButton, RoundedCornerShape(TvLook.pictureRadius)))
                 } else {
                     MusicCover(imageUrl(account.server, song, 160), song.album ?: song.name, 42.dp)
                 }
                 if (lit) {
-                    Box(Modifier.size(42.dp).background(MusicInk.copy(alpha = .66f), RoundedCornerShape(6.dp)), Alignment.Center) {
+                    Box(
+                        Modifier.size(42.dp).background(MusicInk.copy(alpha = .66f), RoundedCornerShape(TvLook.pictureRadius)),
+                        Alignment.Center
+                    ) {
                         MusicBars(sounding, if (color == MusicInk) Color.White else color, size = 22.dp)
                     }
                 }
@@ -454,15 +446,34 @@ private fun MusicLibrarySong(song: MediaItem?, account: Account, ui: MusicUi, mo
     )
 }
 
+private fun sortTitle(section: MusicSection): String = when (section) {
+    MusicSection.ALBUMS -> tr("Sort albums")
+    MusicSection.ALBUM_ARTISTS -> tr("Sort album artists")
+    MusicSection.ARTISTS -> tr("Sort artists")
+    MusicSection.SONGS -> tr("Sort songs")
+    MusicSection.GENRES -> tr("Sort genres")
+    MusicSection.PLAYLISTS -> tr("Sort playlists")
+    MusicSection.FAVORITES -> tr("Sort favorites")
+}
+
+private fun loadingText(section: MusicSection): String = when (section) {
+    MusicSection.ALBUMS -> tr("Loading albums…")
+    MusicSection.ALBUM_ARTISTS -> tr("Loading album artists…")
+    MusicSection.ARTISTS -> tr("Loading artists…")
+    MusicSection.SONGS -> tr("Loading songs…")
+    MusicSection.GENRES -> tr("Loading genres…")
+    MusicSection.PLAYLISTS -> tr("Loading playlists…")
+    MusicSection.FAVORITES -> tr("Loading favorites…")
+}
+
 @Composable
 private fun MusicShelfState(shelf: TvMusicShelf, onRetry: () -> Unit) {
-    val name = shelf.section.title.lowercase()
     val words = when (musicListState(shelf.total == null && shelf.error == null, shelf.total ?: 0, shelf.error)) {
-        MusicListState.LOADING -> "Loading $name…"
-        MusicListState.EMPTY -> "No $name here yet."
-        MusicListState.INACCESSIBLE -> "This account can't open this music."
-        MusicListState.EXPIRED -> "Your session has expired. Sign in again."
-        MusicListState.FAILED -> shelf.error?.message ?: "Couldn't load this."
+        MusicListState.LOADING -> loadingText(shelf.section)
+        MusicListState.EMPTY -> musicNoneYet(shelf.section)
+        MusicListState.INACCESSIBLE -> tr("This account can't open this music.")
+        MusicListState.EXPIRED -> tr("Your session has expired. Sign in again.")
+        MusicListState.FAILED -> shelf.error?.message ?: tr("Couldn't load this.")
         MusicListState.READY -> shelf.error?.message
     } ?: return
     val loading = shelf.total == null && shelf.error == null
@@ -478,7 +489,7 @@ private fun MusicTrouble(words: String, failed: Boolean, onRetry: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(words, Modifier.weight(1f, fill = false), style = MusicType.song, color = if (failed) MusicWarm else MusicSoft)
-        if (failed) HeaderPill("Try again", tvIcon("restart"), "music:retry", onClick = onRetry)
+        if (failed) HeaderPill(tr("Try again"), tvIcon("restart"), "music:retry", onClick = onRetry)
     }
 }
 
@@ -496,12 +507,12 @@ private fun MusicLanding(
     val account = state.account
     val shelves = remember(landing) {
         buildList {
-            if (landing.recentlyAdded.isNotEmpty()) add(Triple("added", "Recently added albums", landing.recentlyAdded))
-            if (landing.recentlyPlayed.isNotEmpty()) add(Triple("played", "Recently played", landing.recentlyPlayed))
-            if (landing.mostPlayedAlbums.isNotEmpty()) add(Triple("top-albums", "Most played albums", landing.mostPlayedAlbums))
-            if (landing.mostPlayedArtists.isNotEmpty()) add(Triple("top-artists", "Most played artists", landing.mostPlayedArtists))
-            if (landing.instantMix.isNotEmpty()) add(Triple("mix", landing.instantMixTitle ?: "Instant mix", landing.instantMix))
-            if (landing.recentlyReleased.isNotEmpty()) add(Triple("released", "Recently released", landing.recentlyReleased))
+            if (landing.recentlyAdded.isNotEmpty()) add(Triple("added", tr("Recently added albums"), landing.recentlyAdded))
+            if (landing.recentlyPlayed.isNotEmpty()) add(Triple("played", tr("Recently played"), landing.recentlyPlayed))
+            if (landing.mostPlayedAlbums.isNotEmpty()) add(Triple("top-albums", tr("Most played albums"), landing.mostPlayedAlbums))
+            if (landing.mostPlayedArtists.isNotEmpty()) add(Triple("top-artists", tr("Most played artists"), landing.mostPlayedArtists))
+            if (landing.instantMix.isNotEmpty()) add(Triple("mix", landing.instantMixTitle, landing.instantMix))
+            if (landing.recentlyReleased.isNotEmpty()) add(Triple("released", tr("Recently released"), landing.recentlyReleased))
         }
     }
     val list = rememberLazyListState()
@@ -517,8 +528,8 @@ private fun MusicLanding(
     if (shelves.isEmpty()) {
         when {
             landing.error != null -> MusicTrouble(landing.error.message, true) { vm.ensureLandingLoaded(force = true) }
-            landing.loading || !landing.loaded -> if (rememberAfterDelay(true, 500)) MusicTrouble("Loading music…", false) {}
-            else -> MusicTrouble("No music here yet.", false) {}
+            landing.loading || !landing.loaded -> if (rememberAfterDelay(true, 500)) MusicTrouble(tr("Loading music…"), false) {}
+            else -> MusicTrouble(tr("No music here yet."), false) {}
         }
         return
     }
@@ -526,12 +537,12 @@ private fun MusicLanding(
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize().testTag("music:recommended"),
-            contentPadding = PaddingValues(top = 8.dp, bottom = ShelfListEnd),
+            contentPadding = PaddingValues(top = 2.dp, bottom = ShelfListEnd),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             itemsIndexed(shelves, key = { _, it -> "shelf:${it.first}" }) { row, (name, title, items) ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    MusicHeading(title, Modifier.padding(horizontal = 48.dp), style = MusicType.line)
+                    MusicHeading(title, Modifier.padding(horizontal = 48.dp))
                     ShelfRowScrolling {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),

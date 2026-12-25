@@ -56,6 +56,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.livetv.LiveProgram
 import app.pictureshow.core.livetv.LiveSchedule
+import app.pictureshow.core.tr
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -80,7 +81,7 @@ internal fun LiveTvScreen(
     val appBarScroll = androidx.compose.material3.TopAppBarDefaults.enterAlwaysScrollBehavior()
     var scrollingFilters: (@Composable () -> Unit)? = null
     val time = liveTime()
-    var tab by rememberSaveable { mutableStateOf("Channels") }
+    var tab by rememberSaveable { mutableStateOf(LiveTab.CHANNELS) }
     var search by rememberSaveable { mutableStateOf("") }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var favorites by rememberSaveable { mutableStateOf(false) }
@@ -145,7 +146,7 @@ internal fun LiveTvScreen(
                 // Read the owner's current state so even a request completed between frames is observed.
                 val refreshed = vm.state.first { !it.loading }
                 if (!tv) return@launch
-                if (tab != "Guide" ||
+                if (tab != LiveTab.GUIDE ||
                     selectedProgram != null ||
                     refreshed.windowStart != start ||
                     refreshed.offline ||
@@ -173,7 +174,7 @@ internal fun LiveTvScreen(
                 }
                 withFrameNanos { }
                 if (!nowFocusPending ||
-                    tab != "Guide" ||
+                    tab != LiveTab.GUIDE ||
                     selectedProgram != null ||
                     vm.state.value.loading ||
                     vm.state.value.windowStart != start
@@ -248,13 +249,17 @@ internal fun LiveTvScreen(
     val detail = draft != null || schedule != null || program != null
     BackHandler(enabled = detail || recording != null) { closeDetail() }
     val title = when {
-        draft != null -> if (state.draftSeries) "Record series" else "Record once"
-        schedule != null -> if (cancelling) "Cancel ${if (selectedSeries) "series" else "recording"}?" else "Recording schedule"
-        program != null -> "Program details"
-        else -> "Live TV"
+        draft != null -> if (state.draftSeries) tr("Record series") else tr("Record once")
+        schedule != null -> when {
+            !cancelling -> tr("Recording schedule")
+            selectedSeries -> tr("Cancel series?")
+            else -> tr("Cancel recording?")
+        }
+        program != null -> tr("Program details")
+        else -> tr("Live TV")
     }
     val accessDenied = state.policy?.access == false
-    val guideHeader = tv && !detail && !accessDenied && tab in listOf("Channels", "Guide")
+    val guideHeader = tv && !detail && !accessDenied && tab in LiveTab.CHANNEL_TABS
     val focusedChannel = state.channels.firstOrNull { "c:${it.id}" == returnFocus }
     val preview = if (focusedChannel != null) {
         state.programs.firstOrNull { it.channelId == focusedChannel.id && app.pictureshow.core.livetv.canTune(it, now) }
@@ -299,7 +304,7 @@ internal fun LiveTvScreen(
                     ) {
                         // T-15: the title stays "Live TV" on every tab; the focused programme sits under it.
                         androidx.tv.material3.Text(
-                            "Live TV",
+                            tr("Live TV"),
                             Modifier.semantics { heading() },
                             style = androidx.tv.material3.MaterialTheme.typography.titleLarge,
                             maxLines = 1,
@@ -350,16 +355,16 @@ internal fun LiveTvScreen(
                 }
                 if (!detail && !accessDenied) {
                     liveGuideFreshness(state.fetchedAt, state.offline, time)?.let { LiveText(it, true, small = true) }
-                    if (tab in listOf("Channels", "Guide")) LiveIcon("search", "Search channels", true) { showSearch = !showSearch }
+                    if (tab in LiveTab.CHANNEL_TABS) LiveIcon("search", tr("Search channels"), true) { showSearch = !showSearch }
                 }
                 if (!accessDenied && (!detail || state.guideReferenceNotice(now) != null)) {
                     // A reload must not remove the focused header control from traversal.
-                    LiveIcon("refresh", "Refresh", true) { refreshGuide(vm.state.value.windowStart) }
+                    LiveIcon("refresh", tr("Refresh"), true) { refreshGuide(vm.state.value.windowStart) }
                 }
                 if (!detail) HomeClock(Modifier.padding(start = 8.dp))
             }
         } else if (!tv) {
-            androidx.compose.material3.TopAppBar(
+            app.pictureshow.ui.look.TopAppBar(
                 modifier = Modifier.testTag("live:touch-app-bar"),
                 expandedHeight = if (compactHeight &&
                     !detail
@@ -395,64 +400,63 @@ internal fun LiveTvScreen(
                         }
                     }
                 },
-                navigationIcon = { LiveIcon("back", "Back", false) { if (detail) closeDetail() else onBack() } },
+                navigationIcon = { LiveIcon("back", tr("Back"), false) { if (detail) closeDetail() else onBack() } },
                 actions = {
                     if (!detail && !accessDenied) {
-                        if (tab in listOf("Channels", "Guide")) LiveIcon("search", "Search channels", false) { showSearch = !showSearch }
+                        if (tab in LiveTab.CHANNEL_TABS) LiveIcon("search", tr("Search channels"), false) { showSearch = !showSearch }
                     }
                     if (!detail &&
                         !accessDenied &&
                         state.guideReferenceNotice(now) == null
                     ) {
-                        LiveIcon("refresh", "Refresh", false, !state.loading && !state.writing) { vm.refresh() }
+                        LiveIcon("refresh", tr("Refresh"), false, !state.loading && !state.writing) { vm.refresh() }
                     }
                 },
                 scrollBehavior = if (compactHeight && !detail) appBarScroll else null
             )
         }
         if (!detail) {
-            val tabs = listOf("Channels", "Guide", "Recordings", "Schedules")
+            val tabs = LiveTab.ALL
             val navigation: @Composable () -> Unit = {
                 if (tv) {
                     // System fix 3: shared TvTabBar keeps Library, Music and Live TV on one tab style; entering the row
                     // focuses the selected tab (T-6).
-                    val tabItems = remember(tabs) { tabs.map { TvTabItem(it, it, "live:tab:$it") } }
+                    val tabItems = remember(tabs) { tabs.map { TvTabItem(it, LiveTab.title(it), "live:tab:$it") } }
                     TvTabBar(
                         tabs = tabItems,
                         selected = tab,
                         onSelect = ::selectTab,
                         selectOnFocus = false,
-                        inactiveContentColor = LiveMuted,
                         verticalPadding = 1.dp
                     )
                 } else {
                     LiveTouchNavigation(tab, onTab = ::selectTab)
                 }
             }
-            if (!accessDenied && showSearch && tab in listOf("Channels", "Guide")) {
+            if (!accessDenied && showSearch && tab in LiveTab.CHANNEL_TABS) {
                 if (tv) {
-                    RemoteField("Search channels", search, {
+                    RemoteField(tr("Search channels"), search, {
                         search = it
                         returnFocus = null
                     })
                 } else {
-                    androidx.compose.material3.OutlinedTextField(search, {
+                    app.pictureshow.ui.look.OutlinedTextField(search, {
                         search = it
                         returnFocus = null
                     }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = {
-                        androidx.compose.material3.Text("Search channels")
+                        androidx.compose.material3.Text(tr("Search channels"))
                     }, singleLine = true)
                 }
             }
             val filters: @Composable () -> Unit = {
-                if (!accessDenied && tab in listOf("Channels", "Guide")) {
+                if (!accessDenied && tab in LiveTab.CHANNEL_TABS) {
                     Row(
                         Modifier.testTag(
                             "live:filters"
                         ).then(
                             if (tv ||
                                 compactHeight &&
-                                tab == "Guide"
+                                tab == LiveTab.GUIDE
                             ) {
                                 Modifier
                             } else {
@@ -463,7 +467,7 @@ internal fun LiveTvScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         LiveChip(
-                            "Favorites",
+                            tr("Favorites"),
                             favorites,
                             tv,
                             controlHeight = if (tv) (36 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp else 40.dp
@@ -471,7 +475,7 @@ internal fun LiveTvScreen(
                             favorites = !favorites
                             returnFocus = null
                         }
-                        if (tab == "Guide") {
+                        if (tab == LiveTab.GUIDE) {
                             LiveGuideViewMode(linear, tv) {
                                 linear = it
                                 returnFocus = null
@@ -493,7 +497,7 @@ internal fun LiveTvScreen(
                 }
             } else {
                 if (!compactHeight) navigation()
-                if (compactHeight && tab == "Guide" && !accessDenied) {
+                if (compactHeight && tab == LiveTab.GUIDE && !accessDenied) {
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                         val dateWidth = (maxWidth - 280.dp).coerceIn(240.dp, 400.dp)
                         Row(
@@ -515,7 +519,7 @@ internal fun LiveTvScreen(
                             }
                         }
                     }
-                } else if (compactHeight && tab == "Channels") {
+                } else if (compactHeight && tab == LiveTab.CHANNELS) {
                     scrollingFilters = filters
                 } else {
                     filters()
@@ -523,7 +527,7 @@ internal fun LiveTvScreen(
             }
         }
         if (refreshPresentation.headerLoading) {
-            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).testTag("live:header-loading"))
+            app.pictureshow.ui.look.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).testTag("live:header-loading"))
         }
         val empty = if (detail) null else liveEmptyPresentation(state, tab, channels.size, favorites, search)
         if (!accessDenied && !state.offline) {
@@ -540,8 +544,10 @@ internal fun LiveTvScreen(
         state.notice?.let { LiveText(it, tv, Modifier.padding(8.dp), small = true) }
         if (!accessDenied && empty == null) {
             if (state.offline) {
-                val saved = state.fetchedAt?.let { " Showing the guide from ${time.clock(it)}." }.orEmpty()
-                LiveGuideWarning("Couldn't reach the server.$saved", tv, !state.loading && !state.writing, "Retry", vm::refresh)
+                val saved = state.fetchedAt?.let {
+                    tr("Couldn't reach the server. Showing the guide from {time}.", "time" to time.clock(it))
+                } ?: tr("Couldn't reach the server.")
+                LiveGuideWarning(saved, tv, !state.loading && !state.writing, retry = true, vm::refresh)
             } else {
                 state.guideReferenceNotice(now)?.let { notice ->
                     LiveGuideWarning(notice, tv, !state.loading && !state.writing, onRefresh = vm::refresh)
@@ -577,11 +583,11 @@ internal fun LiveTvScreen(
                                 LiveEmptyAction.Back -> onBack()
                                 LiveEmptyAction.Retry -> vm.refresh()
                                 LiveEmptyAction.Channels -> {
-                                    selectTab("Channels")
+                                    selectTab(LiveTab.CHANNELS)
                                     favorites = false
                                     search = ""
                                 }
-                                LiveEmptyAction.Guide -> selectTab("Guide")
+                                LiveEmptyAction.Guide -> selectTab(LiveTab.GUIDE)
                                 LiveEmptyAction.AllChannels, LiveEmptyAction.ClearFilters -> {
                                     favorites = false
                                     search = ""
@@ -590,7 +596,7 @@ internal fun LiveTvScreen(
                         }
                     }
                 }
-            } else if (!detail && tab == "Guide" && !linear && state.policy?.access != false && channels.isNotEmpty()) {
+            } else if (!detail && tab == LiveTab.GUIDE && !linear && state.policy?.access != false && channels.isNotEmpty()) {
                 Column(Modifier.padding(horizontal = if (tv) 0.dp else 16.dp)) {
                     if (!tv && !compactHeight) {
                         LiveGuideDateBar(
@@ -628,7 +634,7 @@ internal fun LiveTvScreen(
             } else {
                 Column {
                     if (!detail &&
-                        tab == "Guide" &&
+                        tab == LiveTab.GUIDE &&
                         (!compactHeight || tv)
                     ) {
                         LiveGuideDateBar(
@@ -642,8 +648,8 @@ internal fun LiveTvScreen(
                             onChange = ::refreshGuide
                         )
                     }
-                    val recordingShelf = tv && !detail && tab == "Recordings"
-                    val lastRecordingGroup = state.recordings.map { it.seriesName?.takeIf(String::isNotBlank) ?: "Recordings" }
+                    val recordingShelf = tv && !detail && tab == LiveTab.RECORDINGS
+                    val lastRecordingGroup = state.recordings.map(::liveRecordingGroup)
                         .distinct().lastOrNull()
                     val recordingBottomPadding = if (recordingShelf) {
                         with(density) { recordingFocus.trailingSpace(lastRecordingGroup).toDp() }
@@ -680,9 +686,9 @@ internal fun LiveTvScreen(
                                         cancelling ||
                                         draft != null
                                     ) {
-                                        "Cancel"
+                                        tr("Cancel")
                                     } else {
-                                        "Back"
+                                        tr("Back")
                                     },
                                     true,
                                     Modifier.liveFocus("detail:cancel", recording != null || cancelling),
@@ -703,18 +709,22 @@ internal fun LiveTvScreen(
                                     item {
                                         LiveText(
                                             if (selectedSeries) {
-                                                "Cancel this series rule and its future recordings: ${schedule.name}. " +
-                                                    "Completed recordings are retained."
+                                                tr(
+                                                    "Cancel this series rule and its future recordings: {name}. " +
+                                                        "Completed recordings are retained.",
+                                                    "name" to schedule.name
+                                                )
                                             } else {
-                                                "Cancel only this occurrence: ${schedule.name}, ${time.range(
-                                                    schedule.startDate,
-                                                    schedule.endDate
-                                                )}. Completed recordings are retained."
+                                                tr(
+                                                    "Cancel only this occurrence: {name}, {time}. Completed recordings are retained.",
+                                                    "name" to schedule.name,
+                                                    "time" to time.range(schedule.startDate, schedule.endDate)
+                                                )
                                             },
                                             tv
                                         )
                                         LiveAction(
-                                            if (selectedSeries) "Confirm cancel series" else "Confirm cancel occurrence",
+                                            if (selectedSeries) tr("Confirm cancel series") else tr("Confirm cancel occurrence"),
                                             tv,
                                             enabled = !state.writing
                                         ) {
@@ -744,7 +754,7 @@ internal fun LiveTvScreen(
                                     }
                                     item {
                                         LiveAction(
-                                            if (selectedSeries) "Cancel series…" else "Cancel occurrence…",
+                                            if (selectedSeries) tr("Cancel series…") else tr("Cancel occurrence…"),
                                             tv,
                                             enabled = !state.writing
                                         ) {
@@ -767,11 +777,11 @@ internal fun LiveTvScreen(
 
                             state.policy?.access == false -> Unit
 
-                            tab in listOf("Channels", "Guide") -> {
+                            tab in LiveTab.CHANNEL_TABS -> {
                                 itemsIndexed(channels, key = { _, channel -> "channel:${channel.id}" }) { index, channel ->
                                     val key = "c:${channel.id}"
                                     if (tab ==
-                                        "Channels"
+                                        LiveTab.CHANNELS
                                     ) {
                                         LiveChannelRow(
                                             channel, state.programs.filter { it.channelId == channel.id }, account, tv, now,
@@ -817,7 +827,7 @@ internal fun LiveTvScreen(
                                 }
                             }
 
-                            tab == "Recordings" -> {
+                            tab == LiveTab.RECORDINGS -> {
                                 liveRecordingShelves(
                                     state,
                                     account,
@@ -832,7 +842,7 @@ internal fun LiveTvScreen(
                                 )
                             }
 
-                            tab == "Schedules" -> {
+                            tab == LiveTab.SCHEDULES -> {
                                 if (state.policy?.manage == true) {
                                     val groups = liveScheduleGroups(state.series, state.timers, now)
                                     val firstSchedule = groups.firstOrNull { it.schedules.isNotEmpty() }?.let { group ->
@@ -843,7 +853,7 @@ internal fun LiveTvScreen(
                                         val schedules = section.schedules
                                         if (schedules.isNotEmpty()) {
                                             item("schedule-heading:$group") {
-                                                LiveListText(group, tv, heading = true)
+                                                LiveListText(section.shown, tv, heading = true)
                                             }
                                         }
                                         itemsIndexed(schedules, key = { _, timer ->
@@ -892,7 +902,7 @@ internal fun LiveTvScreen(
                     },
                     Modifier.testTag("live:pull-refresh")
                 ) { body() }
-            } else if (tv && !detail && tab == "Recordings") {
+            } else if (tv && !detail && tab == LiveTab.RECORDINGS) {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides recordingFocus.verticalSpec) { body() }
             } else {
                 body()
@@ -908,19 +918,19 @@ internal fun LiveTvScreen(
             tv,
             { recordingMenu = null },
             listOf(
-                "Play" to {
+                tr("Play") to {
                     recordingMenu = null
                     onPlay(item)
                 },
-                "Delete recorded file…" to {
+                tr("Delete recorded file…") to {
                     recordingMenu = null
                     deleteRecording = item
                 }
             ),
-            destructiveLabels = setOf("Delete recorded file…"),
+            destructiveIndex = 1,
             uniformRows = true
         )
     }
 }
 
-internal const val NO_LIVE_GUIDE = "No guide data"
+internal val noLiveGuideText get() = tr("No guide data")

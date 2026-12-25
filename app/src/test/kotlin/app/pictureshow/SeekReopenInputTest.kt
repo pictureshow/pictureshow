@@ -211,7 +211,7 @@ class SeekReopenInputTest {
         shadowOf(compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).setScreenReader(accessible)
         compose.setContent {
             host = androidx.compose.ui.platform.LocalView.current
-            PictureshowTheme { PlayerItemScreen(account, item, 80_000, catalog, {}, {}, providedOutput = output) }
+            PictureshowTheme { PlayerItemScreen(account, item, 80_000, catalog, {}, {}, providedOutput = output, opened = true) }
         }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()

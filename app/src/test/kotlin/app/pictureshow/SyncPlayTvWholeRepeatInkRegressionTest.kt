@@ -152,7 +152,7 @@ class SyncPlayTvWholeRepeatInkRegressionTest {
         )
         compose.onNodeWithTag("sync:ignore-wait").assertIsFocused()
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(compose.activity.getString(R.string.sync_repeat_off), useUnmergedTree = true)
+        compose.onNodeWithText("Off", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(1, layouts.size)
         assertEquals(c.number("fontScale"), layouts.single().layoutInput.density.fontScale, .01f)

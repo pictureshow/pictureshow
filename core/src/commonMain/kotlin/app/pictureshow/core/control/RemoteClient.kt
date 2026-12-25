@@ -10,6 +10,7 @@ import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
+import app.pictureshow.core.tr
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -55,11 +56,14 @@ class RemoteClient(private val client: HttpClient, private val identity: ClientI
             client.get(url(account, remoteTargetsPath(account.user.id))) { header(HttpHeaders.Authorization, authorization(account)) }
         }
         when {
-            response == null -> ClientResult.Failure(ClientError(ErrorKind.NETWORK, "The server took too long to respond."))
-            response.status.value == 401 -> ClientResult.Failure(ClientError(ErrorKind.INVALID_CREDENTIALS, "Sign in again."))
-            response.status.value !in 200..299 -> ClientResult.Failure(ClientError(ErrorKind.SERVER, "The server could not list devices."))
+            response == null -> ClientResult.Failure(ClientError(ErrorKind.NETWORK, tr("The server took too long to respond.")))
+            response.status.value == 401 -> ClientResult.Failure(ClientError(ErrorKind.INVALID_CREDENTIALS, tr("Sign in again.")))
+            response.status.value !in 200..299 -> ClientResult.Failure(
+                ClientError(ErrorKind.SERVER, tr("The server could not list devices."))
+            )
             else -> {
                 val rows = Json.parseToJsonElement(response.bodyAsText()) as? JsonArray
+                    // Not shown: it becomes "unreadable response" below.
                     ?: throw SerializationException("Not a session list")
                 ClientResult.Success(remoteTargets(rows, account.user.id, identity.forAccount(account).deviceId))
             }
@@ -67,9 +71,9 @@ class RemoteClient(private val client: HttpClient, private val identity: ClientI
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: SerializationException) {
-        ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, "The server returned an unreadable response."))
+        ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, tr("The server returned an unreadable response.")))
     } catch (_: Exception) {
-        ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Could not reach the server."))
+        ClientResult.Failure(ClientError(ErrorKind.NETWORK, tr("Could not reach the server.")))
     }
 
     suspend fun send(account: Account, request: RemoteRequest): Int = try {

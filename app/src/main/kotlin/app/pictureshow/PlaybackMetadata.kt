@@ -11,15 +11,17 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.episodeLabel
 import app.pictureshow.core.episodeTitle
 import app.pictureshow.core.playback.PlayDecision
+import app.pictureshow.core.tr
 
 internal fun playbackMetadata(item: MediaItem): MediaMetadata {
     val episode = item.type == "Episode"
     val subtitle = if (episode) {
         item.seriesName?.takeIf(String::isNotBlank)
     } else if (item.type == "Movie") {
-        "Movie"
+        // For translators: what is playing, under its name in the system's media controls.
+        tr("Movie")
     } else {
-        "Video"
+        tr("Video")
     }
     val title = if (episode) {
         listOfNotNull(episodeLabel(item), episodeTitle(item)).filter(String::isNotBlank).joinToString(" · ")

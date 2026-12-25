@@ -6,6 +6,8 @@ package app.pictureshow.desktop
 import app.pictureshow.core.*
 import app.pictureshow.core.playback.*
 import app.pictureshow.core.livetv.*
+import app.pictureshow.core.offline.OfflineUserData
+import app.pictureshow.core.offline.StopKeeper
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import java.awt.Window
@@ -19,11 +21,12 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+
 /** Desktop owns lifecycle and I/O; server policy, catalog rules and playback decisions come directly from core. */
 class DesktopController(
     private val directory: File = desktopDataDirectory(),
-    private val http: HttpClient = HttpClient(OkHttp) { expectSuccess = false; followRedirects = false; jellyfinApiTransport() },
-    internal val store: AccountStore = AccountStore(DesktopTextPersistence(File(directory, "accounts.json"))),
+    private val http: HttpClient = HttpClient(OkHttp) { expectSuccess = false; followRedirects = false; jellyfinApiTransport(); engine { addInterceptor(DesktopWhoAnswers.interceptor); addNetworkInterceptor(DesktopWhoAnswers.interceptor); addNetworkInterceptor(ServerHeaders.interceptor) } },
+    internal val store: AccountStore = AccountStore(DesktopAccountPersistence(File(directory, "accounts.json"), DesktopTokenCipher(directory))),
     private val discovery: ServerDiscovery = JvmServerDiscovery(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val playbackFactory: (File) -> DesktopPlaybackEngine = { NativeDesktopPlayback(it) },
@@ -31,7 +34,8 @@ class DesktopController(
     /** Tests pin the end countdown; null follows Settings (PLAY-30). */
     private val endCountdownSeconds: Int? = null,
     /** PLAY-66's waits; tests don't sit through the five minutes. */
-    private val reconnectWaitMs: (Int, Boolean, Boolean) -> Long? = PlaybackReconnect::waitMs
+    private val reconnectWaitMs: (Int, Boolean, Boolean) -> Long? = PlaybackReconnect::waitMs,
+    private val look: suspend (Server) -> ServerReach = DesktopServerLook::look
 ) : AutoCloseable {
     internal val scope = CoroutineScope(SupervisorJob() + dispatcher)
     internal val mutable = MutableStateFlow(DesktopState())
@@ -40,19 +44,27 @@ class DesktopController(
     /** PLAY-65: what the viewer picked on a title's page, read again at every Play. */
     internal val choices = DesktopPlayChoices(File(directory, "play-choices.json"))
     internal val libraryTabs = DesktopLibraryTabs(File(directory, "library-tabs.properties"))
+    /** AUTH-21 */
+    internal val serverHeaders = DesktopServerHeaders(directory).also { ServerHeaders.lookup = it::headersFor; DesktopWhoAnswers.saved = { store.snapshots.value } }
+    // Not shown: default client device name sent to the server.
     internal val computerName: String = desktopComputerName() ?: "Pictureshow Desktop"
     private val identity = ClientIdentity(computerName, installationId(), rename = { mutable.value.settings.deviceName }).let {
         System.getProperty("jpackage.app-version")?.let { version -> it.copy(version = version) } ?: it
     }
     /** What a title's More menu asks: playlists, collections and ratings. */
     internal val titles by lazy { app.pictureshow.core.TitleClient(http, identity) }
-    internal val client = JellyfinClient(http, identity) { url, failure -> macLocalNetworkHint(url, failure) }
+    /** AUTH-24 (DesktopDevices.kt). */
+    internal val devices by lazy { DevicesClient(http, identity) }
+    internal val installationDevice: String get() = identity.deviceId
+    internal val client = JellyfinClient(http, identity) { url, failure -> if (serverHeaders.lost(url)) tr("The custom headers saved for this server can't be read on this computer. Enter them again in Manage profiles.") else macLocalNetworkHint(url, failure) }
     /** Stream C1 (catalog): Home preferences, queues, filters and the landing view (DesktopCatalogStream.kt). */
     internal val catalogSession by lazy { DesktopCatalogSession(HomePreferencesStore(client, store)) }
     /** HOME-31 (DesktopKeptHome.kt). */
     internal val kept by lazy { DesktopKeptHome(File(directory, "home"), store) }
     internal val watching by lazy { DesktopWatching(client, catalogSession.preferences) }
     private val playbackClient = PlaybackClient(http, identity)
+    private val previewMemory by lazy { SeekPreviewMemory(File(directory, "seek-previews.properties")) }
+    internal fun seekPreviews(account: Account) = SeekPreviewModel(app.pictureshow.core.previews.SeekPreviewClient(http, identity), account, previewMemory, scope)
     val liveTv = DesktopLiveTv(LiveTvClient(http, identity, DesktopLivePendingWrites(File(directory, "live-pending"))), scope, { mutable.value.account })
     private val extras = PlaybackExtrasClient(http, identity)
     /** AUTH-16/18/19 (DesktopProfileLock.kt): PINs, the lock and the time away. */
@@ -66,6 +78,9 @@ class DesktopController(
     internal val appVersion: String get() = identity.version
     /** Stream E (DesktopTogether.kt): remote control both ways and Watch together. The app starts it; tests don't. */
     @Volatile internal var together: DesktopTogether? = null
+    /** Google Cast (DesktopCasting.kt), started with [together]. */
+    private val castings = MutableStateFlow<DesktopCasting?>(null)
+    internal val casting: DesktopCasting? get() = castings.value
     internal val generation = AtomicLong()
     internal fun homeFrames(account: Account) = DesktopHomeFrames(account, http, identity)
     private val extrasLoader = DesktopPlayerExtrasLoader(http, identity)
@@ -95,13 +110,16 @@ class DesktopController(
     internal val events = DesktopEventLog(File(directory, "app.log"))
     /** Music (leg 172 stream B): its own audio-only engine and queue, apart from the video player. */
     val music = DesktopMusic(scope, store, DesktopMusicStore(File(directory, "music")), ClientDesktopMusicGateway(playbackClient, client),
-        { volume -> MpvMusicOutput(File(directory, "music-output"), volume) }, { mutable.value.settings.musicQuality }, events::log)
-    internal val musicPanel = DesktopMusicPanel(music, File(directory, "music")) { DesktopFilmPanel.of(this) }
+        { volume -> MpvMusicOutput(File(directory, "music-output"), volume) { mutable.value.settings.soundOutput } }, { mutable.value.settings.musicQuality }, events::log)
+    internal val musicPanel = DesktopMusicPanel(music, File(directory, "music")) {
+        combine(DesktopFilmPanel.of(this), castings.flatMapLatest { it?.panel() ?: flowOf(null) }) { film, cast -> film ?: cast }
+    }
     private val awake = DesktopAwake()
     val musicBrowse = DesktopMusicBrowse(client, store, scope)
     init {
         // MUS-10: downloaded tracks play from their files and their listening goes to the offline outbox; Downloads' Play on music opens the queue.
         music.local = DesktopEngineMusicLocal(offline.engine)
+        music.admitted = { pins.admits(it.key) && !pins.gated() }
         offline.musicPlayer = music::request
     }
     private val inputDiagnostics = DesktopInputDiagnostics(events::log)
@@ -119,7 +137,8 @@ class DesktopController(
     private var inputAttached = false
     init {
         // AUTH-18: a relock closes the open player; the lock screen then asks like a fresh start.
-        pins.onRelock = { if (mutable.value.route == DesktopRoute.Player) stopPlayback(); music.pause() }
+        scope.launch { watchFailure() }
+        pins.onRelock = { if (mutable.value.route == DesktopRoute.Player) stopPlayback(); music.lockOut() }
         // AUTH-18: music playing in an unfocused window is not time away, as video isn't.
         scope.launch { music.state.map { it.isPlaying }.distinctUntilChanged().collect { pins.playing(desktopVideoPlaying(mutable.value) || it) } }
         inputDiagnostics.route(mutable.value.route)
@@ -130,6 +149,36 @@ class DesktopController(
     private var endJob: Job? = null
     @Volatile private var informationOpen = false
     fun playbackInformationOpen(open: Boolean) { informationOpen = open }
+    /** The title page's line about a stop the server hasn't taken: it is kept here and sent later. */
+    @Volatile private var keptLine: DesktopFinished? = null
+    /** The last streamed viewing and what the server knew at its end: the same title opening again (another quality or track) goes on from that. */
+    @Volatile private var told: Triple<String, ItemUserData, OfflineUserData>? = null
+    /** The viewer said something newer about the title: watched, not watched, or out of Continue watching. */
+    internal fun forgetPlace(a: Account, itemId: String) { offline.engine.placeReplaced(a, itemId) }
+    /** Where a title starts whose last stop the server hasn't taken, also after the app was closed. */
+    private suspend fun keptPlace(a: Account, itemId: String): Long? = offline.engine.keptStart(a, itemId, 2500)
+    private fun stopKeeper(a: Account, item: MediaItem, lengthTicks: Long?): StopKeeper {
+        val engine = offline.engine; val store = engine.progressStore(a); val number = engine.nextViewing()
+        // A download's own unsent place goes only once this viewing's last word is known.
+        var ours = false
+        val before = told?.takeIf { it.first == "${a.key}/${item.id}" && it.second == item.userData }?.third
+            ?: OfflineUserData(item.userData.playbackPositionTicks, item.userData.played, item.userData.playCount, item.userData.lastPlayedDate)
+        return StopKeeper(
+            before = { before },
+            recorded = { ticks, ended -> reportedStop(ticks, lengthTicks, ended) },
+            keep = { held, was, place, sent ->
+                if (ours || store.unsentTicks(item.id) == null || !engine.downloaded(a, item.id)) { store.keepPlace(item.id, held, was, place, sent, number); ours = true }
+            },
+            send = { held, was, place, sent ->
+                if (store.keepPlace(item.id, held, was, place, sent, number)) {
+                    ours = true
+                    // Not shown: event log.
+                    engine.sendStop(a, item.id) { events.log("playback stop item=${item.id} report=ok later") }
+                }
+            },
+            landed = { if (ours || !engine.downloaded(a, item.id)) engine.stopLanded(a, item.id, number); ours = false },
+            began = { adopt -> engine.ownStart(a, item.id, adopt) })
+    }
     /** The same title closing and opening again (another quality, sound or subtitles). A jump or a pause asked for meanwhile waits here. */
     private class Change(val item: String, val wasPaused: Boolean, val duration: Double?, from: Double) {
         @Volatile var place = from
@@ -137,6 +186,8 @@ class DesktopController(
         @Volatile var paused: Boolean? = null
     }
     @Volatile private var change: Change? = null
+    /** Jumps made before it is known where the title begins. */
+    @Volatile private var earlyJump = 0.0
     @Volatile private var seekTarget: Double? = null
     @Volatile private var seekTargetAt = 0L
     /** Tracks the viewer picked that haven't proved to play yet: where, whether the sound too, and the subtitles from before. */
@@ -158,6 +209,8 @@ class DesktopController(
         @Volatile var pick: TrackPick? = null,
         /** A downloaded copy playing from this computer: progress goes to its outbox, never to a play session (OFF-05/07). */
         val local: DesktopLocalPlay? = null,
+        /** PLAY-62: what the server hasn't been told, for everything it keeps a place of. */
+        val keeper: StopKeeper? = null,
         /** Stream E: where this viewing started, for a title picked while in a Watch-together group. */
         val startMs: Long = 0,
         /** PLAY-63's band watch; an internal reopen of the same picture carries it over. */
@@ -171,9 +224,13 @@ class DesktopController(
         /** PLAY-66: set from the moment the stream broke off until the picture is back. */
         @Volatile var lost: Lost? = null,
         @Volatile var reconnecting: Job? = null, @Volatile var progressing: Job? = null,
+        /** Why nothing comes, while the player waits for the server. */
+        @Volatile var reach: ServerReach? = null, @Volatile var looking: Job? = null,
         /** Both start over as soon as it has played again. */
         @Volatile var tries: Int = 0, @Volatile var breaks: Int = 0,
-        @Volatile var again: PlayedClock = PlayedClock()
+        @Volatile var again: PlayedClock = PlayedClock(),
+        /** PLAY-02: what has been tried by itself since the viewer asked for this title, and whether this try has the server convert. */
+        val starting: StartTries = StartTries(), val converted: Boolean = false
     )
     private class Asked(val profile: DeviceProfile, val maxBitrate: Int, val asOriginal: Boolean, val asStream: Boolean)
     /** [place] and [paused] are the viewer's, who may still move and pause while the server is away. */
@@ -191,6 +248,7 @@ class DesktopController(
         return UUID.randomUUID().toString().also { atomicPrivateWrite(file, it.toByteArray()) }
     }
     private fun identityClient() = JellyfinClient(http, identity.copy(deviceId = UUID.randomUUID().toString()))
+    internal fun newSignInClient(): JellyfinService = identityClient()
     /** Record every committed transition, including quick intermediate routes that StateFlow can conflate. */
     @Synchronized internal fun updateState(change: (DesktopState) -> DesktopState) {
         val previous = mutable.value
@@ -202,6 +260,7 @@ class DesktopController(
     private fun snapshotAccounts() {
         val s = store.snapshots.value; updateState { it.copy(accounts = s.accounts, rememberedServers = s.rememberedServers) }
         scope.launch { kept.retain(s.privateStateOwners.map(Account::key).toSet()) }
+        scope.launch(Dispatchers.IO) { runCatching { serverHeaders.retain(s.rememberedServers + s.retiredDeviceAccounts.map { it.server }) } }
         searchTitles.keys.retainAll(s.accounts.filter { it.signedIn }.toSet())
         watching.retain(s.accounts.filter { it.signedIn }.map { it.key }.toSet())
         pins.retain(s.accounts.map { it.key }.toSet()); seerr.retain(s.accounts.filter { !it.signedOut }.map { it.key }.toSet())
@@ -214,8 +273,9 @@ class DesktopController(
         val g = generation.incrementAndGet()
         pageJob?.cancel()
         if (route == DesktopRoute.Player) opened = block
-        if (route !in setOf(DesktopRoute.SignIn, DesktopRoute.QuickConnect)) { pendingQuick = null; quickOwner = null }
-        updateState { it.copy(route = route, busy = true, error = null, errorKind = null, root = desktopRootFor(route, it.root), finished = null, opening = it.opening.takeIf { before.route == DesktopRoute.Player && route == DesktopRoute.Player }) }
+        if (route != DesktopRoute.SignIn) { pendingQuick = null; quickOwner = null }
+        updateState { it.copy(route = route, busy = true, error = null, errorKind = null, root = desktopRootFor(route, it.root), finished = null, opening = it.opening.takeIf { before.route == DesktopRoute.Player && route == DesktopRoute.Player },
+            openingItem = it.openingItem.takeIf { route == DesktopRoute.Player }) }
         pageJob = scope.launch {
             try {
                 if (before.route == DesktopRoute.Player && route != DesktopRoute.Player) {
@@ -225,7 +285,7 @@ class DesktopController(
                 block(g)
             }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { publish(g) { it.copy(error = "Could not complete this action. Check the connection or local storage and try again.", errorKind = null) } }
+            catch (_: Exception) { publish(g) { it.copy(error = tr("Could not complete this action. Check the connection or local storage and try again."), errorKind = null) } }
             finally { publish(g) { it.copy(busy = false) } }
         }
     }
@@ -247,15 +307,15 @@ class DesktopController(
                             seasons = emptyList(), episodes = emptyList(), selectedSeason = null, playback = null) }
                     }
                     snapshotAccounts()
-                    throw DesktopFailure("Your session ended. Sign in again.", ErrorKind.EXPIRED)
+                    throw DesktopFailure(tr("Your session ended. Sign in again."), ErrorKind.EXPIRED)
                 }
-                throw DesktopFailure(response.error.message, response.error.kind)
+                throw DesktopFailure(account?.let { DesktopWhoAnswers.words(it.server, response.error) } ?: response.error.message, response.error.kind)
             }
         }
     }
     private class DesktopFailure(override val message: String, val kind: ErrorKind) : Exception(message)
     internal suspend fun <T> attempt(g: Long, account: Account? = null, call: suspend () -> ClientResult<T>): T? = try { result(account, call) }
-    catch (e: DesktopFailure) { publish(g) { it.copy(error = e.message, errorKind = e.kind) }; null }
+    catch (e: DesktopFailure) { publish(g) { it.copy(error = e.message, errorKind = e.kind, strangerAt = account?.server?.takeIf { e.message == anotherServerText }) }; null }
 
     fun clearError() { updateState { it.copy(error = null, errorKind = null) } }
     /** The page that honoured [DesktopState.returnFocus] clears it, so it applies once. */
@@ -263,6 +323,8 @@ class DesktopController(
 
     fun start() = page(DesktopRoute.Loading) { g ->
         val s = store.load()
+        // AUTH-10: a sign-out the server didn't hear about, now and for as long as the app runs.
+        scope.launch { retireDeviceCredentials(store, client, withinMs = 30_000); watchOwedCancellations(store) { client } }
         pins.load()
         val settings = settingsStore.read()
         snapshotAccounts()
@@ -276,16 +338,17 @@ class DesktopController(
                 is ClientResult.Success -> { offline.serverReach(false); updateState { it.copy(account = account) }; if (!openLanding(account, last)) loadHome(g) }
                 is ClientResult.Failure -> if (checked.error.kind == ErrorKind.INVALID_CREDENTIALS) {
                     store.expire(account.key, account.accessToken); snapshotAccounts()
-                    publish(g) { it.copy(route = DesktopRoute.SignIn, account = null, homeRows = emptyList(), server = account.server, signInUsername = account.user.name, error = "Your session ended. Sign in again.", errorKind = ErrorKind.EXPIRED) }
+                    publish(g) { it.copy(route = DesktopRoute.SignIn, account = null, homeRows = emptyList(), server = account.server, signInUsername = account.user.name, error = tr("Your session ended. Sign in again."), errorKind = ErrorKind.EXPIRED) }
                 } else if (shown && checked.error.kind == ErrorKind.NETWORK) {
                     // The last Home stays, says the server is away and offers what is downloaded; it tries again by itself.
                     offline.serverReach(true)
-                    publish(g) { it.copy(catalog = it.catalog.copy(homeNotice = homeNotice(true, checked.error.message, true, offline.state.value.hasReady, account.server.name).text)) }
+                    publish(g) { it.copy(catalog = it.catalog.copy(homeNotice = homeNotice(true, checked.error.message, true, offline.state.value.hasReady, account.server.name, DesktopWhoAnswers.reach(account.server), THIS_COMPUTER).text)) }
                 } else if (checked.error.kind in setOf(ErrorKind.NETWORK, ErrorKind.SERVER) && offline.readyFor(account)) {
                     // Offline start: the server is out of reach and something saved can play (OFF-04, HOME_UNREACHABLE).
+                    // Not shown: event log.
                     offline.serverReach(true); events.log("offline start route=downloads kind=${checked.error.kind}")
                     publish(g) { it.copy(route = DesktopRoute.Downloads, account = account, root = DESKTOP_ROOT_DOWNLOADS) }
-                } else publish(g) { it.copy(route = DesktopRoute.Home, account = account, error = checked.error.message, errorKind = checked.error.kind) }
+                } else publish(g) { it.copy(route = DesktopRoute.Home, account = account, error = DesktopWhoAnswers.words(account.server, checked.error), errorKind = checked.error.kind, strangerAt = account.server) }
             }
         } else publish(g) { it.copy(route = if (s.accounts.isNotEmpty()) DesktopRoute.Accounts else DesktopRoute.Servers) }
     }
@@ -299,59 +362,79 @@ class DesktopController(
         browseRoot(library)
         return true
     }
-    fun discover() {
-        if (discoveryJob?.isActive == true) return
-        updateState { it.copy(discovering = true, discovered = emptyList()) }
+    /** [quietly]: the page looks again by itself and says nothing of it. */
+    fun discover(quietly: Boolean = false) {
+        if (discoveryJob?.isActive == true && (quietly || mutable.value.discovering)) return
+        discoveryJob?.cancel()
+        if (!quietly) updateState { it.copy(discovering = true, discovered = emptyList()) }
         discoveryJob = scope.launch {
             try { discovery.discover { found -> updateState { it.copy(discovered = (it.discovered + found).distinctBy(DiscoveredServer::id)) } } }
-            catch (_: Exception) { updateState { it.copy(error = "Network discovery is unavailable. Enter your server address to connect.") } }
-            finally { updateState { it.copy(discovering = false) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { } // The page says that none was found and offers the address.
+            finally { if (!quietly) updateState { it.copy(discovering = false) } }
         }
     }
-    fun connect(address: String) {
+    fun connect(address: String, headers: List<CustomHeader> = emptyList()) {
         updateState { it.copy(serverAddress = address, signInUsername = null) }
         page(DesktopRoute.Servers) { g ->
-            val server = attempt(g) { client.probe(address) } ?: return@page
+            serverHeaders.type(address, headers)
+            // With headers only https is tried: they are as good as a password.
+            val asked = if (headers.isEmpty()) address else secureHeaderProbeAddress(address)
+            if (asked == null) { publish(g) { it.copy(error = tr("Use an HTTPS address for custom headers.")) }; return@page }
+            val network = DesktopNetworkNow.now()
+            val server = attempt(g) { client.probe(asked) } ?: return@page
+            DesktopWhoAnswers.connected(server, network)
             publish(g) { it.copy(server = server, route = DesktopRoute.SignIn, publicUsers = emptyList(), quickCode = null, signInUsername = null) }
             val users = attempt(g) { client.publicUsers(server) }.orEmpty()
             publish(g) { it.copy(publicUsers = users) }
+        }
+    }
+    internal fun keepHeaders(server: Server, headers: List<CustomHeader>) {
+        scope.launch(Dispatchers.IO) {
+            try { serverHeaders.save(server.url, headers) } catch (e: java.io.IOException) { updateState { it.copy(error = tr("The custom headers couldn't be saved on this computer.")) } }
         }
     }
     fun signIn(username: String, password: String) {
         if (mutable.value.busy || username.isBlank()) return
         val server = mutable.value.server ?: return
         page(DesktopRoute.SignIn) { g ->
-            val account = attempt(g) { identityClient().authenticate(server, username, password) } ?: return@page
+            val account = attempt(g) { identityClient().authenticate(server, username, password) } ?: return@page setUpAgain(g, server)
             acceptAccount(g, account)
         }
     }
+    /** A sign-in that another server answered, which may not know the viewer: said in those words, with the way to add that one. */
+    private suspend fun setUpAgain(g: Long, server: Server) {
+        if (mutable.value.errorKind in setOf(ErrorKind.INVALID_RESPONSE, ErrorKind.INVALID_CREDENTIALS) && strangerAnswers(server)) publish(g) { it.withStranger(server) }
+    }
+    private suspend fun strangerAnswers(server: Server) = client.probe(server.url).success()?.let { it.id != server.id } == true
+    private fun DesktopState.withStranger(server: Server) = copy(error = anotherServerText, errorKind = null, strangerAt = server)
+    /** The server that answers at [server]'s address now, as a new one; the old entry stays until the viewer removes it. */
+    internal fun addServerAt(server: Server) = connect(server.url, authActions().headersOf(server).orEmpty())
     private suspend fun acceptAccount(g: Long, account: Account) {
         currentCoroutineContext().ensureActive()
         liveTv.clear()
         pins.provenByPassword(account.key)
         store.remember(account)
+        withContext(Dispatchers.IO) { runCatching { serverHeaders.signedIn(account.server.url) } }
         snapshotAccounts()
         synchronized(history) { history.clear() }
         pendingQuick = null; quickOwner = null
         publish(g) { it.copy(search = DesktopSearchState(), account = account, server = account.server, quickCode = null, signInUsername = null, detail = null, playback = null, homeRows = emptyList(), catalog = DesktopCatalogState()) }
         loadHome(g)
     }
-    fun quickConnect() {
-        val server = mutable.value.server ?: return
-        if (mutable.value.busy && mutable.value.route == DesktopRoute.QuickConnect) return
-        if (quickOwner != server) { pendingQuick = null; quickOwner = server }
-        page(DesktopRoute.QuickConnect) { g ->
-            publish(g) { it.copy(signInUsername = null) }
-            identityClient().quickConnect(server, pendingQuick) { pendingQuick = it }.collect { q ->
-                when (q) {
-                    is QuickConnectState.Code -> publish(g) { it.copy(quickCode = q.code, busy = false, error = null, errorKind = null) }
-                    is QuickConnectState.Authorized -> acceptAccount(g, q.account)
-                    is QuickConnectState.Failed -> publish(g) { it.copy(error = q.error.message, errorKind = q.error.kind, busy = false) }
-                    QuickConnectState.Disabled -> publish(g) { it.copy(error = "Quick Connect is disabled on this server. Sign in with your username and password.", errorKind = null, busy = false) }
-                }
-            }
-        }
+    /** JOIN-06: another device let this computer in as [account]. */
+    internal fun letIn(account: Account) = page(mutable.value.route) { g -> acceptAccount(g, account) }
+    /** JOIN-06: another device handed over address and name, and the viewer said that it's their server. */
+    internal fun askPasswordOn(server: Server, user: String) = page(DesktopRoute.SignIn, remember = true) { g ->
+        publish(g) { it.copy(server = server, publicUsers = emptyList(), quickCode = null, signInUsername = user) }
     }
+    /** Letting other devices in (DesktopJoining.kt), for whoever is signed in. */
+    private var letting: DesktopLettingIn? = null
+    internal val joinNotice = MutableStateFlow<JoinNotice?>(null)
+    @Synchronized internal fun lettingIn(account: Account): DesktopLettingIn =
+        letting?.takeIf { it.account == account } ?: DesktopLettingIn(this, account).also { letting = it }
+    /** The window is minimized, or the app is hidden. */
+    internal val outOfSight = MutableStateFlow(false)
     /** The code beside the sign-in form: whichever is used first signs in. A server without Quick Connect says nothing here. */
     internal fun quickCodes(server: Server): Flow<String> = flow {
         if (quickOwner != server) { pendingQuick = null; quickOwner = server }
@@ -360,7 +443,11 @@ class DesktopController(
                 is QuickConnectState.Code -> { updateState { it.copy(quickCode = q.code) }; emit(q.code) }
                 // The code is used up: it waits for what the page is doing, and only a sign-in that worked goes before it.
                 is QuickConnectState.Authorized -> if (state.first { it.route != DesktopRoute.SignIn || !it.busy }.route == DesktopRoute.SignIn) page(DesktopRoute.SignIn) { g -> acceptAccount(g, q.account) }
-                else -> Unit
+                is QuickConnectState.Failed -> {
+                    emit("")
+                    if (q.error.kind == ErrorKind.INVALID_RESPONSE && strangerAnswers(server)) updateState { if (it.route == DesktopRoute.SignIn && it.server == server) it.withStranger(server) else it }
+                }
+                else -> emit("")
             }
         }
     }
@@ -418,7 +505,7 @@ class DesktopController(
         if (attempt(g, account) { client.me(account) } == null) {
             if (store.snapshots.value.accounts.firstOrNull { it.key == key }?.expired == true) {
                 publish(g) { it.copy(server = account.server, route = DesktopRoute.SignIn, signInUsername = account.user.name,
-                    error = "Your session ended. Sign in again.", errorKind = ErrorKind.EXPIRED) }
+                    error = tr("Your session ended. Sign in again."), errorKind = ErrorKind.EXPIRED) }
             }
             return@page
         }
@@ -430,18 +517,20 @@ class DesktopController(
         val account = mutable.value.account ?: return
         page(DesktopRoute.Accounts) { g ->
             finishViewing()
-            store.signOutKeepingAccount(account.key); app.pictureshow.ui.CollageCache.forgetAccount(account.key); snapshotAccounts(); synchronized(history) { history.clear() }
+            store.signOutKeepingAccount(account.key, owed = true); app.pictureshow.ui.CollageCache.forgetAccount(account.key); snapshotAccounts(); synchronized(history) { history.clear() }
             publish(g) { DesktopState(route = if (store.snapshots.value.accounts.isEmpty()) DesktopRoute.SignIn else DesktopRoute.Accounts,
                 server = account.server, accounts = store.snapshots.value.accounts, rememberedServers = store.snapshots.value.rememberedServers,
                 returnFocus = "account:${account.key}", settings = it.settings) }
             liveTv.clear()
-            runCatching { client.logout(account) }
+            cancelCredentials(store, client, listOf(account))
         }
     }
     fun removeAccount(key: String) = page(DesktopRoute.Accounts) { g ->
         if (mutable.value.account?.key == key) finishViewing()
-        store.removeAccount(key); snapshotAccounts()
+        val leaving = store.snapshots.value.accounts.filter { it.key == key }
+        store.removeAccount(key, owed = true); snapshotAccounts()
         publish(g) { if (it.account?.key == key) it.copy(account = null, homeRows = emptyList(), items = emptyList(), detail = null) else it }
+        cancelCredentials(store, client, leaving)
     }
     @Synchronized fun search() {
         if (mutable.value.account == null || pins.gated()) return
@@ -505,7 +594,7 @@ class DesktopController(
             val labels = ancestors.mapValues { (_, response) ->
                 (response as? ClientResult.Success)?.value?.let { parents ->
                     searchLibraryName(parents, mutable.value.sidebarLibraries())
-                } ?: if (response is ClientResult.Failure) "Library unavailable" else "Library not provided"
+                } ?: if (response is ClientResult.Failure) tr("Library unavailable") else tr("Library not provided")
             }
             publish(g) {
                 if (submittedSearch == g) saveSearch(a, showingFor ?: term)
@@ -518,7 +607,7 @@ class DesktopController(
     }
     private suspend fun searchAll(account: Account, term: String, first: (Map<SearchKind, ClientResult<ItemPage>>) -> Unit = {}) = coroutineScope {
         val asked = SearchKind.entries.associateWith { kind -> async { client.search(account, term, kind) } }
-        val music = setOf(SearchKind.ALBUMS, SearchKind.ARTISTS, SearchKind.SONGS, SearchKind.PLAYLISTS)
+        val music = setOf(SearchKind.ALBUMS, SearchKind.ARTISTS, SearchKind.SONGS)
         val leading = asked.filterKeys { it !in music }.mapValues { it.value.await() }
         if (asked.any { (kind, read) -> kind in music && !read.isCompleted }) first(leading)
         asked.mapValues { it.value.await() }
@@ -564,7 +653,7 @@ class DesktopController(
                 if (term == null) store.clearSearches(a.key) else if (term.length >= 2) store.recordSearch(a.key, term)
                 updateState { if (it.account?.key == a.key) it.copy(search = it.search.copy(recent = store.snapshots.value.recentSearches[a.key].orEmpty(), storageError = null)) else it }
             } catch (_: Exception) {
-                updateState { if (it.account?.key == a.key) it.copy(search = it.search.copy(storageError = "Could not save recent searches.")) else it }
+                updateState { if (it.account?.key == a.key) it.copy(search = it.search.copy(storageError = tr("Could not save recent searches."))) else it }
             }
         }
     }
@@ -669,18 +758,36 @@ class DesktopController(
     fun selectSeason(season: MediaItem) = page(DesktopRoute.Detail) { g ->
         val a = mutable.value.account ?: return@page
         val seriesId = mutable.value.detail?.let { if (it.type == "Series") it.id else it.seriesId } ?: season.seriesId ?: return@page
-        loadSeason(g, a, seriesId, season)
+        loadSeason(g, a, seriesId, season, chosen = true)
     }
-    private suspend fun loadSeason(g: Long, a: Account, seriesId: String, season: MediaItem) {
+    private suspend fun loadSeason(g: Long, a: Account, seriesId: String, season: MediaItem, chosen: Boolean = false) {
         publish(g) { if (it.selectedSeason?.id == season.id) it.copy(selectedSeason = season) else it.copy(selectedSeason = season, episodes = emptyList()) }
         val episodes = attempt(g, a) { client.episodes(a, seriesId, season.id) }?.items ?: return
         publish(g) { it.copy(episodes = episodes) }
-        if (mutable.value.detail?.type != "Season") return
-        val shown = seasonPageEpisode(season, episodes, null, mutable.value.seriesUpcoming)
+        val s = mutable.value
+        if (!s.isShowPage) return
+        // A show nobody started is about itself until the viewer goes to one of its episodes.
+        val shown = if (s.detail?.type == "Series" && !chosen && !begun(s.detail, s.seriesNext)) null
+            else s.seriesNext?.takeIf { next -> episodes.any { it.id == next.id } } ?: seasonPageEpisode(season, episodes, null, s.seriesUpcoming)
         publish(g) { if (it.seasonEpisode?.id == shown?.id) it else it.copy(seasonEpisode = shown) }
         // The list's copy has no files or tracks.
         shown?.let { episode -> attempt(g, a) { client.item(a, episode.id) } }?.let { full -> publish(g) { it.copy(seasonEpisode = full) } }
     }
+    private var showing: Job? = null
+    /** The words of a show's page go to the episode the viewer rests on; its files and tracks follow. */
+    fun showEpisode(episode: MediaItem) {
+        val s = mutable.value
+        val a = s.account ?: return
+        if (!s.isShowPage || s.seasonEpisode?.id == episode.id || s.episodes.none { it.id == episode.id }) return
+        updateState { it.copy(seasonEpisode = episode) }
+        showing?.cancel()
+        showing = scope.launch {
+            val full = (client.item(a, episode.id) as? ClientResult.Success)?.value ?: return@launch
+            updateState { if (it.account?.key == a.key && it.seasonEpisode?.id == full.id) it.copy(seasonEpisode = full) else it }
+        }
+    }
+    /** The show as a whole, from its page's More menu. */
+    fun toggleShow(watched: Boolean) { mutable.value.detail?.takeIf { it.type == "Series" }?.let { userDataAction(it, watched) } }
     fun toggleFavorite() { mutable.value.shownTitle?.let { userDataAction(it, false) } }
     fun toggleWatched() { mutable.value.shownTitle?.let { userDataAction(it, true) } }
     /** CAT-06b: the season as a whole, from its page's More menu. */
@@ -688,18 +795,32 @@ class DesktopController(
     /** The titles whose mark the server is being asked to change; a second click meanwhile would undo the first. */
     private val marking = ConcurrentHashMap.newKeySet<String>()
     /** Beside the page's own reads, so that marking a title never stops the rest of its page from loading. */
-    private fun userDataAction(d: MediaItem, watched: Boolean) {
+    private fun userDataAction(d: MediaItem, watched: Boolean) { if (watched && d.type == "Series") askAboutShow(d) else mark(d, watched) }
+    /** A whole show asks first: one click would write over what was seen of every episode, and nothing brings that back. */
+    internal class ShowMark(val show: MediaItem, val episodes: Int?, val done: () -> Unit)
+    internal val showMark = MutableStateFlow<ShowMark?>(null)
+    internal fun askAboutShow(show: MediaItem, done: () -> Unit = {}) {
+        val a = mutable.value.account ?: return
+        scope.launch {
+            val page = (client.items(a, BrowseQuery(show.id, "Episode", recursive = true, limit = 1_000, fields = "")) as? ClientResult.Success)?.value
+            val count = page?.let { if (it.items.size < it.totalRecordCount) it.totalRecordCount else it.items.count { e -> !e.isMissing } }
+            if (mutable.value.account?.key == a.key) showMark.value = ShowMark(show, count, done)
+        }
+    }
+    internal fun answerAboutShow(yes: Boolean) { showMark.getAndUpdate { null }?.takeIf { yes }?.let { mark(it.show, true, it.done) } }
+    private fun mark(d: MediaItem, watched: Boolean, done: () -> Unit = {}) {
         val a = mutable.value.account ?: return
         if (!marking.add(d.id)) return
         val g = generation.get()
         scope.launch {
             try {
-                val ud = attempt(g, a) { if (watched) client.played(a, d.id, !d.isWatched) else client.favorite(a, d.id, !d.userData.isFavorite) } ?: return@launch
+                val ud = attempt(g, a) { if (watched) client.played(a, d.id, !d.isWatched, watchedNow()) else client.favorite(a, d.id, !d.userData.isFavorite) } ?: return@launch
                 if (mutable.value.account?.key != a.key) return@launch
-                if (watched) catalogSession.showDatesRevision.incrementAndGet()
+                if (watched) { forgetPlace(a, d.id); catalogSession.showDatesRevision.incrementAndGet() }
                 patchItemUserData(d.id) { ud }
                 // A season or a show takes its episodes with it.
                 if (watched && d.type in setOf("Series", "Season")) refreshChildren(a, d)
+                done()
             } finally { marking.remove(d.id) }
         }
     }
@@ -732,7 +853,7 @@ class DesktopController(
     fun retryServer() = start()
     /** Plays a ready download from Downloads, with or without the server (OFF-05). */
     fun playDownload(entry: app.pictureshow.core.offline.OfflineEntry) {
-        if (mutable.value.busy || !pins.admits(mutable.value.account?.key) || pins.gated()) return
+        if (opensAlready() || !pins.admits(mutable.value.account?.key) || pins.gated()) return
         page(DesktopRoute.Player, remember = true) { g ->
             finishViewing()
             val a = mutable.value.account ?: return@page
@@ -741,7 +862,8 @@ class DesktopController(
     }
     private suspend fun playLocal(g: Long, a: Account, entry: app.pictureshow.core.offline.OfflineEntry, fromStart: Boolean, server: ItemUserData?, startTicks: Long? = null, picks: PickedRows? = null) {
         val local = offline.prepareLocal(a, entry, fromStart, server)
-        if (local == null) { publish(g) { it.copy(error = "This download is no longer on this computer. Download it again from its title.") }; return }
+        if (local == null) { publish(g) { it.copy(error = tr("This download is no longer on this computer. Download it again from its title.")) }; return }
+        // Not shown: event log.
         events.log("playback local item=${entry.itemId}")
         prepareViewing(g, a, local.item, startTicks?.div(10_000_000.0) ?: local.startSeconds,
             picks?.audioIndex, picks?.subtitleIndex, local = local)
@@ -779,7 +901,6 @@ class DesktopController(
             return
         }
         if (s.route == DesktopRoute.Player) { stopPlayback(); return }
-        if (s.route == DesktopRoute.QuickConnect) { page(DesktopRoute.SignIn) { _ -> }; return }
         val previous = synchronized(history) { if (history.isEmpty()) null else history.removeAt(history.lastIndex) }
         generation.incrementAndGet(); pageJob?.cancel()
         if (previous != null) {
@@ -874,7 +995,6 @@ class DesktopController(
             DesktopRoute.MusicItem -> s.account?.let { a -> s.detail?.let { musicBrowse.detail(a, it, desktopMusicRole(s.musicRole), s.detailLibrary).reload() } }
             DesktopRoute.Library -> s.library?.let { if (isTitleList(it)) browse(it) else browse(it, s.sortBy, s.descending) }
             DesktopRoute.Detail -> s.detail?.let { page(DesktopRoute.Detail) { g -> loadDetail(g, it, s.selectedSeason) } }
-            DesktopRoute.QuickConnect -> quickConnect()
             DesktopRoute.Servers -> s.serverAddress?.let(::connect)
             else -> updateState { it.copy(error = null, errorKind = null) }
         }
@@ -903,14 +1023,18 @@ class DesktopController(
         inputAttached = false; window = null
     }
 
+    /** A second Play while a film opens does nothing. A page that is still loading doesn't stand in the way: Play leaves it. */
+    private fun opensAlready() = mutable.value.let { it.busy && it.route == DesktopRoute.Player }
     /** [queue] (BROWSE-06) advances like episodes; [returnToOpener] makes Stop return to the page that started it. */
     fun play(item: MediaItem, fromStart: Boolean = false, queue: List<MediaItem> = emptyList(), returnToOpener: Boolean = false, startTicks: Long? = null, allEpisodes: Boolean = false, queueName: String? = null) {
-        if (mutable.value.busy || !pins.admits(mutable.value.account?.key) || pins.gated()) return
+        if (opensAlready() || !pins.admits(mutable.value.account?.key) || pins.gated()) return
+        catalogSession.queueRest?.cancel(); catalogSession.queueCut = false
         catalogSession.queue = queue; catalogSession.queueAt = 0; catalogSession.queueName = queueName; catalogSession.returnToOpener = returnToOpener
         page(DesktopRoute.Player, remember = true) { g ->
             finishViewing()
             // What the title before was waiting for isn't said of this one.
-            publish(g) { it.copy(playback = null, opening = null) }
+            earlyJump = 0.0
+            publish(g) { it.copy(playback = null, opening = null, openingItem = item, openingAt = null) }
             val a = mutable.value.account ?: return@page
             if (playLocalCopy(g, a, item, fromStart, startTicks)) return@page
             val fresh = attempt(g, a) { client.item(a, item.id) } ?: return@page
@@ -931,13 +1055,15 @@ class DesktopController(
                 } else detailPlayItem(fresh, next, episodes)
             } else if (fresh.type == "Trailer") fresh else detailPlayItem(fresh, emptyList(), emptyList())
             if (playable == null || playable.isFolder || playable.type !in setOf("Movie", "Episode", "Video", "MusicVideo", "Recording", "Trailer")) {
-                publish(g) { it.copy(error = "There is no playable video in this item.") }; return@page
+                publish(g) { it.copy(error = tr("There is no playable video in this item.")) }; return@page
             }
+            publish(g) { it.copy(openingItem = playable) }
             val resumes = !fromStart && startTicks == null
             val opens = opening(a, playable, if (item.id == playable.id) item.userData.playbackPositionTicks else playable.userData.playbackPositionTicks, resumes)
+            val place = (if (resumes) keptPlace(a, playable.id) else null) ?: opens.ticks
             // SET-18: rewind applies once, to a fresh resume only.
             val tuning = mutable.value.settings.preferences().tuning.normalized()
-            val start = when { startTicks != null -> startTicks / 10_000_000.0; fromStart -> 0.0; tuning.rewindSeconds == 0 -> opens.ticks / 10_000_000.0; else -> tuning.resumedPositionMs(opens.ticks / 10_000) / 1000.0 }
+            val start = when { startTicks != null -> startTicks / 10_000_000.0; fromStart -> 0.0; tuning.rewindSeconds == 0 -> place / 10_000_000.0; else -> tuning.resumedPositionMs(place / 10_000) / 1000.0 }
             prepareOpening(g, a, playable, start, opens)
         }
     }
@@ -1001,16 +1127,19 @@ class DesktopController(
         page(DesktopRoute.Player, remember = true) { g ->
             finishViewing()
             val policy = attempt(g, a) { LiveTvClient(http, identity).policy(a) } ?: return@page
-            if (!policy.access) { publish(g) { it.copy(error = "Live TV access is disabled for this viewer.") }; return@page }
+            if (!policy.access) { publish(g) { it.copy(error = tr("Live TV access is disabled for this viewer.")) }; return@page }
             val fresh = attempt(g, a) { LiveTvClient(http, identity).channel(a, channel.id) } ?: return@page
             prepareViewing(g, a, MediaItem(fresh.id, fresh.name, "TvChannel"), 0.0, liveChannel = fresh)
         }
     }
-    private suspend fun prepareViewing(g: Long, a: Account, item: MediaItem, start: Double, audio: Int? = null, subtitle: Int? = null, sourceId: String? = null, audioChosen: Boolean = audio != null, subtitleChosen: Boolean = subtitle != null, subtitleCodec: String? = null, liveChannel: LiveChannel? = null, carry: DesktopViewingCarry? = null, local: DesktopLocalPlay? = null, saved: PlayChoice? = null, pick: TrackPick? = null, convert: Boolean = false) {
+    private suspend fun prepareViewing(g: Long, a: Account, item: MediaItem, start: Double, audio: Int? = null, subtitle: Int? = null, sourceId: String? = null, audioChosen: Boolean = audio != null, subtitleChosen: Boolean = subtitle != null, subtitleCodec: String? = null, liveChannel: LiveChannel? = null, carry: DesktopViewingCarry? = null, local: DesktopLocalPlay? = null, saved: PlayChoice? = null, pick: TrackPick? = null, convert: Boolean = false, starting: StartTries = StartTries()) {
         music.beforeVideo() // MUS-04: a video start stops music, which resumes only by the viewer's Play.
-        publish(g) { it.copy(detail = item, playback = null, opening = it.playback?.waiting) }
+        val early = earlyJump; earlyJump = 0.0
+        if (liveChannel == null && change?.item != item.id) change = Change(item.id, false, item.runTimeTicks?.div(10_000_000.0)?.takeIf { it > 0 }, start)
+        publish(g) { it.copy(detail = item, playback = null, opening = it.playback?.waiting, openingAt = null, openingWaited = starting.waited) }
+        if (early != 0.0) seekBy(early)
         val player = try { playbackFactory(File(directory, "playback")) }
-        catch (e: LinkageError) { recordDesktopPlayerFailure("factory", e); publish(g) { it.copy(error = "The desktop player is not installed correctly. Check libmpv and its native adapter.") }; return }
+        catch (e: LinkageError) { recordDesktopPlayerFailure("factory", e); publish(g) { it.copy(error = tr("The desktop player is not installed correctly. Check libmpv and its native adapter.")) }; return }
         val prefs = mutable.value.settings.preferences()
         val maxBitrate = prefs.deviceSettings(desktopPlaybackNetwork(a.server.url), carry?.lowered?.estimate, carry?.qualityMbps).maxStreamingBitrate
         val profile = try { player.profile(mutable.value.settings).forDesktopPreferences(prefs, maxBitrate).forDesktopSubtitle(subtitleCodec) }
@@ -1018,7 +1147,7 @@ class DesktopController(
             recordDesktopPlayerFailure("profile", e)
             runCatching { player.close() }
             if (e is CancellationException || e is VirtualMachineError) throw e
-            publish(g) { it.copy(error = "The desktop player could not load its decoder capabilities. Check the installed libmpv build.") }; return
+            publish(g) { it.copy(error = tr("The desktop player could not load its decoder capabilities. Check the installed libmpv build.")) }; return
         }
         // SET-34: what the viewer has the server convert although this computer could play it.
         val everything = prefs.tuning.convert == ConvertVideo.Everything
@@ -1078,7 +1207,7 @@ class DesktopController(
                 } ?: false
                 if (selected.requiresExternalSubtitleDelivery() && delivery != null && !safeDelivery) {
                     discardPreparedPlayer()
-                    publish(g) { it.copy(error = "The selected subtitle could not be loaded safely. Choose another subtitle or turn subtitles off.") }
+                    publish(g) { it.copy(error = tr("The selected subtitle could not be loaded safely. Choose another subtitle or turn subtitles off.")) }
                     return
                 }
 
@@ -1114,8 +1243,8 @@ class DesktopController(
                         discardPreparedPlayer()
                         val message = (outcome as? PlayOutcome.Unplayable)?.message
                             ?: if (needsBitmapRetry)
-                                "The server could not prepare the selected bitmap subtitle for this player. Choose another subtitle or turn subtitles off."
-                            else "The server did not provide a safe URL for the selected text subtitle. Choose another subtitle or turn subtitles off."
+                                tr("The server could not prepare the selected bitmap subtitle for this player. Choose another subtitle or turn subtitles off.")
+                            else tr("The server did not provide a safe URL for the selected text subtitle. Choose another subtitle or turn subtitles off.")
                         publish(g) { it.copy(playback = null, error = message) }
                         return
                     }
@@ -1151,8 +1280,9 @@ class DesktopController(
         } catch (e: Throwable) { discardPreparedPlayer(); throw e }
         if (!supersededClean) {
             discardPreparedPlayer()
+            // Not shown: event log.
             events.log("playback superseded-source cleanup=failed")
-            publish(g) { it.copy(error = "The previous live source could not be released. Playback did not start. Check the server connection before tuning again.") }
+            publish(g) { it.copy(error = tr("The previous live source could not be released. Playback did not start. Check the server connection before tuning again.")) }
             return
         }
         val streams = decision.mediaSource.mediaStreams
@@ -1161,15 +1291,16 @@ class DesktopController(
         window?.let(player::attach)
         engine = player
         val v = Viewing(a, item, decision, player, audioChosen = audioChosen || carried.audioIndex != null,
-            subtitleChosen = subtitleChosen || (carried.subtitleIndex != null && !carried.subtitleComputed), local = local, startMs = (start * 1000).toLong(), asked = Asked(profile, maxBitrate, asOriginal, asStream),
-            pictureWatch = carry?.pictureWatch ?: DesktopPictureWatch(), saved = saved, pick = pick)
+            subtitleChosen = subtitleChosen || (carried.subtitleIndex != null && !carried.subtitleComputed), local = local, keeper = if (local != null || liveChannel != null || decision.isLive || item.type == "TvChannel") null else stopKeeper(a, item, decision.mediaSource.runTimeTicks ?: item.runTimeTicks), startMs = (start * 1000).toLong(), asked = Asked(profile, maxBitrate, asOriginal, asStream),
+            pictureWatch = carry?.pictureWatch ?: DesktopPictureWatch(), saved = saved, pick = pick, starting = starting, converted = convert || decision.method == PlayMethod.Transcode)
         val zoom = (carry?.zoom ?: DesktopPictureZoom()).copy(zoomable = desktopPictureZoomable(decision, si))
         viewing = v
+        // Not shown: device name for ConversionNotice.
         val notice = if (mutable.value.settings.conversionNotice) ConversionNotice.of(decision, si, "this computer", prefs.tuning) else null
         val speed = carry?.speed ?: desktopOpeningSpeed(prefs, streams.firstOrNull { it.type == MediaStreamType.Audio && it.index == ai }?.codec, decision.method, liveChannel != null || decision.isLive, together?.sync?.participating == true)
         publish(g) { it.copy(playback = DesktopPlaybackState(item, decision, notice, streams.filter { t -> t.type == MediaStreamType.Audio }, streams.filter { t -> t.type == MediaStreamType.Subtitle }, ai, si, positionSeconds = change?.takeIf { h -> h.item == item.id && h.jumped }?.place ?: start, durationSeconds = (item.runTimeTicks ?: 0).toDouble() / 10_000_000, liveChannel = liveChannel,
             muted = carry?.muted == true, paused = carry?.paused == true,
-            extras = DesktopPlayerExtras(audioDelayMs = carry?.audioDelayMs ?: 0, qualityMbps = carry?.qualityMbps, speed = speed, subtitleDelayMs = carry?.subtitleDelayMs ?: 0, autoSkipped = carry?.autoSkipped.orEmpty(), lowered = carry?.lowered), zoom = zoom,
+            extras = DesktopPlayerExtras(audioDelayMs = carry?.audioDelayMs ?: 0, qualityMbps = carry?.qualityMbps, speed = speed, subtitleDelayMs = carry?.subtitleDelayMs ?: 0, autoSkipped = carry?.autoSkipped.orEmpty(), lowered = carry?.lowered, creditsCancelled = carry?.nextCancelled == true), zoom = zoom,
             note = takeCarriedReportError()?.let { t -> DesktopPlayerNote(t) }), error = null) }
         seekTarget = null; pausedLivePosition = null
         try {
@@ -1178,9 +1309,12 @@ class DesktopController(
                 if (viewing !== v) return
                 player.informationQuality(carry?.qualityMbps ?: mutable.value.settings.bitrateMbps)
                 player.preferences(prefs)
-                player.open(a, decision, start, ai, si, mutable.value.settings.volume)
+                player.soundOutput { mutable.value.settings.soundOutput }
+                // Only a plain converted stream has to begin where the server was told; anything else opens where the viewer has gone meanwhile.
+                val from = change?.takeIf { it.item == item.id && it.jumped && (decision.method != PlayMethod.Transcode || listsPieces(decision)) }?.place ?: start
+                player.open(a, decision, from, ai, si, mutable.value.settings.volume)
                 val held = change; change = null
-                if (held?.item == item.id && held.jumped) player.seek(held.place)
+                if (held?.item == item.id && held.jumped && held.place != from) player.seek(held.place)
                 if ((held?.takeIf { it.item == item.id }?.paused ?: carry?.paused) == true) player.togglePause()
                 if (carry?.muted == true) { player.mute(true); v.muted = true }
                 carry?.audioDelayMs?.takeIf { it != 0 }?.let(player::audioDelay)
@@ -1201,13 +1335,16 @@ class DesktopController(
             v.stopped = true
             if (viewing === v) viewing = null
             if (engine === player) engine = null
-            publish(g) { it.copy(error = "The video player could not start. Check that the matching libmpv and native surface adapter are installed.") }
+            publish(g) { it.copy(error = tr("The video player could not start. Check that the matching libmpv and native surface adapter are installed.")) }
             return
         }
         reportJob = scope.launch {
             try {
                 var elapsed = 0
                 var start = DesktopStartWait(); var subtitleMissed = false
+                val patience = if (local != null || liveChannel != null || decision.isLive || decision.method == PlayMethod.Transcode || convert) null
+                    else StartPatience(decision.mediaSource.bitrate?.toLong(), starting.stuckSeconds)
+                var second = System.nanoTime(); var came = 0L; var answered = false
                 val network = DesktopNetworkQuality(PlaybackInformation.streamBitrate(decision), carry?.lowered != null)
                 while (isActive && viewing === v && !v.closing && !v.stopped) {
                     if (v.startAttempted) delay(500) else { delay(PLAYED_SAMPLE_MS); v.look(player.snapshot()); delay(PLAYED_SAMPLE_MS) }
@@ -1216,6 +1353,7 @@ class DesktopController(
                     v.look(snap)
                     v.lost?.let { lost ->
                         val refusal = lost.refusal
+                        // Not shown: event log.
                         if (refusal != null) { v.playbackFailed = true; events.log("playback reconnect item=${v.item.id} result=over"); updateState { it.copy(error = refusal) } }
                         else if (snap.exitRequested) stopPlayback()
                         else if (!lost.opened) {
@@ -1224,17 +1362,37 @@ class DesktopController(
                         }
                     }
                     if (v.lost?.refusal != null || v.lost != null && snap.exitRequested) break
-                    if (v.lost?.opened == false) continue
-                    val wait = start.poll(snap.ready, snap.heard != false, v.startAttempted, snap.gaveUp)
+                    if (v.lost?.opened == false) { reachText(v)?.let { say -> updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(waiting = say)) else s } }; continue }
+                    // A first picture that stands there for want of more isn't a film that plays.
+                    val stands = snap.ready && snap.buffering && !snap.paused && !v.startAttempted && v.lost == null
+                    val opening = patience != null && (!snap.ready || stands) && !v.startAttempted && v.lost == null
+                    if (opening && System.nanoTime() - second >= 1_000_000_000) {
+                        val bytes = snap.cameBytes; val first = !answered && snap.heard != false
+                        second = System.nanoTime()
+                        if (first) { answered = true; patience!!.heard() }
+                        else if (!snap.gaveUp && patience!!.second(answered, snap.durationSeconds > 0, (snap.bufferedSeconds ?: 0.0) < v.startMs / 1000.0 + 10, bytes?.minus(came)) == StartPatience.Next.Convert &&
+                            startAgain(v, snap, StartTries.End.Slow)) break
+                        came = bytes ?: 0
+                    }
+                    val wait = start.poll(snap.ready && !(stands && opening), snap.heard != false, v.startAttempted, snap.gaveUp, patient = opening)
+                    if (!v.startAttempted && (snap.lost || wait.stop != null) && startAgain(v, snap, when {
+                            snap.lineBroke && (snap.cameBytes ?: 1) == 0L && (snap.lost || snap.gaveUp) -> StartTries.End.Cut
+                            snap.lost || snap.gaveUp && !snap.refused && (snap.cameBytes ?: 1) == 0L -> StartTries.End.Silent
+                            snap.gaveUp -> StartTries.End.Broke
+                            snap.heard == false -> StartTries.End.Silent
+                            else -> StartTries.End.Slow
+                        })) break
                     // Before it has played there is nothing to go on with: the title didn't start, and says so.
                     if (snap.lost || v.startAttempted && wait.stop != null) {
                         if (loseConnection(v, snap)) continue
+                        // Not shown: event log.
                         v.playbackFailed = true; events.log("playback stopped-loading item=${v.item.id}"); updateState { it.copy(error = STOPPED_LOADING) }; break
                     }
                     if (snap.ready) v.lost?.let { lost ->
                         v.lost = null
                         if (lost.paused != snap.paused) player.togglePause()
                         if (kotlin.math.abs(lost.place - snap.positionSeconds) > 2) player.seek(lost.place)
+                        // Not shown: event log.
                         events.log("playback reconnect item=${v.item.id} result=back position=${lost.place.toLong()}")
                     }
                     if (v.tries > 0) {
@@ -1242,11 +1400,14 @@ class DesktopController(
                         if (v.again.played) { v.tries = 0; v.breaks = 0 }
                     }
                     updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(positionSeconds = if (v.lost != null) s.playback.positionSeconds else snap.place(s.playback.positionSeconds), durationSeconds = snap.durationSeconds.takeIf { it > 0 } ?: s.playback.durationSeconds,
-                        paused = v.lost?.paused ?: snap.paused, ready = snap.ready, buffering = snap.buffering, liveWindow = snap.liveWindow, bufferExpired = snap.liveWindow?.pausedPositionExpired(pausedLivePosition) == true, received = snap.received)) else s }
+                        loadedSeconds = snap.bufferedSeconds ?: 0.0, paused = v.lost?.paused ?: snap.paused, ready = snap.ready && !stands, buffering = snap.buffering, liveWindow = snap.liveWindow, bufferExpired = snap.liveWindow?.pausedPositionExpired(pausedLivePosition) == true, received = snap.received)) else s }
+                    // Not shown: event log.
                     if (snap.error != null && !snap.ended) { v.playbackFailed = true; events.log("playback error item=${v.item.id}"); updateState { it.copy(error = snap.error) }; break }
                     if (wait.stop != null) { updateState { it.copy(error = wait.stop) }; break }
                     if (lowersQuality(v, snap, network)) break
-                    val say = if (v.lost != null || v.startAttempted && snap.buffering && snap.unreachable) RECONNECTING else wait.say
+                    val waits = v.lost != null || v.startAttempted && snap.buffering && snap.unreachable || wait.say != null
+                    if (!waits) { v.looking?.cancel(); v.looking = null; v.reach = null }
+                    val say = if (!waits) null else reachText(v) ?: wait.say ?: RECONNECTING
                     if (viewing === v && mutable.value.playback?.waiting != say) updateState { s -> s.copy(playback = s.playback?.copy(waiting = say)) }
                     if (snap.ready && v.clock.played && !v.startAttempted) v.reports.withLock {
                         if (!v.closing && !v.startAttempted) {
@@ -1256,15 +1417,20 @@ class DesktopController(
                                 v.startAttempted = true
                                 val report = PlaybackReports(v.decision).progress(observed.positionSeconds.seconds, observed.paused,
                                     p.audioIndex.takeIf { v.audioChosen }, p.subtitleIndex.takeIf { v.subtitleChosen })
-                                when (val sent = if (v.local != null) ClientResult.Success(Unit) else playbackClient.reportStart(a, report)) {
+                                when (val sent = if (v.local != null) ClientResult.Success(Unit) else v.keeper?.start { playbackClient.reportStart(a, report) } ?: playbackClient.reportStart(a, report)) {
+                                    // Not shown: event log.
                                     is ClientResult.Failure -> { events.log("playback start item=${v.item.id} report=failed:${sent.error.kind}") }
+                                    // Not shown: event log.
                                     is ClientResult.Success -> { v.startReported = true; events.log("playback start item=${v.item.id} method=${v.decision.method} report=ok") }
                                 }
                             }
                         }
                     }
                     if (snap.ready && !snap.subtitleLoading && v.pick?.let { kotlin.math.abs(snap.positionSeconds - it.at) >= 1 } == true) keepPick(v, snap.subtitleArrived)
-                    if (snap.ready && !snap.subtitleArrived && !subtitleMissed) say("These subtitles didn't arrive from ${if (v.local != null) "this download" else "the server"}. You can choose others.")
+                    if (snap.ready && !snap.subtitleArrived && !subtitleMissed) say(
+                        if (v.local != null) tr("These subtitles didn't arrive from this download. You can choose others.")
+                        else tr("These subtitles didn't arrive from the server. You can choose others.")
+                    )
                     subtitleMissed = snap.ready && !snap.subtitleArrived
                     elapsed++
                     // On its own: a server that is silent for half a minute must not stop the clock on the screen.
@@ -1276,9 +1442,9 @@ class DesktopController(
                     if (!snap.ended && !mutable.value.sleep.asleep) extrasTick(v, snap)
                     if (snap.ended && !informationOpen) {
                         if (liveChannel != null || v.decision.isLive) {
-                            updateState { it.copy(error = "The live stream ended. Return to Live TV and tune again.") }
+                            updateState { it.copy(error = tr("The live stream ended. Return to Live TV and tune again.")) }
                             scope.launch { finishViewing() }
-                        } else if (PlaybackStops.endedEarly(v.startAttempted || v.clock.played, v.startMs * 10_000, v.decision.mediaSource.runTimeTicks ?: v.item.runTimeTicks)) endedEarly(v, converted = convert)
+                        } else if (PlaybackStops.endedEarly(v.startAttempted || v.clock.played, v.startMs * 10_000, v.decision.mediaSource.runTimeTicks ?: v.item.runTimeTicks)) endedEarly(v, snap)
                         else onPhysicalEnd(v, snap)
                         break
                     }
@@ -1286,8 +1452,9 @@ class DesktopController(
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (viewing === v && !v.ended) {
+                    // Not shown: event log.
                     events.log("playback loop-failed item=${v.item.id} type=${e.javaClass.simpleName}")
-                    updateState { it.copy(error = "Playback stopped unexpectedly. Try again, or go back.") }
+                    updateState { it.copy(error = tr("Playback stopped unexpectedly. Try again, or go back.")) }
                 }
             } finally { v.reportEnded = true }
         }
@@ -1299,11 +1466,28 @@ class DesktopController(
         if (catalogSession.queue.any { it.id == item.id }) {
             catalogSession.queueAt = listPlace(catalogSession.queue.map(MediaItem::id), catalogSession.queueAt, item.id)
             publish(g) { it.copy(playback = it.playback?.copy(nextEpisode = desktopQueueNext(catalogSession.queue, item, catalogSession.queueAt))) }
+            listCut()
         } else if (item.type == "Episode" && item.seriesId != null) {
             // A local viewing never asks the server: the next downloaded episode, by the downloads' own order.
             val next = if (local != null) offline.localNext(a, local, serverAnswered = false, serverNext = null) else attempt(g, a) { extras.nextEpisode(a, item) }
             publish(g) { it.copy(playback = it.playback?.copy(nextEpisode = next)) }
         }
+    }
+    /** More of the list being played has been read: the title on screen may have one after it now. */
+    internal fun listGrew(queue: List<MediaItem>) {
+        catalogSession.queue = queue
+        updateState { s ->
+            val p = s.playback ?: return@updateState s
+            val next = p.nextEpisode ?: desktopQueueNext(queue, p.item, catalogSession.queueAt)
+            s.copy(playback = p.copy(nextEpisode = next, end = p.end?.let { if (it.next == null) it.copy(next = next) else it }))
+        }
+    }
+    /** Said once, on the last title there is. */
+    internal fun listCut() {
+        val p = mutable.value.playback ?: return
+        if (!catalogSession.queueCut || desktopQueueNext(catalogSession.queue, p.item, catalogSession.queueAt) != null) return
+        catalogSession.queueCut = false
+        say(tr("Couldn't reach the server to play the rest of this list."))
     }
     private fun sleepTick(v: Viewing, ended: Boolean, paused: Boolean) {
         val timer = mutable.value.sleep
@@ -1323,12 +1507,18 @@ class DesktopController(
         val lost = v.lost ?: Lost(snap.place(known.positionSeconds), known.paused)
         lost.opened = false
         v.lost = lost
+        // Not shown: event log.
         events.log("playback reconnect item=${v.item.id} position=${lost.place.toLong()} break=${v.breaks}")
         updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(positionSeconds = lost.place, paused = lost.paused, ready = false, buffering = false, waiting = RECONNECTING)) else s }
         v.reconnecting = scope.launch {
             var wait: Long? = first
             while (true) {
-                delay(wait ?: run { lost.refusal = STOPPED_LOADING; return@launch })
+                // Also where a seek meanwhile went: the app may be closed before the server is back.
+                v.reports.withLock { v.keeper?.write((lost.place * 10_000_000).toLong()) }
+                delay(wait ?: run {
+                    val reach = v.reach ?: look(v.account.server)
+                    lost.refusal = playbackReachText(reach, failed = true, played = true, watching = true, THIS_COMPUTER, v.account.server.name) ?: STOPPED_LOADING; return@launch
+                })
                 v.tries++
                 val asked = System.nanoTime()
                 if (askAgain(v, lost)) return@launch
@@ -1378,21 +1568,67 @@ class DesktopController(
         }
         return true
     }
+    /** PLAY-66: which of the three it is, once a small question to the server has shown it. It is asked again as long as the wait lasts. */
+    private fun reachText(v: Viewing): String? {
+        if (v.local != null) return null
+        if (v.looking?.isActive != true) v.looking = scope.launch {
+            var looks = 0; val since = System.nanoTime()
+            while (true) {
+                val now = look(v.account.server); looks++
+                v.reach = now
+                delay(PlaybackReconnect.lookMs(looks, (System.nanoTime() - since) / 1_000_000, now != ServerReach.NoNetwork) ?: break)
+            }
+        }
+        return v.reach?.let { playbackReachText(it, failed = false, played = v.startAttempted, watching = true, THIS_COMPUTER, v.account.server.name) }
+    }
+    /** A title that failed for want of the server says so and goes on by itself when the server is back, for half an hour. */
+    private suspend fun watchFailure() = state.map { it.route == DesktopRoute.Player && it.error != null && !it.busy }.distinctUntilChanged().collectLatest { failed ->
+        val s = mutable.value; val a = s.account
+        if (!failed || a == null || viewing?.local != null || s.playback?.liveChannel != null) return@collectLatest
+        val played = viewing?.startAttempted == true
+        var looks = 0; val since = System.nanoTime()
+        while (true) {
+            val now = look(a.server); looks++
+            // The server was there all along: then it is about the title, and that has been said.
+            if (looks == 1 && !now.lost) return@collectLatest
+            // Not shown: event log.
+            if (!now.lost) { events.log("playback server-back"); offline.engine.syncSoon(); retryPlayback(); return@collectLatest }
+            val next = PlaybackReconnect.lookMs(looks, (System.nanoTime() - since) / 1_000_000, now != ServerReach.NoNetwork)
+            playbackReachText(now, failed = true, played = played, watching = next != null, THIS_COMPUTER, a.server.name)
+                ?.let { text -> updateState { if (it.route == DesktopRoute.Player && it.error != null) it.copy(error = text) else it } }
+            delay(next ?: return@collectLatest)
+        }
+    }
+    /** HOME-09: why Home can't be read, once that is known. */
+    internal suspend fun explainHome(a: Account) {
+        val reach = look(a.server)
+        updateState { s ->
+            if (s.route != DesktopRoute.Home || s.account?.key != a.key || s.catalog.homeNotice == null) s
+            else s.copy(catalog = s.catalog.copy(homeNotice = homeNotice(true, null, s.homeRows.isNotEmpty(), offline.state.value.hasReady, a.server.name, reach, THIS_COMPUTER).text ?: s.catalog.homeNotice))
+        }
+    }
+    internal fun note(text: String) = say(text)
+    /** This time of playing a film, until it closes. */
+    internal fun viewingToken(): Any? = viewing?.takeIf { !it.closing && !it.stopped }
     private fun say(text: String) = updateState { s -> s.copy(playback = s.playback?.copy(note = DesktopPlayerNote(text))) }
     private fun Viewing.look(snap: EngineSnapshot) {
         if (!startAttempted) clock = clock.next((snap.positionSeconds * 1000).toLong(), snap.ready && !snap.paused && !snap.ended)
     }
     private suspend fun sendProgress(v: Viewing) = v.reports.withLock {
-        if (!v.startAttempted || v.stopped || v.closing || viewing !== v || v.lost != null) return@withLock
+        if (!v.startAttempted || v.stopped || v.closing || viewing !== v) return@withLock
+        if (v.lost != null) return@withLock
         val p = mutable.value.playback ?: return@withLock
         v.local?.let { local -> runCatching { v.engine.snapshot() }.getOrNull()?.let { offline.localProgress(local, it.place(p.positionSeconds)) }; return@withLock }
         val observed = runCatching { v.engine.snapshot() }.getOrElse {
+            // Not shown: event log.
             events.log("playback progress item=${v.item.id} read=failed") // the report loop says so if the player is really gone
             return@withLock
         }
-        val r = playbackClient.reportProgress(v.account, PlaybackReports(v.decision).progress(observed.place(p.positionSeconds).seconds, observed.paused,
-            p.audioIndex.takeIf { v.audioChosen }, p.subtitleIndex.takeIf { v.subtitleChosen }).copy(isMuted = v.muted))
+        val info = PlaybackReports(v.decision).progress(observed.place(p.positionSeconds).seconds, observed.paused,
+            p.audioIndex.takeIf { v.audioChosen }, p.subtitleIndex.takeIf { v.subtitleChosen }).copy(isMuted = v.muted)
+        val r = v.keeper?.progress(info.positionTicks, info.isPaused) { playbackClient.reportProgress(v.account, info) } ?: playbackClient.reportProgress(v.account, info)
         // A report that got lost is nothing the viewer can act on: the next one says where they are now, and Stop is tried twice.
+        // Not shown: event log.
         if (r is ClientResult.Failure) events.log("playback progress item=${v.item.id} report=failed:${r.error.kind}")
     }
     fun fullscreen(enabled: Boolean) { engine?.fullscreen(enabled) }
@@ -1419,6 +1655,7 @@ class DesktopController(
         val v = viewing ?: return
         if (v.closing || v.stopped || mutable.value.playback?.zoom?.offered != true) return
         updateZoom(v) { it.toggle() }
+        // Not shown: event log.
         events.log("playback picture-zoom chosen=${mutable.value.playback?.zoom?.chosen}")
     }
     /** The page's 450 ms motion, frame by frame. */
@@ -1463,6 +1700,7 @@ class DesktopController(
             run.lastPosition = position
             due = position + run.nextDelayMs() / 1000.0
             if (frame == null) {
+                // Not shown: event log.
                 if (++run.failures >= DesktopPictureWatch.MAX_FAILURES) { events.log("playback picture-band copies-failing"); break }
                 continue
             }
@@ -1470,6 +1708,7 @@ class DesktopController(
             val found = watch.offer(frame)
             if (timed < 3 || found != logged) {
                 timed++
+                // Not shown: event log.
                 events.log("playback picture-band band=${found?.let { "%.3f-%.3f".format(it.top, it.bottom) }} samples=${watch.samples} copyMs=$tookMs position=${"%.1f".format(p.positionSeconds)}")
             }
             logged = found
@@ -1520,7 +1759,7 @@ class DesktopController(
             if (together?.participating == true) return
             held.place = seconds.coerceAtLeast(0.0).let { if (held.duration != null) it.coerceAtMost(held.duration) else it }
             held.jumped = true
-            updateState { s -> s.copy(playback = s.playback?.copy(positionSeconds = held.place)) }
+            updateState { s -> s.copy(playback = s.playback?.copy(positionSeconds = held.place), openingAt = held.place) }
             return
         }
         if (viewing?.closing == true) return
@@ -1540,12 +1779,13 @@ class DesktopController(
         if (together?.transport("seek", (target * 1000).toLong()) == true) return
         viewing?.lost.let { lost -> if (lost != null) lost.place = target else runCatching { engine?.seek(target) } }
         seekTarget = target; seekTargetAt = System.nanoTime()
-        updateState { s -> s.copy(playback = s.playback?.copy(positionSeconds = target)) }
+        updateState { s -> s.copy(playback = s.playback?.copy(positionSeconds = target), openingAt = if (s.playback?.ready == false) target else s.openingAt) }
     }
     /** Relative seek for keys and the 10 s buttons. Repeats inside 1.5 s build on the last target, so the
      * 500 ms clock poll cannot swallow a second press (PLAY-07's intent, desktop's version). */
     fun seekBy(deltaSeconds: Double) {
         change?.let { seek(it.place + deltaSeconds); return }
+        if (mutable.value.playback == null) { earlyJump += deltaSeconds; return }
         val recent = seekTarget?.takeIf { System.nanoTime() - seekTargetAt < 1_500_000_000L }
         seek((recent ?: mutable.value.playback?.positionSeconds ?: return) + deltaSeconds)
     }
@@ -1592,6 +1832,7 @@ class DesktopController(
         val on = desktopPlaybackNetwork(v.account.server.url)
         fun cap(estimate: Long?) = prefs.deviceSettings(on, estimate).maxStreamingBitrate
         val lowered = network.look(arrived, (buffered * 1000).toLong(), (snap.positionSeconds * 1000).toLong(), p.extras.speed, cap(p.extras.lowered?.estimate), System.nanoTime() / 1_000_000) { cap(it) } ?: return false
+        // Not shown: event log.
         events.log("playback quality item=${v.item.id} lowered to=${cap(lowered.estimate)} measured=${lowered.estimate} stream=${lowered.streamBitrate}")
         val again = p.extras.carry(p.zoom, v.pictureWatch).copy(lowered = lowered, muted = p.muted)
         page(DesktopRoute.Player) { g ->
@@ -1610,12 +1851,14 @@ class DesktopController(
         val p = mutable.value.playback ?: return
         val v = viewing ?: return
         if (mbps !in PlaybackPreferences.BITRATES || mbps == p.extras.qualityMbps && p.extras.lowered == null || v.local != null ||
-            p.isLiveChannel || !p.ready || v.closing || v.stopped) return
+            p.isLiveChannel || !p.ready && v.lost == null && mutable.value.error == null || v.closing || v.stopped) return
         val snapshot = v.engine.snapshot()
-        val previous = p.extras.carry(p.zoom, v.pictureWatch).copy(qualityMbps = mbps, lowered = null, paused = snapshot.paused, muted = p.muted)
+        // A film that has lost its server stands where it was lost, whatever the player says since.
+        val lost = v.lost
+        val previous = p.extras.carry(p.zoom, v.pictureWatch).copy(qualityMbps = mbps, lowered = null, paused = lost?.paused ?: (p.ready && snapshot.paused), muted = p.muted)
         page(DesktopRoute.Player) { g ->
-            finishViewing("Changing the quality…")
-            prepareViewing(g, v.account, p.item, snapshot.place(p.positionSeconds), p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex,
+            finishViewing(tr("Changing the quality…"))
+            prepareViewing(g, v.account, p.item, lost?.place ?: if (p.ready) snapshot.place(p.positionSeconds) else p.positionSeconds, p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex,
                 p.decision.mediaSourceId, v.audioChosen, v.subtitleChosen, carry = previous, saved = v.saved, pick = v.pick)
         }
     }
@@ -1632,13 +1875,15 @@ class DesktopController(
         v.pick = before?.let { pick.copy(audio = false) }
         val saved = v.saved ?: return; val p = mutable.value.playback ?: return
         runCatching { choices.save(v.account, v.item.id, PlayChoices.of(v.decision.mediaSource, p.audioIndex, before?.first ?: p.subtitleIndex, saved.versionPicked, v.audioChosen, before?.second ?: v.subtitleChosen)) }
+            // Not shown: event log.
             .onFailure { events.log("play-choice item=${v.item.id} save=failed:${it.javaClass.simpleName}") }
     }
     /** The page's own pick. The usual picked again is no choice. */
     internal fun choose(a: Account, item: MediaItem, choice: PlayChoice?) {
         runCatching { choices.save(a, item.id, choice) }.onFailure { e ->
+            // Not shown: event log.
             events.log("play-choice item=${item.id} save=failed:${e.javaClass.simpleName}")
-            updateState { it.copy(error = "Your choice holds until Pictureshow closes. It couldn't be saved on this computer.") }
+            updateState { it.copy(error = tr("Your choice holds until Pictureshow closes. It couldn't be saved on this computer.")) }
         }
     }
     /** A version's own place on the server. Null when it keeps none, or can't say soon. */
@@ -1655,8 +1900,8 @@ class DesktopController(
         scope.launch {
             val shown = runCatching { v.engine.subtitleFile(file) }.getOrDefault(false)
             if (viewing !== v) return@launch
-            if (shown) updateState { it.copy(playback = it.playback?.copy(ownSubtitles = file.name, note = DesktopPlayerNote("Subtitles: ${file.name}"))) }
-            else say(if (p.decision.method == PlayMethod.Transcode) "These subtitles can't be shown while the server converts the video." else "Couldn’t read these subtitles.")
+            if (shown) updateState { it.copy(playback = it.playback?.copy(ownSubtitles = file.name, note = DesktopPlayerNote(tr("Subtitles: {track}", "track" to file.name)))) }
+            else say(if (p.decision.method == PlayMethod.Transcode) tr("These subtitles can't be shown while the server converts the video.") else tr("Couldn’t read these subtitles."))
         }
     }
     private fun changeTrack(audio: Int?, subtitle: Int?) {
@@ -1680,10 +1925,10 @@ class DesktopController(
             scope.launch { if (viewing === current) sendProgress(current) }
             return
         }
-        if (current.local != null) { say("That track can't be switched in this download."); return }
+        if (current.local != null) { say(tr("That track can't be switched in this download.")); return }
         val requestedSubtitleCodec = subtitle?.takeIf { it >= 0 }?.let { index -> p.subtitleTracks.firstOrNull { it.index == index }?.codec }
         page(DesktopRoute.Player) { g ->
-            finishViewing(if (audio != null) "Changing the sound…" else "Changing the subtitles…")
+            finishViewing(if (audio != null) tr("Changing the sound…") else tr("Changing the subtitles…"))
             prepareViewing(g, a, p.item, if (p.isLiveChannel) 0.0 else p.positionSeconds, audio ?: p.audioIndex, subtitle ?: p.subtitleIndex, p.decision.mediaSourceId,
                 current.audioChosen || audio != null, current.subtitleChosen || subtitle != null, requestedSubtitleCodec, p.liveChannel, p.extras.carry(p.zoom, current.pictureWatch).copy(paused = p.paused, muted = p.muted), saved = current.saved, pick = pick)
         }
@@ -1701,41 +1946,51 @@ class DesktopController(
         val action = desktopSegmentAction(p.extras, positionMs, prefs.segmentModes)
         if (action is DesktopSegmentAction.Skip) {
             updateExtras { it.copy(autoSkipped = it.autoSkipped + action.segment.id) }
+            // Not shown: event log.
             events.log("playback segment-skip type=${action.segment.type} mode=automatic")
             seek(action.segment.endMs / 1000.0)
             return
         }
-        // PLAY-30 / SET-17: "Next episode when credits start" counts down over the credits while they play.
+        // PLAY-17: the card for the next episode. With "Next episode when credits start" it counts down over the credits
+        // (PLAY-30 / SET-17); otherwise it stands for the last seconds, says how many are left, and the end moves on.
         val tuning = prefs.tuning.normalized()
         val durationMs = (p.durationSeconds * 1000).toLong()
         val credits = creditsStartMs(durationMs, p.extras.segments)
         val count = endCountdownSeconds ?: tuning.nextEpisodeCountdownSeconds
-        val eligible = mutable.value.sleep.allowsAutomaticNext(p.item.id) && p.nextEpisode != null && mutable.value.settings.autoplayNext && tuning.postCredits == PostCredits.NextEpisode &&
-            credits != null && positionMs >= credits && !p.extras.creditsCancelled && count > 0 && !viewerInput.due(tuning.stillWatching)
-        if (!eligible) {
+        val early = tuning.postCredits == PostCredits.NextEpisode
+        val trigger = nextEpisodeTriggerMs(durationMs, p.extras.segments, early)
+        val card = p.nextEpisode != null && together?.participating != true && trigger != null && positionMs >= trigger && !p.extras.creditsCancelled
+        val moves = card && mutable.value.sleep.allowsAutomaticNext(p.item.id) && mutable.value.settings.autoplayNext && count > 0 && !viewerInput.due(tuning.stillWatching)
+        val overCredits = moves && early && credits != null
+        if (!overCredits) {
             creditsWallMs = 0
-            if (p.extras.creditsSecondsLeft != null) updateExtras { it.copy(creditsSecondsLeft = null) }
+            val left = if (moves) nextEpisodeCardSeconds(count.toLong(), false, durationMs - positionMs, p.extras.speed.toDouble(), autoPlay = true, ended = false, suspended = false)?.toInt() else null
+            if (card != p.extras.nextCard || left != p.extras.creditsSecondsLeft) updateExtras { it.copy(nextCard = card, creditsSecondsLeft = left) }
             return
         }
-        if (p.extras.creditsSecondsLeft != null && !snap.paused) creditsWallMs += 500
+        // Choosing where the film goes on holds the next episode, as a pause does.
+        val held = snap.paused || casting?.holds() == true
+        if (p.extras.creditsSecondsLeft != null && !held) creditsWallMs += 500
         val left = nextEpisodeCardSeconds((count - creditsWallMs / 1000).coerceAtLeast(0), true, (durationMs - positionMs).coerceAtLeast(0),
-            p.extras.speed.toDouble(), autoPlay = true, ended = false, suspended = snap.paused)?.toInt() ?: p.extras.creditsSecondsLeft ?: count
-        if (left != p.extras.creditsSecondsLeft) updateExtras { it.copy(creditsSecondsLeft = left) }
+            p.extras.speed.toDouble(), autoPlay = true, ended = false, suspended = held)?.toInt() ?: p.extras.creditsSecondsLeft ?: count
+        if (left != p.extras.creditsSecondsLeft || !p.extras.nextCard) updateExtras { it.copy(nextCard = true, creditsSecondsLeft = left) }
         if (left <= 0 && creditsAdvanced !== v) {
             creditsAdvanced = v
+            // Not shown: event log.
             events.log("playback credits-advance item=${v.item.id}")
             viewerInput.automaticallyAdvanced()
             nextEpisode()
         }
     }
-    /** The credits card's Cancel: the credits play on and the episode ends normally. */
-    fun cancelCreditsCountdown() = updateExtras { it.copy(creditsSecondsLeft = null, creditsCancelled = true) }
+    /** The card's Cancel holds for the whole viewing (PLAY-17): the episode plays to its end and nothing starts after it. */
+    fun cancelCreditsCountdown() = updateExtras { it.copy(nextCard = false, creditsSecondsLeft = null, creditsCancelled = true) }
     /** "Are you still watching?" answered yes. */
     fun continueWatching() { viewerInput.input(); nextEpisode() }
     /** PLAY-15 Ask: the Skip button jumps to the segment's end, once. */
     fun skipSegment() {
         val p = mutable.value.playback ?: return
         val action = desktopSegmentAction(p.extras, (p.positionSeconds * 1000).toLong(), mutable.value.settings.preferences().segmentModes)
+        // Not shown: event log.
         if (action is DesktopSegmentAction.Ask) { events.log("playback segment-skip type=${action.segment.type} mode=ask"); seek(action.segment.endMs / 1000.0) }
     }
     /** PLAY-13: one seek to the chapter's start. */
@@ -1752,7 +2007,9 @@ class DesktopController(
     }
 
     /** SET-28: a player of its own for a title's theme, so the viewer's queue is never touched. */
-    internal fun themeOutput(): DesktopMusicOutput = MpvMusicOutput(File(directory, "theme-output"), 0)
+    internal fun themeOutput(): DesktopMusicOutput = MpvMusicOutput(File(directory, "theme-output"), 0) { mutable.value.settings.soundOutput }
+    internal fun soundOutputs(): List<DesktopSoundOutput> =
+        runCatching { desktopSoundOutputs(nativeMpvProbe(File(directory, "probe")).read(listOf("audio-device-list"))["audio-device-list"]) }.getOrDefault(emptyList())
     internal suspend fun themeDecision(account: Account, song: String, decoders: Set<app.pictureshow.core.playback.AudioCodec>): PlayDecision? =
         ((ClientDesktopMusicGateway(playbackClient, client).negotiate(account, song, 320_000, decoders) as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision
     internal fun soundPassesThrough(): Boolean = runCatching { engine?.passthroughActive() == true }.getOrDefault(false)
@@ -1765,7 +2022,7 @@ class DesktopController(
         val applied = runCatching { e.speed(speed) }.getOrDefault(false)
         updateExtras {
             if (applied) it.copy(speed = speed, speedMessage = if (speed != 1f && p.decision.method == PlayMethod.Transcode) PlaybackSpeeds.TRANSCODE else null)
-            else it.copy(speedMessage = "This player couldn't change speed.")
+            else it.copy(speedMessage = tr("This player couldn't change speed."))
         }
     }
     /** PLAY-11: Earlier (-1), Later (+1) or Reset (0). */
@@ -1810,21 +2067,22 @@ class DesktopController(
         val current = viewing ?: return
         if (current.closing || current.stopped || current.local != null) return
         page(DesktopRoute.Player) { g ->
-            finishViewing("Changing the subtitles…")
+            finishViewing(tr("Changing the subtitles…"))
             prepareViewing(g, a, p.item, p.positionSeconds, audioIndex.takeIf { it >= 0 } ?: p.audioIndex, subtitleIndex, p.decision.mediaSourceId,
                 current.audioChosen, true, null, null, p.extras.carry(p.zoom, current.pictureWatch).copy(paused = p.paused, muted = p.muted),
                 saved = current.saved, pick = TrackPick(p.positionSeconds, current.pick?.audio == true, -1 to false)) // the server renumbered the streams
         }
     }
     /** The same title once more after it failed: where it was, with the tracks it had. */
-    fun retryPlayback() {
+    /** [stuck]: the opening itself hangs, so the one under way is given up. */
+    fun retryPlayback(stuck: Boolean = false) {
         val s = mutable.value; val v = viewing; val p = s.playback
-        if (s.route != DesktopRoute.Player || s.busy) return
+        if (s.route != DesktopRoute.Player || s.busy && !stuck) return
         if (v == null || p == null) { opened?.let { page(DesktopRoute.Player, block = it) }; return }
         page(DesktopRoute.Player) { g ->
             finishViewing(OPENING_VIDEO)
             prepareViewing(g, v.account, v.item, if (p.isLiveChannel) 0.0 else p.positionSeconds, p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex, v.decision.mediaSourceId, v.audioChosen, v.subtitleChosen,
-                liveChannel = p.liveChannel, carry = p.extras.carry(p.zoom, v.pictureWatch).copy(muted = p.muted), local = v.local, saved = v.saved, pick = v.pick)
+                liveChannel = p.liveChannel, carry = p.extras.carry(p.zoom, v.pictureWatch).copy(muted = p.muted, paused = v.lost?.paused == true), local = v.local, saved = v.saved, pick = v.pick)
         }
     }
     /** PLAY-67: another episode of the season, or the title at [place] of the list, from where the viewer left it. */
@@ -1837,7 +2095,7 @@ class DesktopController(
             if (playLocalCopy(g, a, item, false)) return@page
             val fresh = attempt(g, a) { client.item(a, item.id) } ?: return@page
             val opens = opening(a, fresh, fresh.userData.playbackPositionTicks, resumes = true)
-            prepareOpening(g, a, fresh, opens.ticks / 10_000_000.0, opens)
+            prepareOpening(g, a, fresh, (keptPlace(a, fresh.id) ?: opens.ticks) / 10_000_000.0, opens)
         }
     }
     /** Manual "Next episode" in the control bar, or Play now on the end card. */
@@ -1847,7 +2105,13 @@ class DesktopController(
         val next = p.end?.next ?: p.nextEpisode
         if (next == null) { stopPlayback(); return }
         val a = mutable.value.account ?: return
-        page(DesktopRoute.Player) { g -> finishViewing(); if (!playLocalCopy(g, a, next, true)) prepareOpening(g, a, next, 0.0, opening(a, next, 0, resumes = false)) }
+        // PLAY-18: moving on from the next card's window on completes the episode; before it, this is a stop like any other.
+        val left = viewing?.takeIf { it.item.id == p.item.id }
+        val trigger = nextEpisodeTriggerMs((p.durationSeconds * 1000).toLong(), p.extras.segments,
+            earlyNext = mutable.value.settings.preferences().tuning.postCredits == PostCredits.NextEpisode)
+        val completes = nextAdvanceCompletes((p.positionSeconds * 1000).toLong(), trigger, ended = p.end != null)
+        casting?.over(viewing)
+        page(DesktopRoute.Player) { g -> if (completes) left?.ended = true; finishViewing(); if (!playLocalCopy(g, a, next, true)) prepareOpening(g, a, next, 0.0, opening(a, next, 0, resumes = false)) }
     }
     /** End card Cancel: the countdown stops and the card stays, offering Play now and Back to title. */
     fun cancelEndCountdown() {
@@ -1862,6 +2126,7 @@ class DesktopController(
         page(DesktopRoute.Player) { g -> finishViewing(); if (!playLocalCopy(g, a, item, true)) prepareOpening(g, a, item, 0.0, opening(a, item, 0, resumes = false)) }
     }
     fun stopPlayback() {
+        casting?.leaving(viewing)
         together?.closing(if (mutable.value.playback?.end != null) app.pictureshow.core.sync.SyncCloseReason.CLOSE else app.pictureshow.core.sync.SyncCloseReason.STOP_BUTTON)
         if (mutable.value.playback?.let { it.liveChannel != null || it.decision.isLive } == true) {
             synchronized(history) { if (history.lastOrNull()?.route == DesktopRoute.LiveTv) history.removeAt(history.lastIndex) }
@@ -1887,7 +2152,8 @@ class DesktopController(
         page(DesktopRoute.Detail) { g ->
             // page() finishes/report-stops first. Use its patched final engine position, not the poll's older item.
             val patched = mutable.value.detail?.takeIf { it.id == old?.id } ?: old
-            publish(g) { it.copy(playback = null, returnFocus = "play", finished = finished) }
+            publish(g) { it.copy(playback = null, returnFocus = "play", finished = finished ?: keptLine?.takeIf { line -> line.itemId == old?.id }) }
+            keptLine = null
             takeCarriedReportError()?.let { e -> publish(g) { it.copy(error = e) } }
             if (patched != null) loadDetail(g, patched)
         }
@@ -1897,24 +2163,38 @@ class DesktopController(
      * mark) without waiting for the viewer, then count down to the next episode when autoplay is on.
      */
     /** PLAY-20: a file that is cut off before the viewer's place is not a finished viewing. The server may still have a way to play it. */
-    private fun endedEarly(v: Viewing, converted: Boolean) {
+    private fun endedEarly(v: Viewing, snap: EngineSnapshot) {
+        // Not shown: event log.
         events.log("playback ended-before-start item=${v.item.id} method=${v.decision.method}")
-        if (converted || v.local != null || v.decision.method == PlayMethod.Transcode) {
+        if (!startAgain(v, snap, StartTries.End.Broke, v.startMs / 1000.0)) {
             v.playbackFailed = true
-            updateState { it.copy(error = if (v.local != null) "This download ends before the place you were at. Delete it and download it again." else "This file ends before the place you were at. Play it from the start, or check the file on your server.") }
+            updateState { it.copy(error = if (v.local != null) tr("This download ends before the place you were at. Delete it and download it again.") else tr("This file ends before the place you were at. Play it from the start, or check the file on your server.")) }
             return
         }
-        val p = mutable.value.playback ?: return
+    }
+    /**
+     * PLAY-02: this try to start the title came to nothing. True when another follows by itself: the same title, version, tracks and
+     * place, asked for once more, converted by the server, or as the file again. What the viewer asks for begins with fresh tries.
+     */
+    private fun startAgain(v: Viewing, snap: EngineSnapshot, end: StartTries.End, place: Double? = null): Boolean {
+        val p = mutable.value.playback ?: return false
+        if (v.local != null || v.decision.isLive || p.isLiveChannel || v.closing || viewing !== v) return false
+        val next = v.starting.next(if (v.converted) StartTries.Stream.Conversion else StartTries.Stream.Original, end, (snap.cameBytes ?: 1) > 0)
+        // Not shown: event log.
+        events.log("playback start-failed item=${v.item.id} converted=${v.converted} end=$end bytes=${snap.cameBytes} next=$next")
+        if (next == StartTries.Next.Stop) return false
         page(DesktopRoute.Player) { g ->
-            finishViewing()
-            prepareViewing(g, v.account, v.item, v.startMs / 1000.0, p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex, v.decision.mediaSourceId, v.audioChosen, v.subtitleChosen,
-                carry = p.extras.carry(p.zoom, v.pictureWatch).copy(paused = p.paused, muted = p.muted), saved = v.saved, pick = v.pick, convert = true)
+            finishViewing(p.waiting ?: OPENING_VIDEO)
+            prepareViewing(g, v.account, v.item, place ?: p.positionSeconds, p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex, v.decision.mediaSourceId, v.audioChosen, v.subtitleChosen,
+                carry = p.extras.carry(p.zoom, v.pictureWatch).copy(paused = p.paused, muted = p.muted), saved = v.saved, pick = v.pick, convert = next == StartTries.Next.Convert, starting = v.starting)
         }
+        return true
     }
     private fun onPhysicalEnd(v: Viewing, snap: EngineSnapshot) {
         if (v.ended || viewing !== v) return
         v.endPosition = maxOf(snap.positionSeconds, snap.durationSeconds)
         v.ended = true
+        casting?.over(v)
         patchPlaybackData(v.item, v.endPosition, true)
         val next = mutable.value.playback?.nextEpisode
         val configured = endCountdownSeconds?.coerceAtLeast(0) ?: mutable.value.settings.preferences().tuning.nextEpisodeCountdownSeconds.takeIf { it > 0 }
@@ -1923,10 +2203,21 @@ class DesktopController(
         val autoplay = mutable.value.sleep.allowsAutomaticNext(v.item.id) && !grouped && next != null && mutable.value.settings.autoplayNext && configured != null
         // PLAY-30: after enough episodes in a row, or long enough without a key press, ask instead of counting down.
         val ask = autoplay && viewerInput.due(mutable.value.settings.preferences().tuning.stillWatching)
-        val countdown = if (autoplay && !ask) configured else null
+        val extras = mutable.value.playback?.extras
+        val countdown = if (autoplay && !ask && extras?.creditsCancelled != true) configured else null
         countdownCancelled = false
+        // PLAY-17: the card has counted down to this moment already, so the end moves on at once.
+        if (countdown != null && extras?.nextCard == true) {
+            updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(positionSeconds = v.endPosition)) else s }
+            // Not shown: event log.
+            events.log("playback end item=${v.item.id} next=${next?.id} countdown=shown")
+            viewerInput.automaticallyAdvanced()
+            nextEpisode()
+            return
+        }
         updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(end = DesktopEndCard(next, countdown, stillWatching = ask),
             positionSeconds = v.endPosition, paused = true)) else s }
+        // Not shown: event log.
         events.log("playback end item=${v.item.id} next=${next?.id ?: "none"} countdown=${countdown ?: if (ask) "ask" else "off"}")
         val g = generation.get()
         endJob = scope.launch {
@@ -1955,22 +2246,26 @@ class DesktopController(
         return runCatching { playbackClient.stopEncoding(v.account, session) }.getOrNull() is ClientResult.Success
     }
     /** Marks a genuinely finished item watched once (PLAY-18). The Stop report usually did it already; then no mutation. */
-    private suspend fun completeWatched(v: Viewing) {
+    private suspend fun completeWatched(v: Viewing, kept: Boolean = false) {
         val current = runCatching { client.item(v.account, v.item.id) }.getOrNull()
         if (current is ClientResult.Success && current.value.isWatched) {
-            events.log("playback mark item=${v.item.id} result=already-played"); return
+            // Not shown: event log.
+            events.log("playback mark item=${v.item.id} result=already-played"); if (kept) forgetPlace(v.account, v.item.id); return
         }
         var marked = runCatching { client.played(v.account, v.item.id, true) }.getOrNull()
         if (marked !is ClientResult.Success) marked = runCatching { client.played(v.account, v.item.id, true) }.getOrNull()
         when (marked) {
-            is ClientResult.Success -> events.log("playback mark item=${v.item.id} result=marked")
+            // Not shown: event log.
+            is ClientResult.Success -> { events.log("playback mark item=${v.item.id} result=marked"); if (kept) forgetPlace(v.account, v.item.id) }
             is ClientResult.Failure -> {
+                // Not shown: event log.
                 events.log("playback mark item=${v.item.id} result=failed:${marked.error.kind}")
-                carriedReportError = "${v.item.name} finished, but it could not be marked as watched. ${marked.error.message}"
+                if (!kept) carriedReportError = sentences(listOf(tr("{title} finished, but it could not be marked as watched.", "title" to v.item.name), marked.error.message))
             }
             null -> {
+                // Not shown: event log.
                 events.log("playback mark item=${v.item.id} result=failed:exception")
-                carriedReportError = "${v.item.name} finished, but it could not be marked as watched. Check the connection."
+                if (!kept) carriedReportError = tr("{title} finished, but it could not be marked as watched. Check the connection.", "title" to v.item.name)
             }
         }
         carriedReportError?.let { e -> updateState { it.copy(error = e) } }
@@ -1984,6 +2279,7 @@ class DesktopController(
             val v = viewing ?: return@withLock
             if (v.stopped) return@withLock
             v.closing = true
+            casting?.closed(v)
             announce(v)
             // PLAY-66: nothing opens in this player any more.
             runCatching { v.reconnecting?.cancelAndJoin(); v.progressing?.cancelAndJoin() }
@@ -1992,7 +2288,7 @@ class DesktopController(
             runCatching { v.pictureJob?.cancelAndJoin() }
             // Cleanup is local housekeeping. Its failure is logged and never sent to the server as a failed
             // playback: Jellyfin skips every play-state update for a Failed stop, which left finished episodes
-            // unwatched (D-4). Only a media error observed during playback is Failed.
+            // unwatched (D-4). Failed is for a title that never played because of a media error.
             val cleanupFailures = mutableListOf<String>()
             var observed: EngineSnapshot? = null
             try {
@@ -2007,6 +2303,7 @@ class DesktopController(
                 runCatching { v.engine.close() }.onFailure { cleanupFailures += "close" }
                 if (engine === v.engine) engine = null
                 v.reports.withLock {
+                    var missed = false
                     // Leaving soon after a pick keeps it, as long as it was ready to play.
                     if (!v.playbackFailed && (v.startAttempted || observed?.ready == true)) keepPick(v, observed?.subtitleArrived != false)
                     // What plays to its end has played, however short it was.
@@ -2015,40 +2312,46 @@ class DesktopController(
                         if (v.local == null && PlaybackStops.reports(false, v.playbackFailed, v.decision.isLive || v.item.type == "TvChannel")) runCatching {
                             playbackClient.reportStopped(v.account, PlaybackReports(v.decision).stopped((v.startMs / 1000.0).seconds, failed = v.playbackFailed))
                         }
+                        // Not shown: event log.
                         events.log("playback stop item=${v.item.id} played=false")
                     } else {
                         val seen = v.lost?.place ?: observed?.takeIf { it.ready }?.positionSeconds?.takeIf { it > 0 } ?: mutable.value.playback?.positionSeconds ?: 0.0
                         val position = if (v.ended) maxOf(seen, v.endPosition) else seen
                         patchPlaybackData(v.item, position, v.ended)
-                        val failed = v.playbackFailed && !v.ended
+                        // It did play, so it stops like any other: the server keeps no place from a stop that failed. Only a
+                        // title without a length stays failed, because any other stop marks it watched.
+                        val failed = v.playbackFailed && !v.ended && (v.decision.mediaSource.runTimeTicks ?: v.item.runTimeTicks ?: 0L) <= 0L
                         val local = v.local
                         if (local != null) {
                             // OFF-07: durable here first; settled with the server when it answers (OFF-08).
                             offline.localProgress(local, position)
                             if (v.ended) offline.localCompleted(local)
                             offline.localEnded(local)
+                            // Not shown: event log.
                             events.log("playback stop item=${v.item.id} position=${position.toLong()} ended=${v.ended} local=outbox")
-                        } else runCatching {
+                        } else {
                             val stop = PlaybackReports(v.decision).stopped(position.seconds, failed = failed)
-                            // The server keeps no place from a stop that failed, and may not have heard of the last minutes.
-                            if (failed) playbackClient.reportProgress(v.account, PlaybackReports(v.decision).progress(position.seconds, true, null, null))
-                            playbackClient.reportStopped(v.account, stop).let { if (it is ClientResult.Failure) playbackClient.reportStopped(v.account, stop) else it }
-                        }.onSuccess { stopped ->
-                            if (stopped is ClientResult.Failure) {
-                                events.log("playback stop item=${v.item.id} position=${position.toLong()} failed=$failed ended=${v.ended} report=failed:${stopped.error.kind}")
-                                carriedReportError = "Playback ended, but progress could not be saved. ${stopped.error.message}"
-                                updateState { it.copy(error = carriedReportError) }
-                            } else {
-                                events.log("playback stop item=${v.item.id} position=${position.toLong()} failed=$failed ended=${v.ended} report=ok")
-                                offline.onlineViewingEnded(v.account, v.item.id)
+                            suspend fun report(): ClientResult<Unit> {
+                                // This much the server takes even then.
+                                if (failed) playbackClient.reportProgress(v.account, PlaybackReports(v.decision).progress(position.seconds, true, null, null))
+                                return playbackClient.reportStopped(v.account, stop).let { if (it is ClientResult.Failure) playbackClient.reportStopped(v.account, stop) else it }
                             }
-                        }.onFailure { e ->
-                            events.log("playback stop item=${v.item.id} report=failed:${e.javaClass.simpleName}")
-                            carriedReportError = "Playback ended, but progress could not be saved. Check the connection."
-                            updateState { it.copy(error = carriedReportError) }
+                            // Kept, a title without a length would count as watched.
+                            val keeper = v.keeper.takeIf { !failed }
+                            val answer = runCatching { keeper?.stopped(stop.positionTicks, v.ended) { report() } ?: report() }
+                            val trouble = answer.fold({ (it as? ClientResult.Failure)?.error?.kind?.name }, { it.javaClass.simpleName })
+                            // Not shown: event log.
+                            events.log("playback stop item=${v.item.id} position=${position.toLong()} failed=$failed ended=${v.ended} report=${trouble?.let { "failed:$it" } ?: "ok"}")
+                            v.keeper?.let { told = Triple("${v.account.key}/${v.item.id}", v.item.userData, it.known) }
+                            if (trouble == null) offline.onlineViewingEnded(v.account, v.item.id)
+                            else if (keeper != null) { missed = true; if (!v.ended) keptLine = DesktopFinished(v.item.id, OFFLINE_PROGRESS_KEPT, playedOut = false) }
+                            else if (!v.ended) {
+                                carriedReportError = tr("Playback ended, but progress could not be saved. Check the connection.")
+                                updateState { it.copy(error = carriedReportError) }
+                            }
                         }
                     }
-                    if (v.ended && v.local == null) completeWatched(v)
+                    if (v.ended && v.local == null) completeWatched(v, kept = missed)
                 }
             } finally {
                 // The encoder may already exist even if native startup or Start failed.
@@ -2059,9 +2362,10 @@ class DesktopController(
                 // Whoever left for another page in the meantime takes no record of the film along.
                 updateState { if (it.route != DesktopRoute.Player && it.playback?.item?.id == v.item.id) it.copy(playback = null) else it }
                 if (cleanupFailures.isNotEmpty()) {
+                    // Not shown: event log.
                     events.log("playback cleanup item=${v.item.id} failed=${cleanupFailures.joinToString(",")}")
                     // After a genuine end the viewer has nothing to do about it; otherwise keep the existing hint.
-                    if (!v.ended) updateState { it.copy(error = "Playback ended, but the player could not finish every cleanup step. You can return to the title and try again.") }
+                    if (!v.ended) updateState { it.copy(error = tr("Playback ended, but the player could not finish every cleanup step. You can return to the title and try again.")) }
                 }
             }
         }
@@ -2074,6 +2378,12 @@ class DesktopController(
         t.lookups(item = { a, id -> client.item(a, id) }, items = { a, ids -> desktopItemsById(client, a, ids) })
         t.remote.userData = { owner, change -> watchedElsewhere(change, owner) }
         together = t
+        castings.value = DesktopCasting(this, t.scope, DesktopCastEnvironment(File(directory, "cast.json"), DesktopTokenCipher(directory), { mutable.value.account?.server?.url }) {
+            desktopCastLink(javax.swing.SwingUtilities::invokeLater)
+        }, http, identity).also { cast ->
+            cast.host.beforeExternalRoute = t.sync::confirmExternalRoute
+            cast.start(store.snapshots.map { it.currentAccount })
+        }
         t.scope.launch {
             t.start(state.map { it.account }.distinctUntilChanged(), state.map { it.settings.playback.remoteReceiver }.distinctUntilChanged())
             pins.state.map { pins.gated() || !pins.admits(mutable.value.account?.key) }.distinctUntilChanged().collect { t.lockChanged(it) }
@@ -2121,6 +2431,7 @@ class DesktopController(
             val fresh = a?.let { (client.item(it, itemId) as? ClientResult.Success)?.value }
             val playable = fresh?.takeIf { !it.isFolder && it.type in DESKTOP_REMOTE_VIDEO_TYPES }
             if (!decide(playable != null) || a == null || playable == null) {
+                // Not shown: event log.
                 events.log("together open refused resolved=${playable != null}")
                 return@launch
             }
@@ -2142,8 +2453,8 @@ internal val DESKTOP_BITMAP_SUBTITLE_FORMATS = mapOf(
     "dvbsub" to "dvbsub", "dvb_subtitle" to "dvbsub"
 )
 private val AV1_DECODERS = setOf("av1", "libdav1d", "libaom-av1", "av1_cuvid", "av1_qsv")
-private const val RECONNECTING = "Lost the connection. Reconnecting…"
-private const val STOPPED_LOADING = "The video stopped loading. Try again, or go back."
+private val RECONNECTING: String get() = tr("Lost the connection. Reconnecting…")
+private val STOPPED_LOADING: String get() = tr("The video stopped loading. Try again, or go back.")
 /** A server on its way up may take this long to say what it has; one that takes longer is asked again. */
 private const val RECONNECT_ANSWER_MS = 20_000L
 
@@ -2181,6 +2492,7 @@ fun desktopMpvProfile(settings: DesktopSettings, availableCodecs: Set<String>? =
     // profile after PlaybackInfo identifies their codec.
     val subtitleDeliveryProfiles = DESKTOP_EXTERNAL_TEXT_SUBTITLE_FORMATS.sorted().map { SubtitleProfile(it, SubtitleDeliveryMethod.External) }
     return DeviceProfile(
+        // Not shown: device profile name sent to the server.
         name = "Pictureshow Desktop libmpv", maxStreamingBitrate = bitrate, maxStaticBitrate = bitrate,
         directPlayProfiles = listOf(DirectPlayProfile("mkv,matroska,mp4,m4v,mov,avi,ts,mpegts,m2ts,webm,mpg,mpeg,ogv,asf,wmv", audio, video, DlnaProfileType.Video)),
         transcodingProfiles = listOf(TranscodingProfile("ts", DlnaProfileType.Video, when {
