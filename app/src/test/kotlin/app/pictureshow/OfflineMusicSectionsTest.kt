@@ -62,7 +62,7 @@ class OfflineMusicSectionsTest {
 
     @Test fun anAlbumIsOneRowWithItsTrackCountUnderReadyToPlay() {
         val list = sections(film, track("t1", 2), track("t2", 3), track("t3", 4))
-        assertEquals(listOf("Ready to play"), list.ordered.map { it.first })
+        assertEquals(listOf("Ready to play"), list.ordered.map { it.first.title })
         assertEquals(listOf("film", "collection:alb"), list.ready.map { it.key })
         val row = list.ready.last()
         assertEquals("Invented album", row.title)
@@ -104,7 +104,7 @@ class OfflineMusicSectionsTest {
 
     @Test fun anAlbumStillComingIsInProgressAndOffersNoPlayUntilATrackIsReady() {
         val list = sections(track("t1", 2, OfflinePhase.queued), track("t2", 3, OfflinePhase.queued), track("t3", 4, OfflinePhase.queued))
-        assertEquals(listOf("In progress"), list.ordered.map { it.first })
+        assertEquals(listOf("In progress"), list.ordered.map { it.first.title })
         val row = list.active.single()
         assertEquals("Downloading · 0 of 3 tracks", row.status)
         assertEquals(listOf(OfflineAction.Tracks, OfflineAction.Delete), row.actions)

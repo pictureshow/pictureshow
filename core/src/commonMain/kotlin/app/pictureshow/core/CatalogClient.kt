@@ -24,9 +24,11 @@ import kotlinx.serialization.json.put
 
 interface CatalogService {
     suspend fun displayPreferences(account: Account): ClientResult<JsonObject> =
+        // Not shown: the layout is then this device's own (HomePreferencesStore).
         ClientResult.Failure(ClientError(ErrorKind.SERVER, "Server display preferences are unavailable."))
 
     suspend fun saveDisplayPreferences(account: Account, document: JsonObject): ClientResult<Unit> =
+        // Not shown: the layout is then this device's own (HomePreferencesStore).
         ClientResult.Failure(ClientError(ErrorKind.SERVER, "Server display preferences are unavailable."))
 
     suspend fun facets(account: Account, parentId: String): ClientResult<LibraryFacets> = ClientResult.Success(LibraryFacets())
@@ -84,13 +86,17 @@ interface CatalogService {
     suspend fun episodesAfter(account: Account, seriesId: String, seasonId: String, itemId: String, limit: Int): ClientResult<ItemPage> =
         ClientResult.Success(ItemPage())
 
-    suspend fun played(account: Account, id: String, value: Boolean): ClientResult<ItemUserData>
+    /**
+     * [at] is when the viewer marked it watched (ISO 8601, UTC). Without it the server leaves an older date alone, and another device
+     * can't tell whether the mark or a place it still holds is newer. The end of a playback sends none: the server dated its start.
+     */
+    suspend fun played(account: Account, id: String, value: Boolean, at: String? = null): ClientResult<ItemUserData>
 
     suspend fun favorite(account: Account, id: String, value: Boolean): ClientResult<ItemUserData>
 
     /** HOME-32: moves the resume point and nothing else: played, the play count and the dates stay as they are. */
     suspend fun resumePoint(account: Account, id: String, positionTicks: Long): ClientResult<ItemUserData> =
-        ClientResult.Failure(ClientError(ErrorKind.SERVER, "The server can't change where you stopped."))
+        ClientResult.Failure(ClientError(ErrorKind.SERVER, tr("The server can't change where you stopped.")))
 
     /** CAT-30..32. Optional rows: a server without them answers with nothing rather than an error page. */
     suspend fun localTrailers(account: Account, id: String): ClientResult<List<MediaItem>> = ClientResult.Success(emptyList())
@@ -353,7 +359,7 @@ internal class CatalogClient(private val client: HttpClient, private val identit
 
             is ClientResult.Success -> batch.value.items.firstOrNull { it.id == id }?.let {
                 ClientResult.Success(detail.value.copy(userData = it.userData))
-            } ?: catalogFailure(ErrorKind.INVALID_RESPONSE, "The server did not return this item's current state. Try again.")
+            } ?: catalogFailure(ErrorKind.INVALID_RESPONSE, tr("The server did not return this item's current state. Try again."))
         }
     }
 
@@ -393,9 +399,10 @@ internal class CatalogClient(private val client: HttpClient, private val identit
         is ClientResult.Success -> ClientResult.Success(page.value.copy(items = page.value.items.filter { it.id != itemId }.take(limit)))
     }
 
-    override suspend fun played(account: Account, id: String, value: Boolean): ClientResult<ItemUserData> = request(
+    override suspend fun played(account: Account, id: String, value: Boolean, at: String?): ClientResult<ItemUserData> = request(
         account,
         "UserPlayedItems/${id.encodeURLPathPart()}",
+        if (value && at != null) mapOf("datePlayed" to at) else emptyMap(),
         method = if (value) HttpMethod.Post else HttpMethod.Delete
     )
 
@@ -546,29 +553,29 @@ internal class CatalogClient(private val client: HttpClient, private val identit
                     if (T::class == Unit::class) Unit as T else json.decodeFromString<T>(response.bodyAsText())
                 )
 
-                401 -> catalogFailure(ErrorKind.EXPIRED, "Your session has expired. Sign in again.")
+                401 -> catalogFailure(ErrorKind.EXPIRED, tr("Your session has expired. Sign in again."))
 
                 else -> ClientResult.Failure(
                     ClientError(
                         ErrorKind.SERVER,
-                        "The server could not complete the request (${response.status.value}).",
+                        tr("The server could not complete the request ({status}).", "status" to response.status.value),
                         response.status.value
                     )
                 )
             }
-        } ?: catalogFailure(ErrorKind.NETWORK, "The server took too long to respond. Try again.")
+        } ?: catalogFailure(ErrorKind.NETWORK, tr("The server took too long to respond. Try again."))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: SerializationException) {
-        catalogFailure(ErrorKind.INVALID_RESPONSE, "The server returned an unreadable response.")
+        catalogFailure(ErrorKind.INVALID_RESPONSE, tr("The server returned an unreadable response."))
     } catch (_: IllegalArgumentException) {
-        catalogFailure(ErrorKind.INVALID_RESPONSE, "The server returned an incomplete response.")
+        catalogFailure(ErrorKind.INVALID_RESPONSE, tr("The server returned an incomplete response."))
     } catch (_: Exception) {
-        catalogFailure(ErrorKind.NETWORK, "Could not reach the server. Check your connection and try again.")
+        catalogFailure(ErrorKind.NETWORK, tr("Could not reach the server. Check your connection and try again."))
     }
 
     private companion object {
-        const val CARD_FIELDS = "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
+        const val CARD_FIELDS = "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount"
         const val RESUME_CARD_FIELDS = "$CARD_FIELDS,Trickplay"
         const val SORT_NAME_LIMIT = 10000
     }
@@ -584,6 +591,20 @@ fun imageUrl(server: Server, item: MediaItem, width: Int, height: Int? = null, w
         parameters.append("tag", image.tag)
         parameters.append("maxWidth", width.coerceAtLeast(1).toString())
         if (height != null) parameters.append("maxHeight", height.coerceAtLeast(1).toString())
+        parameters.append("quality", "85")
+    }.buildString()
+}
+
+/**
+ * CAT-30a: the title's second backdrop, for its online trailers' cards; null when the server has only the one behind the
+ * page, which would make the card look like the page.
+ */
+fun secondBackdropUrl(server: Server, title: MediaItem, width: Int): String? {
+    if (artworkWithheld(title)) return null
+    val tag = title.backdropImageTags.getOrNull(1)?.takeIf { it.isNotBlank() && it != title.backdropImageTags.first() } ?: return null
+    return URLBuilder("${server.url.trimEnd('/')}/Items/${title.id.encodeURLPathPart()}/Images/Backdrop/1").apply {
+        parameters.append("tag", tag)
+        parameters.append("maxWidth", width.coerceAtLeast(1).toString())
         parameters.append("quality", "85")
     }.buildString()
 }

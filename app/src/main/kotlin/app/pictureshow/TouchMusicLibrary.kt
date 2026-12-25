@@ -38,14 +38,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -78,7 +75,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -95,7 +91,10 @@ import app.pictureshow.core.music.albumArtistLine
 import app.pictureshow.core.music.musicLetterAt
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.musicSorts
-import java.text.NumberFormat
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.look.PrimaryScrollableTabRow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -127,7 +126,7 @@ internal fun TouchMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpe
     val short = isShortTouchWindow()
     val shuffle = {
         vm.shuffleAll { tracks ->
-            account.musicPlay(tracks, null, "shuffle:${state.library.id}", "Shuffle all", shuffle = true)?.let(host::request)
+            account.musicPlay(tracks, null, "shuffle:${state.library.id}", tr("Shuffle all"), shuffle = true)?.let(host::request)
         }
     }
     Column(Modifier.fillMaxSize().testTag("music:library")) {
@@ -141,7 +140,6 @@ internal fun TouchMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpe
                     state.library.name,
                     Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -153,14 +151,7 @@ internal fun TouchMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpe
                 selectedTabIndex = pager.currentPage,
                 modifier = Modifier.weight(1f),
                 edgePadding = 4.dp,
-                minTabWidth = 48.dp,
-                containerColor = Color.Transparent,
-                indicator = {
-                    TabRowDefaults.PrimaryIndicator(
-                        Modifier.tabIndicatorOffset(pager.currentPage, matchContentSize = true),
-                        width = Dp.Unspecified
-                    )
-                }
+                minTabWidth = 48.dp
             ) {
                 MusicTab.entries.forEach { tab ->
                     Tab(
@@ -190,8 +181,8 @@ internal fun TouchMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpe
 
 @Composable
 private fun MusicLibraryActions(shuffling: Boolean, onShuffle: () -> Unit, onSearch: () -> Unit) {
-    MusicIconButton("shuffle", "Shuffle all", Modifier.testTag("music:shuffle-all"), enabled = !shuffling, onClick = onShuffle)
-    MusicIconButton("search", "Search this library", Modifier.testTag("music:search"), onClick = onSearch)
+    MusicIconButton("shuffle", tr("Shuffle all"), Modifier.testTag("music:shuffle-all"), enabled = !shuffling, onClick = onShuffle)
+    MusicIconButton("search", tr("Search this library"), Modifier.testTag("music:search"), onClick = onSearch)
 }
 
 /** Three across on a phone, as many as fit on anything wider, and two where large text needs the room. */
@@ -202,18 +193,8 @@ internal fun musicColumns(width: Dp): Int = when {
     else -> 3
 }
 
-private fun countLabel(section: MusicSection, total: Int): String {
-    val one = total == 1
-    val noun = when (section) {
-        MusicSection.ALBUMS -> if (one) "album" else "albums"
-        MusicSection.ARTISTS, MusicSection.ALBUM_ARTISTS -> if (one) "artist" else "artists"
-        MusicSection.SONGS -> if (one) "song" else "songs"
-        MusicSection.PLAYLISTS -> if (one) "playlist" else "playlists"
-        MusicSection.GENRES -> if (one) "genre" else "genres"
-        MusicSection.FAVORITES -> if (one) "favorite" else "favorites"
-    }
-    return "${NumberFormat.getIntegerInstance().format(total)} $noun"
-}
+/** This phone's Artists tab says "artists" whichever of the two lists it shows. */
+private fun MusicSection.onPhone() = if (this == MusicSection.ALBUM_ARTISTS) MusicSection.ARTISTS else this
 
 private const val WAITING = 18
 
@@ -252,7 +233,7 @@ private fun MusicShelfPage(
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    if (state.total == null) "Loading…" else countLabel(state.section, total),
+                    if (state.total == null) tr("Loading…") else musicCounted(state.section.onPhone(), total),
                     Modifier.weight(1f).testTag("music:count").semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -260,7 +241,7 @@ private fun MusicShelfPage(
                 MusicSortPill(state, shelf::sort)
                 if (tab != MusicTab.GENRES && tab != MusicTab.PLAYLISTS) {
                     MusicPill(
-                        if (state.filter.count > 0) "Filter: ${state.filter.count}" else "Filter",
+                        if (state.filter.count > 0) tr("Filter: {n}", "n" to state.filter.count) else tr("Filter"),
                         Modifier.testTag("music:filter"),
                         lead = "filter",
                         on = state.filter.count > 0 || state.section == MusicSection.ARTISTS
@@ -301,7 +282,7 @@ private fun MusicShelfPage(
                         songs -> TouchMusicSongRow(item, null, account, host, number = "", onPlay = {
                             // The songs around it that have been read, in the order shown.
                             val tracks = state.pages.toSortedMap().values.flatten()
-                            account.musicPlay(tracks, item, "SONGS:${library.id}:${state.sort}", "Songs")?.let(host::request)
+                            account.musicPlay(tracks, item, "SONGS:${library.id}:${state.sort}", tr("Songs"))?.let(host::request)
                         }, onOpen = onOpen)
                         state.section == MusicSection.GENRES -> MusicGenreCard(item) { onOpen(item, null) }
                         else -> MusicCard(item, account, Modifier.fillMaxWidth(), artist = tab == MusicTab.ARTISTS) {
@@ -322,7 +303,7 @@ private fun MusicShelfPage(
                             val visible = grid.layoutInfo.visibleItemsInfo
                             shelf.retry()
                             shelf.show(visible.firstOrNull()?.index ?: 0, visible.lastOrNull()?.index ?: 0)
-                        }) { Text("Retry") }
+                        }) { Text(tr("Retry")) }
                     }
                 }
             }
@@ -354,22 +335,30 @@ private fun MusicShelfPage(
     if (filtering) MusicFilterSheet(tab, state, vm.browse.shelf(MusicTab.GENRES), shelf::filter) { filtering = false }
 }
 
+private fun musicNoneMatch(section: MusicSection): String = when (section) {
+    MusicSection.ALBUMS -> tr("No albums match this filter.")
+    MusicSection.ARTISTS, MusicSection.ALBUM_ARTISTS -> tr("No artists match this filter.")
+    MusicSection.SONGS -> tr("No songs match this filter.")
+    MusicSection.PLAYLISTS -> tr("No playlists match this filter.")
+    MusicSection.GENRES -> tr("No genres match this filter.")
+    MusicSection.FAVORITES -> tr("No favorites match this filter.")
+}
+
 @Composable
 private fun MusicShelfMessage(list: MusicListState, state: MusicShelfState, shelf: MusicShelf) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val name = countLabel(state.section, 2).substringAfter(' ')
         when (list) {
             MusicListState.EMPTY -> if (state.filter.count > 0) {
-                Text("No $name match this filter.")
+                Text(musicNoneMatch(state.section))
                 Button({
                     shelf.filter(MusicFilter())
-                }, Modifier.heightIn(min = 48.dp).testTag("music:clear-filter")) { Text("Clear filter") }
+                }, Modifier.heightIn(min = 48.dp).testTag("music:clear-filter")) { Text(tr("Clear filter")) }
             } else {
-                Text("No $name here yet.")
+                Text(musicNoneYet(state.section.onPhone()))
             }
-            MusicListState.INACCESSIBLE -> Text("This account can't open this music.")
-            MusicListState.EXPIRED -> Text("Your session has expired. Sign in again.")
-            else -> TouchCatalogError(state.error?.message ?: "Couldn't load this.", shelf::retry)
+            MusicListState.INACCESSIBLE -> Text(tr("This account can't open this music."))
+            MusicListState.EXPIRED -> Text(tr("Your session has expired. Sign in again."))
+            else -> TouchCatalogError(state.error?.message ?: tr("Couldn't load this."), shelf::retry)
         }
     }
 }
@@ -384,8 +373,8 @@ internal fun MusicPill(
     on: Boolean = false,
     onClick: () -> Unit
 ) {
-    val container = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-    val content = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val container = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceContainerHigh
+    val content = if (on) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = onClick,
         modifier = modifier,
@@ -413,7 +402,7 @@ private fun MusicSortPill(state: MusicShelfState, onSort: (MusicSort) -> Unit) {
     Box {
         MusicPill(
             state.sort.title,
-            Modifier.testTag("music:sort").semantics { contentDescription = "Sort: ${state.sort.title}" },
+            Modifier.testTag("music:sort").semantics { contentDescription = tr("Sort: {order}", "order" to state.sort.title) },
             trail = "chevron-down"
         ) { open = true }
         DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium) {
@@ -425,12 +414,15 @@ private fun MusicSortPill(state: MusicShelfState, onSort: (MusicSort) -> Unit) {
                         onSort(sort)
                     },
                     trailingIcon = { if (sort == state.sort) Icon(remember { musicIcon("check") }, null, Modifier.size(18.dp)) },
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { if (sort == state.sort) stateDescription = "Selected" }
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { if (sort == state.sort) stateDescription = tr("Selected") }
                 )
             }
         }
     }
 }
+
+// For translators: a decade of music: "1990s".
+private fun decadeLabel(decade: Int?): String = decade?.let { tr("{year}s", "year" to it) } ?: trIn("years", "Any")
 
 /** What to keep in the list. Each choice applies as it is made, so the list behind the sheet answers at once. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -452,26 +444,25 @@ private fun MusicFilterSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (pickingGenre) MusicIconButton("back", "Back to filters") { pickingGenre = false }
+            if (pickingGenre) MusicIconButton("back", tr("Back to filters")) { pickingGenre = false }
             Text(
-                if (pickingGenre) "Genre" else "Filter",
+                if (pickingGenre) tr("Genre") else tr("Filter"),
                 Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleLarge
             )
             if (!pickingGenre && (filter.count > 0 || section == MusicSection.ARTISTS)) {
                 TextButton({
                     onFilter(MusicFilter(), if (tab == MusicTab.ARTISTS) MusicSection.ALBUM_ARTISTS else section)
-                }, Modifier.testTag("music:filter:clear")) { Text("Clear") }
+                }, Modifier.testTag("music:filter:clear")) { Text(tr("Clear")) }
             }
-            TextButton(onClose) { Text("Done") }
         }
         if (pickingGenre) {
-            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = touchMargin())) {
                 item {
                     TouchRadioRow(filter.genreId == null, onClick = {
                         onFilter(filter.copy(genreId = null, genre = null), section)
                         pickingGenre = false
-                    }) { Text("Any genre", Modifier.weight(1f)) }
+                    }) { Text(tr("Any genre"), Modifier.weight(1f)) }
                 }
                 items(genreState.total ?: 0) { index ->
                     LaunchedEffect(index / 20) { genres.show((index - 10).coerceAtLeast(0), index + 10) }
@@ -484,30 +475,30 @@ private fun MusicFilterSheet(
             }
             return@ModalBottomSheet
         }
-        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = touchMargin())) {
             item {
-                TouchSwitchRow("Favorites only", null, filter.favorites, "music:filter:favorites") {
+                TouchSwitchRow(tr("Favorites only"), null, filter.favorites, "music:filter:favorites") {
                     onFilter(filter.copy(favorites = it), section)
                 }
             }
             if (tab == MusicTab.ARTISTS) {
                 item {
                     TouchSwitchRow(
-                        "Everyone who appears on a song",
-                        "Guests too, not only the artists with albums here.",
+                        tr("Everyone who appears on a song"),
+                        tr("Guests too, not only the artists with albums here."),
                         section == MusicSection.ARTISTS,
                         "music:filter:everyone"
                     ) { onFilter(filter, if (it) MusicSection.ARTISTS else MusicSection.ALBUM_ARTISTS) }
                 }
             }
             item {
-                TouchNavRow("Genre", filter.genre ?: "Any") {
+                TouchNavRow(tr("Genre"), filter.genre ?: trIn("genre", "Any")) {
                     pickingGenre = true
                 }
             }
             if (tab != MusicTab.ARTISTS) {
                 item {
-                    Text("Years", Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                    Text(tr("Years"), Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyLarge)
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -517,7 +508,7 @@ private fun MusicFilterSheet(
                             FilterChip(
                                 selected = filter.decade == decade,
                                 onClick = { onFilter(filter.copy(decade = decade), section) },
-                                label = { Text(decade?.let { "${it}s" } ?: "Any") },
+                                label = { Text(decadeLabel(decade)) },
                                 modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
@@ -573,7 +564,7 @@ internal fun MusicCard(
         )
         if (!artist) {
             val line = albumArtistLine(item).ifBlank {
-                item.childCount?.takeIf { it > 0 && item.type == "Playlist" }?.let { countLabel(MusicSection.SONGS, it) }
+                item.childCount?.takeIf { it > 0 && item.type == "Playlist" }?.let { songsCounted(it) }
                     ?: item.productionYear?.toString().orEmpty()
             }
             Text(
@@ -639,15 +630,15 @@ private fun MusicForYou(
 ) {
     val card = 132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
 
-    fun androidx.compose.foundation.lazy.LazyListScope.shelf(title: String, rows: List<MediaItem>) {
+    fun androidx.compose.foundation.lazy.LazyListScope.shelf(name: String, title: String, rows: List<MediaItem>) {
         if (rows.isEmpty()) return
-        item(key = title) {
+        item(key = name) {
             MusicShelfHeading(title)
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(rows, key = MediaItem::id) { item ->
                     MusicCard(item, account, Modifier.width(card)) {
                         if (item.type == "Audio") {
-                            account.musicPlay(rows.filter { it.type == "Audio" }, item, "shelf:$title", title)?.let(host::request)
+                            account.musicPlay(rows.filter { it.type == "Audio" }, item, "shelf:$name", title)?.let(host::request)
                         } else {
                             onOpen(item, ArtistRole.ALBUM_ARTIST.takeIf { item.type == "MusicArtist" })
                         }
@@ -664,38 +655,38 @@ private fun MusicForYou(
             item(key = "status") {
                 Column(Modifier.padding(16.dp)) {
                     when {
-                        landing.loading || !landing.loaded && landing.error == null -> TouchCatalogLoading("Loading music…")
+                        landing.loading || !landing.loaded && landing.error == null -> TouchCatalogLoading(tr("Loading music…"))
                         landing.error != null -> TouchCatalogError(landing.error.message, onRetry)
-                        else -> Text("Play some music and it will show up here.")
+                        else -> Text(tr("Play some music and it will show up here."))
                     }
                 }
             }
         }
-        shelf("Recently played", landing.recentlyPlayed)
-        shelf("Recently added", landing.recentlyAdded)
+        shelf("played", tr("Recently played"), landing.recentlyPlayed)
+        shelf("added", tr("Recently added"), landing.recentlyAdded)
         if (landing.instantMix.isNotEmpty()) {
             item(key = "mix") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    MusicShelfHeading(landing.instantMixTitle ?: "Instant mix", Modifier.weight(1f))
-                    MusicIconButton("play", "Play ${landing.instantMixTitle ?: "Instant mix"}", Modifier.padding(end = 4.dp)) {
+                    MusicShelfHeading(landing.instantMixTitle, Modifier.weight(1f))
+                    MusicIconButton("play", tr("Play {name}", "name" to landing.instantMixTitle), Modifier.padding(end = 4.dp)) {
                         account.musicPlay(
                             landing.instantMix,
                             null,
                             "mix:for-you",
-                            landing.instantMixTitle ?: "Instant mix"
+                            landing.instantMixTitle
                         )?.let(host::request)
                     }
                 }
             }
             items(landing.instantMix.take(6), key = { "mix:${it.id}" }) { song ->
                 TouchMusicSongRow(song, null, account, host, number = "", onOpen = onOpen, onPlay = {
-                    account.musicPlay(landing.instantMix, song, "mix:for-you", landing.instantMixTitle ?: "Instant mix")?.let(host::request)
+                    account.musicPlay(landing.instantMix, song, "mix:for-you", landing.instantMixTitle)?.let(host::request)
                 })
             }
         }
-        shelf("Most played artists", landing.mostPlayedArtists)
-        shelf("Most played albums", landing.mostPlayedAlbums)
-        shelf("New releases", landing.recentlyReleased)
+        shelf("top-artists", tr("Most played artists"), landing.mostPlayedArtists)
+        shelf("top-albums", tr("Most played albums"), landing.mostPlayedAlbums)
+        shelf("released", tr("New releases"), landing.recentlyReleased)
     }
 }
 
@@ -704,8 +695,7 @@ internal fun MusicShelfHeading(title: String, modifier: Modifier = Modifier) {
     Text(
         title,
         modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
+        style = MaterialTheme.typography.titleMedium
     )
 }
 
@@ -738,11 +728,11 @@ private fun MusicSearch(
                 browse.search(it)
             },
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).focusRequester(focus).testTag("music:search:field"),
-            placeholder = { Text("Search your music", maxLines = 1) },
-            leadingIcon = { MusicIconButton("back", "Close search", onClick = close) },
+            placeholder = { Text(tr("Search your music"), maxLines = 1) },
+            leadingIcon = { MusicIconButton("back", tr("Close search"), onClick = close) },
             trailingIcon = {
                 if (text.isNotEmpty()) {
-                    MusicIconButton("close", "Clear search", size = 16.dp) {
+                    MusicIconButton("close", tr("Clear search"), size = 16.dp) {
                         text = ""
                         browse.search("")
                         focus.requestFocus()
@@ -752,6 +742,7 @@ private fun MusicSearch(
             singleLine = true,
             shape = CircleShape,
             colors = TextFieldDefaults.colors(
+                cursorColor = MaterialTheme.colorScheme.tertiary,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -768,21 +759,21 @@ private fun MusicSearch(
                 item {
                     Box(Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                         when {
-                            found.loading -> Text("Searching…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            found.loading -> Text(tr("Searching…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             found.error != null -> TouchCatalogError(found.error?.message) { browse.search(text) }
-                            else -> Text("Nothing here matches “${found.query}”.")
+                            else -> Text(tr("Nothing here matches “{words}”.", "words" to found.query))
                         }
                     }
                 }
             }
-            listOf("Artists" to found.artists, "Albums" to found.albums).forEach { (title, rows) ->
+            listOf(MusicSection.ARTISTS to found.artists, MusicSection.ALBUMS to found.albums).forEach { (section, rows) ->
                 if (rows.isNotEmpty()) {
-                    item(key = title) {
-                        MusicShelfHeading(title)
+                    item(key = section.name) {
+                        MusicShelfHeading(section.title)
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(rows, key = MediaItem::id) { item ->
                                 MusicCard(item, account, Modifier.width(112.dp)) {
-                                    onOpen(item, ArtistRole.ALBUM_ARTIST.takeIf { title == "Artists" })
+                                    onOpen(item, ArtistRole.ALBUM_ARTIST.takeIf { section == MusicSection.ARTISTS })
                                 }
                             }
                         }
@@ -790,7 +781,7 @@ private fun MusicSearch(
                 }
             }
             if (found.songs.isNotEmpty()) {
-                item(key = "Songs") { MusicShelfHeading("Songs") }
+                item(key = MusicSection.SONGS.name) { MusicShelfHeading(tr("Songs")) }
                 items(found.songs, key = MediaItem::id) { song ->
                     TouchMusicSongRow(song, null, account, host, number = "", onOpen = onOpen, onPlay = {
                         account.musicPlay(found.songs, song, "search:${found.query}", "“${found.query}”")?.let(host::request)

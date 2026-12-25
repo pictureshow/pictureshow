@@ -99,7 +99,7 @@ class SyncPlayDirectorFollowupTest {
 
     @Test fun qualityWarningHasDeviceSpecificCopyDistinctFromConnectionError() {
         show(joined().copy(quality = SyncQuality.OUT_OF_SYNC))
-        compose.onNodeWithText("This device is out of sync with the group. Rejoin to catch up.").assertExists()
+        compose.onNodeWithText("This TV is out of sync with the group. Rejoin to catch up.").assertExists()
     }
 
     @Test fun remoteScrolledFocusRestsAboveBottomFadeWithBreathingRoom() {

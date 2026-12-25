@@ -19,7 +19,6 @@
         "currentValueFullyVisible": true,
         "doneFullyVisible": true,
         "secondRowTitleVisible": true,
-        "previewLabelsCentered": true,
         "maximumDialogWidthDp": 600,
         "choicePickerWindowCount": 1,
         "previewBesideChoices": true,

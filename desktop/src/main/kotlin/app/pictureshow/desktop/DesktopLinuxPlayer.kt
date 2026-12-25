@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.scene.CanvasLayersComposeScene
 import androidx.compose.ui.unit.*
 import app.pictureshow.core.playback.*
+import app.pictureshow.core.tr
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
@@ -109,9 +110,11 @@ internal class LinuxPlayerWindow(
     fun error(): String? = failure.get()
 
     fun start() {
+        // Not shown: logged startup error.
         require(!System.getenv("WAYLAND_DISPLAY").isNullOrBlank()) { "This player requires a Wayland desktop" }
         val size = LinuxPlayer.size ?: standsFor?.takeIf { it.width > 0 && it.height > 0 }?.size ?: Dimension(1280, 800)
         val made = owner.submit(Callable {
+            // Not shown: logged startup error.
             check(native.ps_wayland_preflight(if (hdr) 1 else 0) == 0) { "The compositor does not support this video output" }
             native.ps_wayland_open(mpv.handle, File(out, "native-wayland.txt").absolutePath, if (hdr) 1 else 0, size.width, size.height)
         }).get(40, TimeUnit.SECONDS)
@@ -139,6 +142,7 @@ internal class LinuxPlayerWindow(
         try {
             val pumped = native.ps_wayland_pump(ctx)
             if (pumped == -3) { exitRequested = true; clock.stop(); return }
+            // Not shown: logged error.
             check(pumped >= 0) { "Wayland loop $pumped" }
             full = native.ps_wayland_fullscreen(ctx) == 1
             maximized = native.ps_wayland_maximized(ctx) == 1
@@ -150,7 +154,7 @@ internal class LinuxPlayerWindow(
         } catch (e: Exception) {
             clock.stop()
             recordDesktopPlayerFailure("wayland", e)
-            failure.set("The player window stopped. Try again, or go back.")
+            failure.set(tr("The player window stopped. Try again, or go back."))
         }
     }
 
@@ -372,9 +376,15 @@ internal fun LinuxPlayerContent(window: LinuxPlayerWindow, controller: DesktopCo
                         if (!window.full) Spacer(Modifier.matchParentSize().pointerInput(window) { detectDragGestures(onDragStart = { window.drag() }) { _, _ -> } }
                             .pointerInput(window) { detectTapGestures(onDoubleTap = { window.toggleMaximized() }) })
                         if (visible) Row(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            WindowButton("Minimize", DesktopGlyph.Minimize, onClick = window::minimize)
-                            WindowButton(if (window.maximized) "Restore" else "Maximize", DesktopGlyph.Maximize, onClick = window::toggleMaximized)
-                            WindowButton("Close", DesktopGlyph.Close) { window.leave() }
+                            WindowButton(tr("Minimize"), DesktopGlyph.Minimize, onClick = window::minimize)
+                            val resizeLabel = if (window.maximized) {
+                                // For translators: restores a maximized window to its previous size.
+                                tr("Restore")
+                            } else {
+                                tr("Maximize")
+                            }
+                            WindowButton(resizeLabel, DesktopGlyph.Maximize, onClick = window::toggleMaximized)
+                            WindowButton(tr("Close"), DesktopGlyph.Close) { window.leave() }
                         }
                     }
                 }

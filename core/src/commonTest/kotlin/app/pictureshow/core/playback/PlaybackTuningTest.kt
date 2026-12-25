@@ -194,7 +194,7 @@ class PlaybackTuningTest {
                 listOf("SubtitleCodecNotSupported")
             )
         assertEquals(
-            "Set subtitle burn-in to Automatic in Playback settings, or turn subtitles off.",
+            "Set “Draw subtitles into the video” to Automatic in Settings, or turn subtitles off.",
             ConversionNotice.of(decision, 2, tuning = PlaybackTuning(subtitleBurnIn = SubtitleBurnIn.Always))?.fix
         )
         assertEquals(ConversionNotice.SUBTITLE_FIX, ConversionNotice.of(decision, 2)?.fix)

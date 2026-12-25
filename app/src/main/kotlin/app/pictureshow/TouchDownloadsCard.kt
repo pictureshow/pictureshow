@@ -23,6 +23,8 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.committedBytes
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 
@@ -48,19 +50,22 @@ internal fun downloadsCard(library: OfflineLibrary?): DownloadsCard {
                 (sized.sumOf { it.received }.toFloat() / sized.sumOf { it.total ?: 0 }).coerceIn(0f, 1f)
             }
             val left = moving + waiting
-            DownloadsCard(
-                "Downloading" + (if (left > 1) " $left" else "") + fraction?.let { " · ${(it * 100).toInt()}%" }.orEmpty(),
-                fraction
-            )
+            // For translators: {n} titles are downloading.
+            val line = if (left > 1) trn(left, "Downloading {n}", "Downloading {n}") else tr("Downloading")
+            DownloadsCard(line + fraction?.let { " · " + tr("{percent}%", "percent" to (it * 100).toInt()) }.orEmpty(), fraction)
         }
-        waiting > 0 -> DownloadsCard("$waiting waiting")
-        stopped > 0 -> DownloadsCard("$stopped need${if (stopped == 1) "s" else ""} attention")
-        count(OfflinePhase.paused) > 0 -> DownloadsCard("${count(OfflinePhase.paused)} paused")
+        // For translators: {n} downloads are waiting to start.
+        waiting > 0 -> DownloadsCard(trn(waiting, "{n} waiting", "{n} waiting"))
+        // For translators: {n} downloads stopped and the viewer has to look at them.
+        stopped > 0 -> DownloadsCard(trn(stopped, "{n} needs attention", "{n} need attention"))
+        // For translators: {n} downloads are paused.
+        count(OfflinePhase.paused) > 0 -> DownloadsCard(trn(count(OfflinePhase.paused), "{n} paused", "{n} paused"))
         ready > 0 -> {
             val bytes = entries.filter { it.job.phase == OfflinePhase.ready }.sumOf { it.committedBytes() }
-            DownloadsCard("$ready saved · ${offlineBytes(bytes)}")
+            // For translators: {n} titles are on this device.
+            DownloadsCard(trn(ready, "{n} saved", "{n} saved") + " · " + offlineBytes(bytes))
         }
-        else -> DownloadsCard("Nothing saved yet")
+        else -> DownloadsCard(tr("Nothing saved yet"))
     }
 }
 
@@ -90,7 +95,7 @@ internal fun rememberDownloadsCard(account: Account): DownloadsCard? {
 
 @Composable
 internal fun TouchDownloadsCard(card: DownloadsCard, account: Account, onOpen: () -> Unit) {
-    val item = remember { MediaItem("destination:downloads", "Downloads", type = "Folder") }
+    val item = MediaItem("destination:downloads", tr("Downloads"), type = "Folder")
     app.pictureshow.ui.CatalogCard(
         item,
         account,
@@ -98,7 +103,7 @@ internal fun TouchDownloadsCard(card: DownloadsCard, account: Account, onOpen: (
         onOpen,
         Modifier.fillMaxWidth(),
         reserveLines = false,
-        announcement = "Downloads, ${card.line}",
+        announcement = tr("Downloads") + ", " + card.line,
         artworkProgress = card.progress,
         subtitle = card.line,
         artwork = { modifier ->

@@ -3,6 +3,8 @@
  */
 package app.pictureshow.desktop
 
+// Not in spec/words/moved.txt: the sentences here are notes for the log. What a viewer reads is written from the
+// notice's kind, in DesktopTogetherUi.kt (syncNoticeText), as Android does it.
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue

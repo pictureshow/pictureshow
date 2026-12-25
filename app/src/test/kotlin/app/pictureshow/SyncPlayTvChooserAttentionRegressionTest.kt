@@ -123,7 +123,6 @@ class SyncPlayTvChooserAttentionRegressionTest {
         compose.onNodeWithTag("sync:panel").performKeyInput { pressKey(value) }
         settle()
     }
-    private fun text(resource: Int) = compose.activity.getString(resource)
     private fun layout(node: SemanticsNodeInteraction): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -152,7 +151,7 @@ class SyncPlayTvChooserAttentionRegressionTest {
         compose.onNodeWithTag("sync:create").assertIsEnabled()
         assertEquals(
             c.number("fontScale"),
-            layout(compose.onNodeWithText(text(R.string.sync_create_join), useUnmergedTree = true))
+            layout(compose.onNodeWithText("Create and join", useUnmergedTree = true))
                 .layoutInput.density.fontScale,
             .01f,
             "Read actual Dialog text scale"
@@ -237,11 +236,11 @@ class SyncPlayTvChooserAttentionRegressionTest {
         val c = case("create-heading-privacy-before-editor")
         compose.setContent { TvEnvironment { SyncPlayPanel(allowedEmpty(), { _, _ -> }, {}) } }
         settle()
-        val heading = compose.onNodeWithText(text(R.string.sync_create), useUnmergedTree = true)
+        val heading = compose.onNodeWithText("Create a group", useUnmergedTree = true)
         heading.assertExists().assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        val privacyNodes = compose.onAllNodesWithText(text(R.string.sync_privacy), useUnmergedTree = true).fetchSemanticsNodes()
+        val privacyNodes = compose.onAllNodesWithText(PRIVACY, useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals(1, privacyNodes.size, "Privacy belongs to the create section once, not repeated in the group list")
-        val privacy = compose.onNodeWithText(text(R.string.sync_privacy), useUnmergedTree = true)
+        val privacy = compose.onNodeWithText(PRIVACY, useUnmergedTree = true)
         privacy.assertIsDisplayed()
         val titleBounds = heading.fetchSemanticsNode().boundsInRoot
         val privacyBounds = privacy.fetchSemanticsNode().boundsInRoot
@@ -256,7 +255,7 @@ class SyncPlayTvChooserAttentionRegressionTest {
             "Privacy must read as the heading's supporting context"
         )
         assertTrue(field.bottom <= viewport.top + 1f, "Creation remains pinned above the scrolling groups body")
-        compose.onNodeWithText(text(R.string.sync_groups), useUnmergedTree = true)
+        compose.onNodeWithText("Groups on this server", useUnmergedTree = true)
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         compose.onNodeWithTag("sync:name").assertIsFocused()
         assertNoImplicitIme()
@@ -352,3 +351,5 @@ class SyncPlayTvChooserAttentionRegressionTest {
         return Rect(bounds.left + left, bounds.top + top, bounds.left + right + 1, bounds.top + bottom + 1)
     }
 }
+
+private const val PRIVACY = "People on this server can see your group and members. No public invite link."

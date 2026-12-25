@@ -3,6 +3,7 @@ package app.pictureshow.core.playback
 import app.pictureshow.core.AuthorizationHeader
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.Server
+import app.pictureshow.core.tr
 import io.ktor.http.Url
 
 /**
@@ -33,8 +34,10 @@ class PlayDecision(
     val mediaSourceId: String? get() = mediaSource.id
     val isLive: Boolean get() = mediaSource.isInfiniteStream || mediaSource.liveStreamId != null
 
+    // Not shown: for logs.
     override fun toString(): String = "PlayDecision(itemId=$itemId, mediaSourceId=$mediaSourceId, method=$method, " +
         "url=${Redaction.url(url)}, headers=${Redaction.headers(headers)}, playSessionId=$playSessionId, " +
+        // Not shown: for logs.
         "transcodeReasons=$transcodeReasons, engine=$engine)"
 }
 
@@ -75,11 +78,11 @@ object PlayDecisions {
         ownedLiveStreamId: String? = null
     ): PlayOutcome {
         response.errorCode?.let { code ->
-            return PlayOutcome.Unplayable(UnplayableReason.SERVER_REFUSED, "The server refused playback ($code).")
+            return PlayOutcome.Unplayable(UnplayableReason.SERVER_REFUSED, tr("The server refused playback ({code}).", "code" to code))
         }
         val candidates = if (mediaSourceId != null) {
             response.mediaSources.filter { it.id == mediaSourceId }.ifEmpty {
-                return PlayOutcome.Unplayable(UnplayableReason.SOURCE_NOT_FOUND, "The server did not return the chosen version.")
+                return PlayOutcome.Unplayable(UnplayableReason.SOURCE_NOT_FOUND, tr("The server did not return the chosen version."))
             }
         } else {
             response.mediaSources
@@ -87,7 +90,7 @@ object PlayDecisions {
         val source = candidates.firstOrNull(::playable)
             ?: return PlayOutcome.Unplayable(
                 UnplayableReason.NO_COMPATIBLE_SOURCE,
-                if (audio) "This track cannot be played on this device." else "This video cannot be played on this device."
+                if (audio) tr("This track cannot be played on this device.") else tr("This video cannot be played on this device.")
             )
         val headers = buildMap {
             source.requiredHttpHeaders.forEach { (name, value) ->
@@ -129,8 +132,10 @@ object PlayDecisions {
         if (!isSameOrigin(server, decision.url)) {
             return PlayOutcome.Unplayable(
                 UnplayableReason.UNSAFE_STREAM_URL,
-                "The server returned a stream URL outside its origin or an invalid URL. " +
-                    "Playback was blocked to protect your sign-in."
+                tr(
+                    "The server returned a stream URL outside its origin or an invalid URL. " +
+                        "Playback was blocked to protect your sign-in."
+                )
             )
         }
         return PlayOutcome.Play(decision)

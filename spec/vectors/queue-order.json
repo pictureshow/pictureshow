@@ -354,9 +354,153 @@
           },
           "expected": {
             "queue": {
-              "current": "c",
+              "current": "a",
               "paused": true,
+              "completion": "1",
+              "positionTicks": "0"
+            },
+            "outcome": "stopped"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-order.played-out-stands-at-first",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "x",
+            "media": "x",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "b",
+          "x",
+          "c",
+          "a"
+        ],
+        "current": "a",
+        "positionTicks": "20000000",
+        "paused": false,
+        "repeat": "off",
+        "shuffled": true,
+        "history": [
+          "b",
+          "x",
+          "c"
+        ],
+        "visited": [
+          "b",
+          "x",
+          "c"
+        ],
+        "byHand": [
+          "x"
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "end",
+            "revision": "0"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "b",
+                "x",
+                "c",
+                "a"
+              ],
+              "current": "b",
+              "positionTicks": "0",
+              "paused": true,
+              "shuffled": true,
+              "history": [],
+              "visited": [],
+              "byHand": [],
               "completion": "1"
+            },
+            "outcome": "stopped"
+          }
+        },
+        {
+          "event": {
+            "op": "play",
+            "revision": "1"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "b",
+                "x",
+                "c",
+                "a"
+              ],
+              "current": "b",
+              "positionTicks": "0",
+              "paused": false
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-order.played-out-one-song",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a"
+        ],
+        "current": "a",
+        "positionTicks": "20000000",
+        "paused": false,
+        "repeat": "off",
+        "byHand": [
+          "a"
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "end",
+            "revision": "0"
+          },
+          "expected": {
+            "queue": {
+              "current": "a",
+              "positionTicks": "0",
+              "paused": true,
+              "byHand": []
             },
             "outcome": "stopped"
           }

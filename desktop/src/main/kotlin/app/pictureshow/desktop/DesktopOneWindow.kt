@@ -23,10 +23,15 @@ import kotlin.concurrent.thread
 internal class DesktopOneWindow private constructor(private val file: RandomAccessFile, private val lock: FileLock, private val door: ServerSocket) : AutoCloseable {
     /** Brings the window up, or says false because it is about to close. */
     @Volatile var show: () -> Boolean = { true }
+    /** Closes the app the way its own close button does, so a film's place is saved. */
+    @Volatile var quit: () -> Unit = {}
 
     private fun listen() = thread(isDaemon = true, name = "one-window") {
         while (!door.isClosed) runCatching {
-            door.accept().use { if (show()) it.getOutputStream().write(SHOWN) }
+            door.accept().use {
+                it.soTimeout = 2000
+                if (it.getInputStream().read() == QUIT) quit() else if (show()) it.getOutputStream().write(SHOWN)
+            }
         }
     }
 
@@ -34,6 +39,8 @@ internal class DesktopOneWindow private constructor(private val file: RandomAcce
 
     companion object {
         private const val SHOWN = 1
+        private const val SHOW = 1
+        private const val QUIT = 2
 
         /**
          * The claim on [directory], or null when an open window has come up instead. One that is closing is waited for.
@@ -52,6 +59,27 @@ internal class DesktopOneWindow private constructor(private val file: RandomAcce
             }
         }
 
+        /** The installer's request before it replaces or removes the program's files: returns once no window is open on [directory]. */
+        fun closeOpen(directory: File, patienceMs: Long = 12_000): Boolean {
+            val lock = File(directory, "window.lock")
+            if (!lock.isFile) return true
+            val until = System.nanoTime() + patienceMs * 1_000_000
+            while (true) {
+                val free = runCatching { RandomAccessFile(lock, "rw").use { file -> file.channel.tryLock()?.use { true } ?: false } }.getOrDefault(false)
+                // The process lets go of its files a moment after its window.
+                if (free) { Thread.sleep(1_500); return true }
+                if (System.nanoTime() > until) return false
+                runCatching { knock(File(directory, "window.port"), QUIT).close() }
+                Thread.sleep(300)
+            }
+        }
+
+        private fun knock(port: File, word: Int): Socket = Socket().also {
+            it.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port.readText().trim().toInt()), 1000)
+            it.soTimeout = 3000
+            it.getOutputStream().write(word)
+        }
+
         private fun take(at: File, port: File): DesktopOneWindow? {
             val file = RandomAccessFile(at, "rw")
             var kept = false
@@ -66,11 +94,7 @@ internal class DesktopOneWindow private constructor(private val file: RandomAcce
         private fun ask(port: File): Boolean = runCatching {
             // Windows lets only the program the viewer just started hand the front to another.
             if (Platform.isWindows()) runCatching { Native.load("user32", Foreground::class.java).AllowSetForegroundWindow(-1) }
-            Socket().use {
-                it.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port.readText().trim().toInt()), 1000)
-                it.soTimeout = 3000
-                it.getInputStream().read() == SHOWN
-            }
+            knock(port, SHOW).use { it.getInputStream().read() == SHOWN }
         }.getOrDefault(false)
     }
 
