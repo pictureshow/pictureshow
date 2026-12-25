@@ -49,6 +49,7 @@ import app.pictureshow.core.music.reducePlaylistEdit
 import app.pictureshow.core.musicInstantMixSeed
 import app.pictureshow.core.musicMostPlayedAlbumIds
 import app.pictureshow.core.musicMostPlayedArtistIds
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -102,13 +103,17 @@ internal data class MusicLandingState(
     val mostPlayedArtists: List<MediaItem> = emptyList(),
     val mostPlayedAlbums: List<MediaItem> = emptyList(),
     val recentlyAdded: List<MediaItem> = emptyList(),
-    val instantMixTitle: String? = null,
+    /** The song the mix was made from. */
+    val instantMixSeed: String? = null,
     val instantMix: List<MediaItem> = emptyList(),
     val recentlyReleased: List<MediaItem> = emptyList(),
     val loading: Boolean = false,
     val loaded: Boolean = false,
     val error: ClientError? = null
 ) {
+    val instantMixTitle: String
+        get() = instantMixSeed?.let { tr("Instant mix · {title}", "title" to it) } ?: tr("Instant mix")
+
     val hasAny: Boolean
         get() = recentlyAdded.isNotEmpty() ||
             instantMix.isNotEmpty() ||
@@ -223,7 +228,6 @@ internal class MusicLibraryViewModel(
                     .filter { it.type == "Audio" }
                     .distinctBy(MediaItem::id)
                     .take(24)
-                val mixTitle = mixSeed?.name?.takeIf(String::isNotBlank)?.let { "Instant mix · $it" } ?: "Instant mix"
 
                 mutable.update { s ->
                     val next = MusicLandingState(
@@ -231,7 +235,7 @@ internal class MusicLibraryViewModel(
                         mostPlayedArtists = mostPlayedArtists,
                         mostPlayedAlbums = mostPlayedAlbums,
                         recentlyAdded = addedItems,
-                        instantMixTitle = if (mixTracks.isNotEmpty()) mixTitle else null,
+                        instantMixSeed = mixSeed?.name?.takeIf { it.isNotBlank() && mixTracks.isNotEmpty() },
                         instantMix = mixTracks,
                         recentlyReleased = releasedItems,
                         loading = false,
@@ -274,7 +278,7 @@ internal class MusicLibraryViewModel(
                     shuffling = false,
                     message = when (answer) {
                         is ClientResult.Failure -> answer.error.message
-                        is ClientResult.Success -> if (playableTracks(answer.value.items).isEmpty()) "No songs here can play." else null
+                        is ClientResult.Success -> if (playableTracks(answer.value.items).isEmpty()) tr("No songs here can play.") else null
                     }
                 )
             }
@@ -571,7 +575,7 @@ internal class MusicDetailViewModel(
                     busy = false,
                     message = when {
                         answer is ClientResult.Failure -> answer.error.message
-                        tracks.isEmpty() -> "The server has no mix for this yet."
+                        tracks.isEmpty() -> tr("The server has no mix for this yet.")
                         else -> null
                     }
                 )
@@ -613,11 +617,11 @@ internal class MusicDetailViewModel(
                     busy = false,
                     item = read?.let { fresh -> it.item.copy(name = fresh.name) } ?: it.item,
                     message = when {
-                        write.outcome == "denied" -> "The server didn't allow that change."
-                        write.outcome == "failed" -> "That change didn't save. Try again."
-                        read == null -> "Couldn't read the playlist back. Check it before changing it again."
-                        read.name != clean -> "The server didn't apply that change."
-                        else -> "Renamed to $clean."
+                        write.outcome == "denied" -> tr("The server didn't allow that change.")
+                        write.outcome == "failed" -> tr("That change didn't save. Try again.")
+                        read == null -> tr("Couldn't read the playlist back. Check it before changing it again.")
+                        read.name != clean -> tr("The server didn't apply that change.")
+                        else -> tr("Renamed to {name}.", "name" to clean)
                     }
                 )
             }
@@ -677,16 +681,16 @@ internal class MusicPlaylistPickerViewModel(
                 if (edit.phase != "sending" && edit.phase != "reading") mutable.update { it.copy(busy = false) }
             }
             if (editor.load() == null) {
-                mutable.update { it.copy(busy = false, message = "Couldn't read that playlist. Try again.") }
+                mutable.update { it.copy(busy = false, message = tr("Couldn't read that playlist. Try again.")) }
                 return@launch
             }
             if (!music.playlistCanEdit(account, playlist.id)) {
-                mutable.update { it.copy(busy = false, message = "You can't edit this playlist.") }
+                mutable.update { it.copy(busy = false, message = tr("You can't edit this playlist.")) }
                 return@launch
             }
             mutable.update { it.copy(busy = true) }
             editor.submit("append", { music.addToPlaylist(account, playlist.id, items) }) {
-                mutable.update { it.copy(busy = false, done = true, message = "Added to ${playlist.name}.") }
+                mutable.update { it.copy(busy = false, done = true, message = tr("Added to {playlist}.", "playlist" to playlist.name)) }
             }
         }
     }
@@ -699,13 +703,13 @@ internal class MusicPlaylistPickerViewModel(
             val write = music.createPlaylist(account, clean, items)
             mutable.update {
                 when (write.outcome) {
-                    "ok" -> it.copy(busy = false, done = true, message = "Created $clean.")
-                    "denied" -> it.copy(busy = false, message = "The server didn't allow that change.")
-                    "failed" -> it.copy(busy = false, message = "That playlist didn't save. Try again.")
+                    "ok" -> it.copy(busy = false, done = true, message = tr("Created {name}.", "name" to clean))
+                    "denied" -> it.copy(busy = false, message = tr("The server didn't allow that change."))
+                    "failed" -> it.copy(busy = false, message = tr("That playlist didn't save. Try again."))
                     else -> it.copy(
                         busy = false,
                         done = true,
-                        message = "The server didn't answer, so check Playlists before trying again."
+                        message = tr("The server didn't answer, so check Playlists before trying again.")
                     )
                 }
             }
@@ -741,17 +745,18 @@ internal fun formatMusicTime(ms: Long): String {
 }
 
 internal fun musicRepeatLabel(mode: String): String = when (mode) {
-    "one" -> "Repeat: this track"
-    "all" -> "Repeat: all"
-    else -> "Repeat: off"
+    "one" -> tr("Repeat: this track")
+    "all" -> tr("Repeat: all")
+    else -> tr("Repeat: off")
 }
 
-internal val musicQualityOptions = listOf(
-    "auto" to "Auto (256 kbps on metered networks)",
-    "original" to "Original",
-    "256" to "256 kbps",
-    "128" to "128 kbps"
-)
+internal val musicQualityOptions
+    get() = listOf(
+        "auto" to tr("Auto (256 kbps on metered networks)"),
+        "original" to tr("Original"),
+        "256" to tr("{n} kbps", "n" to 256),
+        "128" to tr("{n} kbps", "n" to 128)
+    )
 
 internal fun musicQualityLabel(value: String): String = musicQualityOptions.firstOrNull { it.first == value }?.second ?: value
 

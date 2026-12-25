@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class CustomHeader(val name: String, val value: String) {
+    // Not shown: for logs.
     override fun toString(): String = "CustomHeader(name=$name, value=<redacted>)"
 }
 
@@ -60,34 +61,40 @@ fun validateCustomHeader(name: String, value: String, existingCount: Int = 0, re
     val cleanName = name.trim()
     val cleanValue = value.trim()
     if (cleanName.isEmpty()) {
-        return HeaderValidationResult.Invalid(HeaderValidationError.EMPTY_NAME, "Enter a header name.")
+        return HeaderValidationResult.Invalid(HeaderValidationError.EMPTY_NAME, tr("Enter a header name."))
     }
     if (cleanName.length > MAX_HEADER_NAME_LENGTH || !HEADER_NAME_TOKEN.matches(cleanName)) {
         return HeaderValidationResult.Invalid(
             HeaderValidationError.INVALID_NAME,
-            "Header names can only use letters, numbers and standard symbols (no spaces)."
+            tr("Header names can only use letters, numbers and standard symbols (no spaces).")
         )
     }
     if (isReservedCustomHeader(cleanName)) {
         return HeaderValidationResult.Invalid(
             HeaderValidationError.RESERVED_NAME,
-            "That header is managed by Pictureshow."
+            tr("That header is managed by Pictureshow.")
         )
     }
     if (cleanValue.isEmpty()) {
-        return HeaderValidationResult.Invalid(HeaderValidationError.EMPTY_VALUE, "Enter a header value.")
+        return HeaderValidationResult.Invalid(HeaderValidationError.EMPTY_VALUE, tr("Enter a header value."))
     }
     if (cleanValue.length > MAX_HEADER_VALUE_LENGTH || !isSendableHeaderValue(cleanValue)) {
         return HeaderValidationResult.Invalid(
             HeaderValidationError.INVALID_VALUE,
-            "Header values can only use plain letters, numbers and symbols (no accents, smart quotes, " +
-                "non-breaking spaces or line breaks)."
+            tr(
+                "Header values can only use plain letters, numbers and symbols (no accents, smart quotes, " +
+                    "non-breaking spaces or line breaks)."
+            )
         )
     }
     if (!replacingExisting && existingCount >= MAX_CUSTOM_HEADERS_PER_SERVER) {
         return HeaderValidationResult.Invalid(
             HeaderValidationError.TOO_MANY,
-            "You can save up to $MAX_CUSTOM_HEADERS_PER_SERVER custom headers per server."
+            trn(
+                MAX_CUSTOM_HEADERS_PER_SERVER,
+                "You can save up to {n} custom headers per server.",
+                "You can save up to {n} custom headers per server."
+            )
         )
     }
     return HeaderValidationResult.Valid(CustomHeader(cleanName, cleanValue))

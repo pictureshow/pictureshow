@@ -17,6 +17,7 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
+import app.pictureshow.core.Words
 import app.pictureshow.core.homePreferencesDocument
 import app.pictureshow.core.keptHome
 import java.io.File
@@ -100,6 +101,22 @@ class HomeKeepTest {
         CatalogHomeViewModel(viewer, CatalogSession(service, accounts), keep).also { store.put("home${opened++}", it) }
 
     private fun CatalogHomeViewModel.cards() = state.value.rows.associate { row -> row.key to row.items.map { it.id } }
+
+    @Test fun aHomeInAnotherLanguageIsNotOpenedOn() = runTest(dispatcher) {
+        accounts.remember(account)
+        val keep = launchApp()
+        home(keep)
+        runCurrent()
+        assertNotNull(keep.held(account))
+        try {
+            Words.use(Words.TEST)
+            assertNull(keep.held(account), "Still in memory, with its rows named in English")
+            assertNull(keep.read(account))
+        } finally {
+            Words.use(Words.ENGLISH)
+        }
+        assertNotNull(keep.held(account))
+    }
 
     @Test fun aLaunchOpensOnTheLastHomeAndTheFreshOneReplacesItInPlace() = runTest(dispatcher) {
         accounts.remember(account)

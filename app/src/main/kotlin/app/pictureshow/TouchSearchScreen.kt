@@ -3,6 +3,7 @@
  */
 package app.pictureshow
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,12 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,17 +35,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
@@ -56,6 +55,9 @@ import app.pictureshow.core.SearchType
 import app.pictureshow.core.narrowedSearch
 import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.searchTypes
+import app.pictureshow.core.tr
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.look.OutlinedTextField
 
 @Composable
 internal fun TouchSearchScreen(
@@ -81,15 +83,15 @@ internal fun TouchSearchScreen(
     var type by rememberSaveable { mutableStateOf(SearchType.All) }
     val types = remember(state.rows) { searchTypes(state.rows) }
     val narrowed = type.takeIf { it in types } ?: SearchType.All
-    val voice = rememberVoiceSearchController("Search movies, shows, episodes and people")
-    var voiceNotice by remember { mutableStateOf<String?>(null) }
+    val voice = rememberVoiceSearchController(tr("Search movies, shows, episodes and people"))
+    var voiceMissing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().imePadding().testTag("touch:search")) {
         Column(
-            Modifier.padding(horizontal = 20.dp, vertical = if (shortInput) 8.dp else 16.dp),
+            Modifier.padding(horizontal = touchMargin(), vertical = if (shortInput) 8.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!shortInput) TouchCatalogHeading("Search")
             // A recent search sets the text from outside the keyboard. The caret goes after it, as on TV.
+            val spokenField = tr("Search your library")
             var field by remember { mutableStateOf(TextFieldValue(state.query, TextRange(state.query.length))) }
             var seenQuery by remember { mutableStateOf(state.query) }
             if (state.query != seenQuery) {
@@ -103,8 +105,9 @@ internal fun TouchSearchScreen(
                     field = it
                     if (changed) onQuery(it.text)
                 },
-                label = { Text("Search your library") },
-                placeholder = { Text("Movies, shows, people…") },
+                placeholder = { Text(tr("Films, shows, people, music"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(tvIcon("search"), contentDescription = null, Modifier.size(24.dp)) },
+                filled = true,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
@@ -113,31 +116,33 @@ internal fun TouchSearchScreen(
                 }),
                 trailingIcon = {
                     if (state.query.isNotEmpty()) {
-                        TextButton(onClick = { onQuery("") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+                        TextButton(onClick = { onQuery("") }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Clear")) }
                     } else if (voice.available) {
                         IconButton(
                             onClick = {
-                                voiceNotice = null
+                                voiceMissing = false
                                 voice.start(
                                     onResult = { spoken ->
                                         // As if picked from the recent ones: searched at once, with the keyboard away.
                                         onRecent(spoken)
                                         finishInput()
                                     },
-                                    onUnavailable = { voiceNotice = "Voice search isn't available on this device." }
+                                    onUnavailable = { voiceMissing = true }
                                 )
                             },
                             modifier = Modifier.testTag("touch:search:voice")
-                        ) { Icon(tvIcon("mic"), "Search by voice", Modifier.size(24.dp)) }
+                        ) { Icon(tvIcon("mic"), tr("Search by voice"), Modifier.size(24.dp)) }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().testTag("touch:search:query")
+                modifier = Modifier.fillMaxWidth().testTag("touch:search:query").semantics { contentDescription = spokenField }
             )
-            voiceNotice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (voiceMissing) {
+                Text(tr("Voice search isn't available on this device."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (types.isNotEmpty()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
+                contentPadding = PaddingValues(horizontal = touchMargin()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = if (shortInput) 4.dp else 12.dp).testTag("touch:search:types")
             ) {
@@ -161,44 +166,51 @@ internal fun TouchSearchScreen(
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             item(key = "status") {
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (state.loading) TouchCatalogLoading("Searching…")
+                Column(Modifier.padding(horizontal = touchMargin()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (state.loading) TouchCatalogLoading(tr("Searching…"), Arriving.Posters.takeIf { state.rows.isEmpty() })
                     val failure = when {
-                        state.allFailed -> "Could not search the server. Check your connection and try again."
-                        state.someFailed -> "Some results could not be loaded."
+                        state.allFailed -> tr("Could not search the server. Check your connection and try again.")
+                        state.someFailed -> tr("Some results could not be loaded.")
                         else -> state.refreshError
                     }
                     TouchCatalogError(failure, onRetry)
                     state.storageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     val term = normalizeSearch(state.query)
-                    if (!state.loading && !state.allFailed && state.completed && state.rows.isEmpty()) Text("No results for “$term”.")
+                    if (!state.loading && !state.allFailed && state.completed && state.rows.isEmpty()) {
+                        EmptyPage(tvIcon("search"), tr("No results for “{term}”", "term" to term), tv = false, more = SEARCH_NOTHING_HINT)
+                    }
                     state.showingFor?.let { Text(searchCorrectionLine(term, it)) }
                     if (term.length < 2) {
                         // The empty box already says what it is for.
-                        if (term.isNotEmpty()) Text("Enter at least 2 characters.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (term.isNotEmpty()) Text(tr("Enter at least 2 characters."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (state.recent.isNotEmpty()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                TouchCatalogHeading("Recent searches", Modifier.weight(1f), section = true)
+                                TouchCatalogHeading(tr("Recent searches"), Modifier.weight(1f), section = true)
                                 TextButton(
                                     onClick = onClear,
-                                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Clear recent searches" }
-                                ) { Text("Clear") }
+                                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = tr("Clear recent searches") }
+                                ) { Text(tr("Clear")) }
                             }
-                            // One row, as on a TV: a list of words pushed the pictures under it off the screen.
-                            LazyRow(
-                                Modifier.pastPadding(20.dp),
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(state.recent, key = { it }) { recent ->
-                                    AssistChip(
-                                        onClick = {
-                                            onRecent(recent)
-                                            finishInput()
-                                        },
-                                        label = { Text(recent) },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    )
+                            // The latest few as plain rows; the pictures under them still begin on the first screen.
+                            Column {
+                                state.recent.take(TOUCH_RECENT_SEARCHES).forEach { recent ->
+                                    Row(
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+                                            .clickable(role = Role.Button) {
+                                                onRecent(recent)
+                                                finishInput()
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                    ) {
+                                        Icon(
+                                            tvIcon("history"),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(recent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }
@@ -244,10 +256,4 @@ internal fun TouchSearchScreen(
     }
 }
 
-/** Lets a row run to the screen's edges inside a column that keeps [side] free on both, as the picture rows do. */
-private fun Modifier.pastPadding(side: Dp): Modifier = layout { measurable, constraints ->
-    val extra = side.roundToPx()
-    val wide = constraints.maxWidth + 2 * extra
-    val row = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
-    layout(constraints.maxWidth, row.height) { row.place(-extra, 0) }
-}
+private const val TOUCH_RECENT_SEARCHES = 4

@@ -227,7 +227,7 @@ internal class PlaybackLoadDiagnostics(
         isNetwork: Boolean,
         bytesTransferred: Int
     ) {
-        if (picturesOrSound(dataSpec)) mediaBytes.addAndGet(bytesTransferred.toLong())
+        if (picturesOrSound(dataSpec) && !playlist(dataSpec.uri.path)) mediaBytes.addAndGet(bytesTransferred.toLong())
         if (isNetwork) {
             wireBytes.addAndGet(bytesTransferred.toLong())
             lastByte.set(clock())
@@ -379,3 +379,6 @@ internal class PlaybackLoadDiagnostics(
 
     private fun throughput(bytes: Long, duration: Long): Long = if (duration > 0) bytes * 8 / duration else 0
 }
+
+/** A list of a conversion's pieces: it can arrive long before any of the film does. */
+internal fun playlist(path: String?): Boolean = path?.endsWith(".m3u8", ignoreCase = true) == true

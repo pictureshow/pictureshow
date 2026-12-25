@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's own language page for Pictureshow: English and one line for each file in spec/words/po (tools/words.py check compares them). -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="de" />
+    <locale android:name="es" />
+    <locale android:name="fr" />
+    <locale android:name="pl" />
+    <locale android:name="pt-BR" />
+    <locale android:name="zh-Hans" />
+</locale-config>

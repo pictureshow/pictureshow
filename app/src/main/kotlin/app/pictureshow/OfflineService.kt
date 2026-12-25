@@ -26,6 +26,8 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,10 +35,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
-private const val OFFLINE_CHANNEL = "downloads"
+internal const val OFFLINE_CHANNEL = "downloads"
 internal const val OFFLINE_NOTIFICATION = 4801
 internal const val OFFLINE_JOB = 4802
-private const val OFFLINE_CHANNEL_NAME = "Downloads"
 
 internal const val OFFLINE_EXTRA_TITLES = "titles"
 internal const val OFFLINE_FOREGROUND_SETTLE_MS = 400L
@@ -46,19 +47,19 @@ internal const val OFFLINE_RECOVERY_RETRY_MS = 60_000L
 private const val OFFLINE_JOB_HOLD_LOOK_MS = 2_000L
 
 /** First nameable running download, else "Downloads"; another viewer's counts as blank (see [offlineForegroundTitles]). */
-internal fun offlineNotificationTitle(titles: List<String>): String = titles.firstOrNull(String::isNotBlank) ?: OFFLINE_CHANNEL_NAME
+internal fun offlineNotificationTitle(titles: List<String>): String = titles.firstOrNull(String::isNotBlank) ?: tr("Downloads")
 
 internal fun offlineNotification(context: Context, titles: List<String>): Notification {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        manager?.createNotificationChannel(NotificationChannel(OFFLINE_CHANNEL, OFFLINE_CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW))
+        manager?.createNotificationChannel(NotificationChannel(OFFLINE_CHANNEL, tr("Downloads"), NotificationManager.IMPORTANCE_LOW))
     }
     val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
         ?: context.packageManager.getLeanbackLaunchIntentForPackage(context.packageName)
     return NotificationCompat.Builder(context, OFFLINE_CHANNEL)
         .setSmallIcon(android.R.drawable.stat_sys_download)
         .setContentTitle(offlineNotificationTitle(titles))
-        .setContentText(if (titles.size <= 1) "1 download in progress" else "${titles.size} downloads in progress")
+        .setContentText(trn(titles.size.coerceAtLeast(1), "{n} download in progress", "{n} downloads in progress"))
         .setOngoing(true)
         .setSilent(true)
         .setProgress(0, 0, true)

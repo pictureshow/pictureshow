@@ -5,8 +5,8 @@ package app.pictureshow.core
 
 /** The visible row state complements the eye icon and reader description on every platform. */
 fun homeRowEditHint(shown: Boolean, moving: Boolean, tv: Boolean): String? = buildList {
-    if (!shown) add("Hidden")
-    if (moving) add(if (tv) "Moving · Up/Down · OK to drop" else "Moving · Release to drop")
+    if (!shown) add(tr("Hidden"))
+    if (moving) add(if (tv) tr("Moving · Up/Down · OK to drop") else tr("Moving · Release to drop"))
 }.joinToString(" · ").ifBlank { null }
 
 /** The editor presents only rows that can actually appear in the current watching mode. */
@@ -75,12 +75,12 @@ fun LibraryFilters.withoutConstraint(key: String): LibraryFilters = when (key) {
     else -> this
 }
 
-fun filteredEmptyLabel(collectionType: String?): String = "No ${when (collectionType) {
-    "movies" -> "movies"
-    "tvshows" -> "shows"
-    "music" -> "music"
-    else -> "titles"
-}} match these filters"
+fun filteredEmptyLabel(collectionType: String?): String = when (collectionType) {
+    "movies" -> tr("No movies match these filters")
+    "tvshows" -> tr("No shows match these filters")
+    "music" -> tr("No music matches these filters")
+    else -> tr("No titles match these filters")
+}
 
 /** Already authorized current choices are visible on the first unsearched page only. */
 fun namedPickerChoices(current: List<MediaItem>, page: List<MediaItem>, term: String, offset: Int): List<MediaItem> =
@@ -89,24 +89,25 @@ fun namedPickerChoices(current: List<MediaItem>, page: List<MediaItem>, term: St
 /** One returned removed series can be restored by its switch; bulk restore also reaches absent series. */
 fun offerRestoreAllSeries(hidden: Set<String>, available: Set<String>): Boolean = hidden.size > 1 || hidden.any { it !in available }
 
-fun nextUpSeriesHint(shown: Boolean): String = if (shown) "Shown in Next up" else "Removed from Next up"
+fun nextUpSeriesHint(shown: Boolean): String = if (shown) tr("Shown in Next up") else tr("Removed from Next up")
 
 fun homePinPickerSupport(pinned: Boolean, count: Int?): String? =
-    listOfNotNull(if (pinned) "On your home" else null, count?.let { titleCountLabel(it) }).joinToString(" · ").ifBlank { null }
+    listOfNotNull(if (pinned) tr("On your home") else null, count?.let { titleCountLabel(it) }).joinToString(" · ").ifBlank { null }
 
 /** A confirmed home reset keeps the library display choices, and doesn't bring back what was taken out of Continue watching. */
 fun resetHomeLayout(preferences: HomePreferences, confirmed: Boolean): HomePreferences =
     if (confirmed) HomePreferences(libraries = preferences.libraries, putAway = preferences.putAway) else preferences
 
 fun titleCountLabel(count: Int, exact: Boolean = true): String =
-    if (count == 1 && exact) "1 title" else "$count${if (exact) "" else "+"} titles"
+    if (exact) trn(count, "{n} title", "{n} titles") else trn(count, "{n}+ titles", "{n}+ titles")
 
 fun VideoResolution.summary(): String = when (this) {
-    VideoResolution.ANY -> "Any"
+    // For translators: any picture resolution.
+    VideoResolution.ANY -> trIn("resolution", "Any")
     VideoResolution.SD -> "SD"
     VideoResolution.HD -> "HD"
-    VideoResolution.FULL_HD -> "Full HD"
-    VideoResolution.UHD -> "4K and above"
+    VideoResolution.FULL_HD -> tr("Full HD")
+    VideoResolution.UHD -> tr("4K and above")
 }
 
 /** A missing selected person never removes the remaining focus escape routes. */
@@ -118,7 +119,7 @@ fun namedPickerFocusTarget(hasChoices: Boolean, hasAny: Boolean, hasSelection: B
 }
 
 /** Announce the direction once; visual arrows remain decorative. */
-fun sortDirectionLabel(descending: Boolean): String = if (descending) "Descending" else "Ascending"
+fun sortDirectionLabel(descending: Boolean): String = if (descending) tr("Descending") else tr("Ascending")
 
 /** Initial preferences must resolve before an editor can expose or mutate a default layout. */
 fun canOpenHomeEditor(preferencesReady: Boolean): Boolean = preferencesReady
@@ -128,25 +129,28 @@ fun hasControlSelection(selected: Boolean?): Boolean = selected != null
 
 /** Viewer-facing chips carry values; display-only names never affect server constraints. */
 fun LibraryFilters.constraintLabel(key: String): String = when (key) {
-    "genre" -> genre ?: "Genre"
-    "year" -> year?.toString() ?: "Year"
-    "rating" -> officialRating?.let { "Rated $it" } ?: "Rating"
-    "unwatched" -> "Unwatched"
-    "favorite" -> "Favorites"
+    "genre" -> genre ?: tr("Genre")
+    "year" -> year?.toString() ?: tr("Year")
+    "rating" -> officialRating?.let { tr("Rated {rating}", "rating" to it) } ?: tr("Rating")
+    // For translators: a filter: titles not watched yet.
+    "unwatched" -> tr("Unwatched")
+    "favorite" -> tr("Favorites")
     "resolution" -> resolution.summary()
-    "person" -> personName?.takeIf { !personId.isNullOrBlank() && it.isNotBlank() } ?: "Selected person"
-    "studio" -> studio ?: "Studio"
-    "in-progress" -> "In progress"
-    "watched" -> "Watched"
-    "tag" -> tag ?: "Tag"
-    "audio" -> "${audio?.name} audio"
-    "subtitles" -> "${subtitles?.name} subtitles"
-    "has-subtitles" -> "Has subtitles"
-    "has-trailer" -> "Has a trailer"
-    "has-extras" -> "Has extras"
+    "person" -> personName?.takeIf { !personId.isNullOrBlank() && it.isNotBlank() } ?: tr("Selected person")
+    "studio" -> studio ?: tr("Studio")
+    "in-progress" -> tr("In progress")
+    "watched" -> tr("Watched")
+    "tag" -> tag ?: tr("Tag")
+    "audio" -> tr("{language} audio", "language" to audio?.name)
+    "subtitles" -> tr("{language} subtitles", "language" to subtitles?.name)
+    "has-subtitles" -> tr("Has subtitles")
+    "has-trailer" -> tr("Has a trailer")
+    "has-extras" -> tr("Has extras")
     "disc" -> videoType.orEmpty()
-    "status" -> if (status == SeriesStatus.Ended) "Ended" else "Still running"
-    else -> "Filter"
+    // For translators: whether a show is over or new episodes still come.
+    "status" -> if (status == SeriesStatus.Ended) tr("Ended") else tr("Still running")
+    // For translators: the name of a filter on a library.
+    else -> tr("Filter")
 }
 
 /** Touch only interrupts for an actionable failure; TV progress has a compact reserved line. */

@@ -41,6 +41,7 @@ class DesktopQuickConnectApproval(
         mutable.update { it.copy(busy = true, result = null) }
         job = scope.launch {
             val result = client.authorize(a, code)
+            // Not shown: log line.
             log("quick connect approval result=${result.name.lowercase()}")
             mutable.update { it.copy(busy = false, result = result, approvedAs = a.user.name.takeIf { result == QuickConnectApprovalResult.APPROVED }) }
         }
@@ -49,11 +50,11 @@ class DesktopQuickConnectApproval(
 
 /** Plain copy for each outcome; never a raw status or server body. */
 internal fun desktopApprovalText(result: QuickConnectApprovalResult, name: String?): String = when (result) {
-    QuickConnectApprovalResult.APPROVED -> "Approved. The other device signs in as ${name.orEmpty()} in a moment."
-    QuickConnectApprovalResult.INVALID_INPUT -> "Codes are 6 letters and numbers. Check the code on the other device."
-    QuickConnectApprovalResult.WRONG_OR_EXPIRED -> "That code didn't work. It may have expired: the other device shows a new one by itself, so enter the code it shows now."
-    QuickConnectApprovalResult.DISABLED -> "Quick Connect is turned off on this server. A server administrator can turn it on in the server's Dashboard."
-    QuickConnectApprovalResult.OFFLINE -> "Pictureshow can't reach your server right now. Check your connection and try again."
-    QuickConnectApprovalResult.SIGN_IN_REQUIRED -> "Your sign-in on this computer has ended. Sign in again, then approve the code."
-    QuickConnectApprovalResult.FAILED -> "The server couldn't approve the code. Try again in a moment."
+    QuickConnectApprovalResult.APPROVED -> tr("Approved. The other device signs in as {user} in a moment.", "user" to name.orEmpty())
+    QuickConnectApprovalResult.INVALID_INPUT -> tr("Codes are 6 letters and numbers. Check the code on the other device.")
+    QuickConnectApprovalResult.WRONG_OR_EXPIRED -> tr("That code didn't work. It may have expired: the other device shows a new one by itself, so enter the code it shows now.")
+    QuickConnectApprovalResult.DISABLED -> tr("Quick Connect is turned off on this server. A server administrator can turn it on in the server's Dashboard.")
+    QuickConnectApprovalResult.OFFLINE -> tr("Pictureshow can't reach your server right now. Check your connection and try again.")
+    QuickConnectApprovalResult.SIGN_IN_REQUIRED -> tr("Your sign-in on this computer has ended. Sign in again, then approve the code.")
+    QuickConnectApprovalResult.FAILED -> tr("The server couldn't approve the code. Try again in a moment.")
 }

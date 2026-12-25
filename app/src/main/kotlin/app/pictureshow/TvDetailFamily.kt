@@ -12,17 +12,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,18 +30,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -53,22 +51,26 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.get
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.ChapterCard
 import app.pictureshow.core.ClientIdentity
+import app.pictureshow.core.ImageRef
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.chapterFallbackBackdrop
 import app.pictureshow.core.chooseTrickplay
 import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.trickplayTile
+import app.pictureshow.tv.PictureCard
+import app.pictureshow.tv.pictureFocus
+import app.pictureshow.tv.toScreenEdges
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -79,8 +81,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Credits over the backdrop: near-white with a soft shadow, so they hold over bright art (rc44 judgement, view 09). */
-internal val DetailCreditText = Color(0xFFE4E8F2)
-internal val DetailTextShadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 6f)
+internal val DetailCreditText = DarkLook.second
 
 /** A chapter's card id on the Chapters row (CAT-33). */
 internal fun ChapterCard.chapterItemId() = "chapter:$index"
@@ -97,7 +98,7 @@ internal fun chapterArtworkUrl(account: Account, title: MediaItem, chapter: Chap
 
 /**
  * CAT-06b: the Season page's tabs, one per season of the series, the shown one marked: the shared [TvTabBar] that Library,
- * Music and Live TV use (system fix 3), on a dark band so the names hold over a bright backdrop. OK switches the page to
+ * Music and Live TV use (system fix 3), its words on the page's edge and its end running off the screen. OK switches the page to
  * that season in place (focus alone doesn't: each switch reads a season); Back still leaves the page.
  */
 @Composable
@@ -110,99 +111,80 @@ internal fun DetailSeasonTabs(
     onFocused: (Boolean) -> Unit = {}
 ) {
     val entry = seasons.firstOrNull { it.id == selectedId } ?: seasons.firstOrNull()
-    val tabs = remember(seasons) { seasons.map { TvTabItem(it.id, it.name, "detail:season-tab:${it.id}") } }
+    val tabs = remember(seasons) { seasons.map { TvTabItem(it.id, app.pictureshow.core.seasonTitle(it), "detail:season-tab:${it.id}") } }
     val focus = remember(tabs, entry?.id, focusRequester) {
         tabs.associate { tab -> tab.value to (focusRequester?.takeIf { tab.value == entry?.id } ?: FocusRequester()) }
     }
-    Box(modifier.onFocusChanged { onFocused(it.hasFocus) }, contentAlignment = Alignment.CenterStart) {
+    Box(modifier.toScreenEdges().onFocusChanged { onFocused(it.hasFocus) }, contentAlignment = Alignment.CenterStart) {
         // The chosen season names the page, so a reader finds it by heading as on any Detail page.
         entry?.let { chosen ->
             Box(
                 Modifier.matchParentSize().semantics {
                     heading()
-                    contentDescription = chosen.name
+                    contentDescription = app.pictureshow.core.seasonTitle(chosen)
                 }
             )
         }
         TvTabBar(
-            modifier = Modifier.background(SeasonTabsScrim, RoundedCornerShape(50)),
             tabs = tabs,
             selected = entry?.id.orEmpty(),
             onSelect = { id -> seasons.firstOrNull { it.id == id }?.let(onSelect) },
             focus = focus,
             selectOnFocus = false,
             rowTag = "detail:season-tabs",
-            inactiveContentColor = DetailCreditText,
             verticalPadding = 2.dp,
-            // The capsule wraps the tabs up to the room it has; past that the end fades instead of cutting "Seas".
-            horizontalPadding = 16.dp,
+            // The first word stands on the page's margin; a tab's own padding reaches past it.
+            horizontalPadding = TvLook.margin - TabPadding,
             fadeEdges = true
         )
     }
 }
 
-private val SeasonTabsScrim = Color(0x99101420)
-
 /**
- * CAT-06b: a Season page's top line when the series has other seasons: the series' logo (its name until the logo loads, or
- * when it has none), then the season tabs. One line instead of a hero over a tab row, so the strip fits on the first screen.
+ * CAT-06b: the top of a show's page, a season's too: the show's logo, or its name until that loads, standing on one line
+ * whatever the logo's shape, so the episode under it never moves.
  */
 @Composable
-internal fun DetailSeasonHero(
-    season: MediaItem,
-    logoUrl: String?,
-    seasons: List<MediaItem>,
-    selectedId: String?,
-    onSelect: (MediaItem) -> Unit,
-    focusRequester: FocusRequester,
-    onFocused: (Boolean) -> Unit
-) {
-    var logoShown by remember(logoUrl) { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().height(SeasonHeroHeight).testTag("detail:hero"),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalAlignment = Alignment.CenterVertically
+internal fun DetailShowHero(title: MediaItem, logo: ImageRef?, account: Account, modifier: Modifier = Modifier) {
+    var logoShown by remember(title.id) { mutableStateOf(false) }
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = if (LocalDensity.current.fontScale >= 1.15f) 56.dp else ShowHeroHeight)
+            .testTag("detail:hero"),
+        contentAlignment = Alignment.BottomStart
     ) {
-        Box(Modifier.widthIn(max = 220.dp), contentAlignment = Alignment.CenterStart) {
-            if (logoUrl != null) {
-                AsyncImage(
-                    model = heroImageRequest(logoUrl),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.CenterStart,
-                    onSuccess = { logoShown = true },
-                    onError = { logoShown = false },
-                    modifier = Modifier.height(SeasonHeroHeight - 4.dp).clearAndSetSemantics {}
-                )
-            }
-            if (!logoShown) {
-                Text(
-                    season.seriesName.orEmpty(),
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        DetailSeasonTabs(seasons, selectedId, onSelect, Modifier.weight(1f), focusRequester, onFocused)
+        if (logo != null) HeroLogo(logo, account, TvLook.logo.within(ShowLogoHeight)) { logoShown = it }
+        Text(
+            title.seriesName?.takeIf { title.type == "Season" && it.isNotBlank() } ?: title.name,
+            style = TvTitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier.width(ShowNameWidth).alpha(if (logoShown) 0f else 1f).testTag("detail:title").semantics { heading() }
+        )
     }
+}
+
+/** Up and Down on a show's page go between its actions, the season tabs and the strip; null where the page's rows take over. */
+internal fun showPageStep(from: String, down: Boolean): String? = when (from) {
+    "actions" -> "tabs".takeIf { down }
+    "tabs" -> if (down) "episodes" else "actions"
+    "episodes" -> "tabs".takeUnless { down }
+    else -> null
+}
+
+/** Closes [by] of the space above, for a line that belongs to the one over it. */
+internal fun Modifier.drawnUp(by: Dp): Modifier = layout { measurable, constraints ->
+    val line = measurable.measure(constraints)
+    val up = by.roundToPx().coerceAtMost(line.height)
+    layout(line.width, line.height - up) { line.place(0, -up) }
 }
 
 /** CAT-05c: a person on Detail: a round headshot (initials while it loads or when there is none), name, then role. */
 @Composable
 internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    var focused by remember { mutableStateOf(false) }
-    Card(
+    val focused = remember { mutableStateOf(false) }
+    PictureCard(
         onClick = onClick,
-        colors = CardDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = CardTitle,
-            focusedContainerColor = Color.Transparent,
-            focusedContentColor = Color.White
-        ),
-        scale = CardDefaults.scale(focusedScale = CARD_FOCUS_SCALE),
-        border = CardDefaults.border(border = Border.None, focusedBorder = Border.None),
-        modifier = modifier.onFocusChanged { focused = it.isFocused }.width(PersonCardWidth).semantics {
+        modifier = modifier.onFocusChanged { focused.value = it.isFocused }.width(TvLook.personWidth).semantics {
             this.role = Role.Button
             contentDescription = listOfNotNull(person.name, role).joinToString(", ")
         }
@@ -210,18 +192,17 @@ internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?
         Column(
             Modifier.fillMaxWidth().clearAndSetSemantics {},
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Box(
-                Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape)
-                    .background(Color(0xFF242A3A))
-                    .then(if (focused) Modifier.border(CardRingWidth, Color.White, CircleShape) else Modifier),
+                Modifier.fillMaxWidth().aspectRatio(1f).pictureFocus(focused, round = true).clip(CircleShape)
+                    .background(DarkLook.raised),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     initials(person.name),
                     style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White.copy(alpha = .8f)
+                    color = DarkLook.second
                 )
                 CatalogArtwork(
                     person,
@@ -239,13 +220,13 @@ internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 6.dp)
+                modifier = Modifier.padding(top = TvLook.captionGap - 2.dp)
             )
             if (!role.isNullOrBlank()) {
                 Text(
                     role,
                     style = MaterialTheme.typography.labelMedium,
-                    color = DetailCreditText.copy(alpha = .78f),
+                    color = DarkLook.second,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
@@ -259,10 +240,10 @@ internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?
 @Composable
 internal fun BoxScope.TrailerPlayMark() {
     Box(
-        Modifier.align(Alignment.Center).size(44.dp).background(Color(0xB3101420), CircleShape),
+        Modifier.align(Alignment.Center).size(44.dp).background(DarkLook.page.copy(alpha = .70f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(tvIcon("play"), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Icon(tvIcon("play"), contentDescription = null, tint = DarkLook.text, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -274,10 +255,12 @@ internal fun initials(name: String): String {
     return words.joinToString("") { it.take(1).uppercase() }
 }
 
-private val PersonCardWidth = 120.dp
-private val SeasonHeroHeight = 44.dp
+/** From the page's top to the foot of the logo. */
+private val ShowHeroHeight = 93.dp
+private val ShowLogoHeight = 78.dp
+private val ShowNameWidth = 560.dp
 
-/** The Season page's episode cards: narrower than a shelf's, so the whole strip sits under the header (CAT-06b). */
+/** The episode cards of a show's page (CAT-06b). */
 internal val SeasonStripCardWidth = 192.dp
 
 /**
@@ -330,8 +313,8 @@ internal fun BoxScope.ChapterFallbackTile(account: Account, title: MediaItem) {
     Box(
         Modifier
             .matchParentSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF1D2333), Color(0xFF121622))))
-            .border(1.dp, Color(0x1FFFFFFF), CardArtShape)
+            .background(Brush.verticalGradient(listOf(DarkLook.raised, DarkLook.panel)))
+            .border(1.dp, DarkLook.quietButton, CardArtShape)
             .testTag("chapter:quiet-tile")
     ) {
         if (backdropUrl != null) {
@@ -356,7 +339,6 @@ internal fun ChapterTimePill(chapter: ChapterCard, onClick: () -> Unit, modifier
     DetailPillButton(
         label = listOfNotNull(chapter.start, named).joinToString(" · "),
         icon = "play",
-        primary = false,
         enabled = true,
         onClick = onClick,
         modifier = modifier,

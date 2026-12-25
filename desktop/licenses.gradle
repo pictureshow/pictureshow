@@ -29,12 +29,15 @@ def kotlinNotice = rootProject.file('third_party/kotlin/NOTICE')
 def jogl = rootProject.file('third_party/jogamp/jogl.LICENSE.txt')
 def gluegen = rootProject.file('third_party/jogamp/gluegen.LICENSE.txt')
 def antlr = rootProject.file('third_party/antlr/LICENSE.txt')
+def bouncyCastle = rootProject.file('third_party/bouncycastle/LICENSE.md')
 def roboto = rootProject.file('third_party/roboto/OFL.txt')
+def openscreen = rootProject.file('third_party/openscreen/LICENSE')
 def overrides = [
     'org.jogamp.jogl:jogl-all-main': [file: jogl, license: 'BSD-2-Clause AND BSD-3-Clause AND SGI-B-2.0 AND Apache-2.0 AND Ubuntu-font-1.0 (see text)'],
     'org.jogamp.jogl:jogl-all': [file: jogl, license: 'BSD-2-Clause AND BSD-3-Clause AND SGI-B-2.0 AND Apache-2.0 AND Ubuntu-font-1.0 (see text)'],
     'org.jogamp.gluegen:gluegen-rt-main': [file: gluegen, license: 'BSD-2-Clause AND BSD-3-Clause AND BSD-4-Clause (see text)'],
     'org.jogamp.gluegen:gluegen-rt': [file: gluegen, license: 'BSD-2-Clause AND BSD-3-Clause AND BSD-4-Clause (see text)'],
+    'org.bouncycastle:bcprov-jdk18on': [file: bouncyCastle, license: 'MIT (Bouncy Castle Licence)', version: '1.87'],
     'antlr:antlr': [file: antlr, license: 'ANTLR-PD-fallback (Python generator code: BSD-3-Clause)', version: '2.7.7'],
 ]
 
@@ -112,7 +115,7 @@ def generateLicenseCatalog = tasks.register('generateLicenseCatalog') {
     inputs.file(file('licenses.gradle'))
     inputs.file(metadata)
     inputs.files(runtimeArtifacts.map { it.artifactFiles })
-    inputs.files(lgpl, ownLicense, kotlinNotice, jogl, gluegen, antlr, roboto)
+    inputs.files(lgpl, ownLicense, kotlinNotice, jogl, gluegen, antlr, bouncyCastle, roboto, openscreen)
     doLast {
         def data = new JsonSlurper().parse(metadata.get().asFile)
         def problems = []
@@ -157,6 +160,7 @@ Source: https://github.com/mpv-player/mpv and https://ffmpeg.org
 
 ''' + lgpl.getText('UTF-8')])
         rows.add([id: 'roboto', name: 'Roboto', version: '3.015', license: 'OFL-1.1', notices: [], text: roboto.getText('UTF-8')])
+        rows.add([id: 'openscreen', name: 'Open Screen (Google Cast)', version: 'December 2026', license: 'BSD-3-Clause', notices: [], text: openscreen.getText('UTF-8')])
         def target = output.get().file('licenses/catalog.json').asFile
         target.parentFile.mkdirs()
         target.setText(JsonOutput.toJson([libraries: rows.sort { a, b ->

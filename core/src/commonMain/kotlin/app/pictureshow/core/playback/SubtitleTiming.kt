@@ -3,6 +3,9 @@
  */
 package app.pictureshow.core.playback
 
+import app.pictureshow.core.counted
+import app.pictureshow.core.tr
+
 /**
  * PLAY-11: one viewing's subtitle timing. Positive shows captions later than their authored time; 100 ms steps,
  * bounded to ±10 s. The wording is the web and Apple panel's ("Timing: +300 ms (later)").
@@ -10,8 +13,10 @@ package app.pictureshow.core.playback
 object SubtitleTiming {
     const val STEP_MS = 100
     const val LIMIT_MS = 10_000
-    const val HELP = "Use Later if captions appear too early."
-    const val BURNED_IN = "These subtitles are encoded into the video. Timing and appearance cannot be changed."
+
+    // For translators: "Later" is the button beside it.
+    val HELP: String get() = tr("Use Later if captions appear too early.")
+    val BURNED_IN: String get() = tr("These subtitles are encoded into the video. Timing and appearance cannot be changed.")
 
     /** What the timing section shows for the selected subtitle. */
     enum class Section { Hidden, BurnedIn, Controls }
@@ -58,10 +63,23 @@ object SubtitleTiming {
     /** "Timing: in sync", or the signed delay and which way it moves the captions. */
     fun label(ms: Int): String {
         val value = normalize(ms)
-        if (value == 0) return "Timing: in sync"
-        val amount = grouped(kotlin.math.abs(value))
-        return if (value > 0) "Timing: +$amount ms (later)" else "Timing: −$amount ms (earlier)"
+        val amount = "amount" to counted(kotlin.math.abs(value))
+        return when {
+            value == 0 -> tr("Timing: in sync")
+            value > 0 -> tr("Timing: +{amount} ms (later)", amount)
+            else -> tr("Timing: −{amount} ms (earlier)", amount)
+        }
     }
 
-    private fun grouped(value: Int): String = value.toString().reversed().chunked(3).joinToString(",").reversed()
+    /** The same without "Timing", for a row already called that. */
+    fun value(ms: Int): String {
+        val value = normalize(ms)
+        val amount = "amount" to counted(kotlin.math.abs(value))
+        return when {
+            // For translators: the subtitles are shown exactly when the file says.
+            value == 0 -> tr("In sync")
+            value > 0 -> tr("+{amount} ms (later)", amount)
+            else -> tr("−{amount} ms (earlier)", amount)
+        }
+    }
 }

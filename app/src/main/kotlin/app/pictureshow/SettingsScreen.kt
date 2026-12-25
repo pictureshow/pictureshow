@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,18 +52,26 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.SettingsGroup
 import app.pictureshow.core.settingsGroups
+import app.pictureshow.core.tr
+import app.pictureshow.tv.LocalOnWhite
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.TvType
 
 /** Below this a second column would squeeze both; the groups and the open group take turns instead. */
 private val TWO_PANE_WIDTH = 640.dp
@@ -88,46 +95,46 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
     val outward = if (rtl) Key.DirectionRight else Key.DirectionLeft
     fun out() = runCatching { rows.getValue(open).requestFocus() }
     BackHandler { if (inside) out() else onBack() }
-    Column(
-        Modifier.fillMaxSize().background(AppBackground).padding(start = 36.dp, end = 36.dp, top = 24.dp).onPreviewKeyEvent {
+    Row(
+        Modifier.fillMaxSize().background(AppBackground).padding(horizontal = 36.dp).onPreviewKeyEvent {
             if (it.type == KeyEventType.KeyDown) returning.pressed()
             false
-        }
+        },
+        horizontalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        androidx.tv.material3.Text(
-            "Settings",
-            style = androidx.tv.material3.MaterialTheme.typography.headlineLarge,
-            modifier = Modifier.padding(start = 28.dp).semantics { heading() }
-        )
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            TvSettingsList(
-                Modifier.width(272.dp).testTag("settings:groups"),
-                contentTopPadding = 4.dp,
-                fill = AppBackground,
-                spacing = 0.dp
-            ) {
-                // All nine fit above the edge of the screen; larger type takes the height it needs and scrolls.
-                val height = if (LocalDensity.current.fontScale > 1.1f) Modifier else Modifier.height(48.dp)
+        Column(Modifier.width(244.dp)) {
+            androidx.tv.material3.Text(
+                tr("Settings"),
+                style = TvPageName,
+                modifier = Modifier.padding(start = 12.dp, top = TvLook.marginTop, bottom = 12.dp).semantics { heading() }
+            )
+            TvSettingsList(Modifier.testTag("settings:groups"), contentTopPadding = 4.dp, fill = AppBackground) {
                 groups.forEach { group ->
-                    TvSettingsRow(
-                        group.title,
-                        null,
-                        height.focusRequester(rows.getValue(group)).testTag("settings:group:${group.name}")
+                    TvGroup(
+                        group,
+                        selected = group == open,
+                        Modifier.focusRequester(rows.getValue(group)).testTag("settings:group:${group.name}")
                             .semantics { role = Role.Tab }
                             .onFocusChanged { if (it.isFocused && !returning.travelling) open = group }
                             .onPreviewKeyEvent { event ->
                                 val enter = event.key == inward
                                 if (enter && event.type == KeyEventType.KeyDown) runCatching { page.requestFocus() }
                                 enter
-                            },
-                        selected = group == open,
-                        onClick = { runCatching { page.requestFocus() } },
-                        leading = { androidx.tv.material3.Icon(settingsIcon(group), contentDescription = null, Modifier.size(24.dp)) }
-                    )
+                            }
+                    ) { runCatching { page.requestFocus() } }
                 }
             }
-            CompositionLocalProvider(LocalSettingsReturn provides returning, LocalTvChoiceStepping provides false) {
-                key(open) {
+        }
+        CompositionLocalProvider(LocalSettingsReturn provides returning, LocalTvChoiceStepping provides false) {
+            key(open) {
+                val sample = if (open == SettingsGroup.Appearance) rememberAppearanceSample() else null
+                Column(Modifier.weight(1f)) {
+                    // It stays while the rows move, so each change shows as it is made.
+                    if (sample != null) {
+                        Box(Modifier.padding(start = 12.dp, end = 12.dp, top = TvLook.marginTop)) {
+                            AppearancePreview(sample, touch = false)
+                        }
+                    }
                     TvSettingsList(
                         Modifier.weight(1f).semantics { paneTitle = open.title }.testTag("settings:page:${open.name}")
                             .onFocusChanged { inside = it.hasFocus }
@@ -137,6 +144,8 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
                                 leave
                             }
                             .focusRequester(page).focusGroup(),
+                        // Rows alone start level with the groups.
+                        contentTopPadding = if (sample != null) 14.dp else 80.dp,
                         fill = AppBackground
                     ) { SettingsGroupPage(open, env, touch = false) }
                 }
@@ -147,12 +156,36 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
     LaunchedEffect(Unit) { if (!returning.due) out() }
 }
 
+/** The open group keeps its amber icon and white name while the remote is in its page. */
+@Composable
+private fun TvGroup(group: SettingsGroup, selected: Boolean, modifier: Modifier, onClick: () -> Unit) = Surface(
+    onClick = onClick,
+    modifier = modifier.fillMaxWidth().semantics { this.selected = selected },
+    rest = Rest.Clear,
+    tint = if (selected) DarkLook.text else DarkLook.second
+) {
+    Row(
+        Modifier.heightIn(min = 38.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val ink = androidx.tv.material3.LocalContentColor.current
+        androidx.tv.material3.Icon(
+            settingsIcon(group),
+            contentDescription = null,
+            Modifier.size(18.dp),
+            tint = if (selected && !LocalOnWhite.current) DarkLook.amber else ink
+        )
+        androidx.tv.material3.Text(group.title, Modifier.weight(1f), style = TvType.button)
+    }
+}
+
 /** SET-25 on phones and tablets: the groups, and the open one beside them where there is room or after them where not. */
 @Composable
 internal fun TouchSettings(env: SettingsEnv, start: SettingsGroup? = null, taps: Int = 0) {
     val groups = env.groups()
     var open by rememberSaveable { mutableStateOf(start) }
-    var inner by rememberSaveable { mutableStateOf<String?>(null) }
+    var inner by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     val pages = rememberSaveableStateHolder()
     var seenTaps by rememberSaveable { mutableIntStateOf(taps) }
     LaunchedEffect(taps) {
@@ -176,7 +209,7 @@ private fun TouchSettingsPanes(
     env: SettingsEnv,
     groups: List<SettingsGroup>,
     open: SettingsGroup?,
-    inner: String?,
+    inner: SettingsPage?,
     pages: SaveableStateHolder,
     onInnerBack: () -> Unit,
     onOpen: (SettingsGroup?) -> Unit
@@ -184,7 +217,7 @@ private fun TouchSettingsPanes(
     @Composable
     fun Group(group: SettingsGroup, onBack: (() -> Unit)?) = pages.SaveableStateProvider(inner ?: group) {
         if (inner != null) {
-            TouchPage(inner, onBack = onInnerBack) { Column { TouchSettingsInnerPage(inner, env.state.local, env.onLocal) } }
+            TouchPage(inner.title, onBack = onInnerBack) { Column { TouchSettingsInnerPage(inner, env.state.local, env.onLocal) } }
         } else {
             TouchPage(group.title, onBack) { TouchGroupContent(group, env) }
         }
@@ -195,7 +228,7 @@ private fun TouchSettingsPanes(
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
                 Column(Modifier.width(280.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = 20.dp)) {
                     Text(
-                        "Settings",
+                        tr("Settings"),
                         Modifier.padding(start = 16.dp, bottom = 12.dp).semantics { heading() },
                         style = MaterialTheme.typography.headlineMedium
                     )
@@ -212,8 +245,10 @@ private fun TouchSettingsPanes(
                 Group(shown) { onOpen(null) }
             } else {
                 pages.SaveableStateProvider("groups") {
-                    TouchPage("Settings") {
-                        Column { groups.forEach { group -> TouchGroupRow(group) { onOpen(group) } } }
+                    TouchPage(tr("Settings")) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            groups.forEach { group -> TouchGroupRow(group) { onOpen(group) } }
+                        }
                     }
                 }
             }
@@ -230,16 +265,13 @@ private fun TouchGroupContent(group: SettingsGroup, env: SettingsEnv) {
 @Composable
 private fun TouchGroupRow(group: SettingsGroup, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("touch:settings:group:${group.name}")
-            .clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = TouchLook.settingsRow).testTag("touch:settings:group:${group.name}")
+            .clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Icon(settingsIcon(group), contentDescription = null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(group.title, style = MaterialTheme.typography.bodyLarge)
-            Text(group.inside, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Icon(settingsIcon(group), contentDescription = null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(group.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Icon(
             touchActionIcon("chevron-right"),
             contentDescription = null,
@@ -254,7 +286,7 @@ private fun TouchGroupTab(group: SettingsGroup, selected: Boolean, onClick: () -
     val colors = MaterialTheme.colorScheme
     val ink = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(TouchLook.panelRadius))
             .background(if (selected) colors.secondaryContainer else Color.Transparent)
             .selectable(selected, role = Role.Tab, onClick = onClick).testTag("touch:settings:group:${group.name}")
             .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),

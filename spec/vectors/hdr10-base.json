@@ -1,0 +1,759 @@
+{
+  "schemaVersion": 1,
+  "suite": "hdr10-base",
+  "cases": [
+    {
+      "id": "hdr10-base.profile-8-id-6",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": true
+      }
+    },
+    {
+      "id": "hdr10-base.profile-8-id-1",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 1,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": true
+      }
+    },
+    {
+      "id": "hdr10-base.on-a-dolby-vision-device",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "DOLBY_VISION",
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "DOLBY_VISION",
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": true
+      }
+    },
+    {
+      "id": "hdr10-base.4k-that-fits",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 3840,
+          "height": 2160
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": true
+      }
+    },
+    {
+      "id": "hdr10-base.profile-5-has-no-hdr10-picture",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 5,
+          "dvBlSignalCompatibilityId": 0,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.profile-7-can-hold-a-second-picture",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 7,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.unknown-profile",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": null,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.sdr-id",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 2,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.hlg-id",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 4,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.unknown-id",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": null,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.hlg-transfer",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "arib-std-b67",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.unknown-transfer",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": null,
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.eight-bit-picture",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 8,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.av1",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "av1",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.a-valid-type-needs-no-second-question",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIWithHDR10",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 1,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.sdr-screen",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": []
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.hlg-only-screen",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.eight-bit-decoder",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [],
+          "maxBitDepth": 8,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.decoder-without-hdr10",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.larger-than-the-decoder",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 3840,
+          "height": 2160
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 1920,
+          "maxHeight": 1088,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.software-decoder",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": 1920,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": false
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.unknown-size",
+      "operation": "ask",
+      "input": {
+        "stream": {
+          "codec": "hevc",
+          "videoRangeType": "DOVIInvalid",
+          "colorTransfer": "smpte2084",
+          "dvProfile": 8,
+          "dvBlSignalCompatibilityId": 6,
+          "bitDepth": 10,
+          "width": null,
+          "height": 804
+        },
+        "decoder": {
+          "hdrFormats": [
+            "HDR10",
+            "HLG"
+          ],
+          "maxBitDepth": 10,
+          "maxWidth": 3840,
+          "maxHeight": 2160,
+          "hardware": true
+        },
+        "display": [
+          "HDR10",
+          "HLG"
+        ]
+      },
+      "expected": {
+        "ask": false
+      }
+    },
+    {
+      "id": "hdr10-base.answer-plays-as-it-is",
+      "operation": "keep",
+      "input": {
+        "supportsDirectPlay": true,
+        "supportsDirectStream": true
+      },
+      "expected": {
+        "keep": true
+      }
+    },
+    {
+      "id": "hdr10-base.answer-streams-as-it-is",
+      "operation": "keep",
+      "input": {
+        "supportsDirectPlay": false,
+        "supportsDirectStream": true
+      },
+      "expected": {
+        "keep": true
+      }
+    },
+    {
+      "id": "hdr10-base.answer-still-converts",
+      "operation": "keep",
+      "input": {
+        "supportsDirectPlay": false,
+        "supportsDirectStream": false
+      },
+      "expected": {
+        "keep": false
+      }
+    }
+  ]
+}

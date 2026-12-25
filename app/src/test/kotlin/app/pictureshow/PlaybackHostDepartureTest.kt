@@ -102,6 +102,8 @@ class PlaybackHostDepartureTest {
                     }.toString()
                 )
                 assertTrue(sync.participating)
+                // The ping that was measured before the group was there goes out now.
+                runCurrent()
                 sent.clear()
                 playback.finish(reason = reason)
                 runCurrent()

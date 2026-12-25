@@ -79,6 +79,10 @@ internal class DesktopCatalogSession(val preferences: HomePreferencesStore) {
     @Volatile var queue: List<MediaItem> = emptyList()
     /** Where the queue stands: a title listed twice is found from here on. */
     @Volatile var queueAt = 0
+    /** Reads the rest of a long list while its first titles play. */
+    @Volatile var queueRest: Job? = null
+    /** The server never gave the rest, so the list ends before its real end; until the viewer has been told. */
+    @Volatile var queueCut = false
     /** The playlist or collection it came from; null for a queue that is a show's own episodes. */
     @Volatile var queueName: String? = null
     /** Stop returns to the page that started the viewing (queues, trailers, extras). */
@@ -137,6 +141,7 @@ private suspend fun DesktopController.checkHomeSession(g: Long, account: Account
     if (result !is ClientResult.Failure || result.error.kind !in setOf(ErrorKind.EXPIRED, ErrorKind.INVALID_CREDENTIALS)) return
     currentCoroutineContext().ensureActive()
     if (mutable.value.account?.accessToken == account.accessToken) attempt<Unit>(g, account) { result }
+    // Not shown.
     throw CancellationException("Home session ended")
 }
 
@@ -257,6 +262,7 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
         catalogSession.landingAppliedFor = a.key
         val landing = homeLanding(true, false, prefs.landing, libraries.map { it.id }.toSet())
         libraries.firstOrNull { landing == "library:${it.id}" }?.let { library ->
+            // Not shown.
             events.log("home landing=library")
             browseRoot(library)
             return@coroutineScope
@@ -293,7 +299,7 @@ private suspend fun DesktopController.pinRow(a: Account, pin: HomePin): Pair<Hom
     } else null
     return when (val r = client.items(a, pin.query())) {
         is ClientResult.Failure -> null to r
-        is ClientResult.Success -> HomeRow(pin.key, container?.name ?: if (pin.kind == HomePinKind.FAVORITES) "Favorites" else pin.value, r.value.items) to null
+        is ClientResult.Success -> HomeRow(pin.key, container?.name ?: if (pin.kind == HomePinKind.FAVORITES) tr("Favorites") else pin.value, r.value.items) to null
     }
 }
 
@@ -327,11 +333,11 @@ internal fun homeEditorKeys(state: DesktopState): List<String> {
 internal fun homeEditorLabel(key: String, state: DesktopState): String {
     val prefs = state.catalog.preferences
     return when {
-        key == "watching" || key == "resume" -> "Continue watching"
-        key == "nextup" -> "Next up"
-        key == "libraries" -> "Libraries"
-        key.startsWith("latest:") -> state.sidebarLibraries().firstOrNull { it.id == key.removePrefix("latest:") }?.let { "Latest in ${it.name}" } ?: "Latest"
-        key.startsWith("pin:") -> prefs?.pins?.firstOrNull { it.key == key }?.let { homeEditorPinLabel(it, state.catalog.availableRows) } ?: "Pinned row"
+        key == "watching" || key == "resume" -> tr("Continue watching")
+        key == "nextup" -> tr("Next up")
+        key == "libraries" -> tr("Libraries")
+        key.startsWith("latest:") -> state.sidebarLibraries().firstOrNull { it.id == key.removePrefix("latest:") }?.let { tr("Latest in {library}", "library" to it.name) } ?: tr("Latest")
+        key.startsWith("pin:") -> prefs?.pins?.firstOrNull { it.key == key }?.let { homeEditorPinLabel(it, state.catalog.availableRows) } ?: tr("Pinned row")
         else -> OPTIONAL_HOME_ROWS.firstOrNull { it.first == key }?.second ?: key
     }
 }
@@ -356,7 +362,7 @@ fun DesktopController.changeHome(transform: (HomePreferences) -> HomePreferences
             catch (_: Exception) { null }
         updateState { s ->
             if (s.account?.key != a.key) s
-            else if (read == null) s.copy(catalog = s.catalog.copy(saving = false, preferenceStatus = "Could not save the layout. Try again.", retrySave = true))
+            else if (read == null) s.copy(catalog = s.catalog.copy(saving = false, preferenceStatus = tr("Could not save the layout. Try again."), retrySave = true))
             else s.copy(homeRows = if (s.route == DesktopRoute.Home) s.homeRows else customizedHome(s.catalog.availableRows, read.preferences, s.catalog.watchingEvidence),
                 catalog = s.catalog.copy(saving = false, preferences = read.preferences, preferenceStatus = read.status, retrySave = read.retrySave))
         }
@@ -486,7 +492,7 @@ fun DesktopController.loadFacets() {
     catalogSession.sideJob = scope.launch {
         when (val r = client.facets(a, library.id)) {
             is ClientResult.Success -> updateState { if (it.library?.id == library.id) it.copy(catalog = it.catalog.copy(facets = r.value, facetsError = null)) else it }
-            is ClientResult.Failure -> updateState { if (it.library?.id == library.id) it.copy(catalog = it.catalog.copy(facetsError = "Filter choices could not load. ${r.error.message}")) else it }
+            is ClientResult.Failure -> updateState { if (it.library?.id == library.id) it.copy(catalog = it.catalog.copy(facetsError = tr("Filter choices could not load. {reason}", "reason" to r.error.message))) else it }
         }
     }
 }
@@ -538,12 +544,13 @@ fun DesktopController.playCollection(shuffle: Boolean) {
             val playable = queued.filter { it.type in QUEUE_PLAYABLE && it.locationType != "Virtual" && !it.isFolder }.distinctBy { it.id }.take(QUEUE_LIMIT)
             if (generation.get() != g) return@launch
             if (playable.isEmpty()) {
-                updateState { it.copy(catalog = it.catalog.copy(queueMessage = "Nothing here can be played.")) }
+                updateState { it.copy(catalog = it.catalog.copy(queueMessage = listNothing())) }
                 return@launch
             }
+            // Not shown.
             events.log("queue start shuffle=$shuffle size=${playable.size}")
             updateState { it.copy(catalog = it.catalog.copy(queueBusy = false)) }
-            play(playable.first(), fromStart = true, queue = playable, returnToOpener = true)
+            play(playable.first(), fromStart = shuffle, queue = playable, returnToOpener = true)
         } finally {
             updateState { it.copy(catalog = it.catalog.copy(queueBusy = false)) }
         }
@@ -579,9 +586,9 @@ internal fun DesktopController.loadDetailDiscovery(g: Long, a: Account, item: Me
 
 /** The line under a trailer card (CAT-30): "Trailer · 2m", "YouTube" or the site's host. */
 internal fun trailerLine(choice: TrailerChoice): String = when {
-    choice.item != null -> listOf("Trailer", runtimeLabel(choice.item?.runTimeTicks)).filter(String::isNotBlank).joinToString(" · ")
+    choice.item != null -> listOf(tr("Trailer"), runtimeLabel(choice.item?.runTimeTicks)).filter(String::isNotBlank).joinToString(" · ")
     choice.youTubeId != null -> "YouTube"
-    else -> choice.url?.let { runCatching { java.net.URI(it).host?.removePrefix("www.") }.getOrNull() } ?: "Online"
+    else -> choice.url?.let { runCatching { java.net.URI(it).host?.removePrefix("www.") }.getOrNull() } ?: tr("Online")
 }
 
 internal fun extraLine(extra: MediaItem): String =
@@ -593,7 +600,7 @@ fun DesktopController.openTrailer(choice: TrailerChoice, browse: (String) -> Boo
     val url = choice.url ?: return
     val opened = runCatching { browse(url) }.getOrDefault(false)
     updateState { it.copy(catalog = it.catalog.copy(trailerMessage = if (opened) null else
-        "This trailer is online. Install a web browser on this computer to watch it.")) }
+        tr("This trailer is online. Install a web browser on this computer to watch it."))) }
 }
 
 /** An extra plays, resuming where the viewer left it (CAT-31). */

@@ -54,6 +54,8 @@ internal fun Modifier.playerRemoteKeys(
     interact: () -> Unit,
     back: () -> Unit,
     skip: (() -> Unit)? = null,
+    /** Focuses the next episode's card where it stands beside Skip credits; false when it isn't there. */
+    toCard: () -> Boolean = { false },
     menu: (() -> Unit)? = null,
     durationMs: Long = 0L,
     heldSeek: HeldSeekTracker = HeldSeekTracker(),
@@ -112,7 +114,7 @@ internal fun Modifier.playerRemoteKeys(
         }
         true
     } else if (rootFocused && event.type == KeyEventType.KeyDown && (key == Key.DirectionUp || key == Key.DirectionDown)) {
-        showControls()
+        if (!toCard()) showControls()
         interact()
         true
     } else {

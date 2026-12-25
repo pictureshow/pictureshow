@@ -80,8 +80,8 @@ class CatalogCardAccessibilityTest {
                 )
             }
         }
-        compose.onNodeWithTag("detail:seasons:s1").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
-        compose.onNodeWithTag("detail:seasons:s2").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+        compose.onNodeWithTag("detail:season-tab:s1").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        compose.onNodeWithTag("detail:season-tab:s2").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
     }
 
     @Test

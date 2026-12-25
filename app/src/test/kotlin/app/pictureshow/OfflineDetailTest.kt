@@ -31,6 +31,8 @@ import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.OfflineResource
 import app.pictureshow.core.offline.OfflineResourceRole
 import app.pictureshow.core.offline.OfflineServerReach
+import app.pictureshow.core.offline.OfflineSettleResult
+import app.pictureshow.core.offline.OfflineViewingSettler
 import app.pictureshow.core.resumeLabel
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -210,10 +212,10 @@ class OfflineDetailTest {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("touch:detail:on-tv").assertIsEnabled().performScrollTo().performClick()
         settle(400)
-        compose.onNodeWithTag("touch:detail:status").assertTextEquals(DETAIL_TV_NEEDS_SERVER)
+        compose.onNodeWithTag("touch:detail:status").assertTextEquals(TouchDetailNotice.TvNeedsServer.text)
         compose.onNodeWithTag("touch:detail:offline:stream").performScrollTo().performClick()
         settle(400)
-        compose.onNodeWithTag("touch:detail:status").assertTextEquals(DETAIL_STREAM_NEEDS_SERVER)
+        compose.onNodeWithTag("touch:detail:status").assertTextEquals(TouchDetailNotice.StreamNeedsServer.text)
         assertEquals(0, taps.streamed)
     }
 

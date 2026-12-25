@@ -3,6 +3,7 @@
  */
 package app.pictureshow
 
+import androidx.media3.datasource.DataSourceException
 import app.pictureshow.core.Server
 import app.pictureshow.core.playback.PlayDecisions
 import java.io.BufferedInputStream
@@ -74,6 +75,15 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
     @Volatile
     var cut = false
         private set
+
+    /** The last request for picture or sound got no answer, or a gateway said that the server gave none. mpv only says that nothing loaded. */
+    @Volatile var unanswered = false
+        private set
+
+    /** That request's line stood, and ended by itself. */
+    @Volatile var lineCut = false
+        private set
+
     private val turns = java.util.concurrent.atomic.AtomicLong()
 
     /** What an older request does after a newer one was made (a seek leaves it behind) says nothing about what plays. */
@@ -143,12 +153,17 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
             kept.forEach { (name, value) -> header(name, value) }
         }.build()
         val media = method == "GET" && !target.contains("/Subtitles/", ignoreCase = true)
+        val film = media && !playlist(target.substringBefore('?'))
         val turn = if (media) synchronized(turns) { turns.incrementAndGet() } else NOT_MEDIA
         val call = client.newCall(request)
         try {
             fromServer(turn) { call.execute() }.use { response ->
                 // Asking past the last byte is how a player finds the end.
                 if (!response.isSuccessful) outcome(turn, response.code != RANGE_PAST_END)
+                if (media) {
+                    lineCut = false
+                    unanswered = response.code in 502..504
+                }
                 val head = StringBuilder("HTTP/1.1 ${response.code} ${response.message.ifBlank { "OK" }}\r\n")
                 for (name in FORWARDED) response.header(name)?.let { head.append("$name: $it\r\n") }
                 head.append("Connection: close\r\n\r\n")
@@ -159,7 +174,7 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
                     while (true) {
                         val read = fromServer(turn) { body.read(buffer) }
                         if (read < 0) break
-                        if (media) arrived.addAndGet(read.toLong())
+                        if (film && response.isSuccessful) arrived.addAndGet(read.toLong())
                         if (cut && response.isSuccessful) outcome(turn, false)
                         output.write(buffer, 0, read)
                     }
@@ -177,6 +192,10 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
         block()
     } catch (failure: IOException) {
         outcome(turn, true)
+        if (turn != NOT_MEDIA) {
+            lineCut = lineWasCut(failure)
+            unanswered = true
+        }
         throw failure
     }
 
@@ -227,4 +246,21 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
         const val REQUEST_LINE_DEADLINE_MS = 500L
         val FORWARDED = listOf("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag")
     }
+}
+
+/**
+ * PLAY-02: whether the line stood and broke, not nobody there and not a wait that ran out. Only asked where no answer came, so
+ * the first real cause decides; Media3's own wrapper says nothing.
+ */
+internal fun lineWasCut(failure: Throwable): Boolean {
+    val causes = generateSequence(failure) { it.cause }.filter { it is IOException && it !is DataSourceException }.toList()
+    val nobody = causes.any { cause ->
+        when (cause) {
+            is java.net.ConnectException, is java.net.NoRouteToHostException, is java.net.UnknownHostException -> true
+            is java.io.InterruptedIOException, is javax.net.ssl.SSLHandshakeException -> true
+            is javax.net.ssl.SSLPeerUnverifiedException -> true
+            else -> false
+        }
+    }
+    return causes.isNotEmpty() && !nobody
 }

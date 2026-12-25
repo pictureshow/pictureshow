@@ -298,11 +298,11 @@ class CatalogDetailHandoffTest {
             val offered = compose.onNodeWithTag("detail:played-pending").fetchSemanticsNode()
             assertFalse(offered.config.contains(SemanticsProperties.HideFromAccessibility))
             // No reader ACK and less than its former timeout: the first move must have a target.
-            // CAT-05: Play from start sits beside Play on playback return, followed by Favorite; Mark watched is last.
+            // CAT-05: Play from start sits beside Play on playback return, followed by Mark watched.
             compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
             compose.onNodeWithTag("detail:from-start-pending").assertIsFocused()
             compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-            compose.onNodeWithTag("detail:favorite-pending").assertIsFocused()
+            compose.onNodeWithTag("detail:played-pending").assertIsFocused()
         } finally {
             compose.mainClock.autoAdvance = true
             org.robolectric.Shadows.shadowOf(manager).apply {
@@ -407,15 +407,15 @@ class CatalogDetailHandoffTest {
         val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
         val series = MediaItem("series", "Invented series", "Series")
         val episode = MediaItem("episode", "Invented episode", "Episode")
-        // Play names the first of these, so the shelf holds the second (CAT-06a).
-        val nextUp = listOf(MediaItem("first", "First", "Episode"), episode)
-        val state = mutableStateOf(CatalogDetailState(account, series, loading = false, nextUp = nextUp))
+        val state = mutableStateOf(
+            CatalogDetailState(account, series, loading = false, nextUp = listOf(episode), episodes = listOf(episode))
+        )
         compose.setContent {
             PictureshowTheme { CatalogDetail(state.value, {}, {}, {}, {}, {}, onPendingAction = { true }) }
         }
         compose.onNodeWithTag("detail:play").assertIsFocused()
         compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        compose.onNodeWithTag("detail:next:episode").assertIsFocused()
+        compose.onNodeWithTag("detail:episodes:episode").assertIsFocused()
         compose.runOnIdle { state.value = state.value.copy(loading = true, playbackPending = true) }
         compose.onNodeWithTag("detail:played-pending").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.runOnIdle { state.value = state.value.copy(loading = false, playbackPending = false) }
@@ -584,7 +584,7 @@ class CatalogDetailHandoffTest {
             )
         }
         compose.onNodeWithTag("detail:played").assertIsFocused()
-        compose.onNodeWithText("Play from start").assertExists()
+        compose.onNodeWithTag("detail:from-start").assertExists()
         assertEquals(primary, compose.onNodeWithTag("detail:play").fetchSemanticsNode().id)
         assertEquals(played, compose.onNodeWithTag("detail:played").fetchSemanticsNode().id)
         assertEquals(favorite, compose.onNodeWithTag("detail:favorite").fetchSemanticsNode().id)
@@ -757,7 +757,7 @@ class CatalogDetailHandoffTest {
 
     @Test fun aReportedPlaybackCompletionCannotWithdrawTheHeaderBeforeItsFreshRead() {
         val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
-        val item = MediaItem("film", "Invented title", "Movie", genres = listOf("Invented genre"))
+        val item = MediaItem("film", "Invented title", "Movie", overview = "Invented overview")
         val state = mutableStateOf(CatalogDetailState(account, item = null, loading = true, playbackPending = true))
         val finished = mutableListOf<Pair<String, Boolean>>()
         compose.setContent {
@@ -769,18 +769,18 @@ class CatalogDetailHandoffTest {
             }
         }
         val primary = compose.onNodeWithTag("detail:play-pending").fetchSemanticsNode().id
-        val text = compose.onNodeWithText("Invented genre").fetchSemanticsNode().id
+        val text = compose.onNodeWithText("Invented overview").fetchSemanticsNode().id
         compose.runOnIdle { state.value = state.value.copy(playbackPending = false) }
         compose.onNodeWithTag("detail:play-pending").assertIsFocused()
         assertEquals(primary, compose.onNodeWithTag("detail:play-pending").fetchSemanticsNode().id)
-        assertEquals(text, compose.onNodeWithText("Invented genre").fetchSemanticsNode().id)
+        assertEquals(text, compose.onNodeWithText("Invented overview").fetchSemanticsNode().id)
         compose.runOnIdle {
             assertTrue(finished.isEmpty())
             state.value = state.value.copy(item = item, loading = false)
         }
         compose.onNodeWithTag("detail:play").assertIsFocused()
         assertEquals(primary, compose.onNodeWithTag("detail:play").fetchSemanticsNode().id)
-        assertEquals(text, compose.onNodeWithText("Invented genre").fetchSemanticsNode().id)
+        assertEquals(text, compose.onNodeWithText("Invented overview").fetchSemanticsNode().id)
     }
 
     @Test fun retryCannotOfferDeadPendingActionsAfterTheHandoffHasFinished() = assertRetryAfterFinishedHandoff(stillPending = false)
@@ -1040,7 +1040,7 @@ class CatalogDetailHandoffTest {
             state.value = state.value.copy(loading = false, playbackPending = false)
         }
         compose.mainClock.advanceTimeBy(100)
-        compose.runOnIdle { assertEquals(listOf("play", "favorite"), calls) }
+        compose.runOnIdle { assertEquals(listOf("play", "played"), calls) }
     }
 
     @Test fun aRequestedContainerPlayReportsWhenFreshEpisodesAreUnavailable() {
