@@ -1,0 +1,126 @@
+# Files whose text all goes through tr(): tools/words.py check fails on anything else in them. One path a line, sorted.
+# "sentences" after a path leaves its single words alone, where they are names in the server's replies.
+app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+app/src/main/kotlin/app/pictureshow/AccountWords.kt
+app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+app/src/main/kotlin/app/pictureshow/AppearancePreview.kt
+app/src/main/kotlin/app/pictureshow/AppearanceSettings.kt
+app/src/main/kotlin/app/pictureshow/CatalogCustomization.kt sentences
+app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+app/src/main/kotlin/app/pictureshow/DevicesPages.kt sentences
+app/src/main/kotlin/app/pictureshow/DownloadStorage.kt
+app/src/main/kotlin/app/pictureshow/HomeReorderRow.kt
+app/src/main/kotlin/app/pictureshow/JoiningPages.kt
+app/src/main/kotlin/app/pictureshow/PlaybackSettingsScreen.kt
+app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+app/src/main/kotlin/app/pictureshow/Screensaver.kt
+app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+app/src/main/kotlin/app/pictureshow/ServerHeadersDialog.kt
+app/src/main/kotlin/app/pictureshow/ServerHeadersStore.kt sentences
+app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+app/src/main/kotlin/app/pictureshow/SettingsRows.kt
+app/src/main/kotlin/app/pictureshow/SettingsScreen.kt
+app/src/main/kotlin/app/pictureshow/SignInRoom.kt
+app/src/main/kotlin/app/pictureshow/SignInScreens.kt
+app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+app/src/main/kotlin/app/pictureshow/TouchAccountScreens.kt
+app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+app/src/main/kotlin/app/pictureshow/TvSettingsComponents.kt
+app/src/main/kotlin/app/pictureshow/WhosWatching.kt
+core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+core/src/commonMain/kotlin/app/pictureshow/core/UserConfiguration.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt sentences
+web/core/src/account-store.ts
+web/core/src/cast-capability.ts sentences
+web/core/src/catalog-presentation.ts sentences
+web/core/src/catalog-search.ts sentences
+web/core/src/continuation.ts sentences
+web/core/src/detail-family.ts sentences
+web/core/src/discovery.ts sentences
+web/core/src/home-editor.ts
+web/core/src/home.ts sentences
+web/core/src/index.ts sentences
+web/core/src/live-dvr.ts
+web/core/src/live-empty.ts
+web/core/src/live-guide.ts
+web/core/src/live-player.ts
+web/core/src/live-presentation.ts
+web/core/src/live-tv.ts
+web/core/src/music-browse.ts sentences
+web/core/src/music-catalog.ts sentences
+web/core/src/music-playlists.ts
+web/core/src/music-quality.ts sentences
+web/core/src/personal-discovery.ts sentences
+web/core/src/play-choice.ts sentences
+web/core/src/playback-formats.ts
+web/core/src/playback-information.ts sentences
+web/core/src/player-quality.ts sentences
+web/core/src/rc26.ts sentences
+web/core/src/rc28.ts
+web/core/src/remote-targets.ts sentences
+web/core/src/remote-wire.ts sentences
+web/core/src/server-headers.ts
+web/core/src/server-reach.ts sentences
+web/core/src/settings-presentation.ts sentences
+web/core/src/sync-host.ts sentences
+web/core/src/sync-presentation.ts
+web/core/src/title-lists.ts sentences
+web/core/src/viewer-settings.ts sentences
+web/src/accounts.tsx
+web/src/browse-grid.tsx sentences
+web/src/caption-style.tsx sentences
+web/src/card-menu.tsx sentences
+web/src/cards.tsx sentences
+web/src/catalog-base.tsx sentences
+web/src/catalog-discovery.tsx
+web/src/catalog-sections.tsx sentences
+web/src/detail-facts.ts sentences
+web/src/devices.tsx sentences
+web/src/dialogue-controls.tsx sentences
+web/src/edit-home.tsx sentences
+web/src/find-subtitles.tsx sentences
+web/src/home-data.ts
+web/src/home-rail.tsx sentences
+web/src/home-store.ts
+web/src/home.tsx sentences
+web/src/information.tsx
+web/src/libraries.tsx
+web/src/library-browse.ts sentences
+web/src/library-filters.tsx sentences
+web/src/library-view.tsx sentences
+web/src/live-dvr-actions.tsx
+web/src/live-guide-grid.tsx
+web/src/live-playback.tsx
+web/src/live-tv.tsx
+web/src/main.tsx
+web/src/music-data.ts sentences
+web/src/music-engine.ts sentences
+web/src/music.tsx
+web/src/personal-rows.ts sentences
+web/src/play-choice.tsx sentences
+web/src/player-keys.ts
+web/src/player-strip.tsx sentences
+web/src/player-subtitles.ts
+web/src/player-track-labels.ts
+web/src/player.tsx sentences
+web/src/playing-list.ts
+web/src/profile.tsx
+web/src/remote-engine.ts sentences
+web/src/requests.tsx
+web/src/search.tsx sentences
+web/src/seerr-client.ts
+web/src/settings.tsx sentences
+web/src/sheet.tsx
+web/src/song-file.ts
+web/src/start-wait.ts
+web/src/sync-engine.ts sentences
+web/src/title-list.tsx sentences
+web/src/title-menu.tsx sentences
+web/src/title-page.tsx sentences
+web/src/title-parts.tsx
+web/src/together.tsx
+web/src/watching.ts sentences
+web/src/whole-show.tsx

@@ -124,7 +124,7 @@ test("DVR reviews provider options, edits a refreshed rule, confirms cancellatio
         .getByRole("button", { name: "Confirm series recording" })
         .click();
     await expect(
-        page.getByText("Recording scheduled.", { exact: true }),
+        page.getByText("Recording scheduled", { exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Schedules", exact: true }).click();
     await page.getByRole("button", { name: "Edit recording options" }).click();

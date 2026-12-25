@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { Waiting } from "./waiting";
 import React, {
     createContext,
     useContext,
@@ -8,9 +9,14 @@ import React, {
 } from "react";
 import {
     clockLabel,
+    counted,
     encode,
     Jellyfin,
     lyricLineAt,
+    sentences,
+    tr,
+    trIn,
+    trn,
     type Lyrics,
 } from "@pictureshow/core";
 import {
@@ -67,8 +73,10 @@ const playTime = (songs: Song[]) => {
         songs.reduce((sum, s) => sum + (s.RunTimeTicks ?? 0), 0) / 6e8,
     );
     return minutes < 60
-        ? `${Math.max(1, minutes)}m`
-        : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+        ? // For translators: how long an album plays, kept short: "54m", "1h 37m". h is hours, m is minutes.
+          tr("{m}m", { m: Math.max(1, minutes) })
+        : // For translators: a length in hours and minutes, as short as it can be.
+          tr("{h}h {m}m", { h: Math.floor(minutes / 60), m: minutes % 60 });
 };
 type Music = {
     client: Jellyfin;
@@ -148,7 +156,7 @@ function useFavorite(song: Song, failed: (words: string) => void) {
             } as Song["UserData"];
             F(!favorite);
         } catch {
-            failed("Could not update favorites.");
+            failed(tr("Could not update favorites."));
         }
     };
     return [favorite, toggle] as const;
@@ -200,91 +208,152 @@ function Words({ song }: { song: Song }) {
                       ),
                   )
                 : error
-                  ? "Could not load lyrics."
+                  ? tr("Could not load lyrics.")
                   : lyrics === null
-                    ? "No lyrics for this song."
-                    : "Loading lyrics…"}
+                    ? tr("No lyrics for this song.")
+                    : tr("Loading lyrics…")}
         </div>
     );
 }
 function Queue({ close }: { close: () => void }) {
     const { m } = useContext(context),
-        here = useRef<HTMLButtonElement>(null);
+        here = useRef<HTMLButtonElement>(null),
+        undoRow = useRef<HTMLButtonElement>(null),
+        // What was taken out last, and where it stood; it can come back until the list is closed.
+        [taken, setTaken] = useState<
+            | { at: number; kind: "cleared"; count: number; undo: () => void }
+            | { at: number; kind: "removed"; name: string; undo: () => void }
+        >();
+    useEffect(() => undoRow.current?.focus(), [taken]);
+    const undo = taken && (
+        // Not shown: CSS class names.
+        <div className="ps-line queue-line" key="taken">
+            <span
+                className={
+                    taken.kind === "cleared" ? "queue-cleared" : "queue-taken"
+                }
+            >
+                {taken.kind === "cleared"
+                    ? trn(taken.count, "Cleared {n} song", "Cleared {n} songs", {
+                          n: counted(taken.count),
+                      })
+                    : taken.name}
+            </span>
+            <button
+                ref={undoRow}
+                aria-label={
+                    taken.kind === "cleared"
+                        ? tr("Undo Clear")
+                        : tr("Put {name} back", { name: taken.name })
+                }
+                onClick={() => {
+                    taken.undo();
+                    setTaken(undefined);
+                    here.current?.focus();
+                }}
+            >
+                {tr("Undo")}
+            </button>
+        </div>
+    );
     // Open on the song that plays, with the ones after it below.
     React.useLayoutEffect(() => {
         here.current?.focus({ preventScroll: true });
         here.current?.scrollIntoView({ block: "center" });
     }, []);
     return (
-        <Sheet close={close} title="Up next">
+        <Sheet close={close} title={tr("Up next")}>
             <button
                 className="queue-clear"
+                aria-label={tr("Clear up next")}
+                disabled={m.index >= m.items.length - 1}
                 onClick={() => {
-                    m.clear();
-                    close();
+                    const cleared = m.clearUpcoming();
+                    if (cleared)
+                        setTaken({
+                            at: m.index + 1,
+                            kind: "cleared",
+                            count: cleared.count,
+                            undo: cleared.undo,
+                        });
                 }}
             >
-                Clear queue
+                {tr("Clear")}
             </button>
             <div className="queue-list">
                 {m.items.map((s, i) => (
-                    <div
-                        className="ps-line queue-line"
-                        key={i}
-                        draggable
-                        onDragStart={(e) =>
-                            e.dataTransfer.setData("text/plain", String(i))
-                        }
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={(e) => {
-                            e.preventDefault();
-                            const from = Number(
-                                e.dataTransfer.getData("text/plain"),
-                            );
-                            if (
-                                Number.isInteger(from) &&
-                                from >= 0 &&
-                                from < m.items.length
-                            )
-                                m.move(from, i);
-                        }}
-                    >
-                        <button
-                            aria-current={m.index === i}
-                            ref={m.index === i ? here : undefined}
-                            onClick={() => m.jump(i)}
+                    <React.Fragment key={i}>
+                        {taken?.at === i && undo}
+                        <div
+                            // Not shown: CSS class names.
+                            className="ps-line queue-line"
+                            draggable
+                            onDragStart={(e) =>
+                                e.dataTransfer.setData("text/plain", String(i))
+                            }
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => {
+                                e.preventDefault();
+                                const from = Number(
+                                    e.dataTransfer.getData("text/plain"),
+                                );
+                                if (
+                                    Number.isInteger(from) &&
+                                    from >= 0 &&
+                                    from < m.items.length
+                                )
+                                    m.move(from, i);
+                            }}
                         >
-                            {s.Name}
-                            <small>{artist(s)}</small>
-                        </button>
-                        <span className="queue-time">
-                            {clockLabel((s.RunTimeTicks ?? 0) / 1e7)}
-                        </span>
-                        <button
-                            disabled={!i}
-                            aria-label="Move up"
-                            title="Move up"
-                            onClick={() => m.move(i, i - 1)}
-                        >
-                            <Icon name="arrow-up" />
-                        </button>
-                        <button
-                            disabled={i === m.items.length - 1}
-                            aria-label="Move down"
-                            title="Move down"
-                            onClick={() => m.move(i, i + 1)}
-                        >
-                            <Icon name="arrow-down" />
-                        </button>
-                        <button
-                            aria-label={"Remove " + s.Name}
-                            title="Remove"
-                            onClick={() => m.remove(i)}
-                        >
-                            <Icon name="close" />
-                        </button>
-                    </div>
+                            <button
+                                aria-current={m.index === i}
+                                ref={m.index === i ? here : undefined}
+                                onClick={() => m.jump(i)}
+                            >
+                                {s.Name}
+                                <small>{artist(s)}</small>
+                            </button>
+                            <span className="queue-time">
+                                {clockLabel((s.RunTimeTicks ?? 0) / 1e7)}
+                            </span>
+                            <button
+                                disabled={!i}
+                                aria-label={tr("Move up")}
+                                title={tr("Move up")}
+                                onClick={() => m.move(i, i - 1)}
+                            >
+                                <Icon name="arrow-up" />
+                            </button>
+                            <button
+                                disabled={i === m.items.length - 1}
+                                aria-label={tr("Move down")}
+                                title={tr("Move down")}
+                                onClick={() => m.move(i, i + 1)}
+                            >
+                                <Icon name="arrow-down" />
+                            </button>
+                            <button
+                                aria-label={tr("Remove {name}", {
+                                    name: s.Name,
+                                })}
+                                title={tr("Remove")}
+                                onClick={() => {
+                                    const back = m.remove(i);
+                                    if (back)
+                                        setTaken({
+                                            at: i,
+                                            kind: "removed",
+                                            name: s.Name,
+                                            undo: back,
+                                        });
+                                }}
+                            >
+                                <Icon name="close" />
+                            </button>
+                        </div>
+                    </React.Fragment>
                 ))}
+                {taken && taken.at >= m.items.length && undo}
             </div>
         </Sheet>
     );
@@ -304,8 +373,10 @@ function Now({ song, close }: { song: Song; close: () => void }) {
     const favoriteButton = (
         <button
             className="music-heart"
-            aria-label="Favorite"
-            title="Favorite"
+            // For translators: the button with a heart that keeps a title among the favorites.
+            aria-label={tr("Favorite")}
+            // For translators: the button with a heart that keeps a title among the favorites.
+            title={tr("Favorite")}
             aria-pressed={favorite}
             onClick={heart}
         >
@@ -326,7 +397,7 @@ function Now({ song, close }: { song: Song; close: () => void }) {
     return (
         <dialog
             className="music-now"
-            aria-label="Now playing"
+            aria-label={tr("Now playing")}
             ref={ref}
             onCancel={(e) => {
                 e.preventDefault();
@@ -355,16 +426,16 @@ function Now({ song, close }: { song: Song; close: () => void }) {
             <div className="music-top">
                 <button
                     className="round-button"
-                    aria-label="Back to browsing"
-                    title="Back to browsing"
+                    aria-label={tr("Back to browsing")}
+                    title={tr("Back to browsing")}
                     onClick={close}
                 >
                     <Icon name="chevron-down" />
                 </button>
                 <button
                     className="round-button"
-                    aria-label="Lyrics"
-                    title="Lyrics"
+                    aria-label={tr("Lyrics")}
+                    title={tr("Lyrics")}
                     aria-pressed={words}
                     onClick={() => W(!words)}
                 >
@@ -372,8 +443,8 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                 </button>
                 <button
                     className="round-button"
-                    aria-label="Song options"
-                    title="Song options"
+                    aria-label={tr("Song options")}
+                    title={tr("Song options")}
                     onClick={() => options(song)}
                 >
                     <Icon name="more" />
@@ -390,7 +461,9 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                     </div>
                     {next && (
                         <p className="music-next">
-                            <small>Next</small>
+                            <small>
+                                {trIn("the song after this one", "Next")}
+                            </small>
                             {next.Name}
                         </p>
                     )}
@@ -399,8 +472,15 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                 {(m.error || note) && <p role="alert">{m.error || note}</p>}
                 <input
                     type="range"
-                    aria-label="Song position"
-                    aria-valuetext={`${clockLabel(at)} of ${clockLabel(m.duration)}`}
+                    aria-label={tr("Song position")}
+                    aria-valuetext={
+                        // For translators: how far into the song: "1:12 of 3:40".
+                        tr("{position} of {total}", {
+                            position: clockLabel(at),
+                            total: clockLabel(m.duration),
+                        })
+                    }
+                    min={0}
                     max={length}
                     value={at}
                     step=".1"
@@ -422,8 +502,8 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                     <span className="music-side">
                         {favoriteButton}
                         <button
-                            aria-label="Shuffle"
-                            title="Shuffle"
+                            aria-label={tr("Shuffle")}
+                            title={tr("Shuffle")}
                             aria-pressed={m.shuffle}
                             onClick={m.toggleShuffle}
                         >
@@ -431,30 +511,36 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                         </button>
                     </span>
                     <button
-                        aria-label="Previous song"
-                        title="Previous song"
+                        aria-label={tr("Previous song")}
+                        title={tr("Previous song")}
                         onClick={() => m.step(-1)}
                     >
                         <Icon name="previous" />
                     </button>
                     <button
                         className="music-play"
-                        aria-label={m.playing ? "Pause" : "Play"}
+                        aria-label={m.playing ? tr("Pause") : tr("Play")}
                         onClick={m.toggle}
                     >
                         <Icon name={m.playing ? "pause" : "play"} />
                     </button>
                     <button
-                        aria-label="Next song"
-                        title="Next song"
+                        aria-label={tr("Next song")}
+                        title={tr("Next song")}
                         onClick={() => m.step(1)}
                     >
                         <Icon name="next" />
                     </button>
                     <span className="music-side">
                         <button
-                            aria-label={"Repeat " + m.repeat}
-                            title="Repeat"
+                            aria-label={
+                                m.repeat === "one"
+                                    ? tr("Repeat one")
+                                    : m.repeat === "all"
+                                      ? tr("Repeat all")
+                                      : tr("Repeat off")
+                            }
+                            title={tr("Repeat")}
                             aria-pressed={m.repeat !== "off"}
                             onClick={m.cycleRepeat}
                         >
@@ -466,8 +552,10 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                         </button>
                         <span className="music-volume">
                             <button
-                                aria-label={m.volume ? "Mute" : "Unmute"}
-                                title={m.volume ? "Mute" : "Unmute"}
+                                aria-label={
+                                    m.volume ? tr("Mute") : tr("Unmute")
+                                }
+                                title={m.volume ? tr("Mute") : tr("Unmute")}
                                 onClick={() => {
                                     if (m.volume) loud.current = m.volume;
                                     m.setVolume(m.volume ? 0 : loud.current);
@@ -479,7 +567,7 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                             </button>
                             <input
                                 type="range"
-                                aria-label="Volume"
+                                aria-label={tr("Volume")}
                                 min={0}
                                 max={1}
                                 step={0.05}
@@ -494,8 +582,8 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                         </span>
                         <button
                             className="music-queue"
-                            aria-label="Up next"
-                            title="Up next"
+                            aria-label={tr("Up next")}
+                            title={tr("Up next")}
                             onClick={() => Q(true)}
                         >
                             <Icon name="queue" />
@@ -503,8 +591,12 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                     </span>
                 </div>
                 <button className="music-up" onClick={() => Q(true)}>
-                    <small>{next ? "Next" : "Up next"}</small>
-                    <span>{next?.Name ?? "Nothing after this song"}</span>
+                    <small>
+                        {next
+                            ? trIn("the song after this one", "Next")
+                            : tr("Up next")}
+                    </small>
+                    <span>{next?.Name ?? tr("Nothing after this song")}</span>
                     <Icon name="queue" />
                 </button>
             </div>
@@ -525,7 +617,9 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
             close();
         } catch {
             M(
-                "Could not complete this action. Check your access and try again.",
+                tr(
+                    "Could not complete this action. Check your access and try again.",
+                ),
             );
         }
     };
@@ -538,7 +632,7 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                     close();
                 }}
             >
-                Play next
+                {tr("Play next")}
             </button>
             <button
                 className="ps-choice"
@@ -547,7 +641,7 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                     close();
                 }}
             >
-                Add to queue
+                {tr("Add to queue")}
             </button>
             <button
                 className="ps-choice"
@@ -558,7 +652,7 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                     })
                 }
             >
-                Instant mix
+                {tr("Instant mix")}
             </button>
             <button
                 className="ps-choice"
@@ -568,16 +662,16 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                         musicSectionRequest("PLAYLISTS", ""),
                     ).then(
                         (r) => L(r.Items),
-                        () => M("Could not load playlists."),
+                        () => M(tr("Could not load playlists.")),
                     )
                 }
             >
-                Add to playlist
+                {tr("Add to playlist")}
                 <Icon name="chevron-right" />
             </button>
             {album && album !== here && (
                 <button className="ps-choice" onClick={() => visit(album)}>
-                    Go to album
+                    {tr("Go to album")}
                 </button>
             )}
             {singer && singer !== here && (
@@ -585,14 +679,14 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                     className="ps-choice"
                     onClick={() => visit(singer, true)}
                 >
-                    Go to artist
+                    {tr("Go to artist")}
                 </button>
             )}
             {lists && (
                 <>
                     <input
-                        aria-label="New playlist name"
-                        placeholder="New playlist name"
+                        aria-label={tr("New playlist name")}
+                        placeholder={tr("New playlist name")}
                         value={name}
                         onChange={(e) => N(e.target.value)}
                     />
@@ -604,7 +698,7 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                             )
                         }
                     >
-                        Create playlist
+                        {tr("Create playlist")}
                     </button>
                     {lists.map((i) => (
                         <button
@@ -621,7 +715,7 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
             )}
             {song.Id === m.track?.Id && (
                 <label className="ps-line">
-                    Music quality
+                    {tr("Music quality")}
                     <MusicQuality />
                 </label>
             )}
@@ -638,19 +732,42 @@ export function ListeningHero() {
     const { m } = useContext(context);
     if (!m.track) return null;
     return (
-        <div className="home-hero" aria-label="Featured song">
-            <Photo song={m.track} />
-            <div className="home-hero-copy">
-                <h2 className="home-title">{m.track.Name}</h2>
-                <div className="home-episode">{artist(m.track)}</div>
-                <p className="home-facts">
-                    {m.playing ? "Playing" : "Paused"} at{" "}
-                    {clockLabel(m.position)}
-                    {m.track.Album && " on " + m.track.Album}
-                </p>
-                <p className="home-summary">Hold OK to put away</p>
+        <>
+            <div className="backdrop" aria-hidden="true">
+                <Photo song={m.track} />
+                <div className="backdrop-shades" />
             </div>
-        </div>
+            <div className="home-hero" aria-label={tr("Featured song")}>
+                <div className="home-hero-copy">
+                    <div className="title-place">
+                        <h2 className="title-name">{m.track.Name}</h2>
+                    </div>
+                    <div className="home-episode">{artist(m.track)}</div>
+                    <p
+                        // Not shown: CSS class names.
+                        className="home-facts facts"
+                    >
+                        {m.track.Album
+                            ? m.playing
+                                ? tr("Playing at {time} on {album}", {
+                                      time: clockLabel(m.position),
+                                      album: m.track.Album,
+                                  })
+                                : tr("Paused at {time} on {album}", {
+                                      time: clockLabel(m.position),
+                                      album: m.track.Album,
+                                  })
+                            : m.playing
+                              ? tr("Playing at {time}", {
+                                    time: clockLabel(m.position),
+                                })
+                              : tr("Paused at {time}", {
+                                    time: clockLabel(m.position),
+                                })}
+                    </p>
+                </div>
+            </div>
+        </>
     );
 }
 export function ListeningCard({
@@ -670,6 +787,7 @@ export function ListeningCard({
     const card = (
         <li>
             <button
+                // Not shown: CSS class names.
                 className="catalog-card listening-card"
                 data-focus="listening"
                 tabIndex={standalone ? 0 : -1}
@@ -707,7 +825,8 @@ export function ListeningCard({
                 </span>
                 <span className="catalog-card-title">{m.track.Name}</span>
                 <span className="catalog-muted">
-                    {artist(m.track)} · {m.playing ? "Playing" : "Paused"}
+                    {artist(m.track)} ·{" "}
+                    {m.playing ? tr("Playing") : tr("Paused")}
                 </span>
             </button>
         </li>
@@ -715,10 +834,11 @@ export function ListeningCard({
     if (!standalone) return card;
     return (
         <section
+            // Not shown: CSS class names.
             className="catalog-shelf catalog-resume-shelf"
-            aria-label="Continue listening"
+            aria-label={tr("Continue listening")}
         >
-            <h2>Continue listening</h2>
+            <h2>{tr("Continue listening")}</h2>
             <ul className="catalog-cards" data-shelf="listening">
                 {card}
             </ul>
@@ -756,12 +876,12 @@ function ReplaceQueue({
                 if (!e.defaultPrevented) spatialKey(e.nativeEvent, keep);
             }}
         >
-            <h2 id="replace-queue">Replace the queue?</h2>
-            <p>Playing this clears your current queue.</p>
+            <h2 id="replace-queue">{tr("Replace the queue?")}</h2>
+            <p>{tr("Playing this clears your current queue.")}</p>
             <div className="ask-actions">
-                <button onClick={keep}>Keep queue</button>
+                <button onClick={keep}>{tr("Keep queue")}</button>
                 <button className="primary" autoFocus onClick={replace}>
-                    Replace queue
+                    {tr("Replace queue")}
                 </button>
             </div>
         </dialog>
@@ -876,14 +996,14 @@ export function MusicHost({
                         </button>
                         <button
                             aria-label={
-                                m.playing ? "Pause music" : "Play music"
+                                m.playing ? tr("Pause music") : tr("Play music")
                             }
                             onClick={m.toggle}
                         >
                             <Icon name={m.playing ? "pause" : "play"} />
                         </button>
                         <button
-                            aria-label="Next song"
+                            aria-label={tr("Next song")}
                             onClick={() => m.step(1)}
                         >
                             <Icon name="next" />
@@ -1000,12 +1120,10 @@ function ForYou({ library, open }: { library: Song; open: Open }) {
     if (!page)
         return error ? (
             <button className="music-status" onClick={() => again(attempt + 1)}>
-                Could not load music. Retry
+                {tr("Could not load music. Retry")}
             </button>
         ) : (
-            <p role="status" className="music-status">
-                Loading music…
-            </p>
+            <Waiting shape="square">{tr("Loading music…")}</Waiting>
         );
     if (
         ![page.played, page.added, mix, page.artists, page.albums].some(
@@ -1015,21 +1133,24 @@ function ForYou({ library, open }: { library: Song; open: Open }) {
     )
         return (
             <p className="music-status">
-                Play some music and it will show up here.
+                {tr("Play some music and it will show up here.")}
             </p>
         );
+    const mixTitle = page.mixSeed
+        ? tr("Instant mix · {title}", { title: page.mixSeed })
+        : tr("Instant mix");
     return (
         <div className="music-for-you">
-            {shelf("Recently played", page.played)}
-            {shelf("Recently added", page.added)}
+            {shelf(tr("Recently played"), page.played)}
+            {shelf(tr("Recently added"), page.added)}
             {mix.length > 0 && (
-                <section className="music-shelf" aria-label={page.mixTitle}>
+                <section className="music-shelf" aria-label={mixTitle}>
                     <div className="music-shelf-head">
-                        <h2>{page.mixTitle}</h2>
+                        <h2>{mixTitle}</h2>
                         <button
                             className="tool-button"
-                            aria-label={`Play ${page.mixTitle}`}
-                            title="Play"
+                            aria-label={tr("Play {title}", { title: mixTitle })}
+                            title={tr("Play")}
                             onClick={() => play()}
                         >
                             <Icon name="play" />
@@ -1054,7 +1175,9 @@ function ForYou({ library, open }: { library: Song; open: Open }) {
                                     </span>
                                 </button>
                                 <button
-                                    aria-label={"Options for " + s.Name}
+                                    aria-label={tr("Options for {name}", {
+                                        name: s.Name,
+                                    })}
                                     onClick={() => options(s)}
                                 >
                                     <Icon name="more" />
@@ -1064,9 +1187,9 @@ function ForYou({ library, open }: { library: Song; open: Open }) {
                     </div>
                 </section>
             )}
-            {shelf("Most played artists", page.artists)}
-            {shelf("Most played albums", page.albums)}
-            {shelf("New releases", page.released)}
+            {shelf(tr("Most played artists"), page.artists)}
+            {shelf(tr("Most played albums"), page.albums)}
+            {shelf(tr("New releases"), page.released)}
         </div>
     );
 }
@@ -1080,7 +1203,94 @@ type Browse = {
     count: number;
 };
 const memo = new WeakMap<Jellyfin, Map<string, Browse>>();
-const MUSIC_TABS = { FOR_YOU: "For you", ...MUSIC_SECTION_TITLES };
+const MUSIC_SECTIONS: readonly Browse["section"][] = [
+    "FOR_YOU",
+    "ALBUMS",
+    "ALBUM_ARTISTS",
+    "ARTISTS",
+    "SONGS",
+    "GENRES",
+    "PLAYLISTS",
+    "FAVORITES",
+];
+function musicTabTitle(section: Browse["section"]): string {
+    return section === "FOR_YOU"
+        ? tr("For you")
+        : MUSIC_SECTION_TITLES[section];
+}
+function sectionCountLabel(section: MusicSection, total: number): string {
+    const n = counted(total);
+    switch (section) {
+        case "ALBUMS":
+            return trn(total, "{n} album", "{n} albums", { n });
+        case "ALBUM_ARTISTS":
+            return trn(total, "{n} album artist", "{n} album artists", { n });
+        case "ARTISTS":
+            return trn(total, "{n} artist", "{n} artists", { n });
+        case "SONGS":
+            return trn(total, "{n} song", "{n} songs", { n });
+        case "GENRES":
+            return trn(total, "{n} genre", "{n} genres", { n });
+        case "PLAYLISTS":
+            return trn(total, "{n} playlist", "{n} playlists", { n });
+        case "FAVORITES":
+            return trn(total, "{n} favorite", "{n} favorites", { n });
+    }
+}
+function showEarlierLabel(section: MusicSection): string {
+    switch (section) {
+        case "ALBUMS":
+            return tr("Show earlier albums");
+        case "ALBUM_ARTISTS":
+            return tr("Show earlier album artists");
+        case "ARTISTS":
+            return tr("Show earlier artists");
+        case "SONGS":
+            return tr("Show earlier songs");
+        case "GENRES":
+            return tr("Show earlier genres");
+        case "PLAYLISTS":
+            return tr("Show earlier playlists");
+        case "FAVORITES":
+            return tr("Show earlier favorites");
+    }
+}
+function emptySectionLabel(section: MusicSection, filtered: boolean): string {
+    if (filtered) {
+        switch (section) {
+            case "ALBUMS":
+                return tr("No albums match.");
+            case "ALBUM_ARTISTS":
+                return tr("No album artists match.");
+            case "ARTISTS":
+                return tr("No artists match.");
+            case "SONGS":
+                return tr("No songs match.");
+            case "GENRES":
+                return tr("No genres match.");
+            case "PLAYLISTS":
+                return tr("No playlists match.");
+            case "FAVORITES":
+                return tr("No favorites match.");
+        }
+    }
+    switch (section) {
+        case "ALBUMS":
+            return tr("No albums here yet.");
+        case "ALBUM_ARTISTS":
+            return tr("No album artists here yet.");
+        case "ARTISTS":
+            return tr("No artists here yet.");
+        case "SONGS":
+            return tr("No songs here yet.");
+        case "GENRES":
+            return tr("No genres here yet.");
+        case "PLAYLISTS":
+            return tr("No playlists here yet.");
+        case "FAVORITES":
+            return tr("No favorites here yet.");
+    }
+}
 function Library({ item, open }: { item: Song; open: Open }) {
     const { m, client, expand } = useContext(context);
     const [state, S] = useState<Browse>(
@@ -1141,7 +1351,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
                         T(page.TotalRecordCount);
                     }
                 } catch {
-                    if (live) E("Could not load music.");
+                    if (live) E(tr("Could not load music."));
                 } finally {
                     if (live) B(false);
                 }
@@ -1180,7 +1390,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
         seen.observe(end.current);
         return () => seen.disconnect();
     }, [more, items.length]);
-    const words = MUSIC_SECTION_TITLES[section].toLowerCase();
+    const filterCount = musicFilterCount(filter);
     const letterKeys = (e: React.KeyboardEvent<HTMLElement>) => {
         const upright =
             e.currentTarget.clientHeight > e.currentTarget.clientWidth;
@@ -1198,43 +1408,45 @@ function Library({ item, open }: { item: Song; open: Open }) {
         to?.focus();
     };
     return (
+        // Not shown: CSS class names.
         <section className="catalog-library-page music-library">
             <div className="music-library-head">
                 <h1>{item.Name}</h1>
-                <div className="catalog-tabs" aria-label="Library views">
-                    {(Object.keys(MUSIC_TABS) as Browse["section"][]).map(
-                        (s) => (
-                            <button
-                                key={s}
-                                aria-pressed={state.section === s}
-                                onClick={() =>
-                                    patch({
-                                        section: s,
-                                        sort: "TITLE",
-                                        filter: {},
-                                        // A search goes along to the next list.
-                                        term: s === "FOR_YOU" ? "" : term,
-                                    })
-                                }
-                            >
-                                {MUSIC_TABS[s]}
-                            </button>
-                        ),
-                    )}
+                <div className="catalog-tabs" aria-label={tr("Library views")}>
+                    {MUSIC_SECTIONS.map((s) => (
+                        <button
+                            key={s}
+                            aria-pressed={state.section === s}
+                            onClick={() =>
+                                patch({
+                                    section: s,
+                                    sort: "TITLE",
+                                    filter: {},
+                                    // A search goes along to the next list.
+                                    term: s === "FOR_YOU" ? "" : term,
+                                })
+                            }
+                        >
+                            {musicTabTitle(s)}
+                        </button>
+                    ))}
                 </div>
             </div>
             <div className="catalog-browse-heading">
                 {!personal && (
                     <p className="catalog-count">
-                        {total > 0 && `${total.toLocaleString()} ${words}`}
+                        {total > 0 && sectionCountLabel(section, total)}
                     </p>
                 )}
-                <span className="sort-field music-search">
+                <span
+                    // Not shown: CSS class names.
+                    className="sort-field music-search"
+                >
                     <Icon name="search" />
                     <input
                         type="search"
-                        aria-label="Search music"
-                        placeholder="Search music"
+                        aria-label={tr("Search music")}
+                        placeholder={tr("Search music")}
                         value={term}
                         onChange={(e) =>
                             patch({ section, term: e.target.value })
@@ -1246,8 +1458,8 @@ function Library({ item, open }: { item: Song; open: Open }) {
                         <span className="sort-field">
                             <Icon name="sort" />
                             <select
-                                aria-label="Sort music"
-                                title="Sort music"
+                                aria-label={tr("Sort music")}
+                                title={tr("Sort music")}
                                 value={sort}
                                 onChange={(e) =>
                                     patch({ sort: e.target.value as MusicSort })
@@ -1261,13 +1473,16 @@ function Library({ item, open }: { item: Song; open: Open }) {
                             </select>
                         </span>
                         <button
-                            className={`tool-button${musicFilterCount(filter) ? " catalog-filter-on" : ""}`}
-                            title="Filter"
+                            className={`tool-button${filterCount ? " catalog-filter-on" : ""}`}
+                            title={tr("Filter")}
                             aria-label={
-                                "Filter" +
-                                (musicFilterCount(filter)
-                                    ? ", " + musicFilterCount(filter) + " on"
-                                    : "")
+                                filterCount
+                                    ? trn(
+                                          filterCount,
+                                          "Filter, {n} on",
+                                          "Filter, {n} on",
+                                      )
+                                    : tr("Filter")
                             }
                             onClick={() => {
                                 F(true);
@@ -1276,13 +1491,13 @@ function Library({ item, open }: { item: Song; open: Open }) {
                                     musicSectionRequest("GENRES", item.Id),
                                 ).then(
                                     (p) => G(p.Items),
-                                    () => E("Could not load genres."),
+                                    () => E(tr("Could not load genres.")),
                                 );
                             }}
                         >
                             <Icon name="filter" />
-                            {musicFilterCount(filter) > 0 && (
-                                <span>{musicFilterCount(filter)}</span>
+                            {filterCount > 0 && (
+                                <span>{counted(filterCount)}</span>
                             )}
                         </button>
                     </div>
@@ -1298,17 +1513,17 @@ function Library({ item, open }: { item: Song; open: Open }) {
                                     m.play(playableTracks(r.Items), 0, true);
                                     expand();
                                 },
-                                () => E("Could not shuffle."),
+                                () => E(tr("Could not shuffle.")),
                             )
                         }
                     >
                         <Icon name="shuffle" />
-                        <span>Shuffle</span>
+                        <span>{tr("Shuffle")}</span>
                     </button>
                 </div>
             </div>
             {filtering && (
-                <Sheet title="Filter music" close={() => F(false)}>
+                <Sheet title={tr("Filter music")} close={() => F(false)}>
                     <button
                         className="ps-choice"
                         aria-pressed={!!filter.favorites}
@@ -1321,10 +1536,11 @@ function Library({ item, open }: { item: Song; open: Open }) {
                             })
                         }
                     >
-                        Favorites<span>{filter.favorites ? "On" : "Off"}</span>
+                        {tr("Favorites")}
+                        <span>{filter.favorites ? tr("On") : tr("Off")}</span>
                     </button>
                     <label className="ps-line">
-                        Genre
+                        {tr("Genre")}
                         <select
                             value={filter.genreId ?? ""}
                             onChange={(e) =>
@@ -1339,7 +1555,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
                                 })
                             }
                         >
-                            <option value="">Any</option>
+                            <option value="">{trIn("genre", "Any")}</option>
                             {genres.map((g) => (
                                 <option key={g.Id} value={g.Id}>
                                     {g.Name}
@@ -1348,7 +1564,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
                         </select>
                     </label>
                     <label className="ps-line">
-                        Decade
+                        {tr("Decade")}
                         <select
                             value={filter.decade ?? ""}
                             onChange={(e) =>
@@ -1360,7 +1576,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
                                 })
                             }
                         >
-                            <option value="">Any</option>
+                            <option value="">{trIn("years", "Any")}</option>
                             {Array.from(
                                 { length: 13 },
                                 (_, i) =>
@@ -1369,13 +1585,16 @@ function Library({ item, open }: { item: Song; open: Open }) {
                                     i * 10,
                             ).map((y) => (
                                 <option key={y} value={y}>
-                                    {y}s
+                                    {
+                                        // For translators: a decade of music: "1990s".
+                                        tr("{year}s", { year: y })
+                                    }
                                 </option>
                             ))}
                         </select>
                     </label>
                     <button onClick={() => patch({ filter: {} })}>
-                        Clear all
+                        {tr("Clear all")}
                     </button>
                 </Sheet>
             )}
@@ -1386,24 +1605,25 @@ function Library({ item, open }: { item: Song; open: Open }) {
                         patch({ offset: Math.max(0, offset - MUSIC_PAGE) })
                     }
                 >
-                    Show earlier {words}
+                    {showEarlierLabel(section)}
                 </button>
             )}
             {!personal && <Covers items={items} open={open} />}
             {personal ? (
                 <ForYou library={item} open={open} />
             ) : busy ? (
-                <p role="status" className="music-status">
-                    Loading music…
-                </p>
+                <Waiting shape="square">{tr("Loading music…")}</Waiting>
             ) : error ? (
-                <button onClick={() => S({ ...state })}>{error} Retry</button>
+                <button onClick={() => S({ ...state })}>
+                    {sentences([error, tr("Retry")])}
+                </button>
             ) : (
                 !items.length && (
                     <p className="music-status">
-                        {term || musicFilterCount(filter)
-                            ? `No ${words} match.`
-                            : `No ${words} here yet.`}
+                        {emptySectionLabel(
+                            section,
+                            Boolean(term || filterCount),
+                        )}
                     </p>
                 )
             )}
@@ -1411,13 +1631,13 @@ function Library({ item, open }: { item: Song; open: Open }) {
             {!personal && Object.keys(letters).length > 0 && (
                 <nav
                     className="catalog-letter-rail"
-                    aria-label="Jump to letter"
+                    aria-label={tr("Jump to letter")}
                     onKeyDown={letterKeys}
                 >
                     {Object.entries(letters).map(([l, start], i) => (
                         <button
                             key={l}
-                            aria-label={"Jump to " + l}
+                            aria-label={tr("Jump to {letter}", { letter: l })}
                             tabIndex={i && input === "keyboard" ? -1 : 0}
                             onClick={() => patch({ offset: start })}
                         >
@@ -1473,7 +1693,7 @@ export function MusicPage({
                 if (live) T(v);
             },
             () => {
-                if (live) E("Could not load tracks.");
+                if (live) E(tr("Could not load tracks."));
             },
         );
         if (item.Type === "Playlist")
@@ -1503,14 +1723,18 @@ export function MusicPage({
     if (item.CollectionType === "music")
         return <Library item={item} open={open} />;
     const songs = playableTracks(tracks ?? []),
-        active = songs.some((i) => i.Id === m.track?.Id);
+        // A queue that played out, or never began, stands at its first song: then this is Play.
+        active =
+            (m.playing || m.index > 0 || m.position > 1) &&
+            songs.some((i) => i.Id === m.track?.Id);
     const start = (index = 0, shuffle = false) => {
         m.play(songs, index, shuffle);
         expand();
     };
     const edit = (operation: Promise<Song[]>) =>
-        operation.then(T, () => E("Could not edit this playlist."));
+        operation.then(T, () => E(tr("Could not edit this playlist.")));
     return (
+        // Not shown: CSS class names.
         <div className="music-detail title-page">
             <div className="music-hero">
                 <Photo
@@ -1530,16 +1754,20 @@ export function MusicPage({
                                 {[
                                     item.ProductionYear,
                                     tracks?.length &&
-                                        tracks.length +
-                                            (tracks.length === 1
-                                                ? " song"
-                                                : " songs"),
+                                        trn(
+                                            tracks.length,
+                                            "{n} song",
+                                            "{n} songs",
+                                            { n: counted(tracks.length) },
+                                        ),
                                     tracks?.length && playTime(tracks),
                                     albums.length > 0 &&
-                                        albums.length +
-                                            (albums.length === 1
-                                                ? " album"
-                                                : " albums"),
+                                        trn(
+                                            albums.length,
+                                            "{n} album",
+                                            "{n} albums",
+                                            { n: counted(albums.length) },
+                                        ),
                                 ]
                                     .filter(Boolean)
                                     .join(" · ")}
@@ -1549,29 +1777,31 @@ export function MusicPage({
                 </div>
                 <div className="catalog-detail-actions">
                     <button
+                        // Not shown: CSS class names.
                         className="primary music-start"
                         data-autofocus
                         disabled={!songs.length}
                         onClick={() => (active ? expand() : start())}
                     >
                         <Icon name={active ? "music" : "play"} />
-                        <span>{active ? "Now playing" : "Play"}</span>
+                        <span>{active ? tr("Now playing") : tr("Play")}</span>
                     </button>
                     <button
                         className="action-tile"
                         disabled={!songs.length}
                         onClick={() => start(0, true)}
                     >
-                        <ActionFace icon="shuffle">Shuffle</ActionFace>
+                        <ActionFace icon="shuffle">{tr("Shuffle")}</ActionFace>
                     </button>
                     <button
                         className="action-tile"
                         aria-pressed={favorite}
-                        aria-label="Favorite"
+                        // For translators: the button with a heart that keeps a title among the favorites.
+                        aria-label={tr("Favorite")}
                         onClick={heart}
                     >
                         <ActionFace icon={favorite ? "heart" : "heart-outline"}>
-                            Favorite
+                            {tr("Favorite")}
                         </ActionFace>
                     </button>
                     <button
@@ -1582,20 +1812,24 @@ export function MusicPage({
                                     m.play(v);
                                     expand();
                                 },
-                                () => E("Could not start a mix."),
+                                () => E(tr("Could not start a mix.")),
                             )
                         }
                     >
-                        <ActionFace icon="music">Instant mix</ActionFace>
+                        <ActionFace icon="music">
+                            {tr("Instant mix")}
+                        </ActionFace>
                     </button>
                     {editable && (
                         <button className="action-tile" onClick={() => R(true)}>
-                            <ActionFace icon="customize">Rename</ActionFace>
+                            <ActionFace icon="customize">
+                                {tr("Rename")}
+                            </ActionFace>
                         </button>
                     )}
                 </div>
                 {renaming && (
-                    <Sheet title="Rename playlist" close={() => R(false)}>
+                    <Sheet title={tr("Rename playlist")} close={() => R(false)}>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
@@ -1608,17 +1842,22 @@ export function MusicPage({
                                             N(value);
                                             R(false);
                                         },
-                                        () => E("Could not rename playlist."),
+                                        () =>
+                                            E(
+                                                tr(
+                                                    "Could not rename playlist.",
+                                                ),
+                                            ),
                                     );
                             }}
                         >
                             <input
                                 name="name"
-                                aria-label="Playlist name"
+                                aria-label={tr("Playlist name")}
                                 required
                                 defaultValue={name}
                             />
-                            <button>Save</button>
+                            <button>{tr("Save")}</button>
                         </form>
                     </Sheet>
                 )}
@@ -1650,7 +1889,7 @@ export function MusicPage({
                             <>
                                 <button
                                     disabled={!i}
-                                    aria-label="Move earlier"
+                                    aria-label={tr("Move earlier")}
                                     onClick={() =>
                                         edit(
                                             movePlaylist(
@@ -1665,7 +1904,7 @@ export function MusicPage({
                                     <Icon name="arrow-up" />
                                 </button>
                                 <button
-                                    aria-label="Remove from playlist"
+                                    aria-label={tr("Remove from playlist")}
                                     onClick={() =>
                                         edit(
                                             removePlaylist(
@@ -1681,14 +1920,16 @@ export function MusicPage({
                             </>
                         )}
                         <button
-                            aria-label={"Options for " + s.Name}
+                            aria-label={tr("Options for {name}", {
+                                name: s.Name,
+                            })}
                             onClick={() => options(s)}
                         >
                             <Icon name="more" />
                         </button>
                     </div>
                 )) ??
-                    (!error && <p>Loading songs…</p>)}
+                    (!error && <p>{tr("Loading songs…")}</p>)}
             </div>
         </div>
     );
@@ -1698,14 +1939,24 @@ export function MusicQuality() {
     const { m } = useContext(context);
     return (
         <select
-            aria-label="Music quality"
+            aria-label={tr("Music quality")}
             value={m.quality}
             onChange={(e) => m.setQuality(e.target.value)}
         >
-            <option value="auto">Auto</option>
-            <option value="original">Original</option>
-            <option value="256">256 kbps</option>
-            <option value="128">128 kbps</option>
+            <option value="auto">
+                {
+                    // For translators: the music quality the app picks by itself.
+                    tr("Auto")
+                }
+            </option>
+            <option value="original">
+                {
+                    // For translators: music quality: the file as it is on the server.
+                    tr("Original")
+                }
+            </option>
+            <option value="256">{tr("{n} kbps", { n: 256 })}</option>
+            <option value="128">{tr("{n} kbps", { n: 128 })}</option>
         </select>
     );
 }

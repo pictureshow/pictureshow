@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { useEffect, useMemo, useState } from "react";
 import {
+    decimal,
     encode,
+    tr,
+    trIn,
     type Account,
     type Item,
     type Jellyfin,
@@ -95,12 +98,14 @@ const place = async (client: Jellyfin, version: string) =>
 /**
  * What this title opens with: the viewer's choice, checked against the files it has now, or the file it always opens.
  * `page` is the place a resume was asked for, in ticks, and 0 plays from the start. A resume goes on from the place of the
- * version that plays, whether it was picked or is the usual one: each may have a place of its own.
+ * version that plays, whether it was picked or is the usual one: each may have a place of its own. `shown` is what the
+ * page said, for when that place can't be read.
  */
 export async function chosenOpening(
     client: Jellyfin,
     item: Item,
     page: number,
+    shown = page,
 ) {
     const sources = choosableVersions(item.MediaSources),
         saved = read(client.account!, item.Id),
@@ -120,13 +125,18 @@ export async function chosenOpening(
         choice,
         ticks:
             page > 0 && source !== item.Id
-                ? playChoiceStart(page, item.UserData ?? {}, own)
+                ? playChoiceStart(
+                      own ? page : shown || page,
+                      item.UserData ?? {},
+                      own,
+                  )
                 : page,
     };
 }
 
 type Group = {
-    title: "Version" | "Audio" | "Subtitles";
+    id: "version" | "audio" | "subtitles";
+    title: string;
     rows: [key: string, label: string][];
     selected: string;
 };
@@ -213,6 +223,11 @@ export function usePlayChoice(client: Jellyfin, item?: Item, ready = true) {
     }, [client, other, ready]);
     const source = current && sources.find((s) => s.Id === current.source);
     if (!id || !item || !current || !source) return undefined;
+    const facts = mediaFacts({
+        ...source,
+        DefaultAudioStreamIndex: current.audio ?? undefined,
+        DefaultSubtitleStreamIndex: current.subtitle ?? -1,
+    });
     /** Worked out when the sheet asks: a file can hold dozens of tracks. */
     const groups = () => {
         const all: Group[] = [];
@@ -230,7 +245,8 @@ export function usePlayChoice(client: Jellyfin, item?: Item, ready = true) {
         };
         if (sources.length > 1)
             all.push({
-                title: "Version",
+                id: "version",
+                title: tr("Version"),
                 rows: sources.map((s, i) => [
                     s.Id,
                     versionLabel(s, sources, i),
@@ -248,20 +264,35 @@ export function usePlayChoice(client: Jellyfin, item?: Item, ready = true) {
             ]);
         if (audio.length > 1)
             all.push({
-                title: "Audio",
+                id: "audio",
+                title: tr("Audio"),
                 rows: audio,
                 selected: String(current.audio),
             });
         if (subtitles.length)
             all.push({
-                title: "Subtitles",
-                rows: [["-1", "Off"], ...subtitles],
+                id: "subtitles",
+                title: tr("Subtitles"),
+                rows: [["-1", trIn("subtitles", "Off")], ...subtitles],
                 selected: String(current.subtitle ?? -1),
             });
         return all;
     };
+    const subtitlesOff = !(source.MediaStreams ?? []).some(
+        (s) => s.Type === "Subtitle" && s.Index === current.subtitle,
+    );
     return {
         line: playChoiceLine(current, sources, trackLanguage),
+        /** The same for the eye, with what kind of sound it is. */
+        parts: [
+            sources.length > 1 ? versionName(source, sources) : null,
+            facts.audio?.label,
+            !facts.subtitle
+                ? null
+                : subtitlesOff
+                  ? tr("Subtitles off")
+                  : facts.subtitle.label,
+        ].filter((part): part is string => !!part),
         groups,
         /** The file as it will open, so File details says what plays. */
         source,
@@ -274,16 +305,16 @@ export function usePlayChoice(client: Jellyfin, item?: Item, ready = true) {
          * One pick saves all three as the page shows them, so what the line says is what opens, and marks the one that
          * was picked: only that one is the viewer's.
          */
-        choose(group: Group["title"], key: string) {
+        choose(group: Group["id"], key: string) {
             const next =
-                group === "Version"
+                group === "version"
                     ? playChoiceOnVersion(
                           current,
                           source,
                           sources.find((s) => s.Id === key)!,
                           language,
                       )
-                    : (group === "Audio"
+                    : (group === "audio"
                           ? playChoiceOnAudio
                           : playChoiceOnSubtitle)(current, source, Number(key));
             if (playsTheSame(next, current)) return;
@@ -298,11 +329,14 @@ function versionLabel(
     sources: Source[],
     index: number,
 ) {
-    const name = versionName(source, sources) ?? `Version ${index + 1}`;
+    const name =
+        versionName(source, sources) ?? tr("Version {n}", { n: index + 1 });
     return [
         name,
         ...mediaFacts(source).badges.filter((b) => b && b !== name),
-        source.Size ? (source.Size / 1e9).toFixed(1) + " GB" : "",
+        source.Size
+            ? tr("{size} GB", { size: decimal(source.Size / 1e9, 1, true) })
+            : "",
     ]
         .filter(Boolean)
         .join(" · ");
@@ -315,23 +349,31 @@ export function PlayChoiceLine({
     choice: NonNullable<ReturnType<typeof usePlayChoice>>;
 }) {
     const [open, setOpen] = useState(false);
+    // For translators: read out for the button under Play. {choice} is what Play opens, "4K · English"; pressing it changes that.
+    const spoken = tr("Plays {choice}. Change", { choice: choice.line });
     return (
         <>
             <button
                 className="play-choice"
                 data-focus="play-choice"
                 aria-haspopup="dialog"
-                aria-label={`Plays ${choice.line}. Change`}
+                aria-label={spoken}
                 onClick={() => setOpen(true)}
             >
-                {choice.line}
-                <Icon name="chevron-down" />
+                {choice.parts.map((part, i) => (
+                    <span key={i}>
+                        {part}
+                        {i === choice.parts.length - 1 && (
+                            <Icon name="drop-down" />
+                        )}
+                    </span>
+                ))}
             </button>
             {open && (
-                <Sheet title="What to play" close={() => setOpen(false)}>
+                <Sheet title={tr("What to play")} close={() => setOpen(false)}>
                     {choice.groups().map((group, g) => (
                         <div
-                            key={group.title}
+                            key={group.id}
                             role="radiogroup"
                             aria-label={group.title}
                         >
@@ -348,7 +390,7 @@ export function PlayChoiceLine({
                                             (g === 0 && chosen) || undefined
                                         }
                                         onClick={() =>
-                                            choice.choose(group.title, key)
+                                            choice.choose(group.id, key)
                                         }
                                     >
                                         {label}

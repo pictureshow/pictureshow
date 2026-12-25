@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,10 +40,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.JUMP_LETTERS
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.CircularProgressIndicator
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -141,7 +141,7 @@ internal fun TouchLetterRail(
                         Box(
                             Modifier.wrapContentSize(
                                 unbounded = true
-                            ).size(20.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                            ).size(20.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape)
                         )
                     }
                     if (index % step == 0 || here) {
@@ -151,10 +151,9 @@ internal fun TouchLetterRail(
                             Modifier.wrapContentHeight(unbounded = true),
                             fontSize = textSize,
                             lineHeight = textSize,
-                            fontWeight = if (letter == current) FontWeight.Bold else FontWeight.Medium,
                             color = when {
-                                here -> MaterialTheme.colorScheme.onPrimary
-                                letter == current -> MaterialTheme.colorScheme.primary
+                                here -> MaterialTheme.colorScheme.onTertiary
+                                letter == current -> MaterialTheme.colorScheme.tertiary
                                 letter in letters -> MaterialTheme.colorScheme.onSurfaceVariant
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                             },
@@ -176,11 +175,14 @@ private fun LetterBubble(letter: String, waiting: Boolean, y: Dp) {
     Box(
         // Wider than the strip it belongs to, so it doesn't take the strip's width.
         Modifier.offset(x = -(LETTER_BUBBLE + 12.dp), y = y).wrapContentSize(Alignment.TopStart, unbounded = true).size(LETTER_BUBBLE)
-            .background(MaterialTheme.colorScheme.primaryContainer, if (waiting) CircleShape else RoundedCornerShape(16.dp))
+            .background(
+                MaterialTheme.colorScheme.surfaceContainerHighest,
+                if (waiting) CircleShape else RoundedCornerShape(TouchLook.panelRadius)
+            )
             .testTag("touch:rail:bubble").clearAndSetSemantics {},
         contentAlignment = Alignment.Center
     ) {
-        if (waiting) CircularProgressIndicator(Modifier.size(LETTER_BUBBLE - 8.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
-        Text(letter, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        if (waiting) CircularProgressIndicator(Modifier.size(LETTER_BUBBLE - 8.dp), color = MaterialTheme.colorScheme.onSurface)
+        Text(letter, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
     }
 }

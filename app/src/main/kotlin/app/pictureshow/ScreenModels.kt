@@ -27,6 +27,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -192,7 +194,9 @@ class ServerViewModel(
             mutableState.update { it.copy(connecting = true, connected = null, error = null) }
             try {
                 headersStore?.reloadIfRetryable()
-                when (val result = service.withSignInHeaders(headersStore, origins, drafts) { it.probe(target) }) {
+                val result = service.withSignInHeaders(headersStore, origins, drafts) { it.probe(target) }
+                currentCoroutineContext().ensureActive()
+                when (result) {
                     is ClientResult.Success -> {
                         val sealed = if (drafts.isEmpty()) {
                             null
@@ -219,6 +223,13 @@ class ServerViewModel(
                 mutableState.update { it.copy(connecting = false) }
             }
         }
+    }
+
+    /** Backing out of "Connecting…" ends it, or that server's sign-in would open later all the same. */
+    fun cancelConnect() {
+        connectJob?.cancel()
+        connected = null
+        mutableState.update { it.copy(connecting = false, connected = null, error = null) }
     }
 
     internal fun consumeConnected(): ConnectedServer? = connected.also {
@@ -460,12 +471,16 @@ class QuickConnectViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HeaderEditException) {
-                mutableState.update { it.copy(busy = false, error = e.problem.message) }
+                failed(e.problem.message)
             } catch (_: Exception) {
-                mutableState.update { it.copy(busy = false, error = SAVE_ERROR) }
+                failed(SAVE_ERROR)
             }
         }
     }
+
+    /** A code that was approved is used up, whatever went wrong after it. */
+    private fun failed(message: String) =
+        mutableState.update { it.copy(busy = false, code = it.code.takeIf { authorized == null }, error = message) }
 
     fun stop() {
         polling?.cancel()
@@ -527,13 +542,13 @@ class AccountsViewModel(private val accounts: AccountStore, private val service:
 
     fun removeAccount(key: String) = remove(
         targets = (accounts.snapshots.value.accounts + accounts.snapshots.value.retiredDeviceAccounts).filter { it.key == key },
-        forget = { accounts.removeAccount(key) }
+        forget = { accounts.removeAccount(key, owed = service != null) }
     )
 
     fun removeServer(server: Server) = remove(
         targets = (accounts.snapshots.value.accounts + accounts.snapshots.value.retiredDeviceAccounts)
             .filter { it.server.id == server.id && it.server.url == server.url },
-        forget = { accounts.removeServer(server) }
+        forget = { accounts.removeServer(server, owed = service != null) }
     )
 
     private fun remove(targets: List<Account>, forget: suspend () -> Unit) {
@@ -548,15 +563,7 @@ class AccountsViewModel(private val accounts: AccountStore, private val service:
                     // The chooser is usable as soon as the local transaction commits. Remote
                     // revocation may take time offline and must not freeze or later overwrite UI.
                     mutableState.value = AccountsState()
-                    targets.filter { it.accessToken.isNotBlank() }.forEach { account ->
-                        try {
-                            service?.logout(account)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            // Offline remote revocation cannot undo local removal.
-                        }
-                    }
+                    service?.let { cancelCredentials(accounts, it, targets) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -643,25 +650,19 @@ class HomeViewModel(account: Account, private val service: JellyfinService, priv
                 withContext(NonCancellable) {
                     // AUTH-10: the card stays as "Signed out · Sign in again"; only Remove forgets it.
                     SignOutFocus.key = account.key
-                    accounts.signOutKeepingAccount(account.key)
+                    accounts.signOutKeepingAccount(account.key, owed = true)
                     // What this viewer was allowed to see is not kept past sign-out.
                     app.pictureshow.ui.CollageCache.forgetAccount(account.key)
                     LiveTvOfferCache.clear(account.key)
                     mutableState.update { it.copy(busy = false, finished = true) }
                     // Capture queued credentials before forgetting them, just as account removal does.
-                    (listOf(account) + retired).filter { it.accessToken.isNotBlank() }.forEach { credential ->
-                        try {
-                            service.logout(credential)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            // Offline remote revocation cannot undo local sign-out.
-                        }
-                    }
+                    cancelCredentials(accounts, service, listOf(account) + retired)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                // Still signed in, so nobody is on the way out.
+                SignOutFocus.key = null
                 mutableState.update { it.copy(busy = false, error = SAVE_ERROR) }
             }
         }
@@ -676,8 +677,3 @@ internal object SignOutFocus {
 }
 
 /** What a saved card says under its name: a session the viewer ended or the server refused needs signing in again. */
-internal fun accountCardStatus(account: app.pictureshow.core.Account): String? = when {
-    account.signedOut -> "Signed out · Sign in again"
-    account.expired || account.accessToken.isBlank() -> "Session ended · Sign in again"
-    else -> null
-}

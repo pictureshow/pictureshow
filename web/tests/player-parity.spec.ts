@@ -410,7 +410,12 @@ test("paused DirectPlay end waits for explicit Play, then advances to chronologi
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
-async function creditsEpisode(page: Page, automatic: boolean) {
+async function creditsEpisode(
+    page: Page,
+    automatic: boolean,
+    creditsAt = 10,
+    id = "episode",
+) {
     await page.addInitScript(
         ({ automatic }) =>
             localStorage.setItem(
@@ -426,7 +431,7 @@ async function creditsEpisode(page: Page, automatic: boolean) {
     const f = await fixture(page);
     const current = {
             ...movie,
-            Id: "episode",
+            Id: id,
             Name: "A Quiet Morning",
             Type: "Episode",
             SeriesId: "series",
@@ -450,7 +455,7 @@ async function creditsEpisode(page: Page, automatic: boolean) {
             }),
     );
     await page.route(
-        "https://jellyfin.example/MediaSegments/episode?**",
+        `https://jellyfin.example/MediaSegments/${id}?**`,
         (route) =>
             route.fulfill({
                 headers: jsonHeaders,
@@ -459,7 +464,7 @@ async function creditsEpisode(page: Page, automatic: boolean) {
                         {
                             Id: "credits",
                             Type: "Outro",
-                            StartTicks: 10e7,
+                            StartTicks: creditsAt * 1e7,
                             EndTicks: 40e7,
                         },
                     ],
@@ -467,7 +472,7 @@ async function creditsEpisode(page: Page, automatic: boolean) {
             }),
     );
     await page.route(
-        "https://jellyfin.example/UserPlayedItems/episode?**",
+        `https://jellyfin.example/UserPlayedItems/${id}?**`,
         (route) => {
             completions++;
             return route.fulfill({
@@ -491,8 +496,25 @@ async function creditsEpisode(page: Page, automatic: boolean) {
             });
         return route.fallback();
     });
+    if (id !== "episode") {
+        // The base fixture only knows an episode called "episode".
+        await page.route("https://jellyfin.example/Items?**", (route) =>
+            new URL(route.request().url()).searchParams.get("ids") === id
+                ? route.fulfill({
+                      headers: jsonHeaders,
+                      json: { Items: [current] },
+                  })
+                : route.fallback(),
+        );
+        await page.route("https://jellyfin.example/Shows/NextUp?**", (route) =>
+            route.fulfill({ headers: jsonHeaders, json: { Items: [current] } }),
+        );
+        await page.route(`https://jellyfin.example/Items/${id}?**`, (route) =>
+            route.fulfill({ headers: jsonHeaders, json: current }),
+        );
+    }
     await signIn(page);
-    await page.locator('[data-focus="next:episode"]').click();
+    await page.locator(`[data-focus="next:${id}"]`).click();
     await page
         .getByRole("button", { name: "Resume from 0:10", exact: true })
         .click();
@@ -522,9 +544,10 @@ async function creditsEpisode(page: Page, automatic: boolean) {
             { timeout: 20000 },
         )
         .toBeGreaterThan(10.8);
-    await expect(
-        page.getByRole("button", { name: "Play now", exact: true }),
-    ).toBeVisible();
+    if (creditsAt <= 10)
+        await expect(
+            page.getByRole("button", { name: "Play now", exact: true }),
+        ).toBeVisible();
     return { ...f, completed: () => completions };
 }
 test("manual credits continuation completes once before next; reader choice has no countdown", async ({
@@ -658,10 +681,10 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
                 .click();
             await asked;
             if (outcome === "sends no picture") {
-                // Data arrives, and nothing can be shown from it: the file's own fault.
+                // Data arrives, and the browser never finds out what the file is: the file's own fault, after 45 seconds.
                 await page.clock.runFor(15000);
                 expect(f.negotiations).toHaveLength(1);
-                for (let second = 0; second < 12; second++) {
+                for (let second = 0; second < 50; second++) {
                     await page
                         .locator("video")
                         .evaluate((v) =>
@@ -690,10 +713,19 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
             }
             await page.clock.runFor(20000);
             await expect(
-                page.getByText("Waiting for the server to send this title."),
+                page.getByText("The server is slow to answer. Still trying…"),
             ).toBeVisible();
             if (outcome === "never answers") {
                 await page.clock.runFor(27000);
+                // Asked for once more by itself: what is said and the ways out stay.
+                await expect.poll(() => f.negotiations.length).toBe(2);
+                await expect(
+                    page.getByText("The server is slow to answer."),
+                ).toBeVisible();
+                await expect(
+                    page.getByRole("button", { name: "Try again" }),
+                ).toBeVisible();
+                await page.clock.runFor(47000);
                 await expect(
                     page.getByText("The server hasn't sent any of this title."),
                 ).toBeVisible();
@@ -712,21 +744,99 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
                     )
                     .toBe(1);
                 await expect(
-                    page.getByText("Waiting for the server"),
+                    page.getByText("The server is slow to answer."),
                 ).toHaveCount(0);
             }
             // Sleeping disks are no reason to convert the picture.
-            expect(f.negotiations).toHaveLength(1);
+            expect(f.negotiations.every((n) => n.EnableDirectPlay)).toBe(true);
+            expect(f.negotiations).toHaveLength(
+                outcome === "never answers" ? 2 : 1,
+            );
         } finally {
             release();
         }
     });
 
-test("failed completion Stop retries its frozen report then advances once", async ({
+test("a conversion that sends nothing gives way to the slow original, once, at the same place", async ({
+    page,
+}) => {
+    await page.clock.install();
+    const f = await fixture(page);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+        /jellyfin\.example\/Videos\/movie\/(stream|master)/,
+        async (route) => {
+            await gate;
+            // The conversion never comes at all.
+            if (route.request().url().includes("master"))
+                return route.abort().catch(() => {});
+            await route.fallback().catch(() => {});
+        },
+    );
+    // Data arrives, and the browser doesn't find out what the file is.
+    const trickle = async (seconds: number) => {
+        for (let second = 0; second < seconds; second++) {
+            await page
+                .locator("video")
+                .evaluate((v) => v.dispatchEvent(new Event("progress")));
+            await page.clock.runFor(1000);
+        }
+    };
+    try {
+        await signIn(page);
+        await page.locator('[data-focus="resume:movie"]').click();
+        await page
+            .getByRole("button", { name: "Resume from 0:10", exact: true })
+            .click();
+        await expect.poll(() => f.negotiations.length).toBe(1);
+        await page.clock.runFor(1000);
+        await trickle(46);
+        await expect.poll(() => f.negotiations.length).toBe(2);
+        await page.clock.runFor(47000);
+        await expect.poll(() => f.negotiations.length).toBe(3);
+        expect(f.negotiations.map((n) => n.EnableDirectPlay)).toEqual([
+            true,
+            false,
+            true,
+        ]);
+        expect(new Set(f.negotiations.map((n) => n.StartTimeTicks)).size).toBe(
+            1,
+        );
+        release();
+        await expect
+            .poll(
+                () =>
+                    f.reports.filter((r) => r.path === "/Sessions/Playing")
+                        .length,
+                { timeout: 15000 },
+            )
+            .toBe(1);
+        expect(f.negotiations).toHaveLength(3);
+        // No stop for what never played: the server saw one viewing.
+        expect(f.reports.filter((r) => r.path.endsWith("/Stopped"))).toEqual(
+            [],
+        );
+    } finally {
+        release();
+    }
+});
+
+test("a finished episode whose Stop is refused doesn't hold up the next one, and is saved behind it once", async ({
     page,
 }) => {
     const f = await creditsEpisode(page, false);
-    const bodies: any[] = [];
+    const bodies: any[] = [],
+        saved: any[] = [];
+    await page.route(/\/UserItems\/episode\/UserData/, async (route) => {
+        if (route.request().method() === "POST")
+            saved.push(route.request().postDataJSON());
+        if (!saved.length) return route.fallback();
+        await route.fulfill({
+            headers: jsonHeaders,
+            body: JSON.stringify(saved.at(-1)),
+        });
+    });
     await page.route(
         "https://jellyfin.example/Sessions/Playing/Stopped",
         async (route) => {
@@ -743,18 +853,76 @@ test("failed completion Stop retries its frozen report then advances once", asyn
     );
     await page.getByRole("button", { name: "Play now", exact: true }).click();
     await expect(
-        page.getByRole("button", { name: "Try again", exact: true }),
+        page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
     expect(f.completed()).toBe(0);
-    await page.getByRole("button", { name: "Try again", exact: true }).click();
-    await expect.poll(f.completed).toBe(1);
+    await expect.poll(f.completed, { timeout: 15000 }).toBe(1);
+    // The second try saves the place itself: another Stop would count the viewing twice.
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(saved).toHaveLength(1);
+    await page.getByRole("button", { name: "Stop and go back" }).click();
+});
+
+test("an episode left at the credits is watched by its Stop alone: the page may close right then", async ({
+    page,
+}) => {
+    await creditsEpisode(page, false);
+    const stop = page.waitForRequest((r) =>
+        r.url().endsWith("/Sessions/Playing/Stopped"),
+    );
+    await page.getByRole("button", { name: "Play now", exact: true }).click();
+    // Its whole length, not the eleventh second it was left at.
+    expect((await stop).postDataJSON()).toMatchObject({
+        ItemId: "episode",
+        PositionTicks: movie.RunTimeTicks,
+    });
+});
+
+test("Next from a remote in the middle of an episode keeps the place", async ({
+    page,
+}) => {
+    // A remote is only heard with the ids a server gives.
+    const VIEWER = "a".repeat(32),
+        EPISODE = "e".repeat(32);
+    let remote: { send: (text: string) => void } | undefined;
+    await page.routeWebSocket(/jellyfin\.example\/socket/, (ws) => {
+        remote = ws;
+        ws.send(JSON.stringify({ MessageType: "ForceKeepAlive", Data: 60 }));
+    });
+    // The later route is asked first, and the helper's fixture comes after this.
+    await page.addInitScript((viewer) => {
+        const json = Response.prototype.json,
+            text = Response.prototype.text;
+        const named = (s: string) =>
+            s.replaceAll('"Id":"viewer"', `"Id":"${viewer}"`);
+        Response.prototype.text = async function () {
+            return named(await text.call(this));
+        };
+        Response.prototype.json = async function () {
+            return JSON.parse(named(JSON.stringify(await json.call(this))));
+        };
+    }, VIEWER);
+    const f = await creditsEpisode(page, false, 35, EPISODE);
+    await expect.poll(() => !!remote).toBe(true);
+    remote!.send(
+        JSON.stringify({
+            MessageType: "Playstate",
+            MessageId: "00000000000000000000000000000001",
+            Data: { Command: "NextTrack", ControllingUserId: VIEWER },
+        }),
+    );
     await expect(
         page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
-    expect(bodies).toHaveLength(3);
-    expect(bodies[1]).toEqual(bodies[0]);
-    expect(bodies[2]).toEqual(bodies[0]);
-    await page.getByRole("button", { name: "Stop and go back" }).click();
+    const stops = () =>
+        f.reports.filter(
+            (r) => r.path.endsWith("/Stopped") && r.body.ItemId === EPISODE,
+        );
+    await expect.poll(() => stops().length).toBe(1);
+    expect(stops()[0].body.PositionTicks).toBeGreaterThan(10e7);
+    expect(stops()[0].body.PositionTicks).toBeLessThan(35e7);
+    expect(f.completed()).toBe(0);
 });
 
 test("accepted Stop is not resent when only encoding cleanup fails", async ({
@@ -794,17 +962,7 @@ test("accepted Stop is not resent when only encoding cleanup fails", async ({
         },
     );
     await page.getByRole("button", { name: "Play now", exact: true }).click();
-    await expect(
-        page.getByRole("button", { name: "Try again", exact: true }),
-    ).toBeVisible();
-    expect(f.completed()).toBe(0);
-    expect(
-        f.reports.filter(
-            (r) => r.path.endsWith("/Stopped") && r.body.ItemId === "episode",
-        ),
-    ).toHaveLength(1);
-    await page.getByRole("button", { name: "Try again", exact: true }).click();
-    await expect.poll(f.completed).toBe(1);
+    await expect.poll(f.completed, { timeout: 15000 }).toBe(1);
     await expect(
         page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
@@ -2174,20 +2332,11 @@ test("rc26 server-declared text with unknown codec loads converted cues and swit
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
-for (const action of ["Play now", "Cancel next episode", "background"] as const)
-    test(`background continuation during committed Stop: ${action}`, async ({
+for (const action of ["put to sleep", "background"] as const)
+    test(`the next episode doesn't wait for the last one's Stop: ${action}`, async ({
         page,
     }) => {
-        await page.clock.install();
-        const f = await creditsEpisode(page, true);
-        const successorRequests: string[] = [];
-        page.on("request", (request) => {
-            if (
-                new URL(request.url()).pathname ===
-                "/Items/episode2/PlaybackInfo"
-            )
-                successorRequests.push(request.url());
-        });
+        const f = await creditsEpisode(page, false);
         let release!: () => void, entered!: () => void;
         const gate = new Promise<void>((resolve) => (release = resolve)),
             stopped = new Promise<void>((resolve) => (entered = resolve));
@@ -2201,71 +2350,33 @@ for (const action of ["Play now", "Cancel next episode", "background"] as const)
                 await route.fallback();
             },
         );
+        const video = page.locator("video");
         try {
-            await page.clock.runFor(11000);
+            await page
+                .getByRole("button", { name: "Play now", exact: true })
+                .click();
             await stopped;
-            await page.evaluate(() => {
+            await expect(
+                page.getByRole("heading", { name: /The Next Morning$/ }),
+            ).toBeVisible();
+            await page.evaluate((sleeps) => {
                 Object.defineProperty(document, "hidden", {
                     configurable: true,
                     value: true,
                 });
                 document.dispatchEvent(new Event("visibilitychange"));
-            });
-            if (action !== "background")
-                await page.evaluate(() =>
-                    document.dispatchEvent(new Event("freeze")),
-                );
+                if (sleeps) document.dispatchEvent(new Event("freeze"));
+            }, action === "put to sleep");
+            expect(f.completed()).toBe(0);
             release();
             await expect.poll(f.completed).toBe(1);
-            if (action === "background") {
-                await expect.poll(() => successorRequests.length).toBe(1);
-                await expect(
-                    page.getByRole("heading", { name: /The Next Morning$/ }),
-                ).toBeVisible();
-                await expect
-                    .poll(() =>
-                        page
-                            .locator("video")
-                            .evaluate((v: HTMLVideoElement) => !v.paused),
-                    )
-                    .toBe(true);
-                await page
-                    .getByRole("button", { name: "Stop and go back" })
-                    .click();
-                return;
+            // Nothing plays on by itself on a device that went to sleep.
+            if (action === "put to sleep") {
+                await page.waitForTimeout(1500);
+                expect(
+                    await video.evaluate((v: HTMLVideoElement) => v.paused),
+                ).toBe(true);
             }
-            await expect(page.getByRole("status")).toContainText(
-                "Choose Play now",
-            );
-            expect(successorRequests).toHaveLength(0);
-            await page.evaluate(() => {
-                Object.defineProperty(document, "hidden", {
-                    configurable: true,
-                    value: false,
-                });
-                document.dispatchEvent(new Event("visibilitychange"));
-            });
-            await page.clock.runFor(15000);
-            await expect(
-                page.getByRole("heading", { name: /The Next Morning$/ }),
-            ).toBeHidden();
-            await page
-                .getByRole("button", { name: action, exact: true })
-                .click();
-            if (action === "Play now") {
-                await expect(
-                    page.getByRole("heading", { name: /The Next Morning$/ }),
-                ).toBeVisible();
-                await page
-                    .getByRole("button", { name: "Stop and go back" })
-                    .click();
-            } else {
-                await expect(page.locator("video")).toBeHidden();
-                await expect(
-                    page.getByRole("heading", { name: /The Next Morning$/ }),
-                ).toBeHidden();
-            }
-            expect(f.completed()).toBe(1);
             expect(
                 f.reports.filter(
                     (r) =>

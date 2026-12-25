@@ -8,17 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import app.pictureshow.core.Account
@@ -102,27 +98,13 @@ class ServerHeadingTest {
                 PictureshowTheme { Pictureshow() }
             }
         }
-        compose.onNodeWithContentDescription("Server address").assertExists()
-        val title = compose.onNodeWithText("Find your Jellyfin server")
+        val title = compose.onNodeWithText("Choose your server")
         val initialBounds = title.getUnclippedBoundsInRoot()
-        compose.onNodeWithText("Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        // Left is the first server and Right the address, past the line of text that is nearer than either.
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.mainClock.advanceTimeBy(1_500)
         compose.onNodeWithText("Fixture 1", substring = true).assertIsFocused()
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-        compose.onNodeWithContentDescription("Server address").assertIsFocused()
-        compose.onRoot().performKeyInput {
-            pressKey(Key.DirectionLeft)
-            repeat(3) { pressKey(Key.DirectionDown) }
-        }
+        compose.onRoot().performKeyInput { repeat(3) { pressKey(Key.DirectionDown) } }
         compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithText("Search finished.").onParent().assertIsFocused().assertIsDisplayed()
-        assertTrue(
-            title.getUnclippedBoundsInRoot() == initialBounds,
-            "The heading must stay fully visible when the status scrolls into view"
-        )
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        compose.onNodeWithText("Search again").assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithText("Type an address").assertIsFocused().assertIsDisplayed()
         assertTrue(
             title.getUnclippedBoundsInRoot() == initialBounds,
             "Following actions remain reachable without scrolling away the heading"

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { commas, sentences, tr, trIn } from "./words";
 
 export type PassthroughEncoding =
     | "AC3"
@@ -38,36 +39,69 @@ export const PlaybackSettingsPresentation = {
     ): string {
         const supportedSet = new Set(supported);
         const permission = enabled
-            ? "On when a compatible receiver is connected."
-            : "Off.";
+            ? tr("On when a compatible receiver is connected.")
+            : tr("Off.");
         let capability: string;
         if (checking) {
-            capability = "Checking connected receiver support.";
+            capability = tr("Checking connected receiver support.");
         } else if (supportedSet.size === 0) {
             capability = enabled
-                ? "None detected now."
-                : "No compatible receiver detected now.";
+                ? tr("None detected now.")
+                : tr("No compatible receiver detected now.");
         } else {
             const labels = PASSTHROUGH_ORDER.filter((e) =>
                 supportedSet.has(e),
             ).map((e) => this.passthroughLabel(e));
-            capability = `Detected now: ${labels.join(", ")}.`;
+            capability = tr("Detected now: {formats}.", {
+                formats: commas(labels),
+            });
         }
-        const output =
-            enabled && downmix
-                ? " Downmix is on, so passthrough is not used."
-                : "";
-        return `${permission}${output} ${capability}`;
+        const parts = [permission];
+        if (enabled && downmix) {
+            parts.push(tr("Downmix is on, so passthrough is not used."));
+        }
+        parts.push(capability);
+        return sentences(parts);
     },
 
     subtitleValueLabel(value: string): string {
         switch (value) {
             case "System":
-                return "Default";
+                return tr("Default");
+            case "Small":
+                return tr("Small");
+            case "Normal":
+                return trIn("text size", "Normal");
+            case "Large":
+                return tr("Large");
             case "ExtraLarge":
-                return "Extra large";
+                return tr("Extra large");
+            case "None":
+                return trIn("subtitle edge or background", "None");
+            case "Outline":
+                return tr("Outline");
+            case "Shadow":
+                return tr("Shadow");
+            case "Box":
+                return tr("Box");
+            case "White":
+                return tr("White");
+            case "Yellow":
+                return tr("Yellow");
+            case "Black":
+                return tr("Black");
+            case "Green":
+                return tr("Green");
+            case "Cyan":
+                return tr("Cyan");
             case "Authored":
-                return "As in the file";
+                return tr("As in the file");
+            case "Bottom":
+                return tr("Bottom");
+            case "Middle":
+                return tr("Middle");
+            case "Top":
+                return tr("Top");
             default:
                 return value;
         }
@@ -75,20 +109,20 @@ export const PlaybackSettingsPresentation = {
 
     postCreditsLabel(value: PostCredits): string {
         return value === "KeepScenes"
-            ? "Play to the end"
-            : "Next episode when credits start";
+            ? tr("Play to the end")
+            : tr("Next episode when credits start");
     },
 
     audioChannelLabel(value?: number | null): string {
         switch (value) {
             case 2:
-                return "Stereo (2)";
+                return tr("Stereo ({n})", { n: 2 });
             case 6:
                 return "5.1";
             case 8:
                 return "7.1";
             default:
-                return "Automatic";
+                return tr("Automatic");
         }
     },
 
@@ -112,37 +146,51 @@ export const PlaybackSettingsPresentation = {
     burnConsequence(value: SubtitleBurnInMode): string {
         switch (value) {
             case "Always":
-                return "The server draws every subtitle into the video. This converts the video, and your subtitle style and timing settings won't apply.";
+                return tr(
+                    "The server draws every subtitle into the video. This converts the video, and your subtitle style and timing settings won't apply.",
+                );
             case "ImageOnly":
-                return "Image subtitles are burned into the video, requiring video conversion. Supported text subtitles can still use your style. Unsupported text may also need conversion.";
+                return tr(
+                    "Image subtitles are burned into the video, requiring video conversion. Supported text subtitles can still use your style. Unsupported text may also need conversion.",
+                );
             default:
-                return "Plays supported subtitles on this device. Your server converts the video when a selected subtitle cannot play here.";
+                return tr(
+                    "Plays supported subtitles on this device. Your server converts the video when a selected subtitle cannot play here.",
+                );
         }
     },
 
     capabilityLabel(value: CapabilityOverride): string {
         switch (value) {
             case "Detected":
-                return "Automatic";
+                return tr("Automatic");
             case "Force":
-                return "Always on";
+                return tr("Always on");
             case "Disable":
-                return "Off";
+                return tr("Off");
         }
     },
 
     capabilityConsequence(value: CapabilityOverride, hdr: boolean): string {
         switch (value) {
             case "Force":
-                return "Only if your device supports it but Automatic gets it wrong. Video may fail to play.";
+                return tr(
+                    "Only if your device supports it but Automatic gets it wrong. Video may fail to play.",
+                );
             case "Disable":
                 return hdr
-                    ? "Converts HDR video to SDR. This may require video conversion on your server."
-                    : "Uses another supported format or converts the video. This may require conversion on your server.";
+                    ? tr(
+                          "Converts HDR video to SDR. This may require video conversion on your server.",
+                      )
+                    : tr(
+                          "Uses another supported format or converts the video. This may require conversion on your server.",
+                      );
             case "Detected":
                 return hdr
-                    ? "Plays HDR when this device and display support it."
-                    : "Plays Dolby Vision when this device and display support it.";
+                    ? tr("Plays HDR when this device and display support it.")
+                    : tr(
+                          "Plays Dolby Vision when this device and display support it.",
+                      );
         }
     },
 };

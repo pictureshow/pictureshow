@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { counted, tr, trIn } from "@pictureshow/core";
 import {
     boostAvailability,
     dialogueModes,
     tunings,
     type DialogueMode,
 } from "../core/src/dialogue-boost";
-import { normalizeDelay, subtitleDelayLabel } from "./player-subtitles";
+import { normalizeDelay } from "./player-subtitles";
 import moduleUrl from "./dialogue-worklet.ts?worker&url";
 
 type Graph = {
@@ -17,11 +18,16 @@ type Graph = {
     delay: DelayNode;
     input: MediaElementAudioSourceNode;
 };
-const modeNames: Record<DialogueMode, string> = {
-    Off: "Off",
-    Dialogue: "Clear dialogue",
-    Night: "Night mode",
-};
+function modeName(mode: DialogueMode) {
+    switch (mode) {
+        case "Off":
+            return tr("Off");
+        case "Dialogue":
+            return tr("Clear dialogue");
+        case "Night":
+            return tr("Night mode");
+    }
+}
 /** A browser can hold the sound back but never bring it forward (PLAY-64). */
 const LONGEST_DELAY_MS = 10000;
 export function useDialogue(
@@ -47,7 +53,10 @@ export function useDialogue(
             if (graph.current) void graph.current.ctx.close().catch(() => {});
         };
     }, []);
-    const [speaker, setSpeaker] = useState("System output");
+    const [speaker, setSpeaker] = useState<{
+        kind: "system" | "selected";
+        label?: string;
+    }>({ kind: "system" });
     const devices = navigator.mediaDevices as
         | (MediaDevices & {
               selectAudioOutput?: () => Promise<MediaDeviceInfo>;
@@ -70,13 +79,19 @@ export function useDialogue(
             await routeTarget.setSinkId(selected?.deviceId ?? "");
             if (live.current)
                 setSpeaker(
-                    selected?.label ||
-                        (selected ? "Selected speaker" : "System output"),
+                    selected
+                        ? {
+                              kind: "selected",
+                              label: selected.label || undefined,
+                          }
+                        : { kind: "system" },
                 );
         } catch {
             if (live.current)
                 setMessage(
-                    "Couldn’t switch audio output. Choose System output to use the device default.",
+                    tr(
+                        "Couldn’t switch audio output. Choose System output to use the device default.",
+                    ),
                 );
         } finally {
             if (live.current) setBusy(false);
@@ -114,6 +129,7 @@ export function useDialogue(
                         setSinkId?: (id: string) => Promise<void>;
                     };
                     if (!routed.setSinkId)
+                        // Not shown: internal audio graph error.
                         throw new Error("Speaker route unavailable");
                     await routed.setSinkId(el!.sinkId);
                 }
@@ -184,7 +200,7 @@ export function useDialogue(
         } catch {
             if (live.current)
                 setMessage(
-                    "This browser can’t change the sound of this video.",
+                    tr("This browser can’t change the sound of this video."),
                 );
         } finally {
             if (live.current && operation.current === ticket) setBusy(false);
@@ -222,23 +238,45 @@ export function useDialogue(
         }
     }
     const delayView = available && (
-        <section className="subtitle-timing" aria-label="Audio delay">
+        <section className="subtitle-timing" aria-label={tr("Audio delay")}>
             <p className="subtitle-delay-value" aria-live="polite">
                 {delay
-                    ? subtitleDelayLabel(delay).replace("Timing", "Audio delay")
-                    : "Audio delay: in sync"}
+                    ? tr("Audio delay: {value}", {
+                          value: tr("+{n} ms (later)", {
+                              n: counted(Math.abs(delay)),
+                          }),
+                      })
+                    : tr("Audio delay: in sync")}
             </p>
             <div className="subtitle-delay">
                 {(
                     [
-                        ["Earlier", delay - 100, !delay],
-                        ["Reset", 0, false],
-                        ["Later", delay + 100, delay >= LONGEST_DELAY_MS],
+                        [
+                            "earlier",
+                            trIn("subtitle timing", "Earlier"),
+                            tr("Audio delay, earlier"),
+                            delay - 100,
+                            !delay,
+                        ],
+                        [
+                            "reset",
+                            tr("Reset"),
+                            tr("Audio delay, reset"),
+                            0,
+                            false,
+                        ],
+                        [
+                            "later",
+                            trIn("subtitle timing", "Later"),
+                            tr("Audio delay, later"),
+                            delay + 100,
+                            delay >= LONGEST_DELAY_MS,
+                        ],
                     ] as const
-                ).map(([name, to, off]) => (
+                ).map(([key, name, spoken, to, off]) => (
                     <button
-                        key={name}
-                        aria-label={`Audio delay, ${name.toLowerCase()}`}
+                        key={key}
+                        aria-label={spoken}
                         // Not `disabled`: at the end of its reach it still holds a remote's place.
                         aria-disabled={off || busy}
                         onClick={() => void (off || holdBack(to))}
@@ -248,40 +286,49 @@ export function useDialogue(
                 ))}
             </div>
             <p className="subtitle-delay-help">
-                Use Later if you hear things before you see them. A browser
-                can’t play sound earlier than the picture.
+                {tr(
+                    "Use Later if you hear things before you see them. A browser can’t play sound earlier than the picture.",
+                )}
             </p>
         </section>
     );
-    const label = modeNames[mode];
+    const label = modeName(mode);
+    const speakerText =
+        speaker.kind === "system"
+            ? tr("System output")
+            : (speaker.label ?? tr("Selected speaker"));
     const view = (
         <section>
-            <div aria-label="Audio output">
-                <h3>Audio output</h3>
-                <p>{speaker}</p>
+            <div aria-label={tr("Audio output")}>
+                <h3>{tr("Audio output")}</h3>
+                <p>{speakerText}</p>
                 {devices?.selectAudioOutput && routeTarget?.setSinkId ? (
                     <>
                         <button
                             disabled={busy}
                             onClick={() => void chooseSpeaker(false)}
                         >
-                            Choose speaker
+                            {tr("Choose speaker")}
                         </button>
-                        {speaker !== "System output" && (
+                        {speaker.kind !== "system" && (
                             <button
                                 disabled={busy}
                                 onClick={() => void chooseSpeaker(true)}
                             >
-                                System output
+                                {tr("System output")}
                             </button>
                         )}
                     </>
                 ) : (
-                    <p>Choose a speaker in your device’s sound settings.</p>
+                    <p>
+                        {tr(
+                            "Choose a speaker in your device’s sound settings.",
+                        )}
+                    </p>
                 )}
             </div>
-            <h3>Dialogue boost</h3>
-            <div role="radiogroup" aria-label="Dialogue boost">
+            <h3>{tr("Dialogue boost")}</h3>
+            <div role="radiogroup" aria-label={tr("Dialogue boost")}>
                 {dialogueModes.map((value) => (
                     <button
                         role="radio"
@@ -290,14 +337,14 @@ export function useDialogue(
                         aria-checked={mode === value}
                         onClick={() => void choose(value)}
                     >
-                        {modeNames[value]}
+                        {modeName(value)}
                     </button>
                 ))}
             </div>
             {(!available || message) && (
                 <p role="status">
                     {message ||
-                        "This browser can’t change the sound of this video."}
+                        tr("This browser can’t change the sound of this video.")}
                 </p>
             )}
         </section>

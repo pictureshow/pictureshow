@@ -118,10 +118,11 @@ class DesktopControllerTest {
                     else -> { status = 404; "" }
                 }
                 if (path == "/Sessions/Playing" && holdStart) { startEntered.countDown(); check(startRelease.await(10, java.util.concurrent.TimeUnit.SECONDS)) }
+                // Before the answer: once it is out, the next report can come in on another thread and be noted first.
+                if (path.startsWith("/Sessions/Playing")) reportCompletions.add(path)
                 e.responseHeaders.set("Content-Type", "application/json")
                 if (body.isEmpty()) e.sendResponseHeaders(status, -1) else { val bytes = body.toByteArray(); e.sendResponseHeaders(status, bytes.size.toLong()); e.responseBody.write(bytes) }
                 e.close()
-                if (path.startsWith("/Sessions/Playing")) reportCompletions.add(path)
             }
             server.start()
         }

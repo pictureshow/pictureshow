@@ -359,7 +359,7 @@ internal fun LiveTvScreen(
                 if (!detail) HomeClock(Modifier.padding(start = 8.dp))
             }
         } else if (!tv) {
-            androidx.compose.material3.TopAppBar(
+            app.pictureshow.ui.look.TopAppBar(
                 modifier = Modifier.testTag("live:touch-app-bar"),
                 expandedHeight = if (compactHeight &&
                     !detail
@@ -422,7 +422,6 @@ internal fun LiveTvScreen(
                         selected = tab,
                         onSelect = ::selectTab,
                         selectOnFocus = false,
-                        inactiveContentColor = LiveMuted,
                         verticalPadding = 1.dp
                     )
                 } else {
@@ -436,7 +435,7 @@ internal fun LiveTvScreen(
                         returnFocus = null
                     })
                 } else {
-                    androidx.compose.material3.OutlinedTextField(search, {
+                    app.pictureshow.ui.look.OutlinedTextField(search, {
                         search = it
                         returnFocus = null
                     }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = {
@@ -523,7 +522,7 @@ internal fun LiveTvScreen(
             }
         }
         if (refreshPresentation.headerLoading) {
-            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).testTag("live:header-loading"))
+            app.pictureshow.ui.look.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).testTag("live:header-loading"))
         }
         val empty = if (detail) null else liveEmptyPresentation(state, tab, channels.size, favorites, search)
         if (!accessDenied && !state.offline) {

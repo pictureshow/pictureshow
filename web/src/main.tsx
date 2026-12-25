@@ -1,3 +1,13 @@
+// The look, before any page's own.
+import "./tokens.css";
+import "./look.css";
+import "./shell.css";
+import "./sheet.css";
+import "./cards.css";
+import "./home.css";
+import "./title.css";
+import "./library.css";
+import "./settings.css";
 import { forgetPlayChoices } from "./play-choice";
 import { forgetLibraryTabs, openedAfresh } from "./catalog-sections";
 import { PersonFace } from "./person";
@@ -11,6 +21,7 @@ import { forgetRequests } from "./seerr-client";
 import { TogetherHost } from "./together";
 import { MusicHost } from "./music";
 import { forgetMusic } from "./music-engine";
+import { forgetPosters } from "./wall";
 import { LiveTelevision } from "./live-tv";
 import React, {
     useEffect,
@@ -23,6 +34,8 @@ import { createRoot } from "react-dom/client";
 import {
     Jellyfin,
     ClientError,
+    tr,
+    trn,
     type Account,
     type Server,
     type Item,
@@ -35,8 +48,19 @@ import { RailLibraries, useSideRail } from "./home-rail";
 import { serverLabel } from "@pictureshow/core/parity";
 import { displayServer } from "../core/src/shell";
 import { installLastInput } from "./last-input";
+import { startLanguage, useLanguage } from "./language";
 import { Player } from "./player";
 import { returnStop, type ReturnStop } from "./return-stop";
+import type { KeptSleep } from "../core/src/continuation";
+import { stopReading, wholeQueue } from "./playing-list";
+import {
+    forgetPlaying,
+    keepAgain,
+    keepPlaying,
+    playingRoute,
+    stillPlaying,
+    takePlaying,
+} from "./playing-now";
 import {
     Home,
     Detail,
@@ -65,9 +89,6 @@ import {
     type Preferences,
 } from "./settings";
 import { Information, type InformationRoute } from "./information";
-import "./style.css";
-import "./theme.css";
-import "./shell.css";
 import {
     useAppHistory,
     validateHistory,
@@ -79,6 +100,14 @@ import {
 } from "./history";
 import { restorePageFocus } from "./page-focus";
 import { listPlace } from "../core/src/title-lists";
+import { pageChanged } from "./front";
+import {
+    forgetPlaces,
+    hasUnsavedStop,
+    resumeRoute,
+    sendKeptPlaces,
+    useUnsavedStop,
+} from "./last-stop";
 type Route =
     | CatalogRoute
     | InformationRoute
@@ -88,9 +117,16 @@ type Route =
           kind: "player";
           item: Item;
           start: number;
+          resume?: boolean;
+          /** It stood still when the page was reloaded. */
+          paused?: boolean;
+          /** The sleep timer that ran then. */
+          sleep?: KeptSleep;
           queue?: PlayQueue;
       };
 type Entry = { route: Route; focus?: string; scroll?: number; root?: RootKind };
+const tv =
+    /Tizen|Web0S|WebOS|SMART-TV|SmartTV|\bAFT|BRAVIA|GoogleTV|Google TV|CrKey|VIDAA|NetCast|HbbTV|TV Safari/i;
 function boot() {
     try {
         return {
@@ -104,12 +140,13 @@ function boot() {
             error:
                 e instanceof Error
                     ? e.message
-                    : "Browser storage could not be read.",
+                    : tr("Browser storage could not be read."),
             preferences: defaultPreferences,
         };
     }
 }
 function App() {
+    useLanguage();
     const [initial] = useState(boot),
         [saved, setSaved] = useState<Saved | undefined>(initial.saved),
         [preferences, setPreferences] = useState<Preferences>(
@@ -118,9 +155,6 @@ function App() {
         [storageError, setStorageError] = useState(initial.error);
     const labelOf = (s: { id: string; name: string; url: string }) =>
         serverLabel(s, saved?.servers ?? []);
-    /** SHELL-01: a server inside a sentence; one with no real name is "this server". */
-    const inSentence = (s: { id: string; name: string; url: string }) =>
-        displayServer(s, saved?.servers ?? []) ?? "this server";
     const [account, setAccount] = useState(() =>
             initial.saved?.accounts.find(
                 (a) => accountKey(a) === initial.saved?.current,
@@ -188,6 +222,48 @@ function App() {
         setLocked(account);
         setStack([{ route: { kind: "home" } }]);
     });
+    // What played when the page was reloaded opens again, over the page it was started from.
+    const [reopens, setReopens] = useState(() =>
+        takePlaying(initial.saved?.current, location.hash.includes("item=")),
+    );
+    useEffect(() => {
+        if (!reopens) return;
+        const keep = () => keepAgain(reopens);
+        window.addEventListener("pagehide", keep);
+        return () => window.removeEventListener("pagehide", keep);
+    }, [reopens]);
+    /** Somebody else's turn, or nobody's. */
+    const dropPlaying = () => {
+        forgetPlaying();
+        setReopens(undefined);
+    };
+    useEffect(() => {
+        if (!reopens || !account || !verified || locked) return;
+        if (reopens.of !== accountKey(account) || !stillPlaying(reopens))
+            return setReopens(undefined);
+        let live = true;
+        playingRoute(client, reopens)
+            .then((playing) => {
+                if (!live || !stillPlaying(reopens)) return;
+                const next: Entry[] = [
+                    ...stack,
+                    { route: playing, root: rootForPush(stack, playing) },
+                ];
+                appHistory.publish(next, true);
+                setStack(next);
+            })
+            .catch((e) => {
+                if (
+                    live &&
+                    !(e instanceof ClientError && e.kind === "NOT_FOUND")
+                )
+                    fail(e);
+            })
+            .finally(() => live && setReopens(undefined));
+        return () => {
+            live = false;
+        };
+    }, [reopens, account, verified, locked]);
     const ringReturn = useRef(false);
     const device = useRef(
             (() => {
@@ -215,11 +291,21 @@ function App() {
         [server, account],
     );
     const route = stack.at(-1)!.route;
+    // A Play still asking the server belongs to the page it was pressed on.
+    useLayoutEffect(() => pageChanged, [stack, chooser, account, locked]);
+    const unsaved = useUnsavedStop(client);
+    // PLAY-62: a place an earlier visit couldn't tell the server.
+    useEffect(() => {
+        if (account && verified) void sendKeptPlaces(client);
+    }, [client, account, verified]);
     useLayoutEffect(() => {
         const look = document.documentElement.dataset;
+        // A TV's own browser: everything larger, and focus told in white.
+        if (tv.test(navigator.userAgent)) look.screen = "tv";
         look.artwork = preferences.showArtwork ? "on" : "off";
         look.marks = preferences.showMarks ? "on" : "off";
         look.motion = preferences.lessMotion ? "less" : "full";
+        // Not shown: media query.
         const bright = matchMedia("(prefers-color-scheme: light)");
         const paint = () => {
             const light =
@@ -260,7 +346,13 @@ function App() {
               : sideRail
                 ? undefined
                 : "libraries";
-    const player = !!account && route.kind === "player";
+    const player = !!account && route.kind === "player",
+        reopening = !!reopens && !error && (restoring || verified);
+    useEffect(() => {
+        if (player) return;
+        stopReading();
+        forgetPlaying();
+    }, [player]);
     useEffect(() => {
         if (!account || !verified) return;
         let live = true;
@@ -303,11 +395,14 @@ function App() {
                     ?.close();
             } else if (player) {
                 (
+                    // Not shown: CSS selector.
                     document.querySelector(".player-overlay dialog[open]") ??
+                    // Not shown: CSS selector.
                     document.querySelector(".player-overlay video") ??
                     window
                 ).dispatchEvent(
                     new KeyboardEvent("keydown", {
+                        // Not shown: keyboard key name.
                         key: "Escape",
                         bubbles: true,
                         cancelable: true,
@@ -322,7 +417,9 @@ function App() {
     }
     function fail(e: unknown) {
         setError(
-            e instanceof Error ? e.message : "The request failed. Try again.",
+            e instanceof Error
+                ? e.message
+                : tr("The request failed. Try again."),
         );
         setErrorDetail(
             e instanceof ClientError && e.detail
@@ -350,10 +447,12 @@ function App() {
                 setChooser(false);
                 setVerified(false);
                 setRestoring(false);
-                setError("Your saved sign-in has ended. Sign in again.");
+                setError(tr("This saved sign-in has expired. Sign in again."));
             } catch {
                 setError(
-                    "Your sign-in ended, but browser storage could not update. Retry after browser storage is available.",
+                    tr(
+                        "Your sign-in ended, but browser storage could not update. Retry after browser storage is available.",
+                    ),
                 );
             }
         }
@@ -364,6 +463,7 @@ function App() {
             return;
         }
         if (account) proof.delete(account);
+        dropPlaying();
         setLocked(undefined);
         try {
             commit({ ...saved!, current: accountKey(a) });
@@ -378,7 +478,9 @@ function App() {
             setGeneration((x) => x + 1);
         } catch {
             setError(
-                "Could not save the selected account. Your previous account remains selected.",
+                tr(
+                    "Could not save the selected account. Your previous account remains selected.",
+                ),
             );
         }
     }
@@ -409,7 +511,9 @@ function App() {
             setGeneration((x) => x + 1);
         } catch {
             setError(
-                "Browser storage could not save this sign-in. Try again after storage is available.",
+                tr(
+                    "Browser storage could not save this sign-in. Try again after storage is available.",
+                ),
             );
         }
     }
@@ -479,16 +583,17 @@ function App() {
     function goOn(
         from: Extract<Route, { kind: "player" }>,
         item: Item,
-        pick?: { start: number; index?: number },
+        pick?: { index?: number },
     ) {
         const under = stack.at(-2),
             page = under?.route,
             own = page?.kind === "detail" && page.id === from.item.Id,
-            queue = from.queue && {
-                ...from.queue,
+            playing = from.queue && wholeQueue(from.queue),
+            queue = playing && {
+                ...playing,
                 index:
                     pick?.index ??
-                    listPlace(from.queue.ids, from.queue.index + 1, item.Id),
+                    listPlace(playing.ids, playing.index + 1, item.Id),
             };
         let below = stack.slice(0, -1);
         // The finished title's own page gives way to the next one's. Any other page it was
@@ -510,9 +615,7 @@ function App() {
             ...below,
             {
                 route: {
-                    kind: "player",
-                    item,
-                    start: pick?.start ?? 0,
+                    ...resumeRoute(client, item),
                     queue,
                 },
             },
@@ -571,6 +674,7 @@ function App() {
                 (e.key === "Enter" ||
                     e.key === "Escape" ||
                     e.key === "Backspace" ||
+                    // Not shown: keyboard key prefix.
                     e.key.startsWith("Arrow"))
             ) {
                 e.preventDefault();
@@ -640,7 +744,7 @@ function App() {
             stack.at(-1)!,
         );
     }, [stack, account, server, restoring, chooser]);
-    // Retain safe catalog entries across reloads; never persist an Item DTO or an active player.
+    // Retain safe catalog entries across reloads; never persist an Item DTO. What plays is kept by playing-now.ts.
     useEffect(() => {
         if (!account || !verified || locked) return;
         try {
@@ -672,7 +776,9 @@ function App() {
                         Number(position) > Number.MAX_SAFE_INTEGER / 10000))
             ) {
                 setError(
-                    "This playback link is invalid. Choose an item from your library.",
+                    tr(
+                        "This playback link is invalid. Choose an item from your library.",
+                    ),
                 );
                 return;
             }
@@ -700,7 +806,14 @@ function App() {
                                   );
                         const playback: Entry[] = [
                             ...detail,
-                            { route: { kind: "player", item, start } },
+                            {
+                                route: {
+                                    kind: "player",
+                                    item,
+                                    start,
+                                    resume: position === null,
+                                },
+                            },
                         ];
                         appHistory.publish(playback);
                         setStack(playback);
@@ -736,19 +849,30 @@ function App() {
             forgetLibraryTabs(account!);
             forgetPlayChoices(account!);
             forgetMusic(account!);
+            forgetPosters(account!);
             void forgetRequests(account!).catch(() =>
-                setError("Could not clear saved request settings."),
+                setError(tr("Could not clear saved request settings.")),
             );
+            dropPlaying();
             setAccount(undefined);
             setVerified(false);
             setUsername("");
             setStack([{ route: { kind: "home" } }]);
             setChooser(saved!.accounts.length > 1);
             setError("");
-            void old.request("Sessions/Logout", {}, "POST").catch(() => {});
+            // A place still waiting goes first, and nothing of it stays behind.
+            void Promise.race([
+                sendKeptPlaces(old),
+                new Promise((done) => setTimeout(done, 5000)),
+            ]).finally(() => {
+                forgetPlaces(old.account!);
+                void old.request("Sessions/Logout", {}, "POST").catch(() => {});
+            });
         } catch {
             setError(
-                "Could not save sign-out locally. Your account is still available; try again.",
+                tr(
+                    "Could not save sign-out locally. Your account is still available; try again.",
+                ),
             );
         } finally {
             setBusy(false);
@@ -756,6 +880,7 @@ function App() {
     }
     function login(s: Server) {
         if (account) proof.delete(account);
+        dropPlaying();
         setLocked(undefined);
         device.current = newDevice();
         try {
@@ -769,6 +894,7 @@ function App() {
         setUsername("");
     }
     function addServer() {
+        dropPlaying();
         setAccount(undefined);
         setServer(undefined);
         setChooser(false);
@@ -826,6 +952,7 @@ function App() {
                         : saved!.current,
             });
             if (account && keys.has(accountKey(account))) {
+                dropPlaying();
                 setAccount(undefined);
                 setVerified(false);
                 setChooser(true);
@@ -838,8 +965,10 @@ function App() {
                 forgetLibraryTabs(a);
                 forgetPlayChoices(a);
                 forgetMusic(a);
+                forgetPlaces(a);
+                forgetPosters(a);
                 void forgetRequests(a).catch(() =>
-                    setError("Could not clear saved request settings."),
+                    setError(tr("Could not clear saved request settings.")),
                 );
                 try {
                     sessionStorage.removeItem(
@@ -853,7 +982,9 @@ function App() {
             setConfirmation(undefined);
         } catch {
             setConfirmError(
-                "Could not save removal. Nothing was forgotten. Try again or Cancel.",
+                tr(
+                    "Could not save removal. Nothing was forgotten. Try again or Cancel.",
+                ),
             );
         } finally {
             setBusy(false);
@@ -862,7 +993,7 @@ function App() {
     if (storageError || !saved)
         return (
             <main id="main" tabIndex={-1}>
-                <h1>Browser storage unavailable</h1>
+                <h1>{tr("Browser storage unavailable")}</h1>
                 <p role="alert">{storageError}</p>
                 <button
                     data-autofocus
@@ -890,12 +1021,12 @@ function App() {
                             setStorageError(
                                 e instanceof Error
                                     ? e.message
-                                    : "Could not read browser storage.",
+                                    : tr("Could not read browser storage."),
                             );
                         }
                     }}
                 >
-                    Retry saved sign-ins
+                    {tr("Retry saved sign-ins")}
                 </button>
             </main>
         );
@@ -908,6 +1039,7 @@ function App() {
                     action="unlock"
                     close={() => {
                         if (locked === account) {
+                            dropPlaying();
                             setAccount(undefined);
                             setVerified(false);
                             setChooser(true);
@@ -962,46 +1094,13 @@ function App() {
                         ?.focus({ preventScroll: true });
                 }}
             >
-                Skip to content
+                {tr("Skip to content")}
             </a>
-            <header
-                className={
-                    player
-                        ? "theater-hidden"
-                        : `app-header ${route.kind === "home" ? "home-header" : ""}`
-                }
-            >
-                <span className="wordmark">
-                    pictureshow<span aria-hidden="true">.</span>
-                </span>
-                <span className="connection">
-                    {account
-                        ? viewerLabel
-                        : server
-                          ? labelOf(server)
-                          : "Your library, everywhere."}
-                </span>
-                {account && (
-                    <nav
-                        className="header-actions"
-                        aria-label="Main navigation"
-                    >
-                        {rootKinds.map((kind) => (
-                            <button
-                                key={kind}
-                                data-focus={`header:${kind}`}
-                                data-root={kind}
-                                aria-current={
-                                    navRoot === kind ? "page" : undefined
-                                }
-                                onClick={() => rootTab(kind)}
-                            >
-                                {kind[0].toUpperCase() + kind.slice(1)}
-                            </button>
-                        ))}
-                    </nav>
-                )}
-            </header>
+            {!account && !chooser && !locked && (
+                <p className="wordmark" aria-hidden="true">
+                    Pictureshow
+                </p>
+            )}
             <MusicSession
                 open={(item, start) =>
                     navigate({ kind: "player", item, start })
@@ -1033,16 +1132,13 @@ function App() {
                             (!account && server)) && (
                             <button
                                 className="back"
-                                aria-label="Back"
-                                title="Back"
+                                aria-label={tr("Back")}
+                                title={tr("Back")}
                                 onClick={back}
                             >
                                 <Icon name="back" />
                             </button>
                         )}
-                        <span className="keyhint">
-                            Arrows to explore · Enter to choose · Back to return
-                        </span>
                     </div>
                     {error && (
                         <div role="alert" className="error">
@@ -1054,20 +1150,30 @@ function App() {
                             </span>
                             {errorDetail?.message === error && (
                                 <details className="error-detail">
-                                    <summary>More details</summary>
-                                    <p>Other possible causes:</p>
+                                    <summary>{tr("More details")}</summary>
+                                    <p>{tr("Other possible causes:")}</p>
                                     <ul>
-                                        {errorDetail.detail.map((d) => (
-                                            <li key={d}>{d}</li>
+                                        {errorDetail.detail.map((d, i) => (
+                                            <li key={i}>{d}</li>
                                         ))}
                                     </ul>
                                 </details>
                             )}
                             <button onClick={() => setError("")}>
-                                Dismiss
+                                {tr("Dismiss")}
                             </button>
                         </div>
                     )}
+                    {/* A title's own page says it itself, beside the buttons it holds back. */}
+                    {unsaved &&
+                        !player &&
+                        !(route.kind === "detail" && returnReportRetry) && (
+                            <UnsavedPlace
+                                key={unsaved.item.Id}
+                                name={unsaved.item.Name}
+                                retry={unsaved.retry}
+                            />
+                        )}
                     {chooser ? (
                         accounts
                     ) : !server ? (
@@ -1111,6 +1217,7 @@ function App() {
                             key={server.id + device.current}
                             client={client}
                             label={labelOf(server)}
+                            accounts={saved?.accounts}
                             initialUsername={username}
                             onAccount={signedIn}
                             onError={fail}
@@ -1119,14 +1226,21 @@ function App() {
                                 setError("");
                             }}
                         />
+                    ) : reopening ? (
+                        <div className="player-first" role="status">
+                            <span className="sr-only">
+                                {tr("Preparing playback…")}
+                            </span>
+                        </div>
                     ) : restoring ? (
-                        <p role="status">Checking your sign-in…</p>
+                        <p role="status">{tr("Checking your sign-in…")}</p>
                     ) : !verified ? (
                         <section>
-                            <h1>Could not verify your sign-in</h1>
+                            <h1>{tr("Could not verify your sign-in")}</h1>
                             <p>
-                                Your saved account remains available. Check your
-                                connection and retry.
+                                {tr(
+                                    "Your saved account remains available. Check your connection and retry.",
+                                )}
                             </p>
                             <button
                                 data-autofocus
@@ -1135,10 +1249,10 @@ function App() {
                                     setVerifyAttempt((x) => x + 1);
                                 }}
                             >
-                                Retry sign-in check
+                                {tr("Retry sign-in check")}
                             </button>
                             <button onClick={() => setChooser(true)}>
-                                Remembered accounts
+                                {tr("Remembered accounts")}
                             </button>
                         </section>
                     ) : route.kind === "home" ? (
@@ -1173,13 +1287,7 @@ function App() {
                             client={client}
                             onError={fail}
                             openRecording={(item) =>
-                                navigate({
-                                    kind: "player",
-                                    item,
-                                    start:
-                                        (item.UserData?.PlaybackPositionTicks ??
-                                            0) / 1e7,
-                                })
+                                navigate(resumeRoute(client, item))
                             }
                         />
                     ) : route.kind === "detail" ? (
@@ -1211,6 +1319,20 @@ function App() {
                             client={client}
                             item={route.item}
                             start={route.start}
+                            resume={route.resume}
+                            startsPaused={route.paused}
+                            sleep={route.sleep}
+                            onGone={(position, paused, unread, sleep) =>
+                                keepPlaying(
+                                    accountKey(account),
+                                    route.item.Id,
+                                    position,
+                                    paused,
+                                    unread,
+                                    route.queue,
+                                    sleep,
+                                )
+                            }
                             queue={route.queue}
                             preferences={preferences}
                             onCaptions={(v) => {
@@ -1247,7 +1369,7 @@ function App() {
                                 setReturnReportRetry(() => retryReport);
                                 if (outcome === "finished") {
                                     ringReturn.current = true;
-                                    setAnnouncement("Finished");
+                                    setAnnouncement(tr("Finished"));
                                     const back = stack.at(-2)?.route;
                                     if (back?.kind === "detail")
                                         setFinished({
@@ -1259,12 +1381,12 @@ function App() {
                             }}
                             onBack={(message?: string) => {
                                 rawBack();
-                                if (message) setError(message);
+                                // A place that wasn't saved has its own line, with a button.
+                                if (message && !hasUnsavedStop(client))
+                                    setError(message);
                             }}
                             onExpired={fail}
-                            onNext={(item, pick) =>
-                                goOn(route, item, pick)
-                            }
+                            onNext={(item, pick) => goOn(route, item, pick)}
                         />
                     ) : route.kind === "settings" ? (
                         <Settings
@@ -1294,13 +1416,17 @@ function App() {
                     page={route}
                 />
             )}
-            <p className="sr-only app-announcement" aria-live="polite">
+            <p
+                // Not shown: CSS class names.
+                className="sr-only app-announcement"
+                aria-live="polite"
+            >
                 {announcement}
             </p>
-            {account && !player && !chooser && (
+            {account && !player && !reopening && !chooser && (
                 <nav
                     className="root-navigation"
-                    aria-label="Main navigation"
+                    aria-label={tr("Main navigation")}
                     onPointerMove={(event) => {
                         if (event.pointerType !== "touch")
                             event.currentTarget.classList.add(
@@ -1338,7 +1464,7 @@ function App() {
                             {viewerLabel}
                         </span>
                     </button>
-                    {rootKinds.map((kind) => (
+                    {(sideRail ? sideKinds : rootKinds).map((kind) => (
                         <React.Fragment key={kind}>
                             {kind === "settings" && verified && (
                                 <Requests client={client} />
@@ -1357,6 +1483,7 @@ function App() {
                                 />
                             )}
                             <button
+                                title={rootLabel(kind)}
                                 data-root={kind}
                                 data-focus={`header:${kind}`}
                                 aria-current={
@@ -1364,43 +1491,57 @@ function App() {
                                 }
                                 onClick={() => rootTab(kind)}
                             >
-                                <svg
-                                    className="navigation-icon"
-                                    viewBox="0 0 24 24"
-                                    aria-hidden="true"
-                                    focusable="false"
-                                >
-                                    <path
-                                        d={
-                                            kind === "home"
-                                                ? "M3 10 12 3l9 7v11h-6v-7H9v7H3Z"
-                                                : kind === "libraries"
-                                                  ? "M4 3h4v18H4Zm6 0h4v18h-4Zm6 1 4-1 4 17-4 1Z"
-                                                  : kind === "search"
-                                                    ? "M21 21l-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"
-                                                    : "m9 3-.7 3-2.7 1-2.5-1.5L1 9l2.3 2v3L1 16l2.1 3.5L6 18l2.3 1 .7 3h4l.7-3 2.7-1 2.5 1.5L23 16l-2.3-2v-3L23 9l-2.1-3.5L18 7l-2.3-1L15 3ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
-                                        }
-                                    />
-                                </svg>
-                                <span>
-                                    {kind[0].toUpperCase() + kind.slice(1)}
-                                </span>
+                                <NavigationIcon kind={kind} />
+                                <span>{rootLabel(kind)}</span>
                             </button>
                         </React.Fragment>
                     ))}
                 </nav>
             )}
-            <footer className={player ? "theater-hidden" : undefined}>
-                Made for your own Jellyfin server. No Pictureshow account
-                needed.
-            </footer>
+
             {confirmation && (
                 <Confirmation
-                    question={
-                        confirmation.account
-                            ? `Remove ${confirmation.account.user.Name} on ${inSentence(confirmation.account.server)} from this browser?`
-                            : `Remove ${inSentence(confirmation.server!)} and ${saved.accounts.filter((a) => a.server.id === confirmation.server!.id).length} saved account(s) from this browser?`
-                    }
+                    question={(() => {
+                        if (confirmation.account) {
+                            const name = displayServer(
+                                confirmation.account.server,
+                                saved.servers,
+                            );
+                            return name
+                                ? tr(
+                                      "Remove {user} on {server} from this browser?",
+                                      {
+                                          user: confirmation.account.user.Name,
+                                          server: name,
+                                      },
+                                  )
+                                : tr(
+                                      "Remove {user} on this server from this browser?",
+                                      {
+                                          user: confirmation.account.user.Name,
+                                      },
+                                  );
+                        }
+                        const name = displayServer(
+                            confirmation.server!,
+                            saved.servers,
+                        );
+                        const count = saved.accounts.filter(
+                            (a) => a.server.id === confirmation.server!.id,
+                        ).length;
+                        return name
+                            ? trn(
+                                  count,
+                                  "Remove {server} and {n} saved account from this browser?",
+                                  "Remove {server} and {n} saved accounts from this browser?",
+                                  { server: name },
+                              )
+                            : trn(
+                                  count,
+                                  "Remove this server and {n} saved account from this browser?",
+                                  "Remove this server and {n} saved accounts from this browser?",
+                              );
+                    })()}
                     busy={busy}
                     error={confirmError}
                     onCancel={() => {
@@ -1414,8 +1555,91 @@ function App() {
         </>
     );
 }
+function UnsavedPlace({
+    name,
+    retry,
+}: {
+    name: string;
+    retry: () => Promise<void>;
+}) {
+    const [busy, setBusy] = useState(false);
+    return (
+        <div role="alert" className="error">
+            <span className="error-message">
+                {tr("Your place in {title} couldn’t be saved on the server.", {
+                    title: name,
+                })}
+            </span>
+            <button
+                aria-disabled={busy}
+                onClick={() => {
+                    if (busy) return;
+                    setBusy(true);
+                    void retry()
+                        .catch(() => {})
+                        .finally(() => setBusy(false));
+                }}
+            >
+                {busy ? tr("Saving progress…") : tr("Retry saving progress")}
+            </button>
+        </div>
+    );
+}
+/** At the side, Search stands under Home and the libraries follow each other. */
+const sideKinds = ["home", "search", "libraries", "settings"] as const;
+function rootLabel(kind: RootKind) {
+    switch (kind) {
+        case "home":
+            // For translators: the app's start page, as a tab at the foot of the phone's screen. As short as you can.
+            return tr("Home");
+        case "libraries":
+            // For translators: a tab at the foot of the phone's screen: the film, show and music libraries. As short as you can.
+            return tr("Libraries");
+        case "search":
+            // For translators: a tab at the foot of the phone's screen. As short as you can.
+            return tr("Search");
+        case "settings":
+            // For translators: a tab at the foot of the phone's screen. As short as you can.
+            return tr("Settings");
+    }
+}
+function NavigationIcon({ kind }: { kind: RootKind }) {
+    if (kind === "home")
+        return (
+            <>
+                <Icon
+                    // Not shown: CSS class names.
+                    className="navigation-icon home-off"
+                    name="home"
+                />
+                <Icon
+                    // Not shown: CSS class names.
+                    className="navigation-icon home-on"
+                    name="home-on"
+                />
+            </>
+        );
+    if (kind === "settings")
+        return (
+            <>
+                <Icon
+                    // Not shown: CSS class names.
+                    className="navigation-icon home-off"
+                    name="settings"
+                />
+                <Icon
+                    // Not shown: CSS class names.
+                    className="navigation-icon home-on"
+                    name="settings-on"
+                />
+            </>
+        );
+    return <Icon className="navigation-icon" name={kind} />;
+}
 installLastInput();
-createRoot(document.getElementById("root")!).render(<App />);
+void startLanguage().finally(() => {
+    createRoot(document.getElementById("root")!).render(<App />);
+});
 
 function MusicSession({
     open,

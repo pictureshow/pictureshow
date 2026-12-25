@@ -8,6 +8,7 @@ import {
     type Probe,
     type Source,
 } from "./index";
+import { tr } from "./words";
 type LiveSource = Source & {
     RequiresOpening?: boolean;
     RequiresClosing?: boolean;
@@ -80,18 +81,22 @@ export async function tuneChannel(client: Jellyfin, id: string, probe: Probe) {
     });
     if (response.ErrorCode)
         throw new Error(
-            "The server could not tune this channel. The tuner may be busy.",
+            tr(
+                "The server could not tune this channel. The tuner may be busy.",
+            ),
         );
     let source = response.MediaSources?.find(
         (s) => s.RequiresOpening || s.TranscodingUrl || s.DirectStreamUrl,
     );
     if (!source)
-        throw new Error("The server did not offer a playable live source.");
+        throw new Error(
+            tr("The server did not offer a playable live source."),
+        );
     let owned: string | undefined;
     if (source.RequiresOpening) {
         if (!source.OpenToken)
             throw new Error(
-                "The tuner did not provide an open token. Refresh channels.",
+                tr("The tuner did not provide an open token. Refresh channels."),
             );
         const opened = await client.request<{ MediaSource?: LiveSource }>(
             "LiveStreams/Open",
@@ -105,7 +110,9 @@ export async function tuneChannel(client: Jellyfin, id: string, probe: Probe) {
         );
         source = opened.MediaSource;
         if (!source)
-            throw new Error("The tuner opened without returning a source.");
+            throw new Error(
+                tr("The tuner opened without returning a source."),
+            );
         if (source.RequiresClosing !== false) owned = source.LiveStreamId;
     }
     try {
@@ -118,15 +125,20 @@ export async function tuneChannel(client: Jellyfin, id: string, probe: Probe) {
         if (supplied.some(name => !["authorization", "x-emby-token", "apikey", "api_key"].includes(name)
             && !(generatedMaster && name === "user-agent")))
             throw new Error(
-                "This live source requires headers the browser player cannot send.",
+                tr(
+                    "This live source requires headers the browser player cannot send.",
+                ),
             );
         const path = source.TranscodingUrl || source.DirectStreamUrl;
         if (!path)
-            throw new Error("The tuner did not return a browser stream URL.");
+            throw new Error(
+                tr("The tuner did not return a browser stream URL."),
+            );
         const decision: Decision = {
             itemId: id,
             source,
             playSessionId: response.PlaySessionId,
+            // Not shown: playback decision method id.
             method: source.TranscodingUrl ? "Transcode" : "DirectStream",
             url: mediaUrl(client.account!, path),
         };

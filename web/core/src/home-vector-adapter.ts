@@ -39,6 +39,7 @@ function abbreviatedRows(
     }));
 }
 export const homeVectorOperations: Record<string, (i: any) => unknown> = {
+    "watched-since": (i) => home.watchedSince(i.before, i.now),
     "home-notice": (i) =>
         home.homeNotice(
             i.unreachable,
@@ -46,6 +47,8 @@ export const homeVectorOperations: Record<string, (i: any) => unknown> = {
             i.hasContent,
             i.hasDownloads,
             i.serverName,
+            i.reach,
+            i.device,
         ),
     "catalog-views-display-hidden": (i) => catalogCall(i.kind),
     "catalog-latest-authority": (i) => catalogCall(i.kind),

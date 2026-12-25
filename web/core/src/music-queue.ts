@@ -102,7 +102,11 @@ export function planWindow(
     const after = held.slice(at + 1);
     const wanted = target.slice(1);
     let keep = 0;
-    while (keep < after.length && keep < wanted.length && after[keep] === wanted[keep]) {
+    while (
+        keep < after.length &&
+        keep < wanted.length &&
+        after[keep] === wanted[keep]
+    ) {
         keep++;
     }
     return {
@@ -119,13 +123,29 @@ export type MusicPlayRequest = {
     queueContext?: string | null;
     remoteAttached?: boolean;
     castAttached?: boolean;
+    /** Whether something the listener put in by hand hasn't played yet. A caller that doesn't say is asked. */
+    byHandWaiting?: boolean;
 };
 
 export function musicPlayDecision(r: MusicPlayRequest): string {
     if (r.remoteAttached || r.castAttached) return "confirm-destination";
     if (r.queueEntries === 0) return "play";
     if (r.context != null && r.context === r.queueContext) return "jump";
-    return "confirm-replace";
+    return r.byHandWaiting === false ? "play" : "confirm-replace";
+}
+
+/** MUS-08: whether a song the listener added or moved is still to come, one that stands first and hasn't begun included. */
+export function musicByHandWaiting(
+    q: MusicQueueState & {
+        byHand: string[];
+        paused: boolean;
+        positionTicks: string;
+    },
+): boolean {
+    const waits = musicUpcoming(q);
+    if (q.current != null && q.paused && q.positionTicks === "0")
+        waits.push(q.current);
+    return waits.some((id) => q.byHand.includes(id));
 }
 
 export function musicUpcoming(q: MusicQueueState): string[] {

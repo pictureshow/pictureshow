@@ -121,9 +121,13 @@ test("what was picked before playing opens, after a reload too, until the usual 
     await openMovie(page);
     await expect(line(page)).toContainText("English");
     await pick(page, /^4K/, /^Spanish/);
-    await expect(line(page)).toHaveText(/^4K · Spanish · Subtitles off/);
+    await expect(line(page)).toHaveAccessibleName(
+        /4K · Spanish · Subtitles off/,
+    );
     await page.reload();
-    await expect(line(page)).toHaveText(/^4K · Spanish · Subtitles off/);
+    await expect(line(page)).toHaveAccessibleName(
+        /4K · Spanish · Subtitles off/,
+    );
     await started(page, f);
     expect(f.asked[0]).toMatchObject({
         MediaSourceId: "large",
@@ -228,7 +232,7 @@ test("a resume starts at the place of the version that plays, though nobody pick
     // The page couldn't read that place and shows the title's own.
     const f = await anotherPlace(page, (time) => time > 1);
     await openMovie(page);
-    await expect(play(page)).toContainText("Resume from 0:10");
+    await expect(play(page)).toHaveAccessibleName("Resume from 0:10");
     await started(page, f);
     expect(f.asked[0]).toMatchObject({
         MediaSourceId: "large",
@@ -240,7 +244,7 @@ test("a resume keeps the place the page showed when it can't be read again", asy
 }) => {
     const f = await anotherPlace(page, (time) => time === 1);
     await openMovie(page);
-    await expect(play(page)).toContainText("Resume from 0:20");
+    await expect(play(page)).toHaveAccessibleName("Resume from 0:20");
     await started(page, f);
     expect(f.asked[0].StartTimeTicks).toBe(20e7);
 });
@@ -269,14 +273,14 @@ test("a track changed in the player replaces the pick once it has played, and on
     );
     await openMovie(page);
     await pick(page, /^English captions|SRT/);
-    await expect(line(page)).toHaveText(/English · Subtitles on/);
+    await expect(line(page)).toHaveAccessibleName(/English · Subtitles on/);
     await started(page, f);
     await playsOn(page, 0.5);
     await pickInPlayer(page, /^Spanish/);
     await expect.poll(() => f.asked.at(-1).AudioStreamIndex).toBe(2);
     await playsOn(page, 1.5);
     await leave(page);
-    await expect(line(page)).toHaveText(/Spanish · Subtitles on/);
+    await expect(line(page)).toHaveAccessibleName(/Spanish · Subtitles on/);
     broken = true;
     await play(page).click();
     await expect.poll(() => f.asked.at(-1).AudioStreamIndex).toBe(2);
@@ -284,7 +288,7 @@ test("a track changed in the player replaces the pick once it has played, and on
     await pickInPlayer(page, /^English · AAC/);
     await expect.poll(() => f.asked.at(-1).AudioStreamIndex).toBe(1);
     await leave(page);
-    await expect(line(page)).toHaveText(/Spanish · Subtitles on/);
+    await expect(line(page)).toHaveAccessibleName(/Spanish · Subtitles on/);
 });
 
 test("subtitles that never arrive leave the film and its reports alone, and aren't remembered", async ({
@@ -297,7 +301,7 @@ test("subtitles that never arrive leave the film and its reports alone, and aren
     );
     await openMovie(page);
     await pick(page, /^Spanish/);
-    await expect(line(page)).toHaveText(/Spanish · Subtitles off/);
+    await expect(line(page)).toHaveAccessibleName(/Spanish · Subtitles off/);
     await started(page, f);
     await playsOn(page, 0.5);
     await pickInPlayer(page, /^English captions|SRT/);
@@ -317,7 +321,7 @@ test("subtitles that never arrive leave the film and its reports alone, and aren
     expect(f.reports.filter((r) => r.body?.SubtitleStreamIndex >= 0)).toEqual(
         [],
     );
-    await expect(line(page)).toHaveText(/Spanish · Subtitles off/);
+    await expect(line(page)).toHaveAccessibleName(/Spanish · Subtitles off/);
     // Once they do arrive, they are this title's choice like any other.
     there = true;
     await play(page).click();
@@ -326,7 +330,7 @@ test("subtitles that never arrive leave the film and its reports alone, and aren
     await playsOn(page, 1.5);
     await leave(page);
     expect(f.reports.some((r) => r.body?.SubtitleStreamIndex === 3)).toBe(true);
-    await expect(line(page)).toHaveText(/Spanish · Subtitles on/);
+    await expect(line(page)).toHaveAccessibleName(/Spanish · Subtitles on/);
 });
 
 test("a subtitle downloaded in the player replaces an older pick", async ({
@@ -370,7 +374,7 @@ test("a subtitle downloaded in the player replaces an older pick", async ({
     );
     await openMovie(page);
     await pick(page, /^Spanish/);
-    await expect(line(page)).toHaveText(/Spanish · Subtitles off/);
+    await expect(line(page)).toHaveAccessibleName(/Spanish · Subtitles off/);
     await started(page, f);
     await playsOn(page, 0.5);
     await page.mouse.move(300, 300);
@@ -383,5 +387,5 @@ test("a subtitle downloaded in the player replaces an older pick", async ({
     await expect.poll(() => f.asked.at(-1).SubtitleStreamIndex).toBe(0);
     await playsOn(page, 1.5);
     await leave(page);
-    await expect(line(page)).toHaveText(/Spanish · French subtitles/);
+    await expect(line(page)).toHaveAccessibleName(/Spanish · French subtitles/);
 });

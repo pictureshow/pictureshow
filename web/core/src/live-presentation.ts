@@ -2,6 +2,7 @@
 import { episodeLabel, type Item } from "./index";
 import type { Schedule } from "./live-tv";
 import { recordingStatus } from "./live-tv";
+import { commas, sentences, tr, trIn, Words } from "./words";
 
 const formats = new Map<string, Intl.DateTimeFormat>();
 function formatter(
@@ -133,7 +134,7 @@ export function guideClock(
         minute: "2-digit",
     };
     if (hour24 !== undefined) opts.hourCycle = hour24 ? "h23" : "h12";
-    let clock = formatter(locale, opts)
+    let clock = formatter(locale ?? Words.locale, opts)
         .format(time)
         .replace(/[\u202f\u00a0]/g, " ");
     const offset = (t: number) =>
@@ -163,22 +164,46 @@ export function guideClock(
     return clock;
 }
 export const scheduleGroups = [
+    // Not shown: internal schedule group names, translated by scheduleGroupLabel.
     "Recording now",
+    // Not shown: internal schedule group names.
     "Upcoming",
+    // Not shown: internal schedule group names.
     "Series rules",
+    // Not shown: internal schedule group names.
     "Other schedules",
+    // Not shown: internal schedule group names.
     "Past",
 ];
+export function scheduleGroupLabel(group: string): string {
+    if (group === "Recording now") return tr("Recording now");
+    if (group === "Upcoming")
+        // For translators: a heading above TV recordings that haven't started.
+        return tr("Upcoming");
+    if (group === "Series rules")
+        // For translators: a heading above rules that record every episode of a series.
+        return tr("Series rules");
+    if (group === "Other schedules") return tr("Other schedules");
+    if (group === "Past")
+        // For translators: a heading above TV recordings that are over.
+        return tr("Past");
+    return group;
+}
 export type Rule = { schedule: Schedule; series: boolean };
 export function scheduleGroup(s: Schedule, now: number) {
     const start = Date.parse(s.StartDate ?? ""),
         end = Date.parse(s.EndDate ?? "");
+    // Not shown: internal schedule group name.
     if (!(end > start)) return "Other schedules";
+    // Not shown: internal schedule group name.
     if (end <= now) return "Past";
+    // Not shown: internal schedule group name.
     if (start > now) return "Upcoming";
     return s.Status === "InProgress" || s.Status === "New"
-        ? "Recording now"
-        : "Other schedules";
+        ? // Not shown: internal schedule group name.
+          "Recording now"
+        : // Not shown: internal schedule group name.
+          "Other schedules";
 }
 export const scheduleKey = (rule: Rule) =>
     "s:" + (rule.series ? "series:" : "timer:") + rule.schedule.Id;
@@ -186,32 +211,67 @@ export const scheduleStatus = (s: Schedule, series: boolean) =>
     s.Status?.trim()
         ? recordingStatus(s.Status)
         : series
-          ? "Series rule"
-          : "Status unavailable";
+          ? tr("Series rule")
+          : tr("Status unavailable");
 export const days = [
+    // Not shown: Jellyfin API weekday names in display order.
     "Monday",
+    // Not shown: Jellyfin API weekday names.
     "Tuesday",
+    // Not shown: Jellyfin API weekday names.
     "Wednesday",
+    // Not shown: Jellyfin API weekday names.
     "Thursday",
+    // Not shown: Jellyfin API weekday names.
     "Friday",
+    // Not shown: Jellyfin API weekday names.
     "Saturday",
+    // Not shown: Jellyfin API weekday names.
     "Sunday",
 ];
+const weekdayIndex: Record<string, number> = {
+    Sunday: 0,
+    Monday: 1,
+    Tuesday: 2,
+    Wednesday: 3,
+    Thursday: 4,
+    Friday: 5,
+    Saturday: 6,
+};
+export function weekdayLabel(day: string): string {
+    const index = weekdayIndex[day];
+    if (index === undefined) return day;
+    return Words.given(
+        formatter(Words.locale, {
+            weekday: "long",
+            timeZone: "UTC",
+        }).format(Date.UTC(2024, 0, 7 + index)),
+    );
+}
 export function scheduleDays(input: string[]) {
     const sorted = days.filter((day) => input.includes(day));
-    return sorted.length === 7
-        ? "Every day"
-        : sorted.join() == days.slice(0, 5).join()
-          ? "Weekdays"
-          : sorted.join() == days.slice(5).join()
-            ? "Weekends"
-            : sorted.join(", ") || "No days selected";
+    if (sorted.length === 7) return tr("Every day");
+    if (sorted.join() == days.slice(0, 5).join()) return tr("Weekdays");
+    if (sorted.join() == days.slice(5).join()) return tr("Weekends");
+    return sorted.length
+        ? commas(sorted.map(weekdayLabel))
+        : tr("No days selected");
 }
 export function schedulePriority(p: number) {
-    return (
-        ["Lowest", "Low", "Normal", "High", "Highest"][p + 2] ??
-        "Provider setting"
-    );
+    switch (p) {
+        case -2:
+            return trIn("recording priority", "Lowest");
+        case -1:
+            return trIn("recording priority", "Low");
+        case 0:
+            return trIn("recording priority", "Normal");
+        case 1:
+            return trIn("recording priority", "High");
+        case 2:
+            return trIn("recording priority", "Highest");
+        default:
+            return tr("Provider setting");
+    }
 }
 export function guideReference(
     fetched: number | null,
@@ -219,20 +279,26 @@ export function guideReference(
     now: number,
 ) {
     if (offline)
-        return "Saved guide is for reference. Reconnect before scheduling or tuning.";
+        return tr(
+            "Saved guide is for reference. Reconnect before scheduling or tuning.",
+        );
     if (fetched === null) return null;
     if (now < fetched)
-        return "Guide freshness is unavailable. Refresh before scheduling or tuning.";
+        return tr(
+            "Guide freshness is unavailable. Refresh before scheduling or tuning.",
+        );
     if (now - fetched > 300000)
-        return "Guide is out of date. Refresh before scheduling or tuning.";
+        return tr(
+            "Guide is out of date. Refresh before scheduling or tuning.",
+        );
     return null;
 }
 export const channelIdle = (unavailable: boolean, hasPrograms: boolean) =>
     unavailable
-        ? "Guide unavailable"
+        ? tr("Guide unavailable")
         : hasPrograms
-          ? "Nothing on now"
-          : "No guide data";
+          ? tr("Nothing on now")
+          : tr("No guide data");
 export const recordingProgress = (
     growing: boolean,
     percent: number | undefined,
@@ -256,18 +322,32 @@ const dateKey = (value: number, zone?: string) =>
 function dayLabel(value: number, now: number, { zone, locale }: ClockSettings) {
     const date = dateKey(value, zone),
         today = dateKey(now, zone);
-    if (date === today) return "Today";
+    if (date === today) return tr("Today");
     const midnight = Date.parse(today + "T00:00:00Z");
     if (date === new Date(midnight + 86400000).toISOString().slice(0, 10))
-        return "Tomorrow";
-    const parts = formatter(locale, {
-        timeZone: zone,
-        weekday: "short",
-        day: "numeric",
-    }).formatToParts(value);
-    return ["weekday", "day"]
-        .map((t) => parts.find((p) => p.type === t)?.value)
-        .join(" ");
+        return tr("Tomorrow");
+    const effectiveLocale = locale ?? Words.locale;
+    const isEnglish =
+        effectiveLocale.split(/[-_]/)[0]?.toLowerCase() === Words.ENGLISH;
+    if (isEnglish) {
+        const parts = formatter(effectiveLocale, {
+            timeZone: zone,
+            weekday: "short",
+            day: "numeric",
+        }).formatToParts(value);
+        return Words.given(
+            ["weekday", "day"]
+                .map((t) => parts.find((p) => p.type === t)?.value)
+                .join(" "),
+        );
+    }
+    return Words.given(
+        formatter(effectiveLocale, {
+            timeZone: zone,
+            weekday: "short",
+            day: "numeric",
+        }).format(value),
+    );
 }
 export function timeRange(
     start?: string,
@@ -277,12 +357,14 @@ export function timeRange(
 ) {
     const a = Date.parse(start ?? ""),
         b = Date.parse(end ?? "");
-    if (!Number.isFinite(a) || !Number.isFinite(b)) return "Time unavailable";
+    if (!Number.isFinite(a) || !Number.isFinite(b))
+        return tr("Time unavailable");
     const { zone, locale, hour24 } = settings;
-    let first = guideClock(a, zone, locale, hour24);
-    const last = guideClock(b, zone, locale, hour24),
+    const effectiveLocale = locale ?? Words.locale;
+    let first = guideClock(a, zone, effectiveLocale, hour24);
+    const last = guideClock(b, zone, effectiveLocale, hour24),
         same = dateKey(a, zone) === dateKey(b, zone);
-    const period = formatter(locale, {
+    const period = formatter(effectiveLocale, {
         timeZone: zone,
         hour: "numeric",
         hour12: true,
@@ -291,9 +373,9 @@ export function timeRange(
         .find((p) => p.type === "dayPeriod")?.value;
     if (same && period && first.endsWith(period) && last.endsWith(period))
         first = first.slice(0, -period.length).trimEnd();
-    const day = dayLabel(a, now, settings);
+    const startIsToday = dateKey(a, zone) === dateKey(now, zone);
     return (
-        (day === "Today" ? "" : day + " · ") +
+        (startIsToday ? "" : dayLabel(a, now, settings) + " · ") +
         first +
         " – " +
         (same ? "" : dayLabel(b, now, settings) + " · ") +
@@ -304,11 +386,14 @@ export const freshnessLabel = (
     stamp: number | null,
     offline: boolean,
     { zone, locale, hour24 }: ClockSettings = {},
-) =>
-    stamp == null
-        ? null
-        : (offline ? "Offline · last loaded " : "Updated ") +
-          guideClock(stamp, zone, locale, hour24);
+) => {
+    if (stamp == null) return null;
+    const time = guideClock(stamp, zone, locale, hour24);
+    return offline
+        ? tr("Offline · last loaded {time}", { time })
+        : // For translators: when the guide was last read: "Updated 9:41 PM".
+          tr("Updated {time}", { time });
+};
 export const isScheduled = (timer?: string) => !!timer?.trim();
 export function programTimeState(end: string | undefined, now: number) {
     const time = Date.parse(end ?? "");
@@ -321,10 +406,15 @@ export function relativeAiring(
     now: number,
 ) {
     const until = Date.parse(start ?? "") - now;
-    if (programTimeState(end, now).ended) return "Ended · " + range;
+    if (programTimeState(end, now).ended)
+        return trIn("a TV program", "Ended") + " · " + range;
     if (until > 0 && until <= 3600000)
-        return "Starts in " + Math.ceil(until / 60000) + " min · " + range;
-    return (until > 0 ? "Upcoming · " : "") + range;
+        return (
+            tr("Starts in {n} min", { n: Math.ceil(until / 60000) }) +
+            " · " +
+            range
+        );
+    return until > 0 ? tr("Upcoming") + " · " + range : range;
 }
 export function programLines(
     channel: string | undefined,
@@ -344,6 +434,7 @@ export function programEpisode(season?: number, episode?: number) {
     return episodeLabel({
         Id: "",
         Name: "",
+        // Not shown: Jellyfin item type.
         Type: "Episode",
         ParentIndexNumber: season,
         IndexNumber: episode,
@@ -355,10 +446,21 @@ function recordingRuntime(ticks?: number) {
         const seconds = Math.max(1, Math.round(ticks / 1e7)),
             m = Math.floor(seconds / 60),
             s = seconds % 60;
-        return m ? m + "m" + (s ? " " + s + "s" : "") : seconds + " s";
+        if (!m)
+            // For translators: a length in seconds, as short as it can be.
+            return tr("{s} s", { s: seconds });
+        if (!s)
+            // For translators: a length of time, h for hours, m for minutes and s for seconds, as short as it can be.
+            return tr("{m}m", { m });
+        // For translators: a length in minutes and seconds, as short as it can be.
+        return tr("{m}m {s}s", { m, s });
     }
     const m = Math.floor(ticks / 6e8);
-    return m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m";
+    return m >= 60
+        ? // For translators: a length in hours and minutes, as short as it can be.
+          tr("{h}h {m}m", { h: Math.floor(m / 60), m: m % 60 })
+        : // For translators: a length of time, h for hours, m for minutes and s for seconds, as short as it can be.
+          tr("{m}m", { m });
 }
 export type Recording = Item & {
     EpisodeTitle?: string;
@@ -379,13 +481,16 @@ export function recordingMetadata(
         item.EpisodeTitle?.trim() ||
         (item.Name !== item.SeriesName && item.Name?.trim()) ||
         code ||
-        "Recording";
+        // For translators: stands where a TV recording's own name would.
+        tr("Recording");
     const growing = !!item.IsInProgress || item.Status === "InProgress",
         start = Date.parse(item.StartDate ?? ""),
         end = Date.parse(item.EndDate ?? "");
     const when =
         growing && end > start
-            ? "Ends " + guideClock(end, zone, locale, hour24)
+            ? tr("Ends {time}", {
+                  time: guideClock(end, zone, locale, hour24),
+              })
             : Number.isFinite(start)
               ? dayLabel(start, now, settings) +
                 " · " +
@@ -467,9 +572,9 @@ export const canConfirm = (
 export const reviewLabel = (existing: boolean, changed: boolean) =>
     existing
         ? changed
-            ? "Review changes"
-            : "Review schedule"
-        : "Review recording";
+            ? tr("Review changes")
+            : tr("Review schedule")
+        : tr("Review recording");
 export function reviewSummary(
     s: Schedule,
     series: boolean,
@@ -479,39 +584,57 @@ export function reviewSummary(
     settings: ClockSettings = {},
 ) {
     if (existing)
-        return (
-            "Applies these options to this " +
-            (series ? "series rule" : "recording schedule") +
-            "."
-        );
-    if (!series)
-        return touch
-            ? "Records this airing once."
-            : "Records " +
-                  (s.Name || "this airing") +
-                  " on " +
-                  (s.ChannelName || "this channel") +
-                  ", " +
-                  timeRange(s.StartDate, s.EndDate, now, settings) +
-                  ".";
-    const episodes =
-        s.RecordNewOnly === true
-            ? "new episodes"
-            : s.RecordNewOnly === false
-              ? "all episodes"
-              : "episodes";
-    const channels =
-        s.RecordAnyChannel === true
-            ? " on any channel"
-            : s.RecordAnyChannel === false
-              ? " on this channel"
-              : " using the options below";
-    return (
-        "Records " +
-        episodes +
-        channels +
-        ". Recordings you already have stay if you cancel."
-    );
+        return series
+            ? tr("Applies these options to this series rule.")
+            : tr("Applies these options to this recording schedule.");
+    if (!series) {
+        if (touch) return tr("Records this airing once.");
+        const time = timeRange(s.StartDate, s.EndDate, now, settings);
+        if (s.Name && s.ChannelName)
+            return tr("Records {name} on {channel}, {time}.", {
+                name: s.Name,
+                channel: s.ChannelName,
+                time,
+            });
+        if (s.Name)
+            return tr("Records {name} on this channel, {time}.", {
+                name: s.Name,
+                time,
+            });
+        if (s.ChannelName)
+            return tr("Records this airing on {channel}, {time}.", {
+                channel: s.ChannelName,
+                time,
+            });
+        return tr("Records this airing on this channel, {time}.", { time });
+    }
+    let records: string;
+    if (s.RecordNewOnly === true) {
+        records =
+            s.RecordAnyChannel === true
+                ? tr("Records new episodes on any channel.")
+                : s.RecordAnyChannel === false
+                  ? tr("Records new episodes on this channel.")
+                  : tr("Records new episodes using the options below.");
+    } else if (s.RecordNewOnly === false) {
+        records =
+            s.RecordAnyChannel === true
+                ? tr("Records all episodes on any channel.")
+                : s.RecordAnyChannel === false
+                  ? tr("Records all episodes on this channel.")
+                  : tr("Records all episodes using the options below.");
+    } else {
+        records =
+            s.RecordAnyChannel === true
+                ? tr("Records episodes on any channel.")
+                : s.RecordAnyChannel === false
+                  ? tr("Records episodes on this channel.")
+                  : tr("Records episodes using the options below.");
+    }
+    return sentences([
+        records,
+        tr("Recordings you already have stay if you cancel."),
+    ]);
 }
 
 export type ObservedLiveWindowInput = {
@@ -598,7 +721,7 @@ export function liveOrdinaryLibraries<
 
 export function liveVisibleError(message: string): string {
     return /\bhttp\b|\b[45][0-9]{2}\b/i.test(message)
-        ? "Couldn't complete this change. Check your connection and try again."
+        ? tr("Couldn't complete this change. Check your connection and try again.")
         : message;
 }
 
@@ -615,6 +738,7 @@ export function liveRefreshPresentation(
 }
 
 export function liveScrollOwner(tab: string, linear: boolean): string {
+    // Not shown: scroll state owner key.
     return tab === "Guide" ? (linear ? "Guide:List" : "Guide:Grid") : tab;
 }
 
@@ -631,29 +755,12 @@ export const liveProgramRecordInitialFocus = (tv: boolean, primary: boolean) =>
 export const liveProgramContentInset = (tv: boolean) => (tv ? 16 : 0);
 
 export function liveRecordingStatus(status: string): string {
-    switch (status) {
-        case "New":
-            return "Scheduled";
-        case "InProgress":
-            return "Recording";
-        case "Completed":
-            return "Completed";
-        case "Cancelled":
-            return "Cancelled";
-        case "ConflictedOk":
-            return "Overlaps";
-        case "ConflictedNotOk":
-            return "Won’t record";
-        case "Error":
-            return "Failed";
-        default:
-            return `Unknown status (${status})`;
-    }
+    return recordingStatus(status);
 }
 
 export function liveProgramRecordingLabel(status: string): string {
     return status === "New"
-        ? "Recording scheduled"
+        ? tr("Recording scheduled")
         : liveRecordingStatus(status);
 }
 
@@ -742,12 +849,13 @@ export function liveBufferEndpointLabels(
     positionMs: number,
     expired: boolean,
 ): [string, string] {
-    if (expired) return ["Buffer expired", ""];
-    if (!windowCanTimeShift(window)) return ["Time shift unavailable", ""];
+    if (expired) return [tr("Buffer expired"), ""];
+    if (!windowCanTimeShift(window))
+        return [tr("Time shift unavailable"), ""];
     if (liveTrackPositionFraction(window, positionMs, expired) !== null) {
-        return ["Available buffer · start", "Live edge"];
+        return [tr("Available buffer · start"), tr("Live edge")];
     }
-    return ["Measured buffer", "Live edge unavailable"];
+    return [tr("Measured buffer"), tr("Live edge unavailable")];
 }
 
 function formatPlayerTime(milliseconds: number): string {
@@ -761,15 +869,18 @@ function formatPlayerTime(milliseconds: number): string {
 }
 
 export function behindLiveClock(behindMs: number | null | undefined): string {
-    return behindMs != null ? `−${formatPlayerTime(behindMs)}` : "Live";
+    return behindMs != null ? `−${formatPlayerTime(behindMs)}` : tr("Live");
 }
 
 export function liveBehindDescription(behindMs: number): string {
     const seconds = Math.trunc(Math.max(0, behindMs) / 1000);
     const minutes = Math.trunc(seconds / 60);
     return minutes > 0
-        ? `${minutes} min ${seconds % 60} sec behind live`
-        : `${seconds} sec behind live`;
+        ? tr("{min} min {sec} sec behind live", {
+              min: minutes,
+              sec: seconds % 60,
+          })
+        : tr("{sec} sec behind live", { sec: seconds });
 }
 
 export type LiveTimelineReadout = { status: string; clock: string };
@@ -781,17 +892,21 @@ export function liveTimelineReadout(
     expired: boolean,
     canTimeShift: boolean,
 ): LiveTimelineReadout {
-    if (expired) return { status: "Paused · Buffer expired", clock: "" };
-    if (!canTimeShift) return { status: "Time shift unavailable", clock: "" };
+    if (expired) return { status: tr("Paused · Buffer expired"), clock: "" };
+    if (!canTimeShift)
+        return { status: tr("Time shift unavailable"), clock: "" };
     const behind = windowBehindLiveMs(window, positionMs);
     if (behind === null) {
-        return { status: "Live position unavailable", clock: "" };
+        return { status: tr("Live position unavailable"), clock: "" };
     }
     if (windowAtLiveEdge(window, positionMs, expired)) {
-        return { status: paused ? "Paused · At live edge" : "Live", clock: "" };
+        return {
+            status: paused ? tr("Paused · At live edge") : tr("Live"),
+            clock: "",
+        };
     }
     return {
-        status: paused ? "Paused" : "",
+        status: paused ? tr("Paused") : "",
         clock: behindLiveClock(behind),
     };
 }
@@ -802,15 +917,15 @@ export function liveTimelineLabel(
     expired: boolean,
     behindMs: number | null | undefined = null,
 ): string {
-    if (expired) return "Paused · Buffer expired. Go live to resume.";
-    if (!canTimeShift) return "Live · Time shift unavailable";
-    if (behindMs == null) return "Live position unavailable";
+    if (expired) return tr("Paused · Buffer expired. Go live to resume.");
+    if (!canTimeShift) return tr("Live · Time shift unavailable");
+    if (behindMs == null) return tr("Live position unavailable");
     if (paused && behindMs > 2000) {
-        return `Paused · ${liveBehindDescription(behindMs)}`;
+        return tr("Paused") + " · " + liveBehindDescription(behindMs);
     }
-    if (paused) return "Paused · At live edge";
+    if (paused) return tr("Paused · At live edge");
     if (behindMs > 2000) return liveBehindDescription(behindMs);
-    return "Live";
+    return tr("Live");
 }
 
 export function liveTimelineVisualStatus(

@@ -208,7 +208,7 @@ class SearchModelsTest {
         vm.query("cloud")
         advanceUntilIdle()
         assertEquals(
-            listOf("Movies", "Episodes", "People", "Albums", "Artists", "Songs", "Playlists"),
+            listOf("Movies", "Episodes", "People", "Playlists", "Albums", "Artists", "Songs"),
             vm.state.value.rows.map {
                 it.title
             }

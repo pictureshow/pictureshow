@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.foundation.layout.size
 import androidx.core.content.edit
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -304,6 +305,8 @@ internal class Media3PlaybackOutput(
 
     override fun received(): Long? = mpvProxy?.received ?: loadDiagnostics?.received
     override fun unanswered(): Boolean = mpvProxy == null && loadDiagnostics?.unanswered == true
+    override fun opened(): Boolean = mpvProxy != null || mutablePlayer.value?.currentTracks?.isEmpty != true
+    override fun taking(): Boolean = mpvProxy == null && mutablePlayer.value?.isLoading == true
 
     override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
         releasePlayer(closeSession = false)
@@ -453,7 +456,8 @@ internal class Media3PlaybackOutput(
                     disabledPassthrough,
                     dialogueBoost,
                     audioDelay,
-                    softwareVideo
+                    softwareVideo,
+                    app.pictureshow.core.playback.Hdr10Base.has(decision.mediaSource)
                 ) { encoded ->
                     loadHandler.post {
                         onSourceAudioOutput(decision, sourceGeneration, next, encoded)

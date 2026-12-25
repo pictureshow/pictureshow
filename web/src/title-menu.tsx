@@ -2,13 +2,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
     ClientError,
+    decimal,
     encode,
+    tr,
     type Item,
     type Jellyfin,
     type Source,
 } from "@pictureshow/core";
 import type { CatalogItem } from "./catalog";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import { playerTrackLabels } from "./player-track-labels";
 import { Sheet } from "./sheet";
 import { ActionFace } from "./title-parts";
@@ -109,20 +111,20 @@ const create = (
 
 /** What a person might want to know about the file, in the order they would ask. */
 function fileFacts(source: Source & { Path?: string; Size?: number }) {
-    const facts: [string, string][] = [],
-        number = (n: number, digits: number) =>
-            n.toLocaleString(undefined, {
-                minimumFractionDigits: digits,
-                maximumFractionDigits: digits,
-            }),
+    const facts: [string, string, string][] = [],
         streams = source.MediaStreams ?? [],
         named = (type: string) => {
             const own = streams.filter((s) => s.Type === type);
             return playerTrackLabels(own).join("\n");
         };
     const name = source.Path?.split(/[\\/]/).at(-1);
-    if (name) facts.push(["Name", name]);
-    if (source.Size) facts.push(["Size", number(source.Size / 1e9, 2) + " GB"]);
+    if (name) facts.push(["name", tr("Name"), name]);
+    if (source.Size)
+        facts.push([
+            "size",
+            tr("Size"),
+            tr("{size} GB", { size: decimal(source.Size / 1e9, 2, true) }),
+        ]);
     const video = streams.find((s) => s.Type === "Video") as
         | (NonNullable<Source["MediaStreams"]>[number] & {
               RealFrameRate?: number;
@@ -133,13 +135,14 @@ function fileFacts(source: Source & { Path?: string; Size?: number }) {
     if (video) {
         const rate = video.RealFrameRate ?? video.AverageFrameRate;
         facts.push([
-            "Video",
+            "video",
+            tr("Video"),
             [
                 video.Codec?.toUpperCase(),
                 video.Width && video.Height
                     ? `${video.Width} × ${video.Height}`
                     : "",
-                rate ? +rate.toPrecision(3) + " fps" : "",
+                rate ? tr("{n} fps", { n: decimal(+rate.toPrecision(3), 3) }) : "",
                 video.VideoRangeType,
             ]
                 .filter(Boolean)
@@ -147,14 +150,32 @@ function fileFacts(source: Source & { Path?: string; Size?: number }) {
         ]);
     }
     if (source.Bitrate)
-        facts.push(["Bitrate", number(source.Bitrate / 1e6, 1) + " Mbps"]);
-    if (named("Audio")) facts.push(["Audio", named("Audio")]);
-    if (named("Subtitle")) facts.push(["Subtitles", named("Subtitle")]);
+        facts.push([
+            "bitrate",
+            tr("Bitrate"),
+            tr("{n} Mbps", { n: decimal(source.Bitrate / 1e6, 1, true) }),
+        ]);
+    if (named("Audio")) facts.push(["audio", tr("Audio"), named("Audio")]);
+    if (named("Subtitle"))
+        facts.push(["subtitles", tr("Subtitles"), named("Subtitle")]);
     if (source.Container)
-        facts.push(["Container", source.Container.toUpperCase()]);
+        facts.push([
+            "container",
+            // For translators: the file format that holds the picture and sound, such as MKV.
+            tr("Container"),
+            source.Container.toUpperCase(),
+        ]);
     return facts;
 }
 
+export type MenuExtra = {
+    key?: string;
+    label: string;
+    icon: IconName;
+    run: () => void;
+    /** Only where the page itself has no room for it. */
+    phone?: boolean;
+};
 /** Everything a title offers beyond its buttons, in one order, and only what applies to it. */
 export function TitleMenu({
     client,
@@ -163,7 +184,10 @@ export function TitleMenu({
     playAll,
     season,
     changed,
+    more = [],
 }: {
+    /** What the page offers besides, first. */
+    more?: MenuExtra[];
     client: Jellyfin;
     item: CatalogItem;
     /** The file the page is about to play. */
@@ -230,14 +254,14 @@ export function TitleMenu({
     }
     const refusal = (e: unknown) =>
         e instanceof ClientError && e.status === 403
-            ? "Your account can't change this on the server."
+            ? tr("Your account can't change this on the server.")
             : e instanceof Error
               ? e.message
-              : "The server didn't answer. Try again.";
+              : tr("The server didn't answer. Try again.");
     const add = (listName: string, send: () => Promise<unknown>) =>
         void task(send, () => {
             go("menu");
-            setNote(`Added to ${listName}.`);
+            setNote(tr("Added to {list}.", { list: listName }));
         });
     const rate = (value: Likes) =>
         void task(
@@ -288,7 +312,7 @@ export function TitleMenu({
                 go(undefined);
             } else {
                 await navigator.clipboard.writeText(link);
-                setNote("Link copied.");
+                setNote(tr("Link copied."));
             }
         } catch (e) {
             // Closing the share sheet is an answer too; a page without the clipboard shows the link instead.
@@ -303,24 +327,27 @@ export function TitleMenu({
         onClick: () => void,
         extra?: React.ReactNode,
         first = false,
+        icon?: IconName,
     ) => (
         <button
             className="ps-choice"
             data-first={first || undefined}
             onClick={onClick}
         >
-            {label}
+            {icon && <Icon className="lead" name={icon} />}
+            <span className="choice-name">{label}</span>
             {extra}
         </button>
     );
     const titles: Record<Place, string> = {
         menu: item.Name,
-        playlists: "Add to playlist",
-        newPlaylist: "New playlist",
-        collections: "Add to collection",
-        newCollection: "New collection",
-        rating: "Rate",
-        file: "File details",
+        playlists: tr("Add to playlist"),
+        newPlaylist: tr("New playlist"),
+        collections: tr("Add to collection"),
+        newCollection: tr("New collection"),
+        // For translators: a button and the heading of its page: say whether you liked this title.
+        rating: tr("Rate"),
+        file: tr("File details"),
     };
     return (
         <>
@@ -330,7 +357,12 @@ export function TitleMenu({
                 aria-haspopup="dialog"
                 onClick={() => go("menu")}
             >
-                <ActionFace icon="more">More</ActionFace>
+                <ActionFace icon="more">
+                    {
+                        // For translators: a menu with what else can be done with this title.
+                        tr("More")
+                    }
+                </ActionFace>
             </button>
             {place && (
                 <Sheet
@@ -352,9 +384,30 @@ export function TitleMenu({
                     <div ref={page} key={place}>
                         {place === "menu" && (
                             <>
+                                {more.map((offer, index) => (
+                                    <button
+                                        key={offer.key ?? `${offer.icon}:${index}`}
+                                        className={
+                                            "ps-choice" +
+                                            (offer.phone ? " phone-only" : "")
+                                        }
+                                        onClick={() => {
+                                            go(undefined);
+                                            offer.run();
+                                        }}
+                                    >
+                                        <Icon
+                                            className="lead"
+                                            name={offer.icon}
+                                        />
+                                        <span className="choice-name">
+                                            {offer.label}
+                                        </span>
+                                    </button>
+                                ))}
                                 {season?.map(({ label, run }, index) => (
                                     <button
-                                        key={label}
+                                        key={index}
                                         className="ps-choice"
                                         data-first={!index || undefined}
                                         onClick={() => {
@@ -362,59 +415,98 @@ export function TitleMenu({
                                             run();
                                         }}
                                     >
-                                        {label}
+                                        <Icon
+                                            className="lead"
+                                            name={
+                                                index
+                                                    ? "heart-outline"
+                                                    : "check"
+                                            }
+                                        />
+                                        <span className="choice-name">
+                                            {label}
+                                        </span>
                                     </button>
                                 ))}
                                 {playAll &&
                                     row(
-                                        "Play all from episode 1",
+                                        tr("Play all from episode 1"),
                                         () => {
                                             go(undefined);
                                             playAll();
                                         },
                                         undefined,
                                         true,
+                                        "play",
                                     )}
-                                {!season && row(
-                                    "Add to playlist",
-                                    () => go("playlists"),
-                                    opens,
-                                    !playAll,
-                                )}
+                                {item.Type !== "Season" &&
+                                    row(
+                                        tr("Add to playlist"),
+                                        () => go("playlists"),
+                                        opens,
+                                        !playAll,
+                                        "playlist",
+                                    )}
                                 {collects &&
                                     ["Movie", "Series", "Video"].includes(
                                         item.Type,
                                     ) &&
                                     row(
-                                        "Add to collection",
+                                        tr("Add to collection"),
                                         () => go("collections"),
                                         opens,
+                                        undefined,
+                                        "collections",
                                     )}
-                                {!season && row(
-                                    "Rate",
-                                    () => go("rating"),
-                                    <>
-                                        {likes !== null && (
-                                            <span>
-                                                {likes ? "Liked" : "Not for me"}
-                                            </span>
-                                        )}
-                                        {opens}
-                                    </>,
-                                )}
+                                {item.Type !== "Season" &&
+                                    row(
+                                        // For translators: a button and the heading of its page: say whether you liked this title.
+                                        tr("Rate"),
+                                        () => go("rating"),
+                                        <>
+                                            {likes !== null && (
+                                                <span>
+                                                    {likes
+                                                        ? // For translators: what the viewer said about this title, beside "Rate".
+                                                          tr("Liked")
+                                                        : tr("Not for me")}
+                                                </span>
+                                            )}
+                                            {opens}
+                                        </>,
+                                        undefined,
+                                        "thumb",
+                                    )}
                                 {(started || out) &&
                                     row(
                                         out
-                                            ? "Put back in Continue watching"
-                                            : "Remove from Continue watching",
+                                            ? tr(
+                                                  "Put back in Continue watching",
+                                              )
+                                            : tr(
+                                                  "Remove from Continue watching",
+                                              ),
                                         move,
+                                        undefined,
+                                        undefined,
+                                        "history",
                                     )}
-                                {!season && row("Share", () => void share())}
+                                {item.Type !== "Season" &&
+                                    row(
+                                        // For translators: a button: send a link to this title to somebody.
+                                        tr("Share"),
+                                        () => void share(),
+                                        undefined,
+                                        undefined,
+                                        "share",
+                                    )}
                                 {source &&
                                     row(
-                                        "File details",
+                                        tr("File details"),
                                         () => go("file"),
                                         opens,
+                                        undefined,
+                                        "info",
                                     )}
                             </>
                         )}
@@ -422,8 +514,8 @@ export function TitleMenu({
                             <>
                                 {row(
                                     collections
-                                        ? "New collection"
-                                        : "New playlist",
+                                        ? tr("New collection")
+                                        : tr("New playlist"),
                                     () =>
                                         go(
                                             collections
@@ -449,7 +541,9 @@ export function TitleMenu({
                                         {list.Name}
                                     </button>
                                 ))}
-                                {!choices && <p role="status">Loading…</p>}
+                                {!choices && (
+                                    <p role="status">{tr("Loading…")}</p>
+                                )}
                             </>
                         )}
                         {(place === "newPlaylist" ||
@@ -470,7 +564,10 @@ export function TitleMenu({
                                 }}
                             >
                                 <label>
-                                    Name
+                                    {
+                                        // For translators: what a new playlist or collection will be called.
+                                        tr("Name")
+                                    }
                                     <input
                                         data-first
                                         autoComplete="off"
@@ -482,28 +579,35 @@ export function TitleMenu({
                                 </label>
                                 <p className="muted">
                                     {collections
-                                        ? "Everyone who can see this title sees the collection."
-                                        : "Only you can see a new playlist."}
+                                        ? tr(
+                                              "Everyone who can see this title sees the collection.",
+                                          )
+                                        : tr(
+                                              "Only you can see a new playlist.",
+                                          )}
                                 </p>
                                 <button
                                     className="primary"
                                     disabled={!name.trim()}
                                 >
-                                    Create
+                                    {
+                                        // For translators: a button: make the new playlist or collection.
+                                        tr("Create")
+                                    }
                                 </button>
                             </form>
                         )}
                         {place === "rating" &&
                             (
                                 [
-                                    [true, "I like it"],
-                                    [false, "Not for me"],
-                                    [null, "No rating"],
+                                    [true, "like", tr("I like it")],
+                                    [false, "dislike", tr("Not for me")],
+                                    [null, "none", tr("No rating")],
                                 ] as const
-                            ).map(([value, label]) => (
+                            ).map(([value, key, label]) => (
                                 <button
                                     className="ps-choice"
-                                    key={label}
+                                    key={key}
                                     data-first={likes === value || undefined}
                                     aria-pressed={likes === value}
                                     onClick={() => rate(value)}
@@ -514,8 +618,8 @@ export function TitleMenu({
                             ))}
                         {place === "file" && source && (
                             <dl className="file-facts" tabIndex={0} data-first>
-                                {fileFacts(source).map(([term, words]) => (
-                                    <div key={term}>
+                                {fileFacts(source).map(([key, term, words]) => (
+                                    <div key={key}>
                                         <dt>{term}</dt>
                                         <dd>{words}</dd>
                                     </div>

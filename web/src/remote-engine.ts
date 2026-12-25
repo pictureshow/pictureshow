@@ -5,10 +5,12 @@ import {
     encode,
     ticks,
     resumeStartMs,
+    tr,
     type Item,
     type Jellyfin,
 } from "@pictureshow/core";
 import { playItem } from "../core/src/detail-family";
+import { resumeTicks, settleStop } from "./last-stop";
 import {
     normalizedId,
     remoteTargets,
@@ -176,11 +178,13 @@ function snapshot(player?: Player): RemoteViewing | null {
 const now = () => Math.floor(performance.now());
 const statusOf = (err: unknown) =>
     err instanceof ClientError ? (err.status ?? 0) : 0;
-const stale =
-    "That device disconnected or changed viewers. Choose a device again.";
-const uncertain =
-    "The device didn’t confirm the command. Check playback before trying again.";
-const denied = "Your server did not allow this command.";
+const staleNotice = () =>
+    tr("That device disconnected or changed viewers. Choose a device again.");
+const uncertainNotice = () =>
+    tr(
+        "The device didn’t confirm the command. Check playback before trying again.",
+    );
+const deniedNotice = () => tr("Your server did not allow this command.");
 const registrations = new WeakMap<Jellyfin, Promise<void>>();
 
 function createRemote(client: Jellyfin, open: Open) {
@@ -261,7 +265,9 @@ function createRemote(client: Jellyfin, open: Open) {
             } catch {
                 if (live && state.enabled === enabled)
                     update({
-                        notice: "Could not update remote control on the server.",
+                        notice: tr(
+                            "Could not update remote control on the server.",
+                        ),
                     });
             }
         });
@@ -295,9 +301,16 @@ function createRemote(client: Jellyfin, open: Open) {
             if (!valid()) return;
             const playable = playItem(item, [], []);
             if (!playable || normalizedId(playable.Id) !== id)
+                // Not shown: caught below to reject unplayable items.
                 throw new Error("Unavailable");
+            settleStop(client, item.Id, item.UserData);
             const position = resumeStartMs(
-                item.UserData?.PlaybackPositionTicks ?? 0,
+                resumeTicks(
+                    client,
+                    item.Id,
+                    0,
+                    item.UserData?.PlaybackPositionTicks,
+                ),
                 true,
                 start == null ? undefined : Number(start) / 10000,
             );
@@ -314,7 +327,7 @@ function createRemote(client: Jellyfin, open: Open) {
             cancelOpening();
             edit({ op: "clear" });
             update({
-                notice: "This profile could not open the requested title.",
+                notice: tr("This profile could not open the requested title."),
             });
         }
     }
@@ -444,7 +457,7 @@ function createRemote(client: Jellyfin, open: Open) {
             );
         } catch {
             update({
-                notice: "This setting will last until you close the page.",
+                notice: tr("This setting will last until you close the page."),
             });
         }
         if (was !== enabled && (state.connected || !enabled))
@@ -497,7 +510,7 @@ function createRemote(client: Jellyfin, open: Open) {
                 cancelOpening();
                 edit({ op: "clear" });
                 update({
-                    notice: "That title took too long to open. Try again.",
+                    notice: tr("That title took too long to open. Try again."),
                 });
             }
             observe();
@@ -536,7 +549,9 @@ function createRemote(client: Jellyfin, open: Open) {
                     targets,
                     notice: targets.length
                         ? ""
-                        : "No devices available. Open Pictureshow on the other device.",
+                        : tr(
+                              "No devices available. Open Pictureshow on the other device.",
+                          ),
                 });
         } catch (err) {
             if (live && attempt === id)
@@ -544,8 +559,8 @@ function createRemote(client: Jellyfin, open: Open) {
                     targets: [],
                     notice:
                         statusOf(err) === 403
-                            ? denied
-                            : "Could not refresh devices. Try again.",
+                            ? deniedNotice()
+                            : tr("Could not refresh devices. Try again."),
                 });
         }
     }
@@ -562,7 +577,7 @@ function createRemote(client: Jellyfin, open: Open) {
                     leases.get(t) === leases.get(target),
             );
         if (!selected()) {
-            update({ notice: stale });
+            update({ notice: staleNotice() });
             return;
         }
         let controller: RemoteControllerState = reduceRemoteController(
@@ -580,11 +595,14 @@ function createRemote(client: Jellyfin, open: Open) {
             });
             const attached = controller.target;
             if (!attached || controller.phase !== "attached") {
-                update({ targets, notice: stale });
+                update({ targets, notice: staleNotice() });
                 return;
             }
             if (now() - started >= 5000) {
-                update({ targets, notice: "The command expired. Try again." });
+                update({
+                    targets,
+                    notice: tr("The command expired. Try again."),
+                });
                 return;
             }
             const { op } = command;
@@ -614,7 +632,9 @@ function createRemote(client: Jellyfin, open: Open) {
                 if (controller.effect !== "dispatch") {
                     update({
                         targets,
-                        notice: "This command is unavailable on that device.",
+                        notice: tr(
+                            "This command is unavailable on that device.",
+                        ),
                     });
                     return;
                 }
@@ -628,7 +648,7 @@ function createRemote(client: Jellyfin, open: Open) {
             if (!request) {
                 update({
                     targets,
-                    notice: "This command is unavailable on that device.",
+                    notice: tr("This command is unavailable on that device."),
                 });
                 return;
             }
@@ -645,7 +665,7 @@ function createRemote(client: Jellyfin, open: Open) {
             if (!current()) return;
             const note = capped
                 ? remoteCapNote(capped)
-                : "Sent to " + attached.name + ".";
+                : tr("Sent to {device}.", { device: attached.name });
             if (id === commandId) update({ notice: note });
             clearTimeout(delayedRefresh);
             delayedRefresh = setTimeout(async () => {
@@ -664,7 +684,7 @@ function createRemote(client: Jellyfin, open: Open) {
                         targets: fresh,
                         notice:
                             result.phase !== "attached"
-                                ? stale
+                                ? staleNotice()
                                 : result.command?.pending?.result ===
                                         "confirmed" ||
                                     result.followUp?.result === "confirmed"
@@ -673,7 +693,7 @@ function createRemote(client: Jellyfin, open: Open) {
                     });
                 } catch {
                     if (current() && ticket === attempt)
-                        update({ targets: [], notice: uncertain });
+                        update({ targets: [], notice: uncertainNotice() });
                 }
             }, 750);
         } catch (err) {
@@ -682,12 +702,12 @@ function createRemote(client: Jellyfin, open: Open) {
             update({
                 notice:
                     status === 401 || status === 403
-                        ? denied
+                        ? deniedNotice()
                         : status === 404
-                          ? stale
+                          ? staleNotice()
                           : dispatched
-                            ? uncertain
-                            : "Could not refresh devices. Try again.",
+                            ? uncertainNotice()
+                            : tr("Could not refresh devices. Try again."),
                 targets: [],
             });
         }

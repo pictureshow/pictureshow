@@ -35,26 +35,48 @@ fun spokenServerName(name: String?): String {
  * so in one line, naming the server, with the way to downloads when this viewer has ready ones. With nothing left on
  * the page, ready downloads lead. Anything else is the read's own error.
  */
-fun homeNotice(unreachable: Boolean, error: String?, hasContent: Boolean, hasDownloads: Boolean, serverName: String?): HomeNotice = when {
+fun homeNotice(
+    unreachable: Boolean,
+    error: String?,
+    hasContent: Boolean,
+    hasDownloads: Boolean,
+    serverName: String?,
+    /** Why it is out of reach, once that is known. */
+    reach: ServerReach? = null,
+    device: String = "this device"
+): HomeNotice = when {
     unreachable && hasContent -> HomeNotice(
         HomeNoticeKind.ShowingEarlier,
-        "Can't reach ${spokenServerName(serverName)}. Showing what was loaded earlier.",
+        "${homeReachLead(reach ?: ServerReach.Unreachable, device, serverName)} Showing what was loaded earlier.",
         watchDownloads = hasDownloads,
         retry = true
     )
     unreachable && hasDownloads ->
-        HomeNotice(HomeNoticeKind.DownloadsFirst, HOME_UNREACHABLE_DOWNLOADS_TEXT, watchDownloads = true, retry = true)
+        HomeNotice(
+            HomeNoticeKind.DownloadsFirst,
+            if (reach == null || reach == ServerReach.Unreachable) {
+                HOME_UNREACHABLE_DOWNLOADS_TEXT
+            } else {
+                "${homeReachLead(reach, device, serverName)} Your downloads still play."
+            },
+            watchDownloads = true,
+            retry = true
+        )
+    unreachable && reach != null -> HomeNotice(HomeNoticeKind.Error, homeReachLead(reach, device, serverName), retry = true)
     error != null -> HomeNotice(HomeNoticeKind.Error, error, retry = true)
     else -> HomeNotice(HomeNoticeKind.None)
 }
 
 /**
  * HOME-09: how long Home waits before it asks an unreachable server again, by how many times it has asked. Quick at
- * first, for a television whose network comes up a moment after its screen, then easy on a server that is really off.
+ * first, for a television whose network comes up a moment after its screen, then often enough that a server coming back is
+ * soon seen: the question is one ping. After about three minutes the server is off rather than away, and it is asked less.
  */
-fun homeReachRetryMillis(attempt: Int): Long = HOME_REACH_RETRY_SECONDS[attempt.coerceIn(HOME_REACH_RETRY_SECONDS.indices)] * 1_000L
-
-private val HOME_REACH_RETRY_SECONDS = listOf(3, 5, 10, 20, 30)
+fun homeReachRetryMillis(attempt: Int): Long = when {
+    attempt <= 0 -> 3_000
+    attempt < 36 -> 5_000
+    else -> 30_000
+}
 
 /**
  * HOME-10: a Home row whose heading leads somewhere. The Libraries row opens the Libraries root and a library's Latest

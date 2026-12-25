@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useLayoutEffect, useRef } from "react";
+import { tr } from "@pictureshow/core";
 import { spatialKey } from "./navigation";
 import { Icon } from "./icons";
-import "./sheet.css";
 export function Sheet({
     title,
     close,
@@ -15,7 +15,8 @@ export function Sheet({
     back?: () => void;
     children: React.ReactNode;
 }) {
-    const ref = useRef<HTMLDialogElement>(null);
+    const ref = useRef<HTMLDialogElement>(null),
+        outside = useRef(false);
     useLayoutEffect(() => {
         const el = ref.current!;
         el.showModal();
@@ -28,6 +29,18 @@ export function Sheet({
             className="ps-sheet"
             ref={ref}
             aria-label={title}
+            onPointerDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                const own = e.currentTarget.getBoundingClientRect();
+                outside.current =
+                    e.clientX < own.left ||
+                    e.clientX > own.right ||
+                    e.clientY < own.top ||
+                    e.clientY > own.bottom;
+            }}
+            onClick={(e) => {
+                if (e.target === e.currentTarget && outside.current) close();
+            }}
             onCancel={(e) => {
                 e.preventDefault();
                 (back ?? close)();
@@ -42,7 +55,7 @@ export function Sheet({
                 {back && (
                     <button
                         className="sheet-close"
-                        aria-label="Back"
+                        aria-label={tr("Back")}
                         onClick={back}
                     >
                         <Icon name="back" />
@@ -50,9 +63,10 @@ export function Sheet({
                 )}
                 <h2>{title}</h2>
                 <button
-                    className="sheet-close"
-                    aria-label="Done"
-                    title="Close"
+                    // Not shown: CSS class names.
+                    className="sheet-close sheet-done"
+                    aria-label={tr("Done")}
+                    title={tr("Close")}
                     onClick={close}
                 >
                     <Icon name="close" />
