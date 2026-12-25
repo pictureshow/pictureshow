@@ -53,6 +53,9 @@ import app.pictureshow.core.chapterCards
 import app.pictureshow.core.episodeMarker
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.runtimeLabel
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
 
 /**
  * PLAY-67: what Down from the player's buttons opens over the running picture: the season's [episodes][PlayerStrip.Episodes],
@@ -75,7 +78,13 @@ internal fun TvPlayerStrip(
 ) {
     Column(
         modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(0f to Color.Transparent, .18f to Color(0xD00A0D14), 1f to Color(0xF80A0D14)))
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    .18f to PlayerLook.shade.copy(alpha = .82f),
+                    1f to PlayerLook.shade.copy(alpha = .97f)
+                )
+            )
             .padding(top = STRIP_FADE, bottom = 28.dp)
             .onPreviewKeyEvent {
                 if (it.key != Key.DirectionUp && it.key != Key.DirectionDown) return@onPreviewKeyEvent false
@@ -100,7 +109,7 @@ internal fun TvPlayerStrip(
 @Composable
 private fun StripHeading(text: String) = Text(
     text,
-    color = Color.White,
+    color = DarkLook.text,
     style = MaterialTheme.typography.titleMedium,
     modifier = Modifier.padding(horizontal = TV_PLAYER_SIDE_INSET).semantics { heading() }
 )
@@ -119,13 +128,13 @@ private fun EpisodeStrip(account: Account, playing: MediaItem, session: CatalogS
     }
     StripHeading(
         when (val season = playing.parentIndexNumber) {
-            null -> "Episodes"
-            0 -> "Specials"
-            else -> "Season $season"
+            null -> tr("Episodes")
+            0 -> tr("Specials")
+            else -> tr("Season {n}", "n" to season)
         }
     )
     if (failed) {
-        Text("Couldn't load the other episodes.", Modifier.padding(horizontal = TV_PLAYER_SIDE_INSET), color = CatalogMuted)
+        Text(tr("Couldn't load the other episodes."), Modifier.padding(horizontal = TV_PLAYER_SIDE_INSET), color = CatalogMuted)
     }
     StripRow(episodes, episodes.indexOfFirst { it.id == playing.id }, { it.id }) { episode, modifier ->
         val now = episode.id == playing.id
@@ -136,7 +145,7 @@ private fun EpisodeStrip(account: Account, playing: MediaItem, session: CatalogS
             width = STRIP_CARD_WIDTH,
             onClick = { onEpisode(episode) },
             subtitle = listOfNotNull(
-                if (now) "Playing now" else null,
+                if (now) tr("Playing now") else null,
                 episodeMarker(episode),
                 if (now) null else runtimeLabel(episode.runTimeTicks).takeIf(String::isNotBlank)
             ).joinToString(" · "),
@@ -152,7 +161,7 @@ private fun EpisodeStrip(account: Account, playing: MediaItem, session: CatalogS
 private fun TitleStrip(account: Account, playing: MediaItem, list: PlayingList, onTitle: (MediaItem) -> Unit) {
     val current = remember(playing.id) { list.placeOf(playing.id) }
     StripHeading(playerStripName(PlayerStrip.Titles, list))
-    StripRow(remember(list) { list.titles.withIndex().toList() }, current, { it.index }) { (place, title), modifier ->
+    StripRow(remember(list.titles) { list.titles.withIndex().toList() }, current, { it.index }) { (place, title), modifier ->
         val now = place == current
         CatalogCard(
             item = title,
@@ -163,7 +172,7 @@ private fun TitleStrip(account: Account, playing: MediaItem, list: PlayingList, 
                 if (!now) list.choose(place)
                 onTitle(title)
             },
-            subtitle = if (now) "Playing now" else stripTitleDetail(title),
+            subtitle = if (now) tr("Playing now") else stripTitleDetail(title),
             announceSubtitle = now,
             shelf = true,
             modifier = modifier.testTag("strip:title:$place")
@@ -180,9 +189,9 @@ private fun stripTitleDetail(title: MediaItem): String = if (title.type == "Epis
 
 /** What the strip holds, for its heading and for the label under the player's buttons. */
 internal fun playerStripName(strip: PlayerStrip, list: PlayingList?): String = when (strip) {
-    PlayerStrip.Episodes -> "Episodes"
-    PlayerStrip.Chapters -> "Chapters"
-    PlayerStrip.Titles -> list?.name?.takeIf(String::isNotBlank) ?: "In this list"
+    PlayerStrip.Episodes -> tr("Episodes")
+    PlayerStrip.Chapters -> tr("Chapters")
+    PlayerStrip.Titles -> list?.name?.takeIf(String::isNotBlank) ?: tr("In this list")
 }
 
 @Composable
@@ -195,15 +204,16 @@ private fun ChapterStrip(
 ) {
     val chapters = remember(playing.chapters) { chapterCards(playing.chapters) }
     val now = chapters.indexOfLast { it.startTicks / 10_000 <= positionMs }.coerceAtLeast(0)
-    StripHeading("Chapters")
+    StripHeading(tr("Chapters"))
     StripRow(chapters, now, ChapterCard::index) { chapter, modifier ->
         CatalogCard(
+            // Not shown: the item's kind.
             item = MediaItem("chapter-${chapter.index}", chapter.name, "Chapter"),
             account = account,
             wide = true,
             width = STRIP_CARD_WIDTH,
             onClick = { onChapter(chapter.startTicks / 10_000) },
-            subtitle = if (chapter.index == now) "Playing now · ${chapter.start}" else chapter.start,
+            subtitle = if (chapter.index == now) tr("Playing now") + " · ${chapter.start}" else chapter.start,
             announceSubtitle = true,
             showProgress = false,
             showArtPlaceholder = false,

@@ -202,7 +202,7 @@ class OfflineDownloadsDesignTest {
         field.performTextReplacement("secret")
         settle()
         val typed = compose.onNode(hasSetTextAction() and hasContentDescription("Password"), useUnmergedTree = true)
-        assertEquals(Color.White, typed.textColor())
+        assertEquals(app.pictureshow.ui.DarkLook.text, typed.textColor())
     }
 
     @Test
@@ -312,17 +312,6 @@ class OfflineDownloadsDesignTest {
         assertEquals(error, label.textColor())
     }
 
-    @Test
-    fun `TV Storage's delete-all wears the error tone`() {
-        start(entry("a", OfflinePhase.paused))
-        compose.setContent { OfflineStorageTvScreen(account) {} }
-        settle()
-        tag("storage:delete-all").performScrollTo()
-        val words = hasText("Delete all downloads") and hasAnyAncestor(hasTestTag("storage:delete-all"))
-        val label = compose.onNode(words, useUnmergedTree = true)
-        assertEquals(OfflineErrorTone, label.textColor())
-    }
-
     // Follow-ups 4 to 8.
 
     @Test
@@ -330,7 +319,7 @@ class OfflineDownloadsDesignTest {
         start(corrupt = true)
         tv()
         settle()
-        compose.onNodeWithText(OFFLINE_RECOVERABLE_TEXT).assertExists()
+        compose.onNodeWithText(offlineRecoverableText).assertExists()
         compose.onNodeWithText("used", substring = true).assertDoesNotExist()
     }
 
@@ -339,7 +328,7 @@ class OfflineDownloadsDesignTest {
         start(corrupt = true)
         touch()
         settle()
-        compose.onNodeWithText(OFFLINE_RECOVERABLE_TEXT).assertExists()
+        compose.onNodeWithText(offlineRecoverableText).assertExists()
         compose.onNodeWithText("used", substring = true).assertDoesNotExist()
     }
 
@@ -482,28 +471,27 @@ class OfflineDownloadsDesignTest {
         assertTrue("same line", ok.top < text.bottom && text.top < ok.bottom)
     }
 
-    // Follow-up 3: Storage.
+    @Test
+    fun `Storage removes nothing before the question is answered`() {
+        start(OfflineManifest(entries = listOf(entry("a", OfflinePhase.paused))))
+        compose.setContent { OfflineStorageTouchScreen(account) {} }
+        settle()
+        compose.onNodeWithText("Remove all downloads").performScrollTo().performClick()
+        settle()
+        compose.onNodeWithText("Remove all downloads?").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        settle()
+        compose.onNodeWithText("Remove all downloads").assertExists()
+    }
 
     @Test
-    fun `TV Storage selects and focuses the current limit even off the steps, and deleting everything is apart`() {
+    fun `TV Storage starts on its first row and says what the limit is`() {
         val limit = 1_288_490_189L
         start(OfflineManifest(budget = OfflineBudget(capBytes = limit), entries = listOf(entry("a", OfflinePhase.paused))))
         compose.setContent { OfflineStorageTvScreen(account) {} }
         settle()
-        tag("storage:cap:$limit").assertIsFocused()
-        compose.onNodeWithText("✓", substring = true).assertExists()
-        compose.onNodeWithText("All downloads").performScrollTo()
-        compose.onNodeWithText("Delete all downloads").assertExists()
-    }
-
-    @Test
-    fun `touch Storage offers the current limit even off the steps`() {
-        val limit = 1_288_490_189L
-        start(OfflineManifest(budget = OfflineBudget(capBytes = limit), entries = listOf(entry("a", OfflinePhase.paused))))
-        compose.setContent { OfflineStorageTouchScreen(account) {} }
-        settle()
-        tag("storage:cap:$limit").performScrollTo()
-        compose.onNodeWithText("All downloads").performScrollTo()
+        tag("settings:downloads-limit").assertIsFocused()
+        compose.onNodeWithText(offlineBytes(limit), substring = true).assertExists()
     }
 
     // Follow-up 9: the preview's first focus and words.

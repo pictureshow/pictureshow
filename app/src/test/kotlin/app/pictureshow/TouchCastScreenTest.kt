@@ -223,6 +223,21 @@ class TouchCastScreenTest {
         assertNotNull(host.state.value.localStart, "the button still does")
     }
 
+    @Test fun aStopNobodyConfirmedCanBeClosedAndPlaysNothingHere() {
+        val host = stopUnknownCastSender(playHere = false)
+        compose.setContent {
+            val ui by host.state.collectAsState()
+            MaterialTheme { TouchCastAttention(ui, host) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Play here anyway").assertDoesNotExist()
+        compose.onNodeWithText("Close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("cast:stop-unknown").assertDoesNotExist()
+        assertNull(host.state.value.cast)
+        assertNull(host.state.value.localStart)
+    }
+
     @Test fun aStrayTapLeavesAPickStartingAndBackCancelsIt() {
         val host = signedInCastSender()
         host.openChooser(CastPlayRequest(listOf(CastPlayItem("0123456789abcdef0123456789abcde1", "A film"))))

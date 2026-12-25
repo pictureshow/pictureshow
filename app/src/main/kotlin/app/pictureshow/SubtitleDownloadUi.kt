@@ -3,7 +3,6 @@
  */
 package app.pictureshow
 
-import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,9 +30,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -41,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientIdentity
+import app.pictureshow.core.counted
 import app.pictureshow.core.subtitles.AdoptedSubtitle
 import app.pictureshow.core.subtitles.RemoteSubtitle
 import app.pictureshow.core.subtitles.RemoteSubtitleAccess
@@ -51,8 +49,11 @@ import app.pictureshow.core.subtitles.RemoteSubtitlePolicy
 import app.pictureshow.core.subtitles.RemoteSubtitleSearch
 import app.pictureshow.core.subtitles.RemoteSubtitleState
 import app.pictureshow.core.subtitles.RemoteSubtitleTarget
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import io.ktor.client.HttpClient
-import java.text.NumberFormat
 import java.util.Locale
 import org.koin.compose.koinInject
 
@@ -83,46 +84,63 @@ internal fun rememberRemoteSubtitleSearch(account: Account): RemoteSubtitleSearc
 }
 
 /** The line under a result's name, in the viewer's words (SUB-DL-03). */
-internal fun subtitleResultDetails(resources: Resources, result: RemoteSubtitle): String =
-    RemoteSubtitlePolicy.details(result).map { token ->
-        when {
-            token == "hash-match" -> resources.getString(R.string.subtitle_detail_hash_match)
-            token == "hearing-impaired" -> resources.getString(R.string.subtitle_detail_hearing_impaired)
-            token == "forced" -> resources.getString(R.string.subtitle_detail_forced)
-            token == "machine-translated" -> resources.getString(R.string.subtitle_detail_machine)
-            token.startsWith("downloads:") -> {
-                val count = token.removePrefix("downloads:").toInt()
-                resources.getQuantityString(R.plurals.subtitle_detail_downloads, count, NumberFormat.getIntegerInstance().format(count))
-            }
-            else -> token.substringAfter(':')
+internal fun subtitleResultDetails(result: RemoteSubtitle): String = RemoteSubtitlePolicy.details(result).map { token ->
+    when {
+        token == "hash-match" -> tr("Made for this video")
+        token == "hearing-impaired" -> tr("Hearing impaired")
+        token == "forced" -> tr("Forced")
+        token == "machine-translated" -> tr("Machine translated")
+        token.startsWith("downloads:") -> {
+            val count = token.removePrefix("downloads:").toInt()
+            trn(count, "{n} download", "{n} downloads", "n" to counted(count))
         }
-    }.joinToString(" · ")
+        else -> token.substringAfter(':')
+    }
+}.joinToString(" · ")
 
 /** The status sentence for the panel's current state, or null when the results speak for themselves. */
-internal fun subtitleStatusText(resources: Resources, state: RemoteSubtitleState, inPlayer: Boolean): String? = when (state.phase) {
-    RemoteSubtitlePhase.Checking -> resources.getString(R.string.subtitle_download_checking)
+internal fun subtitleStatusText(state: RemoteSubtitleState, inPlayer: Boolean): String? = when (state.phase) {
+    RemoteSubtitlePhase.Checking -> tr("Checking what your server can do…")
     RemoteSubtitlePhase.Blocked -> when (state.access) {
-        RemoteSubtitleAccess.NotAllowed -> resources.getString(R.string.subtitle_download_not_allowed)
-        RemoteSubtitleAccess.NoProvider -> resources.getString(R.string.subtitle_download_no_provider)
-        else -> resources.getString(R.string.subtitle_download_unavailable)
+        RemoteSubtitleAccess.NotAllowed -> tr(
+            "Your account isn't allowed to download subtitles. A server admin can turn on \"Allow subtitle " +
+                "management\" for you in Jellyfin's Dashboard, Users."
+        )
+        RemoteSubtitleAccess.NoProvider -> tr(
+            "Your server has no subtitle provider, so it can't search for subtitles. A server admin can install " +
+                "one, such as the OpenSubtitles plugin, from Dashboard, Plugins, Catalog in Jellyfin."
+        )
+        else -> tr("Subtitles can only be downloaded for titles played from your server.")
     }
-    RemoteSubtitlePhase.Searching -> resources.getString(R.string.subtitle_download_searching, state.languageName)
+    RemoteSubtitlePhase.Searching -> tr("Searching for {language} subtitles…", "language" to state.languageName)
     RemoteSubtitlePhase.Results -> when (state.empty) {
         RemoteSubtitleEmpty.None -> null
-        RemoteSubtitleEmpty.NoMatches -> resources.getString(R.string.subtitle_download_no_matches, state.languageName)
-        RemoteSubtitleEmpty.NotAllowed -> resources.getString(R.string.subtitle_download_not_allowed)
-        RemoteSubtitleEmpty.NoProvider -> resources.getString(R.string.subtitle_download_no_provider)
-        RemoteSubtitleEmpty.Failed -> resources.getString(R.string.subtitle_download_failed)
-        RemoteSubtitleEmpty.Unreachable -> resources.getString(R.string.subtitle_download_unreachable)
+        RemoteSubtitleEmpty.NoMatches -> tr(
+            "No {language} subtitles were found for this title. Try another language.",
+            "language" to state.languageName
+        )
+        RemoteSubtitleEmpty.NotAllowed -> tr(
+            "Your account isn't allowed to download subtitles. A server admin can turn on \"Allow subtitle " +
+                "management\" for you in Jellyfin's Dashboard, Users."
+        )
+        RemoteSubtitleEmpty.NoProvider -> tr(
+            "Your server has no subtitle provider, so it can't search for subtitles. A server admin can install " +
+                "one, such as the OpenSubtitles plugin, from Dashboard, Plugins, Catalog in Jellyfin."
+        )
+        RemoteSubtitleEmpty.Failed -> tr("The server couldn't finish that. Try again, or pick another result.")
+        RemoteSubtitleEmpty.Unreachable -> tr("Couldn't reach your server. Check your connection and try again.")
     }
     RemoteSubtitlePhase.Downloading ->
-        resources.getString(R.string.subtitle_download_downloading, state.chosen?.let(RemoteSubtitlePolicy::title).orEmpty())
+        tr("Downloading {title}…", "title" to state.chosen?.let(RemoteSubtitlePolicy::title).orEmpty())
     RemoteSubtitlePhase.Added -> if (inPlayer) {
-        resources.getString(R.string.subtitle_download_added_player, state.languageName)
+        tr("Added. Subtitles switched to {language}.", "language" to state.languageName)
     } else {
-        resources.getString(R.string.subtitle_download_added_detail)
+        tr("Added. Choose it from Subtitles when you play this title.")
     }
-    RemoteSubtitlePhase.NotListed -> resources.getString(R.string.subtitle_download_not_listed)
+    RemoteSubtitlePhase.NotListed -> tr(
+        "The server downloaded the file but hasn't listed it yet. It will appear under Subtitles once the " +
+            "server finishes scanning the title."
+    )
 }
 
 /** Whether the panel offers Try again: a failure that a second attempt could fix. */
@@ -145,12 +163,11 @@ internal fun TvSubtitleDownloadContent(
     onClose: () -> Unit
 ) {
     val state by search.state.collectAsState()
-    val resources = LocalResources.current
     var choosingLanguage by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     LaunchedEffect(search, target) { search.open(target) }
     Column(Modifier.testTag("subtitle-download"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        subtitleStatusText(resources, state, onAdopted != null)?.let {
+        subtitleStatusText(state, onAdopted != null)?.let {
             androidx.tv.material3.Text(
                 it,
                 style = androidx.tv.material3.MaterialTheme.typography.bodyLarge,
@@ -158,17 +175,17 @@ internal fun TvSubtitleDownloadContent(
             )
         }
         when {
-            state.finished() -> androidx.tv.material3.Button(
+            state.finished() -> app.pictureshow.tv.Button(
                 onClick = onClose,
                 modifier = Modifier.focusRequester(first).testTag("subtitle-download:close")
             ) {
-                androidx.tv.material3.Text(stringResource(R.string.subtitle_download_close))
+                androidx.tv.material3.Text(tr("Close"))
             }
             state.phase == RemoteSubtitlePhase.Checking -> Unit
             choosingLanguage -> LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.languages, key = { it.threeLetter.orEmpty() }) { culture ->
                     val code = culture.threeLetter.orEmpty().lowercase()
-                    androidx.tv.material3.Button(
+                    app.pictureshow.tv.Button(
                         onClick = {
                             choosingLanguage = false
                             search.language(code)
@@ -181,19 +198,19 @@ internal fun TvSubtitleDownloadContent(
             else -> {
                 // Rows stay enabled while a download runs and ignore presses instead: disabling the focused row would
                 // drop focus, and the Close that follows came up looking unfocused (OBSERVED, leg 163).
-                androidx.tv.material3.Button(
+                app.pictureshow.tv.Button(
                     onClick = { if (state.phase != RemoteSubtitlePhase.Downloading) choosingLanguage = true },
                     modifier = (if (state.results.isEmpty()) Modifier.focusRequester(first) else Modifier)
                         .testTag("subtitle-download:language")
-                ) { androidx.tv.material3.Text(stringResource(R.string.subtitle_download_language, state.languageName)) }
+                ) { androidx.tv.material3.Text(tr("Language: {language}", "language" to state.languageName)) }
                 if (state.retryable()) {
-                    androidx.tv.material3.Button(onClick = search::retry, modifier = Modifier.testTag("subtitle-download:retry")) {
-                        androidx.tv.material3.Text(stringResource(R.string.subtitle_download_retry))
+                    app.pictureshow.tv.Button(onClick = search::retry, modifier = Modifier.testTag("subtitle-download:retry")) {
+                        androidx.tv.material3.Text(tr("Try again"))
                     }
                 }
                 LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.results, key = { it.id }) { result ->
-                        androidx.tv.material3.Button(
+                        app.pictureshow.tv.Button(
                             onClick = {
                                 if (state.phase == RemoteSubtitlePhase.Results) {
                                     search.download(result) { adopted -> onAdopted?.invoke(adopted) }
@@ -206,7 +223,7 @@ internal fun TvSubtitleDownloadContent(
                             Column {
                                 androidx.tv.material3.Text(RemoteSubtitlePolicy.title(result), maxLines = 2)
                                 androidx.tv.material3.Text(
-                                    subtitleResultDetails(resources, result),
+                                    subtitleResultDetails(result),
                                     style = androidx.tv.material3.MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -234,15 +251,15 @@ internal fun TvSubtitleDownloadDialog(account: Account, item: app.pictureshow.co
     val search = rememberRemoteSubtitleSearch(account) ?: return
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier.width(640.dp).background(Color(0xFF1B2130), RoundedCornerShape(16.dp)).padding(24.dp),
+            Modifier.width(640.dp).background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius)).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             androidx.tv.material3.Text(
-                stringResource(R.string.subtitle_download_title),
+                tr("Download subtitles"),
                 style = androidx.tv.material3.MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.semantics { heading() }
             )
-            androidx.tv.material3.Text(item.name, color = Color(0xFFB9C1D6))
+            androidx.tv.material3.Text(item.name, color = DarkLook.second)
             TvSubtitleDownloadContent(
                 search,
                 RemoteSubtitleTarget(item.id, item.type, subtitleDownloadOffered(item.type)),
@@ -262,28 +279,27 @@ internal fun TouchSubtitleDownloadContent(
     onClose: () -> Unit
 ) {
     val state by search.state.collectAsState()
-    val resources = LocalResources.current
     var choosingLanguage by remember { mutableStateOf(false) }
     LaunchedEffect(search, target) { search.open(target) }
     Column(Modifier.fillMaxWidth().testTag("subtitle-download"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        subtitleStatusText(resources, state, onAdopted != null)?.let {
+        subtitleStatusText(state, onAdopted != null)?.let {
             androidx.compose.material3.Text(
                 it,
                 Modifier.padding(vertical = 8.dp).testTag("subtitle-download:status").semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
         if (state.phase in setOf(RemoteSubtitlePhase.Searching, RemoteSubtitlePhase.Downloading, RemoteSubtitlePhase.Checking)) {
-            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+            app.pictureshow.ui.look.LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         when {
             state.finished() -> androidx.compose.material3.TextButton(
                 onClick = onClose,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("subtitle-download:close")
-            ) { androidx.compose.material3.Text(stringResource(R.string.subtitle_download_close)) }
+            ) { androidx.compose.material3.Text(tr("Close")) }
             state.phase == RemoteSubtitlePhase.Checking -> Unit
             choosingLanguage -> {
                 androidx.compose.material3.Text(
-                    stringResource(R.string.subtitle_download_choose_language),
+                    tr("Choose a language"),
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium
                 )
                 LazyColumn(Modifier.heightIn(max = 480.dp)) {
@@ -297,22 +313,22 @@ internal fun TouchSubtitleDownloadContent(
                 }
             }
             else -> {
-                androidx.compose.material3.OutlinedButton(
+                app.pictureshow.ui.look.OutlinedButton(
                     onClick = { choosingLanguage = true },
                     enabled = state.phase != RemoteSubtitlePhase.Downloading,
                     modifier = Modifier.heightIn(min = 48.dp).testTag("subtitle-download:language")
-                ) { androidx.compose.material3.Text(stringResource(R.string.subtitle_download_language, state.languageName)) }
+                ) { androidx.compose.material3.Text(tr("Language: {language}", "language" to state.languageName)) }
                 if (state.retryable()) {
                     androidx.compose.material3.TextButton(
                         onClick = search::retry,
                         modifier = Modifier.heightIn(min = 48.dp).testTag("subtitle-download:retry")
-                    ) { androidx.compose.material3.Text(stringResource(R.string.subtitle_download_retry)) }
+                    ) { androidx.compose.material3.Text(tr("Try again")) }
                 }
                 LazyColumn(Modifier.heightIn(max = 480.dp)) {
                     items(state.results, key = { it.id }) { result ->
                         androidx.compose.material3.ListItem(
                             headlineContent = { androidx.compose.material3.Text(RemoteSubtitlePolicy.title(result), maxLines = 2) },
-                            supportingContent = { androidx.compose.material3.Text(subtitleResultDetails(resources, result)) },
+                            supportingContent = { androidx.compose.material3.Text(subtitleResultDetails(result)) },
                             colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.fillMaxWidth()
                                 .clickable(enabled = state.phase == RemoteSubtitlePhase.Results) {
@@ -341,11 +357,11 @@ internal fun TouchSubtitleDownloadDialog(account: Account, item: app.pictureshow
         } else {
             {
                 androidx.compose.material3.TextButton(onClick = onClose, modifier = Modifier.testTag("subtitle-download:dismiss")) {
-                    androidx.compose.material3.Text(stringResource(R.string.subtitle_download_close))
+                    androidx.compose.material3.Text(tr("Close"))
                 }
             }
         },
-        title = { androidx.compose.material3.Text(stringResource(R.string.subtitle_download_title)) },
+        title = { androidx.compose.material3.Text(tr("Download subtitles")) },
         text = {
             TouchSubtitleDownloadContent(
                 search,

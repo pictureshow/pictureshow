@@ -31,14 +31,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,8 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,8 +62,17 @@ import androidx.core.net.toUri
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.control.CastCapability
+import app.pictureshow.core.control.CastTrackControl
 import app.pictureshow.core.control.RemoteTarget
 import app.pictureshow.core.imageUrl
+import app.pictureshow.core.sentences
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.Slider
+import app.pictureshow.ui.look.Switch
 
 private const val TEN_SECONDS_TICKS = 100_000_000L
 private const val THIRTY_SECONDS_TICKS = 300_000_000L
@@ -87,90 +90,98 @@ internal fun castRouteLabel(route: CastRoute, all: List<CastRoute>): String =
 
 /** Why the Cast section can't list devices, and what fixes it. Null when it can. */
 internal fun castCapabilityMessage(state: String): String? = when (state) {
-    "os-too-old" -> "Google Cast needs a newer version of Android on this device."
-    "browser-unsupported" -> "Google Cast doesn't work in this browser."
-    "services-missing" -> "Google Cast needs Google Play services, which this device doesn't have. TVs signed in to this server still work."
-    "services-update-required" -> "Google Cast needs a newer version of Google Play services."
-    "viewer-disabled" -> "Google Cast is turned off."
-    "permission-denied" -> "Pictureshow needs permission to find devices on your local network."
-    "searching" -> "Looking for Cast devices…"
-    "no-targets" -> "No Cast devices found. Check that this device and the TV are on the same Wi-Fi."
+    "os-too-old" -> tr("Google Cast needs a newer version of Android on this device.")
+    "browser-unsupported" -> tr("Google Cast doesn't work in this browser.")
+    "services-missing" ->
+        tr("Google Cast needs Google Play services, which this device doesn't have. TVs signed in to this server still work.")
+    "services-update-required" -> tr("Google Cast needs a newer version of Google Play services.")
+    "viewer-disabled" -> tr("Google Cast is turned off.")
+    "permission-denied" -> tr("Pictureshow needs permission to find devices on your local network.")
+    "searching" -> tr("Looking for Cast devices…")
+    "no-targets" -> tr("No Cast devices found. Check that this device and the TV are on the same Wi-Fi.")
     else -> null
 }
 
 /** Why the receiver can't reach this server. It fetches the video itself, from its own place on the network. */
 internal fun castReachMessage(category: String): String = when (category) {
-    "loopback" -> "This server's address only works on this device, so the TV can't reach it. Use an address the TV can reach."
-    "link-local" -> "This server's address only works directly between two devices, so the TV can't reach it. Use its network address."
-    "sender-vpn" -> "This server is reached through this device's VPN, and the TV isn't on that VPN. Use an address the TV can reach."
-    else -> "The TV can't reach this server's address. Use an address the TV can reach."
+    "loopback" -> tr("This server's address only works on this device, so the TV can't reach it. Use an address the TV can reach.")
+    "link-local" -> tr("This server's address only works directly between two devices, so the TV can't reach it. Use its network address.")
+    "sender-vpn" -> tr("This server is reached through this device's VPN, and the TV isn't on that VPN. Use an address the TV can reach.")
+    else -> tr("The TV can't reach this server's address. Use an address the TV can reach.")
 }
 
 /**
  * The likely reason a receiver never got going, and what to try. It's a guess and reads as one: this app can't see the
  * receiver's side of the network, and a working address on this device says nothing about that device.
  */
-private fun castUnreachableHint(device: String) =
-    "It may not be able to reach your server at the address this device uses. Try adding your server by an address $device can reach."
+private fun castUnreachableHint(device: String) = tr(
+    "It may not be able to reach your server at the address this device uses. Try adding your server by an address {device} can reach.",
+    "device" to device
+)
 
 /** What happened to a handoff, in the viewer's terms. */
 internal fun castRecoveryMessage(recovery: String?, device: String): String = when (recovery) {
-    "unsupported-media" -> "$device can't play this."
-    "receiver-load-failed" -> "$device couldn't load this. ${castUnreachableHint(device)}"
-    "receiver-timeout" -> "$device didn't start in time. ${castUnreachableHint(device)}"
-    "receiver-interrupted" -> "Something else started on $device."
-    "server-unreachable" -> "Couldn't reach your server."
-    "quick-connect-off" -> "Casting needs Quick Connect, and it's off on this server. Its admin can turn it on in the server's settings."
-    "link-lost" -> "Lost the connection to $device."
-    "connect-failed" -> "Couldn't connect to $device. Make sure it's on and on this Wi-Fi."
-    "route-gone" -> "$device isn't available any more. Make sure it's on and on this Wi-Fi."
-    "cancelled" -> "Cancelled."
-    else -> "Couldn't play on $device."
+    "unsupported-media" -> tr("{device} can't play this.", "device" to device)
+    "receiver-load-failed" -> sentences(listOf(tr("{device} couldn't load this.", "device" to device), castUnreachableHint(device)))
+    "receiver-timeout" -> sentences(listOf(tr("{device} didn't start in time.", "device" to device), castUnreachableHint(device)))
+    "receiver-interrupted" -> tr("Something else started on {device}.", "device" to device)
+    "server-unreachable" -> tr("Couldn't reach your server.")
+    "quick-connect-off" ->
+        tr("Casting needs Quick Connect, and it's off on this server. Its admin can turn it on in the server's settings.")
+    "link-lost" -> tr("Lost the connection to {device}.", "device" to device)
+    "connect-failed" -> tr("Couldn't connect to {device}. Make sure it's on and on this Wi-Fi.", "device" to device)
+    "route-gone" -> tr("{device} isn't available any more. Make sure it's on and on this Wi-Fi.", "device" to device)
+    "cancelled" -> tr("Cancelled.")
+    else -> tr("Couldn't play on {device}.", "device" to device)
 }
 
 internal fun castNoticeMessage(notice: String?, device: String): String? = when (notice) {
-    "receiver-finished" -> "Finished playing on $device."
-    "receiver-stopped" -> "Playback stopped on $device."
-    "receiver-error" -> "$device stopped because of a playback error."
-    "receiver-taken" -> "Something else is now playing on $device."
-    "receiver-continues" -> "Still playing on $device. This device isn't connected to it."
-    "link-lost" -> "Lost the connection to $device. It may still be playing."
-    "connect-failed" -> "Couldn't connect to $device. Make sure it's on and on this Wi-Fi."
+    "receiver-finished" -> tr("Finished playing on {device}.", "device" to device)
+    "receiver-stopped" -> tr("Playback stopped on {device}.", "device" to device)
+    "receiver-error" -> tr("{device} stopped because of a playback error.", "device" to device)
+    "receiver-taken" -> tr("Something else is now playing on {device}.", "device" to device)
+    "receiver-continues" -> tr("Still playing on {device}. This device isn't connected to it.", "device" to device)
+    "link-lost" -> tr("Lost the connection to {device}. It may still be playing.", "device" to device)
+    "connect-failed" -> tr("Couldn't connect to {device}. Make sure it's on and on this Wi-Fi.", "device" to device)
     else -> null
 }
 
 /** Why picking a device started nothing, and what to do first. */
 internal fun castPickRefusalMessage(reason: String, device: String): String = when (reason) {
-    "detached-elsewhere" -> "Still playing on $device. Open it from the Cast bar and reconnect or forget it before casting somewhere else."
-    "link-not-ready" -> "Reconnecting to $device. Try again in a moment."
-    "handoff-busy" -> "$device is still starting or stopping. Try again in a moment."
-    else -> "Couldn't start casting. Try again in a moment."
+    "detached-elsewhere" -> tr(
+        "Still playing on {device}. Open it from the Cast bar and reconnect or forget it before casting somewhere else.",
+        "device" to device
+    )
+    "link-not-ready" -> tr("Reconnecting to {device}. Try again in a moment.", "device" to device)
+    "handoff-busy" -> tr("{device} is still starting or stopping. Try again in a moment.", "device" to device)
+    else -> tr("Couldn't start casting. Try again in a moment.")
 }
 
 /** One line for the bar, read only from what the receiver last said. */
 internal fun castStatusLine(ui: CastUi): String? {
     val cast = ui.cast ?: return null
-    val device = ui.deviceName ?: "Cast device"
+    val device = ui.deviceName ?: tr("Cast device")
     val observed = cast.observed
     return when {
-        cast.owner.candidate != null -> "Starting on $device…"
+        cast.owner.candidate != null -> tr("Starting on {device}…", "device" to device)
 
         cast.owner.owner.kind != "cast" -> null
 
-        cast.owner.phase == "returning" -> "Stopping on $device…"
+        cast.owner.phase == "returning" -> tr("Stopping on {device}…", "device" to device)
 
-        cast.owner.phase == "disconnected" -> "$device: not connected"
+        cast.owner.phase == "disconnected" -> tr("{device}: not connected", "device" to device)
 
-        cast.link == "suspended" -> "$device: reconnecting…"
+        cast.link == "suspended" -> tr("{device}: reconnecting…", "device" to device)
 
-        observed == null -> "$device: checking…"
+        observed == null -> tr("{device}: checking…", "device" to device)
 
-        else -> buildString {
-            append(device).append(": ")
-            append(ui.title ?: "Playing")
+        else -> {
+            // For translators: what the Cast device is playing, where it doesn't say what.
+            val title = ui.title ?: tr("Playing")
             when (observed.playerState) {
-                "paused" -> append(", paused")
-                "buffering", "loading" -> append(", loading")
+                "paused" -> tr("{device}: {title}, paused", "device" to device, "title" to title)
+                "buffering", "loading" -> tr("{device}: {title}, loading", "device" to device, "title" to title)
+                else -> tr("{device}: {title}", "device" to device, "title" to title)
             }
         }
     }
@@ -267,13 +278,12 @@ internal fun TouchPlayOnDialog(
         },
         onSetCastEnabled = cast::setEnabled,
         onDismiss = ::close,
-        title = stringResource(
-            when {
-                everywhere -> R.string.devices_title
-                castRequest == null -> R.string.remote_choose_tv
-                else -> R.string.cast_play_on
-            }
-        ),
+        title = when {
+            everywhere -> tr("Devices")
+            castRequest == null -> tr("Choose a TV")
+            // For translators: heads a list of devices to play on.
+            else -> tr("Play on")
+        },
         extras = ChooserExtras(
             onRemote = if (everywhere && attached) {
                 {
@@ -294,9 +304,9 @@ internal fun TouchPlayOnDialog(
             here = if (!everywhere) {
                 null
             } else if (attached) {
-                "Stop controlling the other device"
+                tr("Stop controlling the other device")
             } else {
-                "Titles play here"
+                tr("Titles play here")
             },
             overVideo = castRequest?.local != null,
             ways = ways?.let {
@@ -363,7 +373,7 @@ internal fun TouchCastChooser(
         onPickCast,
         onSetCastEnabled,
         onDismiss,
-        title = stringResource(R.string.cast_play_on)
+        title = tr("Play on")
     )
 }
 
@@ -392,7 +402,7 @@ internal fun TouchCastChooser(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 TextButton(onDismiss, Modifier.heightIn(min = 48.dp).offset(x = 12.dp)) {
-                    Text(if (extras.here == null) "Cancel" else "Done")
+                    Text(if (extras.here == null) tr("Cancel") else tr("Done"))
                 }
             }
             // Devices come and go while this is open. A sheet stands on the bottom edge, so one that grew with its list moved every
@@ -406,7 +416,7 @@ internal fun TouchCastChooser(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            listOf(ways.resume to false, "From the start" to true).forEach { (name, start) ->
+                            listOf(ways.resume to false, tr("From the start") to true).forEach { (name, start) ->
                                 FilterChip(
                                     selected = ways.fromStart == start,
                                     onClick = { ways.onFromStart(start) },
@@ -418,15 +428,15 @@ internal fun TouchCastChooser(
                     }
                 }
                 if (onThisDevice != null) {
-                    ChooserRow(chooserDeviceIcon(null), "This device", listOfNotNull(extras.here), "cast:this-device", onThisDevice)
+                    ChooserRow(chooserDeviceIcon(null), tr("This device"), listOfNotNull(extras.here), "cast:this-device", onThisDevice)
                 }
                 extras.onRemote?.let { open ->
                     val target = remote.controller?.target
                     val name = target?.let(::remoteTargetLabel).orEmpty()
-                    ChooserRow(chooserDeviceIcon(target), name, listOf("Open the remote"), "devices:remote", open)
+                    ChooserRow(chooserDeviceIcon(target), name, listOf(tr("Open the remote")), "devices:remote", open)
                 }
                 extras.onCast?.let {
-                    ChooserRow(touchActionIcon("casting"), castStatusLine(ui).orEmpty(), listOf("Open its controls"), "cast:open", it)
+                    ChooserRow(touchActionIcon("casting"), castStatusLine(ui).orEmpty(), listOf(tr("Open its controls")), "cast:open", it)
                 }
                 if (columns) {
                     Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.Top) {
@@ -438,14 +448,15 @@ internal fun TouchCastChooser(
                     if (castSection) ChooserCast(ui, onPickCast, onSetCastEnabled)
                 }
                 if (extras.castHint && extras.onCast == null) {
-                    ChooserNote("To use a Cast device, choose Play on TV on a title.", Modifier.testTag("cast:hint"))
+                    // For translators: Play on TV is the button of that name.
+                    ChooserNote(tr("To use a Cast device, choose Play on TV on a title."), Modifier.testTag("cast:hint"))
                 }
                 extras.watchTogether?.let {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     ChooserRow(
                         playerActionIcon("syncplay"),
-                        stringResource(R.string.sync_title),
-                        listOf(it.group?.let { name -> "In $name" } ?: "Play in step with people elsewhere"),
+                        tr("Watch together"),
+                        listOf(it.group?.let { name -> tr("In {group}", "group" to name) } ?: tr("Play in step with people elsewhere")),
                         "devices:watch-together",
                         it.onOpen
                     )
@@ -499,22 +510,22 @@ private fun chooserDeviceIcon(target: RemoteTarget?): ImageVector {
 
 @Composable
 private fun ChooserTvs(remote: RemoteControllerUi, attachedAbove: Boolean, ways: ChooserWays?, onPickRemote: (RemoteTarget) -> Unit) {
-    ChooserHeading("TVs and other devices")
+    ChooserHeading(tr("TVs and other devices"))
     // The one being controlled has its own row above.
     val attached = remote.controller?.target?.takeIf { attachedAbove }
     val targets = remote.targets.filter { it.session != attached?.session }
     when {
-        remote.listing -> ChooserNote("Looking for TVs…")
+        remote.listing -> ChooserNote(tr("Looking for TVs…"))
 
         // The list asks again by itself while this is open, so there's nothing to press.
-        remote.listFailed && targets.isEmpty() -> ChooserNote("Couldn't reach the server. Check your connection.")
+        remote.listFailed && targets.isEmpty() -> ChooserNote(tr("Couldn't reach the server. Check your connection."))
 
         targets.isEmpty() -> ChooserNote(
-            if (attached == null) "None found. Open Pictureshow on your TV and sign in." else "No others found."
+            if (attached == null) tr("None found. Open Pictureshow on your TV and sign in.") else tr("No others found.")
         )
     }
     targets.forEach { target ->
-        val viewer = remoteTargetViewerName(target)?.let { stringResource(R.string.remote_signed_in_as, it) }
+        val viewer = remoteTargetViewerName(target)?.let { tr("Signed in as {user}", "user" to it) }
         ChooserRow(
             chooserDeviceIcon(target),
             remoteTargetLabel(target),
@@ -525,10 +536,10 @@ private fun ChooserTvs(remote: RemoteControllerUi, attachedAbove: Boolean, ways:
         if (ways != null && target.now != null) {
             FlowRow(Modifier.padding(start = 28.dp)) {
                 TextButton({ ways.onQueue(target, true) }, Modifier.heightIn(min = 48.dp).testTag("remote:next:${target.session}")) {
-                    Text("Play next")
+                    Text(trIn("a title on a TV", "Play next"))
                 }
                 TextButton({ ways.onQueue(target, false) }, Modifier.heightIn(min = 48.dp).testTag("remote:queue:${target.session}")) {
-                    Text("Add to queue")
+                    Text(tr("Add to queue"))
                 }
             }
         }
@@ -553,7 +564,7 @@ private fun ChooserCast(ui: CastUi, onPickCast: (CastRoute) -> Unit, onSetCastEn
     }
     ui.pickRefusal?.let {
         Text(
-            castPickRefusalMessage(it, ui.deviceName ?: "the Cast device"),
+            castPickRefusalMessage(it, ui.deviceName ?: theCastDevice()),
             modifier = Modifier.testTag("cast:pick-refused").semantics { liveRegion = LiveRegionMode.Polite }
         )
     }
@@ -566,11 +577,11 @@ private fun ChooserCast(ui: CastUi, onPickCast: (CastRoute) -> Unit, onSetCastEn
         ) { onPickCast(route) }
     }
     when (ui.capability.state) {
-        "services-update-required" -> ChooserRecovery("Update Google Play services", context::openPlayServicesListing)
+        "services-update-required" -> ChooserRecovery(tr("Update Google Play services"), context::openPlayServicesListing)
 
-        "permission-denied" -> ChooserRecovery("Open app settings", context::openAppSettings)
+        "permission-denied" -> ChooserRecovery(tr("Open app settings"), context::openAppSettings)
 
-        "viewer-disabled" -> ChooserRecovery("Turn on Google Cast", { onSetCastEnabled(true) }, Modifier.testTag("cast:enable"))
+        "viewer-disabled" -> ChooserRecovery(tr("Turn on Google Cast"), { onSetCastEnabled(true) }, Modifier.testTag("cast:enable"))
     }
 }
 
@@ -590,7 +601,7 @@ private fun ChooserRecovery(label: String, onClick: () -> Unit, modifier: Modifi
     TextButton(
         onClick,
         modifier.heightIn(min = 48.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         contentPadding = PaddingValues(start = 0.dp, end = 12.dp)
     ) { Text(label) }
 }
@@ -621,7 +632,8 @@ internal fun TouchCastDroppedNotice(ui: CastUi, host: CastSenderHost) {
     val context = LocalContext.current
     LaunchedEffect(ui.droppedFrom) {
         val device = ui.droppedFrom ?: return@LaunchedEffect
-        Toast.makeText(context, "Didn't start on $device, because this title finished first.", Toast.LENGTH_LONG).show()
+        val text = tr("Didn't start on {device}, because this title finished first.", "device" to device)
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
         host.droppedHandled()
     }
 }
@@ -633,7 +645,7 @@ internal fun TouchCastDroppedNotice(ui: CastUi, host: CastSenderHost) {
 @Composable
 internal fun TouchCastAttention(ui: CastUi, host: CastSenderHost) {
     val cast = ui.cast ?: return
-    val device = ui.deviceName ?: "the Cast device"
+    val device = ui.deviceName ?: theCastDevice()
     fun dialog(
         tag: String,
         message: String,
@@ -652,30 +664,54 @@ internal fun TouchCastAttention(ui: CastUi, host: CastSenderHost) {
         )
     }
     when {
-        cast.owner.candidate != null -> dialog("cast:starting", "Starting on $device…", null, "Cancel" to host::cancel)()
+        cast.owner.candidate != null -> dialog(
+            "cast:starting",
+            tr("Starting on {device}…", "device" to device),
+            null,
+            tr("Cancel") to host::cancel
+        )()
 
         cast.owner.phase == "failed" -> dialog(
             "cast:failed",
             castRecoveryMessage(cast.recovery, device),
-            "Resume here" to { host.resumeHere() },
-            "Close" to host::dismiss
+            tr("Resume here") to { host.resumeHere() },
+            tr("Close") to host::dismiss
         )()
 
         cast.owner.phase == "return-uncertain" -> dialog(
             "cast:stop-unknown",
-            "$device hasn't confirmed it stopped, so it may still be playing.",
-            "Try again" to host::retryStop,
-            "Play here anyway" to { host.resumeHere(confirmed = true) },
-            // Backing out isn't saying "play here": that revokes the session and starts this device while the TV may still be playing.
+            tr("{device} hasn't confirmed it stopped, so it may still be playing.", "device" to device),
+            tr("Try again") to host::retryStop,
+            // After "Stop casting" the viewer is done; playing here is offered only to who asked for that.
+            if (cast.stopPurpose == "end") {
+                tr("Close") to host::dismiss
+            } else {
+                tr("Play here anyway") to { host.resumeHere(confirmed = true) }
+            },
+            // Backing out isn't an answer: either one ends the session while the TV may still be playing (CAST-04b).
             back = null
         )()
 
         cast.owner.phase == "return-ready" && cast.stopPurpose == "ended" -> dialog(
             "cast:ended",
-            castNoticeMessage(cast.notice, device) ?: "Playback ended on $device.",
-            "Resume here" to { host.resumeHere() },
-            "Close" to host::dismiss
+            castNoticeMessage(cast.notice, device) ?: tr("Playback ended on {device}.", "device" to device),
+            tr("Resume here") to { host.resumeHere() },
+            tr("Close") to host::dismiss
         )()
+    }
+}
+
+// For translators: stands in sentences such as "Lost the connection to {device}." when the device hasn't told its name.
+private fun theCastDevice(): String = tr("the Cast device")
+
+/** A track the server doesn't describe keeps a numbered English name in the saved viewing; it is said here. */
+private fun castTrackLabel(track: CastTrackControl): String {
+    val audio = -track.id - 1
+    val subtitle = track.id - 1
+    return when (track.label) {
+        "Audio $audio" -> tr("Audio {number}", "number" to audio)
+        "Subtitle $subtitle" -> tr("Subtitle {number}", "number" to subtitle)
+        else -> track.label
     }
 }
 
@@ -687,7 +723,7 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
     val cast = ui.cast
     val observed = cast?.observed
     val controls = ui.controls
-    val device = ui.deviceName ?: "Cast device"
+    val device = ui.deviceName ?: tr("Cast device")
     val active = cast?.owner?.owner?.kind == "cast" && cast.owner.phase == "active"
     val ready = active && cast?.commands?.fresh == true
     val paused = observed?.playerState == "paused"
@@ -703,30 +739,34 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
             Text(device, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             ui.title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
             when {
-                cast == null -> Text("Nothing is casting.")
+                cast == null -> Text(tr("Nothing is casting."))
                 cast.owner.phase == "disconnected" -> {
-                    Text(castNoticeMessage(cast.notice, device) ?: "This device isn't connected to $device.")
+                    Text(castNoticeMessage(cast.notice, device) ?: tr("This device isn't connected to {device}.", "device" to device))
                     if (castOn) {
                         Button(onClick = host::reconnect, modifier = Modifier.heightIn(min = 48.dp).testTag("cast:reconnect")) {
-                            Text("Reconnect")
+                            Text(tr("Reconnect"))
                         }
                     } else {
-                        Text("Turn Google Cast on in Settings to reconnect.")
+                        Text(tr("Turn Google Cast on in Settings to reconnect."))
                     }
-                    TextButton(onClick = host::dismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Forget it") }
+                    TextButton(onClick = host::dismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Forget it")) }
                 }
-                observed == null -> Text("Checking what $device is doing…")
+                observed == null -> Text(tr("Checking what {device} is doing…", "device" to device))
                 else -> {
                     val position = remoteClock(observed.ticks)
                     val line = when {
-                        controls?.timeline == "live" -> "Live"
-                        observed.durationTicks != null -> "$position of ${remoteClock(observed.durationTicks ?: 0)}"
+                        controls?.timeline == "live" -> tr("Live")
+                        observed.durationTicks != null -> tr(
+                            "{position} of {total}",
+                            "position" to position,
+                            "total" to remoteClock(observed.durationTicks ?: 0)
+                        )
                         else -> position
                     }
                     Text(line, modifier = Modifier.testTag("cast:position"))
                     when (observed.playerState) {
-                        "buffering", "loading" -> Text("Loading…")
-                        "paused" -> Text("Paused")
+                        "buffering", "loading" -> Text(tr("Loading…"))
+                        "paused" -> Text(tr("Paused"))
                     }
                 }
             }
@@ -734,19 +774,25 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
                 !ready
             ) {
                 Text(
-                    stringResource(R.string.cast_waiting, device),
+                    tr("Waiting for {device} to respond…", "device" to device),
                     modifier = Modifier.testTag("cast:waiting").semantics {
                         liveRegion =
                             LiveRegionMode.Polite
                     }
                 )
             }
-            if (ui.queueError) Text(stringResource(R.string.cast_queue_failed))
+            if (ui.queueError) Text(tr("Couldn’t change the device’s queue. Try again."))
             if (cast?.commands?.pending?.result == "rejected") {
-                Text("$device didn't accept that.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text(
+                    tr("{device} didn't accept that.", "device" to device),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
             }
             if (cast?.commands?.pending?.result == "unknown") {
-                Text("Couldn't confirm that on $device.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text(
+                    tr("Couldn't confirm that on {device}.", "device" to device),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
             }
         }
         if (active) {
@@ -771,15 +817,15 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
                     )
                 }
             }
-            val volumeLabel = stringResource(R.string.cast_volume_device, device)
-            val muteLabel = stringResource(R.string.cast_mute)
+            val volumeLabel = tr("Volume on {device}", "device" to device)
+            val muteLabel = tr("Mute")
             val volumePercent = ((ui.volume ?: 0.0) * 100).toInt()
-            val percentage = pluralStringResource(R.plurals.cast_volume_percent, volumePercent, volumePercent)
+            val percentage = trn(volumePercent, "{n} percent", "{n} percent")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("cast:volume")) {
                 Text(volumeLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 if (controls?.volume == false) {
                     Text(
-                        stringResource(R.string.cast_fixed_volume),
+                        tr("This device has fixed volume. Use its own volume control."),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.testTag("cast:volume-reason")
                     )
@@ -803,16 +849,19 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
                     )
                 }
             }
-            if (ui.changingTrack) Text(stringResource(R.string.cast_changing_audio))
+            if (ui.changingTrack) Text(tr("Changing audio…"))
             ui.trackError?.let {
-                Text(stringResource(R.string.cast_audio_failed), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text(
+                    tr("Couldn’t confirm the audio change. Check the receiver or try again."),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
             }
             listOf("audio", "subtitle").forEach { type ->
                 val tracks = controls?.tracks.orEmpty().filter { it.type == type }
                 if (tracks.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            stringResource(if (type == "audio") R.string.cast_audio else R.string.cast_subtitles),
+                            if (type == "audio") tr("Audio") else tr("Subtitles"),
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.semantics { heading() }
                         )
@@ -823,7 +872,7 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
                                     onClick = { host.setSubtitle(null) },
                                     enabled = ready && !ui.changingTrack && observed?.commands?.contains("tracks") == true,
                                     label = {
-                                        Text(stringResource(R.string.cast_subtitles_off))
+                                        Text(trIn("subtitles", "Off"))
                                     },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 )
@@ -833,7 +882,7 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
                                     selected = track.selected && !ui.changingTrack,
                                     onClick = { if (type == "audio") host.setAudio(track.id) else host.setSubtitle(track.id) },
                                     enabled = ready && !ui.changingTrack && track.selectable,
-                                    label = { Text(track.label) },
+                                    label = { Text(castTrackLabel(track)) },
                                     leadingIcon = if (track.selected && !ui.changingTrack) ({ Text("✓") }) else null,
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("cast:track:${track.id}")
                                 )
@@ -842,15 +891,18 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
                     }
                 }
             }
-            if (ui.queue.size > 1) {
+            val queue = host.wholeQueue(ui)
+            if (queue.size > 1) {
+                val there = ui.queue.map { it.entry }.toSet()
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        stringResource(R.string.cast_queue),
+                        tr("Queue"),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() }
                     )
-                    ui.queue.forEach { item ->
-                        val enabled = ready && !ui.changingTrack
+                    queue.forEach { item ->
+                        // One that is still on its way to the device stands here already, and can be chosen once it's there.
+                        val enabled = ready && !ui.changingTrack && item.entry in there
                         val alpha = if (enabled) 1f else 0.38f
                         Column(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -866,7 +918,7 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
                             Text(item.title.orEmpty(), color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
                             if (item.entry == observed?.entry) {
                                 Text(
-                                    stringResource(R.string.cast_now_playing),
+                                    tr("Now playing"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
                                 )
@@ -878,44 +930,44 @@ internal fun TouchCastScreen(ui: CastUi, host: CastSenderHost, onBack: () -> Uni
             HorizontalDivider()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = host::stop, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cast:stop")) {
-                    Text(stringResource(R.string.cast_stop))
+                    Text(tr("Stop casting"))
                 }
                 OutlinedButton(
                     onClick = host::playHere,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cast:play-here")
                 ) {
-                    Text(stringResource(R.string.cast_play_here))
+                    Text(tr("Play on this device"))
                 }
                 TextButton(
                     onClick = host::disconnect,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cast:disconnect")
                 ) {
-                    Text(stringResource(R.string.cast_leave_playing, device))
+                    Text(tr("Leave {device} playing", "device" to device))
                 }
             }
         }
-        if (returning) Text("Stopping on $device…")
+        if (returning) Text(tr("Stopping on {device}…", "device" to device))
     }
 }
 
 @Composable
 private fun CastTransportButtons(host: CastSenderHost, paused: Boolean, canPause: Boolean, canSeek: Boolean, modifier: Modifier) {
-    val back = stringResource(R.string.cast_rewind_long)
-    val forward = stringResource(R.string.cast_forward)
+    val back = tr("Rewind 10 seconds")
+    val forward = tr("Forward 30 seconds")
     val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     Button(
         onClick = { if (paused) host.play() else host.pause() },
         enabled = canPause,
         contentPadding = padding,
         modifier = modifier.heightIn(min = 48.dp).testTag("cast:toggle")
-    ) { Text(if (paused) "Play" else "Pause") }
+    ) { Text(if (paused) tr("Play") else tr("Pause")) }
     OutlinedButton(
         onClick = { host.seekBy(-TEN_SECONDS_TICKS) },
         enabled = canSeek,
         contentPadding = padding,
         modifier = modifier.heightIn(min = 48.dp).testTag("cast:back10").semantics { contentDescription = back }
     ) {
-        Text(stringResource(R.string.cast_rewind))
+        Text(tr("Rewind 10 s"))
     }
     OutlinedButton(
         onClick = { host.seekBy(THIRTY_SECONDS_TICKS) },
@@ -923,6 +975,6 @@ private fun CastTransportButtons(host: CastSenderHost, paused: Boolean, canPause
         contentPadding = padding,
         modifier = modifier.heightIn(min = 48.dp).testTag("cast:forward30").semantics { contentDescription = forward }
     ) {
-        Text(stringResource(R.string.cast_forward_short))
+        Text(tr("Forward 30 s"))
     }
 }

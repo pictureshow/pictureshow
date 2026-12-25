@@ -6,6 +6,7 @@ package app.pictureshow
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
 import app.pictureshow.core.KeptHome
+import app.pictureshow.core.Words
 import app.pictureshow.core.decodeKeptHome
 import app.pictureshow.core.encodeKeptHome
 import java.io.File
@@ -65,12 +66,12 @@ internal class HomeKeep(
         }
     }
 
-    /** Already in memory, for a first frame that has it; null otherwise. */
-    fun held(account: Account): KeptHome? = held[account.key]
+    /** Already in memory, for a first frame that has it; null otherwise, and when the app has changed language since. */
+    fun held(account: Account): KeptHome? = held[account.key]?.takeIf { it.language == Words.language }
 
-    suspend fun read(account: Account): KeptHome? = held[account.key] ?: withContext(io) {
+    suspend fun read(account: Account): KeptHome? = held(account) ?: withContext(io) {
         files.withLock {
-            held[account.key] ?: attempt {
+            held(account) ?: attempt {
                 if (!owns(account)) return@attempt null
                 val text = file(account.key).takeIf { it.isFile && it.length() <= LARGEST_FILE }?.readText() ?: return@attempt null
                 decodeKeptHome(text, account)?.also {

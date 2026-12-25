@@ -54,6 +54,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val MS_TO_TICKS = 10_000L
@@ -74,6 +76,20 @@ internal const val CAST_RETIRE_MS = 15_000L
 
 /** How long moving to another device waits for the old session to end before selecting anyway. */
 internal const val CAST_SWITCH_MS = 3_000L
+
+/**
+ * Each song costs the server a request before the device may have it. A long list goes over in parts: these start it, the
+ * rest follows while they play.
+ */
+internal const val CAST_OPENING_SONGS = 3
+private const val CAST_FOLLOWING_SONGS = 10
+private const val CAST_FOLLOW_WAIT_MS = 2_000L
+
+/** Twice as long each time: about two minutes in all. */
+private const val CAST_FOLLOW_TRIES = 6
+
+/** Asking again changes nothing for these. A lost sign-in, a timeout and a server that is overrun may pass. */
+private val REFUSED_FOR_GOOD = (400..499) - setOf(401, 408, 429)
 
 /** What the viewer asked to send. Nothing here plays until a device is picked. */
 internal class CastPlayRequest(
@@ -222,7 +238,9 @@ internal data class CastLiveOwnership(val itemId: String, val mediaSourceId: Str
 internal interface CastEnvironment {
     val tvInterface: Boolean
     val osSupported: Boolean
-    fun services(): String
+
+    /** ok, missing or update-required. Google's own check reads packages from the disk, so it never runs on the main thread. */
+    suspend fun services(): String
     fun localNetworkAllowed(): Boolean
     fun senderVpn(): CastSenderVpn
     fun link(): CastLink
@@ -398,7 +416,8 @@ internal class CastSenderHost(
         val stored = viewing ?: environment.viewing
         val leaving = stored?.takeIf { next == null || it.server != next.server.id || it.viewer != next.user.id }
         // With Google Cast turned off this app stays away from Cast devices: the session still goes, the receiver is left alone.
-        val mayJoin = environment.enabled && environment.services() == "ok"
+        // Where nothing has asked Google's services yet, the rejoin itself asks first.
+        val mayJoin = environment.enabled && (services ?: "ok") == "ok"
         val rejoined = when {
             active && state?.link == "connected" -> {
                 if (loadStarted || state.owner.owner.kind == "cast") link?.stop { }
@@ -465,13 +484,18 @@ internal class CastSenderHost(
     private fun rejoinToStop(record: CastViewingRecord) {
         retiring = record
         retireEmptySeen = false
-        val current = ensureLink()
-        current.startDiscovery()
         retireJob?.cancel()
         retireAnswer?.complete(null)
         val answer = CompletableDeferred<CastStatus?>()
         retireAnswer = answer
         retireJob = scope.launch {
+            if (askServices() != "ok") {
+                if (retiring === record) retiring = null
+                answer.complete(null)
+                return@launch
+            }
+            val current = ensureLink()
+            current.startDiscovery()
             val found = withTimeoutOrNull(CAST_SEARCH_MS) { current.routes.first { routes -> routes.any { it.id == record.route } } }
             val selected = found != null && current.select(record.route)
             current.stopDiscovery()
@@ -550,7 +574,14 @@ internal class CastSenderHost(
     }
 
     /** A session for this viewing, or null with the failure already dispatched. The old viewing's sessions end first. */
-    private suspend fun provision(active: Account, target: ViewingIdentity): IssuedCastSession? {
+    private suspend fun provision(active: Account, target: ViewingIdentity): IssuedCastSession? = provisioning.withLock {
+        provisionNow(active, target)
+    }
+
+    /** One at a time: a sign-in the viewer gave up on is ended before the next one asks under the same device. */
+    private val provisioning = Mutex()
+
+    private suspend fun provisionNow(active: Account, target: ViewingIdentity): IssuedCastSession? {
         // The old viewing's last report goes out under its own session, so it finishes before anything revokes that.
         cleanupJob?.join()
         sessions.state.records.toList().forEach { old ->
@@ -623,11 +654,13 @@ internal class CastSenderHost(
 
     private fun reattachIfLive() {
         if (environment.tvInterface || !environment.mayBeLive || cast != null) return
-        if (environment.services() != "ok" || !environment.enabled) return
-        ensureLink()
-        // Without a session to resume there's nothing to wait for. The viewing is still offered, so it can still be ended.
+        if (!environment.enabled) return
         restoreJob?.cancel()
         restoreJob = scope.launch {
+            services = environment.services()
+            if (services != "ok" || !environment.enabled || account == null || cast != null) return@launch
+            ensureLink()
+            // Without a session to resume there's nothing to wait for. The viewing is still offered, so it can still be ended.
             delay(CAST_SEARCH_MS)
             if (cast == null && !awaitingReattach) restoreDetached()
         }
@@ -680,10 +713,16 @@ internal class CastSenderHost(
         mutable.update { it.copy(chooserOpen = true, blockedReach = null, pickRefusal = null) }
         if (playRequest == null) return
         refreshCapability()
-        startSearch()
+        if (environment.tvInterface) return
+        openJob?.cancel()
+        openJob = scope.launch {
+            services = environment.services()
+            if (request != null) startSearch()
+        }
     }
 
     fun closeChooser() {
+        openJob?.cancel()
         request = null
         stopSearch()
         mutable.update { it.copy(chooserOpen = false, blockedReach = null, pickRefusal = null) }
@@ -713,7 +752,21 @@ internal class CastSenderHost(
 
     fun refreshCapability() {
         mutable.update { it.copy(capability = capability(it.routes.size)) }
+        if (environment.tvInterface || servicesJob?.isActive == true) return
+        servicesJob = scope.launch {
+            val answer = environment.services()
+            if (answer == services) return@launch
+            services = answer
+            mutable.update { it.copy(capability = capability(it.routes.size)) }
+        }
     }
+
+    /** What Google's check last said. Until it has answered, Cast reads as usable and nothing is searched for. */
+    private var services: String? = null
+
+    private suspend fun askServices(): String = services ?: environment.services().also { services = it }
+    private var servicesJob: Job? = null
+    private var openJob: Job? = null
 
     private fun capability(targets: Int): CastCapability {
         // The TV interface answers before anything else is asked of the device.
@@ -722,7 +775,7 @@ internal class CastSenderHost(
             CastCapabilityInput(
                 surface = "touch",
                 osSupported = environment.osSupported,
-                services = environment.services(),
+                services = services ?: "ok",
                 viewerEnabled = environment.enabled,
                 localNetworkAllowed = environment.localNetworkAllowed(),
                 discovery = discovery,
@@ -746,6 +799,14 @@ internal class CastSenderHost(
 
     private fun startSearch() {
         discovery = "idle"
+        if (services == null) {
+            searchJob?.cancel()
+            searchJob = scope.launch {
+                askServices()
+                startSearch()
+            }
+            return
+        }
         if (!capability(0).canDiscover) return refreshCapability()
         discovery = "searching"
         ensureLink().startDiscovery()
@@ -951,6 +1012,7 @@ internal class CastSenderHost(
     private fun castTracks(server: Server, decision: PlayDecision): List<CastTrack> =
         castSubtitles(server, decision, "").map { CastTrack(it.trackId, "subtitle", it.label) } +
             decision.mediaSource.mediaStreams.filter { it.type == app.pictureshow.core.playback.MediaStreamType.Audio }.map {
+                // Not shown: saved with the viewing; the Cast screen says the numbered name in the viewer's language.
                 CastTrack(audioTrackId(it.index), "audio", it.displayTitle ?: it.title ?: it.language ?: "Audio ${it.index}")
             }
 
@@ -991,9 +1053,11 @@ internal class CastSenderHost(
 
     private fun loadRemote() {
         val active = account ?: return dispatch(CastEvent("load-failed"))
-        val playRequest = handoff ?: return dispatch(CastEvent("load-failed"))
+        val whole = handoff ?: return dispatch(CastEvent("load-failed"))
         val state = cast ?: return
         val target = state.owner.candidate ?: return
+        val opening = opening(whole)
+        val playRequest = opening?.first ?: whole
         var startMs = state.owner.intent.ticks / MS_TO_TICKS
         val serial = target.generation
         scope.launch {
@@ -1046,6 +1110,10 @@ internal class CastSenderHost(
                 items += loadItem(temporary, target, item, entry, decision, nonce)
             }
             prepared = decisions
+            following = opening?.second?.also {
+                it.nonce = nonce
+                unshuffled = it.order
+            }
             val record = CastViewingRecord(
                 nonce = nonce,
                 server = active.server.id,
@@ -1095,7 +1163,8 @@ internal class CastSenderHost(
                 CastLoadRequest(items, playRequest.startIndex, startMs, autoplay = !state.owner.intent.paused, repeat = playRequest.repeat)
             ) { accepted ->
                 if (!accepted && cast?.owner?.candidate?.generation == serial) {
-                    dispatch(CastEvent("load-failed", recovery = "unsupported-media"))
+                    val recovery = if (current.loadLostConnection()) "link-lost" else "unsupported-media"
+                    dispatch(CastEvent("load-failed", recovery = recovery))
                 } else if (accepted && cast?.owner?.candidate?.generation == serial) {
                     current.requestStatus()
                 }
@@ -1195,6 +1264,7 @@ internal class CastSenderHost(
             }
         }
         startReporting()
+        sendFollowing()
     }
 
     private fun startReporting() {
@@ -1348,7 +1418,7 @@ internal class CastSenderHost(
             state.owner.intent.paused,
             localSerial,
             item?.music == true,
-            ui.queue,
+            following?.whole(ui.queue) ?: ui.queue,
             ui.repeat,
             entry
         )
@@ -1437,6 +1507,7 @@ internal class CastSenderHost(
     }
 
     private fun clear() {
+        following = null
         reloadJob?.cancel()
         reloadingNonce = null
         loadedItems = emptyList()
@@ -1539,6 +1610,7 @@ internal class CastSenderHost(
         ) {
             return
         }
+        following?.drop(entries)
         link?.remove(entries) { ok ->
             mutable.update { it.copy(queueError = !ok) }
             link?.requestStatus()
@@ -1550,6 +1622,7 @@ internal class CastSenderHost(
         val order = state.value.queue.map { it.entry }.toMutableList()
         if (!order.remove(entry)) return
         order.add(index.coerceIn(0, order.size), entry)
+        following?.moved(entry, order)
         link?.reorder(order) { ok ->
             mutable.update { it.copy(queueError = !ok) }
             link?.requestStatus()
@@ -1558,6 +1631,7 @@ internal class CastSenderHost(
 
     fun clearUpcoming() {
         val ui = state.value
+        following?.endAt(ui.cast?.observed?.entry)
         val index = ui.queue.indexOfFirst { it.entry == ui.cast?.observed?.entry }
         if (index >= 0) remove(ui.queue.drop(index + 1).map { it.entry })
     }
@@ -1590,43 +1664,188 @@ internal class CastSenderHost(
         val active = session ?: return
         val binding = sessionBinding
         val target = cast?.owner?.owner ?: return
-        val ui = state.value
-        val before = if (next) ui.queue.getOrNull(ui.queue.indexOfFirst { it.entry == ui.cast?.observed?.entry } + 1)?.entry else null
         queueEdit = scope.launch {
             val loaded = mutableListOf<CastLoadItem>()
             val records = mutableListOf<CastViewedItem>()
             for (item in items) {
-                val result = gateway.prepare(active, item.id, CastPlayRequest(listOf(item), continueEpisodes = false), 0)
-                val decision = ((result as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision
-                if (decision != null) rememberLiveSource(binding, item.entry ?: "pending-append", item.id, decision)
-                if (decision == null || viewing?.nonce != record.nonce || !attached()) {
+                val entry = "cast-entry-" + UUID.randomUUID().toString()
+                val made = prepareEntry(active, binding, target, item, entry, record.nonce) as? Prepared.Ready ?: run {
                     mutable.update { it.copy(queueError = true) }
                     return@launch
                 }
-                val entry = "cast-entry-" + UUID.randomUUID().toString()
-                val load = loadItem(active, target, item, entry, decision, record.nonce)
-                loaded += load
-                records += CastViewedItem(
-                    entry, item.id, decision.mediaSourceId, decision.playSessionId, decision.method.name,
-                    castUrlBase(load.url), decision.mediaSource.liveStreamId, decision.ownedLiveStreamId,
-                    item.title, item.imageUrl, item.music, item.artist, item.album,
-                    selectedAudio(
-                        decision
-                    ),
-                    castTracks(active.server, decision)
-                )
-                prepared = prepared + (entry to decision)
+                loaded += made.load
+                records += made.item
             }
             val latest = viewing ?: return@launch
             val updated = latest.copy(items = latest.items + records)
             viewing = updated
             environment.saveViewing(updated)
-            if (!attached() || viewing?.nonce != record.nonce) return@launch
-            link?.insert(loaded, before) { ok ->
-                mutable.update { it.copy(queueError = !ok) }
+            queueLock.withLock {
+                if (!attached() || viewing?.nonce != record.nonce) return@launch
+                val ui = state.value
+                val current = ui.cast?.observed?.entry
+                val before = if (next) ui.queue.getOrNull(ui.queue.indexOfFirst { it.entry == current } + 1)?.entry else null
+                val entries = records.map { it.entry }
+                following?.add(entries, current.takeIf { next })
+                val taken = insertNow(loaded, before)
+                if (!taken) following?.drop(entries)
+                mutable.update { it.copy(queueError = !taken) }
                 link?.requestStatus()
             }
         }
+    }
+
+    /** One change of the device's queue at a time, so each finds the places it counted on. */
+    private val queueLock = Mutex()
+
+    /** False when the device said no or nothing. [onTaken] hears a late yes too. */
+    private suspend fun insertNow(items: List<CastLoadItem>, before: String?, onTaken: () -> Unit = {}): Boolean {
+        val answer = CompletableDeferred<Boolean>()
+        (link ?: return false).insert(items, before) { taken ->
+            if (taken) onTaken()
+            answer.complete(taken)
+        }
+        return withTimeoutOrNull(CAST_COMMAND_TIMEOUT_MS) { answer.await() } == true
+    }
+
+    private sealed interface Prepared {
+        class Ready(val load: CastLoadItem, val item: CastViewedItem) : Prepared
+
+        /** The server has the last word on this one: it's gone, or the viewer may not play it. */
+        data object Refused : Prepared
+
+        /** No answer, a server in trouble, or a viewing that ended meanwhile. */
+        data object Failed : Prepared
+    }
+
+    /** One more item for the viewing that runs. */
+    private suspend fun prepareEntry(
+        active: Account,
+        binding: TemporarySession?,
+        target: ViewingIdentity,
+        item: CastPlayItem,
+        entry: String,
+        nonce: String
+    ): Prepared {
+        val result = gateway.prepare(active, item.id, CastPlayRequest(listOf(item), continueEpisodes = false), 0)
+        val decision = when (result) {
+            is ClientResult.Success -> (result.value as? PlayOutcome.Play)?.decision ?: return Prepared.Refused
+            is ClientResult.Failure -> return if (result.error.status in REFUSED_FOR_GOOD) Prepared.Refused else Prepared.Failed
+        }
+        rememberLiveSource(binding, item.entry ?: "pending-append", item.id, decision)
+        if (viewing?.nonce != nonce || !attached()) return Prepared.Failed
+        val load = loadItem(active, target, item, entry, decision, nonce)
+        prepared = prepared + (entry to decision)
+        val viewed = CastViewedItem(
+            entry, item.id, decision.mediaSourceId, decision.playSessionId, decision.method.name,
+            castUrlBase(load.url), decision.mediaSource.liveStreamId, decision.ownedLiveStreamId,
+            item.title, item.imageUrl, item.music, item.artist, item.album,
+            selectedAudio(decision),
+            castTracks(active.server, decision)
+        )
+        return Prepared.Ready(load, viewed)
+    }
+
+    private var following: CastFollowing? = null
+    private var followingJob: Job? = null
+
+    /** The queue as the viewer asked for it: what the device has, and the songs of a long list that are still on their way there. */
+    fun wholeQueue(ui: CastUi): List<CastViewedItem> = following?.whole(ui.queue) ?: ui.queue
+
+    /** What starts a long list of songs, and what follows it. Null when the request goes over whole. */
+    private fun opening(whole: CastPlayRequest): Pair<CastPlayRequest, CastFollowing>? {
+        if (whole.items.size <= CAST_OPENING_SONGS || !whole.items.all { it.music }) return null
+        val songs = whole.items.mapIndexed { index, item -> item.copy(entry = item.entry ?: entryId(index, item.id)) }
+        val from = whole.startIndex.coerceIn(songs.indices)
+        val first = CastPlayRequest(
+            songs.drop(from).take(CAST_OPENING_SONGS),
+            startMs = whole.startMs,
+            placeOf = whole.placeOf,
+            paused = whole.paused,
+            mediaSourceId = whole.mediaSourceId,
+            audioStreamIndex = whole.audioStreamIndex,
+            subtitleStreamIndex = whole.subtitleStreamIndex,
+            repeat = whole.repeat,
+            shuffled = whole.shuffled,
+            continueEpisodes = false
+        )
+        return first to CastFollowing(songs, first.items.map { it.entry.orEmpty() }.toSet())
+    }
+
+    /** Ends with the viewing. While the device is away it waits, so a rejoined one gets the rest. */
+    private fun sendFollowing() {
+        val rest = following ?: return
+        followingJob?.cancel()
+        followingJob = scope.launch {
+            var failed = 0
+            while (following === rest && viewing?.nonce == rest.nonce) {
+                // A device that took songs without a word shows them in its queue.
+                rest.arrived(state.value.queue.map { it.entry })
+                val left = rest.size
+                if (left == 0) {
+                    following = null
+                    return@launch
+                }
+                if (!attached()) {
+                    delay(CAST_FOLLOW_WAIT_MS)
+                    continue
+                }
+                val sent = sendSongs(rest)
+                if (rest.size < left) failed = 0
+                if (sent || !attached()) continue
+                if (++failed > CAST_FOLLOW_TRIES) {
+                    // What never went over stays known, so playing here again still has the whole list.
+                    mutable.update { it.copy(queueError = true) }
+                    return@launch
+                }
+                link?.requestStatus()
+                delay(CAST_FOLLOW_WAIT_MS shl (failed - 1))
+            }
+        }
+    }
+
+    /** The next songs. False when some have to be tried again; a song the server refuses for good is left out. */
+    private suspend fun sendSongs(rest: CastFollowing): Boolean {
+        val active = session ?: return false
+        val target = cast?.owner?.owner ?: return false
+        val nonce = rest.nonce ?: return false
+        val songs = rest.next(cast?.observed?.entry, CAST_FOLLOWING_SONGS)
+        var answered = true
+        for (song in songs) {
+            val entry = song.entry.orEmpty()
+            if (entry in rest.ready) continue
+            when (val made = prepareEntry(active, sessionBinding, target, song, entry, nonce)) {
+                is Prepared.Ready -> rest.ready[entry] = made.load to made.item
+
+                Prepared.Refused -> rest.drop(listOf(entry))
+
+                Prepared.Failed -> {
+                    answered = false
+                    break
+                }
+            }
+        }
+        return queueLock.withLock { insertSongs(rest, songs.map { it.entry.orEmpty() }) } && answered
+    }
+
+    private suspend fun insertSongs(rest: CastFollowing, entries: List<String>): Boolean {
+        val there = state.value.queue.map { it.entry }.toSet()
+        rest.arrived(there)
+        // While the server was answering the viewer may have cleared some, or changed the order.
+        val songs = rest.next(cast?.observed?.entry, rest.size).filter { it.entry in entries }.mapNotNull { rest.ready[it.entry] }
+        if (songs.isEmpty()) return true
+        val record = viewing?.takeIf { it.nonce == rest.nonce && attached() } ?: return false
+        val known = record.items.map { it.entry }.toSet()
+        val updated = record.copy(items = record.items + songs.map { it.second }.filterNot { it.entry in known })
+        viewing = updated
+        environment.saveViewing(updated)
+        for ((before, group) in songs.groupBy { rest.before(it.second.entry, there) }) {
+            val taken = insertNow(group.map { it.first }, before) { rest.arrived(group.map { it.second.entry }) }
+            if (!taken) return false
+        }
+        mutable.update { it.copy(queueError = false) }
+        link?.requestStatus()
+        return true
     }
 
     private var unshuffled: List<String>? = null
@@ -1636,21 +1855,48 @@ internal class CastSenderHost(
         val current = cast?.observed?.entry ?: return
         val order = ui.queue.map { it.entry }
         val nonce = viewing?.nonce ?: return
+        following?.let { rest ->
+            scope.launch { queueLock.withLock { shuffleWhole(rest, on) } }
+            return
+        }
         if (on) unshuffled = order
         val canonical = (unshuffled ?: viewing?.items?.map { it.entry } ?: order).filter { it in order }
         val target = if (on) listOf(current) + order.filter { it != current }.shuffled() else canonical + order.filter { it !in canonical }
         link?.reorder(target) { accepted ->
             if (viewing?.nonce != nonce || !attached()) return@reorder
-            if (accepted) {
-                mutable.update { it.copy(shuffled = on) }
-                viewing?.let { record ->
-                    val next = record.copy(shuffled = on)
-                    viewing = next
-                    scope.launch { environment.saveViewing(next) }
-                }
-            }
+            if (accepted) shuffledIs(on)
             link?.requestStatus()
         }
+    }
+
+    private fun shuffledIs(on: Boolean) {
+        mutable.update { it.copy(shuffled = on) }
+        viewing?.let { record ->
+            val next = record.copy(shuffled = on)
+            viewing = next
+            scope.launch { environment.saveViewing(next) }
+        }
+    }
+
+    /** While songs are still on their way the whole list is mixed, not only those the device has; the rest then finds its places. */
+    private suspend fun shuffleWhole(rest: CastFollowing, on: Boolean) {
+        if (!attached() || viewing?.nonce != rest.nonce || state.value.shuffled == on) return
+        val current = cast?.observed?.entry ?: return
+        val was = rest.order
+        val before = unshuffled
+        if (on) unshuffled = was
+        val plain = before.orEmpty().filter { it in was }
+        rest.arrange(if (on) listOf(current) + (was - current).shuffled() else plain + was.filterNot { it in plain })
+        val there = state.value.queue.map { it.entry }
+        val answer = CompletableDeferred<Boolean>()
+        link?.reorder(rest.order.filter { it in there } + there.filterNot { it in rest.order }) { answer.complete(it) }
+        if (withTimeoutOrNull(CAST_COMMAND_TIMEOUT_MS) { answer.await() } == true) {
+            shuffledIs(on)
+        } else {
+            rest.arrange(was)
+            unshuffled = before
+        }
+        link?.requestStatus()
     }
 
     fun setSubtitle(id: Int?) {
@@ -1881,7 +2127,14 @@ internal class CastSenderHost(
     /** The viewer read the message and wants nothing more from this handoff. */
     fun dismiss() {
         environment.mayBeLive = false
-        endCurrentSession("forget")
+        val state = cast
+        if (state != null && state.stop == "unknown") {
+            // Nobody confirmed the Stop, so its last place and the server's conversion are still open, and this phone is still joined.
+            cleanup(state.returnTicks, "forget")
+            link?.endSession(stopReceiver = true)
+        } else {
+            endCurrentSession("forget")
+        }
         clear()
     }
 

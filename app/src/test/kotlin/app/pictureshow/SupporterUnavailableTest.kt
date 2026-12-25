@@ -23,6 +23,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
+private const val ABOUT =
+    "Pictureshow is free and open source. Supporters pay monthly to have their feature requests read " +
+        "and considered first."
+private const val NO_BILLING =
+    "You can't subscribe on this TV. Subscribing needs Google Play billing, which isn't available on " +
+        "this TV or its Google account."
+private const val NO_PROMISE = "Requests are not guaranteed to be built or delivered by a particular date."
+
 /** A TV without Play billing still explains supporting, says why it can't subscribe, and lands the remote somewhere. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
@@ -33,17 +41,15 @@ class SupporterUnavailableTest {
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun text(id: Int) = compose.activity.getString(id)
-
     @Test
     fun billingUnavailableExplainsSupportingAndWhyWithAFocusedReason() {
         var backs = 0
         compose.setContent { MaterialTheme { SupporterScreen(SupporterState.Unavailable(BillingFailure.Unavailable), {}, { backs++ }) } }
         // What supporting is and what supporters get: the Offer screen's approved copy, word for word.
-        listOf(R.string.supporter_title, R.string.supporter_description, R.string.supporter_no_guarantee).forEach {
-            compose.onNodeWithText(text(it)).assertIsDisplayed()
+        listOf("Support Pictureshow", ABOUT, NO_PROMISE).forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
         }
-        compose.onNodeWithText(text(R.string.supporter_billing_unavailable)).assertIsDisplayed()
+        compose.onNodeWithText(NO_BILLING).assertIsDisplayed()
         compose.onNodeWithTag("supporter:unavailable").assertIsFocused()
         // Remote keys keep focus on the screen instead of landing nowhere.
         compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
@@ -56,16 +62,16 @@ class SupporterUnavailableTest {
     @Test
     fun everyUnavailableReasonKeepsTheExplanationAndItsOwnReason() {
         mapOf(
-            BillingFailure.Network to R.string.supporter_network_unavailable,
-            BillingFailure.ProductMissing to R.string.supporter_product_unavailable,
-            BillingFailure.Other to R.string.supporter_error
+            BillingFailure.Network to "Could not reach Google Play. Check your connection and try again later.",
+            BillingFailure.ProductMissing to "The Supporter subscription is not available in Google Play.",
+            BillingFailure.Other to "Could not complete the Google Play request. Try again later."
         ).let { reasons ->
             val state = androidx.compose.runtime.mutableStateOf<SupporterState>(SupporterState.Loading)
             compose.setContent { MaterialTheme { SupporterScreen(state.value, {}, {}) } }
             reasons.forEach { (reason, message) ->
                 compose.runOnIdle { state.value = SupporterState.Unavailable(reason) }
-                compose.onNodeWithText(text(R.string.supporter_description)).assertIsDisplayed()
-                compose.onNodeWithText(text(message)).assertIsDisplayed()
+                compose.onNodeWithText(ABOUT).assertIsDisplayed()
+                compose.onNodeWithText(message).assertIsDisplayed()
                 compose.onNodeWithTag("supporter:unavailable").assertIsFocused()
             }
         }
@@ -75,15 +81,15 @@ class SupporterUnavailableTest {
     fun billingAvailableOfferIsUnchanged() {
         compose.setContent { MaterialTheme { SupporterScreen(SupporterState.Offer(SupporterProduct("$2.99", "P1M")), {}, {}) } }
         listOf(
-            R.string.supporter_title,
-            R.string.supporter_description,
-            R.string.supporter_no_guarantee,
-            R.string.supporter_renewal
-        ).forEach { compose.onNodeWithText(text(it)).assertIsDisplayed() }
+            "Support Pictureshow",
+            ABOUT,
+            NO_PROMISE,
+            "Renews monthly until cancelled. Cancel anytime in Google Play."
+        ).forEach { compose.onNodeWithText(it).assertIsDisplayed() }
         compose.onNodeWithText("$2.99 / month").assertIsDisplayed()
         compose.onNodeWithTag("supporter:purchase").assertIsFocused()
         compose.onNodeWithTag("supporter:back").assertExists()
         compose.onNodeWithTag("supporter:unavailable").assertDoesNotExist()
-        compose.onNodeWithText(text(R.string.supporter_billing_unavailable)).assertDoesNotExist()
+        compose.onNodeWithText(NO_BILLING).assertDoesNotExist()
     }
 }

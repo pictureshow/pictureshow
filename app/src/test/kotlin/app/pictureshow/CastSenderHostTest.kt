@@ -4,7 +4,9 @@
 package app.pictureshow
 
 import app.pictureshow.core.Account
+import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
 import app.pictureshow.core.control.CastSenderVpn
@@ -50,6 +52,12 @@ private class FakeLink(private val log: MutableList<String>) : CastLink {
     var sink: CastLinkListener? = null
     var request: CastLoadRequest? = null
     var loadResult: Boolean? = true
+    var loadLost = false
+
+    /** Null, the answer never comes. */
+    var insertResult: Boolean? = true
+    val inserted = mutableListOf<String>()
+    override fun loadLostConnection() = loadLost
     var discovering = false
     override fun setListener(listener: CastLinkListener?) {
         sink = listener
@@ -141,7 +149,8 @@ private class FakeLink(private val log: MutableList<String>) : CastLink {
     }
     override fun insert(items: List<CastLoadItem>, before: String?, onResult: (Boolean) -> Unit) {
         log += "insert:${items.size}:$before"
-        onResult(true)
+        inserted += items.map { it.customData["entry"].orEmpty() }
+        insertResult?.let(onResult)
     }
     override fun requestStatus() {
         log += "status"
@@ -159,7 +168,11 @@ private class FakeEnvironment(private val log: MutableList<String>) : CastEnviro
     var vpn = CastSenderVpn()
     override var tvInterface = false
     override val osSupported = true
-    override fun services() = servicesState
+    var servicesGate: CompletableDeferred<Unit>? = null
+    override suspend fun services(): String {
+        servicesGate?.await()
+        return servicesState
+    }
     override fun localNetworkAllowed() = true
     override fun senderVpn() = vpn
     override fun link(): CastLink {
@@ -311,9 +324,9 @@ internal val CHOOSER_ROUTE = ROUTE
 internal fun detachedCastSender(): CastSenderHost = playingOnFakeReceiver().first.also { it.disconnect() }
 
 /** A real host whose Stop went unanswered because the link went with it, so the viewer has to choose. */
-internal fun stopUnknownCastSender(): CastSenderHost {
+internal fun stopUnknownCastSender(playHere: Boolean = true): CastSenderHost {
     val (host, link) = playingOnFakeReceiver()
-    host.stop()
+    if (playHere) host.playHere() else host.stop()
     link.sink!!.onEnded()
     return host
 }
@@ -896,6 +909,80 @@ class CastSenderHostTest {
         assertNull(environment.viewing!!.previous)
     }
 
+    /** Thirty songs cast from the thirteenth on, up to the point where the device plays it. */
+    private fun TestScope.castingSongs(host: CastSenderHost) {
+        host.openChooser(
+            CastPlayRequest((0 until 30).map { CastPlayItem("song-$it", "Song $it", music = true, entry = "s$it") }, startIndex = 12)
+        )
+        runCurrent()
+        host.pick(ROUTE)
+        link.sink!!.onConnected("Living room")
+        runCurrent()
+        songsOn(host, listOf("s12", "s13", "s14"))
+    }
+
+    private fun TestScope.songsOn(host: CastSenderHost, queue: List<String>) {
+        link.sink!!.onStatus(
+            status("playing", generation = host.generation()).copy(contentUrl = link.request!!.items.first().url, queue = queue)
+        )
+        runCurrent()
+    }
+
+    @Test fun aLongListStartsWithAFewSongsAndComesBackWhole() = runTest {
+        val host = host()
+        castingSongs(host)
+        assertEquals(listOf("s12", "s13", "s14"), link.request!!.items.map { it.customData["entry"] })
+        // What plays soonest first; the songs from before the start go to their place in front of it.
+        assertEquals(
+            listOf("insert:10:null", "insert:5:null", "insert:5:s12", "insert:7:s12"),
+            log.filter { it.startsWith("insert:") }
+        )
+        songsOn(host, (0 until 30).map { "s$it" })
+        host.playHere()
+        link.sink!!.onStatus(status("idle", positionMs = 0, generation = host.generation(), reason = "cancelled"))
+        runCurrent()
+        assertEquals((0 until 30).map { "s$it" }, host.state.value.localStart!!.items.map { it.entry })
+        assertEquals("s12", host.state.value.localStart!!.entry)
+    }
+
+    @Test fun songsWaitForAServerThatIsAwayAndNoneIsLost() = runTest {
+        val host = host()
+        host.openChooser(
+            CastPlayRequest((0 until 30).map { CastPlayItem("song-$it", "Song $it", music = true, entry = "s$it") }, startIndex = 12)
+        )
+        runCurrent()
+        host.pick(ROUTE)
+        link.sink!!.onConnected("Living room")
+        runCurrent()
+        gateway.outcome = ClientResult.Failure(ClientError(ErrorKind.NETWORK, "away"))
+        songsOn(host, listOf("s12", "s13", "s14"))
+        assertEquals(emptyList(), link.inserted)
+        gateway.outcome = null
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals((0 until 30).map { "s$it" }.toSet() - setOf("s12", "s13", "s14"), link.inserted.toSet())
+        assertEquals(27, link.inserted.size)
+        assertFalse(host.state.value.queueError)
+    }
+
+    @Test fun songsTheDeviceTookWithoutAnAnswerAreNotSentAgain() = runTest {
+        val host = host()
+        host.openChooser(
+            CastPlayRequest((0 until 8).map { CastPlayItem("song-$it", "Song $it", music = true, entry = "s$it") }, startIndex = 0)
+        )
+        runCurrent()
+        host.pick(ROUTE)
+        link.sink!!.onConnected("Living room")
+        runCurrent()
+        link.insertResult = null
+        songsOn(host, listOf("s0", "s1", "s2"))
+        songsOn(host, (0 until 8).map { "s$it" })
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals((3 until 8).map { "s$it" }, link.inserted)
+        assertFalse(host.state.value.queueError)
+    }
+
     @Test fun queueEditsReachTheReceiverAndDoNotInventObservedOrder() = runTest {
         gateway.followingItems = listOf(CastPlayItem("next", "Next"))
         val host = host()
@@ -1020,6 +1107,14 @@ class CastSenderHostTest {
         assertEquals(1, output.resumed)
         assertNull(host.state.value.localStart, "the player is still open")
         assertNull(host.state.value.cast)
+    }
+
+    @Test fun aLoadThatFailedWithTheConnectionSaysSo() = runTest {
+        link.loadResult = false
+        link.loadLost = true
+        val host = host()
+        handoff(host)
+        assertEquals("link-lost", host.state.value.cast!!.recovery)
     }
 
     @Test fun serverRefusalIsAFailureNotAStall() = runTest {
@@ -1826,6 +1921,23 @@ class CastSenderHostTest {
         assertEquals(0, environment.linkBuilds)
     }
 
+    @Test fun aSlowServicesCheckHoldsNothingUpAndAClosedChooserSearchesNothing() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        environment.servicesGate = gate
+        val host = host()
+        host.openChooser(request())
+        runCurrent()
+        assertEquals(true, host.state.value.chooserOpen)
+        assertEquals(0, environment.linkBuilds)
+        host.closeChooser()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(0, environment.linkBuilds)
+        host.openChooser(request())
+        runCurrent()
+        assertTrue(link.discovering)
+    }
+
     @Test fun turnedOffMeansNoSearchAndNoReattachButLeavesTheReceiverPlaying() = runTest {
         val host = host()
         casting(host)
@@ -2337,6 +2449,7 @@ class CastSenderHostTest {
         val host = host()
         assertEquals(false, host.castEnabled.value)
         host.setEnabled(true)
+        runCurrent()
         assertEquals(true, host.castEnabled.value)
         assertEquals(true, environment.enabled)
         assertEquals("services-update-required", host.state.value.capability.state, "still needs the update")
@@ -2702,8 +2815,8 @@ class CastSenderHostTest {
         assertEquals(emptyMap(), environment.sessions.secrets)
     }
 
-    /** A second session can't start while the first is still being issued, and when that settles the viewer can go again. */
-    @Test fun aRetryWhileAnOldProvisionHangsIsRefusedThenWorks() = runTest {
+    /** Never a second session alongside the first: the next try waits until the abandoned one is issued and ended, then goes on. */
+    @Test fun aRetryWaitsForAnOldProvisionThatHangs() = runTest {
         val gate = CompletableDeferred<Unit>()
         gateway.provisionGate = gate
         val host = host()
@@ -2715,16 +2828,15 @@ class CastSenderHostTest {
         gateway.provisionGate = null
         handoff(host)
         runCurrent()
-        assertEquals("server-unreachable", host.state.value.cast!!.recovery)
-        assertEquals(1, log.count { it.startsWith("provision") }, "never a second session alongside the first")
-        host.dismiss()
+        assertEquals(null, host.state.value.cast!!.recovery)
+        assertEquals(1, log.count { it.startsWith("provision") })
+        assertFalse("load" in log)
         gate.complete(Unit)
         runCurrent()
-        assertEquals(emptyMap(), environment.sessions.secrets)
-        handoff(host)
-        runCurrent()
+        assertEquals(2, log.count { it.startsWith("provision") })
         assertTrue("load" in log, log.toString())
         assertEquals(listOf(host.generation()), environment.sessions.state.records.map { it.generation })
+        assertEquals(1, environment.sessions.secrets.size, "the abandoned sign-in was ended")
     }
 
     @Test fun aRetiringRejoinThatNeverConnectsDoesNotTakeTheNextCast() = runTest {
@@ -3065,7 +3177,7 @@ class CastSystemSessionTest {
         val accounts = app.pictureshow.core.AccountStore(persistence)
         accounts.remember(ACCOUNT)
         val musicGateway = object : MusicGateway {
-            override suspend fun negotiate(account: Account, media: String, ceiling: Int): ClientResult<PlayOutcome> =
+            override suspend fun negotiate(account: Account, media: String, ceiling: Int, converting: Boolean): ClientResult<PlayOutcome> =
                 error("local negotiation")
             override suspend fun start(account: Account, info: app.pictureshow.core.playback.PlaybackProgressInfo) = error("local start")
             override suspend fun progress(account: Account, info: app.pictureshow.core.playback.PlaybackProgressInfo) = Unit

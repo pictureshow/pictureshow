@@ -294,7 +294,7 @@ class TvPlayerOverflowAffordanceRegressionTest {
         compose.setContent {
             TvEnvironment {
                 PlayerItemScreen(account, MediaItem("film", c.text("title"), "Movie"), 0, catalog, {
-                }, { exitCalls++ }, providedOutput = output)
+                }, { exitCalls++ }, providedOutput = output, opened = true)
             }
         }
         compose.waitUntil(10_000) {
@@ -445,7 +445,7 @@ class TvPlayerOverflowAffordanceRegressionTest {
 
     /** The cases' first action is the gear, which has since been renamed Options. */
     private fun labels(c: Profile) = c.input.getValue("actionLabels").jsonArray.map { it.jsonPrimitive.content }
-        .map { if (it == "Playback settings") TV_PLAYER_OPTIONS else it }
+        .map { if (it == "Playback settings") TvPlayerSheet.Options.title else it }
 
     @Test fun largeFontOverflowHasVisiblePassiveProgressAndWholeFocusedLabels() {
         val c = profile("tv-action-overflow-large-font")

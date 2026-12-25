@@ -56,7 +56,7 @@ class SeekModalTest {
                 PlayerSeekHost(open.value, player = {
                     Button({}, Modifier.testTag("background")) { Text("Player action") }
                 }, seek = {
-                    PlayerPanel("Seek", {}, inActivityWindow = true) {
+                    PlayerPanel("Seek", {}, inActivityWindow = true, announcePane = false) {
                         panel = LocalView.current
                         SeekPanel(clock.longValue, 120_000, {}, {})
                     }
@@ -94,7 +94,7 @@ class SeekModalTest {
                     PlayerPanel("Seek", {
                         closes++
                         open.value = false
-                    }, inActivityWindow = true) {
+                    }, inActivityWindow = true, announcePane = false) {
                         SeekPanel(0, 60_000, {}, {
                             close {
                                 closes++
@@ -127,7 +127,7 @@ class SeekModalTest {
                     PlayerPanel("Seek", {
                         closes++
                         open.value = false
-                    }, inActivityWindow = true) {
+                    }, inActivityWindow = true, announcePane = false) {
                         SeekPanel(0, 60_000, {}, {})
                     }
                 })
