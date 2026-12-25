@@ -2,37 +2,61 @@
 // Library browse rules shared with Android core (spec/features/home-browse.md,
 // BROWSE-01 to BROWSE-06; cases in spec/vectors/home-browse.json).
 
+import { counted, tr, trIn, trn } from "@pictureshow/core";
 import { letterFold } from "../core/src/letter-fold";
 import { trackLanguage } from "./player-track-labels";
 
 export type Resolution = "ANY" | "SD" | "HD" | "FULL_HD" | "UHD";
 export const RESOLUTIONS: readonly {
     value: Resolution;
-    summary: string;
-    range?: string;
+    readonly summary: string;
+    readonly range?: string;
     minWidth?: number;
     maxWidth?: number;
 }[] = [
-    { value: "ANY", summary: "Any" },
-    { value: "SD", summary: "SD", range: "up to 719 px wide", maxWidth: 719 },
+    {
+        value: "ANY",
+        get summary() {
+            // For translators: any picture resolution.
+            return trIn("resolution", "Any");
+        },
+    },
+    {
+        value: "SD",
+        summary: "SD",
+        get range() {
+            return tr("up to 719 px wide");
+        },
+        maxWidth: 719,
+    },
     {
         value: "HD",
         summary: "HD",
-        range: "720–1919 px wide",
+        get range() {
+            return tr("720–1919 px wide");
+        },
         minWidth: 720,
         maxWidth: 1919,
     },
     {
         value: "FULL_HD",
-        summary: "Full HD",
-        range: "1920–3839 px wide",
+        get summary() {
+            return tr("Full HD");
+        },
+        get range() {
+            return tr("1920–3839 px wide");
+        },
         minWidth: 1920,
         maxWidth: 3839,
     },
     {
         value: "UHD",
-        summary: "4K and above",
-        range: "3840+ px wide",
+        get summary() {
+            return tr("4K and above");
+        },
+        get range() {
+            return tr("3840+ px wide");
+        },
         minWidth: 3840,
     },
 ];
@@ -81,12 +105,15 @@ export function filterLanguages(facets: LanguageFacet[]): FilterLanguage[] {
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 /** A title is one of these at a time, so choosing one lets go of the others. */
-export const WATCH_STATES = [
-    ["", "Any"],
-    ["unwatched", "Unwatched"],
-    ["in-progress", "In progress"],
-    ["watched", "Watched"],
-] as const;
+export function watchStates(): readonly [string, string][] {
+    return [
+        ["", tr("Any")],
+        // For translators: a filter: titles not watched yet.
+        ["unwatched", tr("Unwatched")],
+        ["in-progress", tr("In progress")],
+        ["watched", tr("Watched")],
+    ];
+}
 export const watchState = (f: LibraryFilters) =>
     f.unwatched
         ? "unwatched"
@@ -111,16 +138,43 @@ export function filterResultLabel(
     collectionType: string | null | undefined,
     filtered: boolean,
 ) {
-    const many =
-        collectionType === "movies"
-            ? "movies"
-            : collectionType === "tvshows"
-              ? "shows"
-              : "titles";
-    if (matching === undefined) return "Show results";
-    if (!matching) return `No ${many} match`;
-    if (matching === 1) return `Show 1 ${many.slice(0, -1)}`;
-    return `Show ${filtered ? "" : "all "}${matching.toLocaleString("en")} ${many}`;
+    if (matching === undefined) return tr("Show results");
+    if (!matching) {
+        if (collectionType === "movies") return tr("No movies match");
+        if (collectionType === "tvshows") return tr("No shows match");
+        return tr("No titles match");
+    }
+    const count = counted(matching);
+    if (filtered || matching === 1) {
+        if (collectionType === "movies")
+            return trn(matching, "Show {count} movie", "Show {count} movies", {
+                count,
+            });
+        if (collectionType === "tvshows")
+            return trn(matching, "Show {count} show", "Show {count} shows", {
+                count,
+            });
+        return trn(matching, "Show {count} title", "Show {count} titles", {
+            count,
+        });
+    }
+    if (collectionType === "movies")
+        return trn(
+            matching,
+            "Show all {count} movie",
+            "Show all {count} movies",
+            { count },
+        );
+    if (collectionType === "tvshows")
+        return trn(
+            matching,
+            "Show all {count} show",
+            "Show all {count} shows",
+            { count },
+        );
+    return trn(matching, "Show all {count} title", "Show all {count} titles", {
+        count,
+    });
 }
 export type ConstraintKey =
     | "genre"
@@ -305,63 +359,67 @@ export const resolutionSummary = (value?: Resolution) =>
 export function constraintLabel(f: LibraryFilters, key: string): string {
     switch (key) {
         case "genre":
-            return f.genre ?? "Genre";
+            return f.genre ?? tr("Genre");
         case "year":
-            return f.year != null ? String(f.year) : "Year";
+            return f.year != null ? String(f.year) : tr("Year");
         case "rating":
             return f.officialRating != null
-                ? `Rated ${f.officialRating}`
-                : "Rating";
+                ? tr("Rated {rating}", { rating: f.officialRating })
+                : tr("Rating");
         case "unwatched":
-            return "Unwatched";
+            // For translators: a filter: titles not watched yet.
+            return tr("Unwatched");
         case "favorite":
-            return "Favorites";
+            return tr("Favorites");
         case "resolution":
             return resolutionSummary(f.resolution);
         case "person":
             return nonBlank(f.personId) && nonBlank(f.personName)
                 ? f.personName!
-                : "Selected person";
+                : tr("Selected person");
         case "studio":
-            return f.studio ?? "Studio";
+            return f.studio ?? tr("Studio");
         case "in-progress":
-            return "In progress";
+            return tr("In progress");
         case "watched":
-            return "Watched";
+            return tr("Watched");
         case "tag":
-            return f.tag ?? "Tag";
+            return f.tag ?? tr("Tag");
         case "audio":
-            return `${f.audio?.name} audio`;
+            return tr("{language} audio", { language: f.audio?.name });
         case "subtitles":
-            return `${f.subtitles?.name} subtitles`;
+            // For translators: {language} is a language's name with a capital: "English subtitles", "Subtitles: English".
+            return tr("{language} subtitles", { language: f.subtitles?.name });
         case "has-subtitles":
-            return "Has subtitles";
+            return tr("Has subtitles");
         case "has-trailer":
-            return "Has a trailer";
+            return tr("Has a trailer");
         case "has-extras":
-            return "Has extras";
+            return tr("Has extras");
         case "status":
-            return f.status === "Ended" ? "Ended" : "Still running";
+            // For translators: whether a show is over or new episodes still come.
+            return f.status === "Ended" ? tr("Ended") : tr("Still running");
     }
-    return "Filter";
+    // For translators: the name of a filter on a library.
+    return tr("Filter");
 }
 
 export function filteredEmptyLabel(collectionType?: string | null) {
-    const noun =
-        collectionType === "movies"
-            ? "movies"
-            : collectionType === "tvshows"
-              ? "shows"
-              : collectionType === "music"
-                ? "music"
-                : "titles";
-    return `No ${noun} match these filters`;
+    if (collectionType === "movies")
+        return tr("No movies match these filters");
+    if (collectionType === "tvshows")
+        return tr("No shows match these filters");
+    if (collectionType === "music")
+        return tr("No music matches these filters");
+    return tr("No titles match these filters");
 }
 
 export const titleCountLabel = (count: number, exact = true) =>
-    count === 1 && exact ? "1 title" : `${count}${exact ? "" : "+"} titles`;
+    exact
+        ? trn(count, "{n} title", "{n} titles")
+        : trn(count, "{n}+ titles", "{n}+ titles");
 export const sortDirectionLabel = (descending: boolean) =>
-    descending ? "Descending" : "Ascending";
+    descending ? tr("Descending") : tr("Ascending");
 
 /**
  * BROWSE-04: Movies, Shows and Collections libraries list their titles by item
@@ -443,16 +501,39 @@ export function collectionPlayScope(
 }
 
 export const sortLabels: Record<string, string> = {
-    SortName: "Name",
-    DateCreated: "Date added",
-    PremiereDate: "Release date",
-    DatePlayed: "Date played",
-    CommunityRating: "Community rating",
-    CriticRating: "Critic rating",
-    OfficialRating: "Parental rating",
-    Runtime: "Runtime",
-    PlayCount: "Play count",
-    Random: "Random",
+    get SortName() {
+        // For translators: a way to sort a library: by name.
+        return tr("Name");
+    },
+    get DateCreated() {
+        return tr("Date added");
+    },
+    get PremiereDate() {
+        return tr("Release date");
+    },
+    get DatePlayed() {
+        return tr("Date played");
+    },
+    get CommunityRating() {
+        return tr("Community rating");
+    },
+    get CriticRating() {
+        return tr("Critic rating");
+    },
+    get OfficialRating() {
+        return tr("Parental rating");
+    },
+    get Runtime() {
+        // For translators: a way to sort a library: by length.
+        return tr("Runtime");
+    },
+    get PlayCount() {
+        return tr("Play count");
+    },
+    get Random() {
+        // For translators: a way to sort a library: in no order.
+        return tr("Random");
+    },
 };
 export const sortHasDirection = (sort: string) => sort !== "Random";
 export const defaultDescending = (sort: string) =>
@@ -467,11 +548,13 @@ export const defaultDescending = (sort: string) =>
     ].includes(sort);
 export const gridPosition = (index: number, total: number) =>
     index < 0 || total <= 0 ? null : `${Math.min(index + 1, total)} / ${total}`;
-export const gridSortLabel = (sort: string, descending: boolean) =>
-    (sortLabels[sort] ?? sortLabels.SortName) +
-    (sortHasDirection(sort)
-        ? ", " + (descending ? "descending" : "ascending")
-        : "");
+export const gridSortLabel = (sort: string, descending: boolean) => {
+    const name = sortLabels[sort] ?? sortLabels.SortName;
+    if (!sortHasDirection(sort)) return name;
+    return descending
+        ? tr("{sort}, descending", { sort: name })
+        : tr("{sort}, ascending", { sort: name });
+};
 export const showLetterRail = (
     sort: string,
     letters: string[],

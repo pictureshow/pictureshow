@@ -52,7 +52,8 @@ class HomeDownloadsOfferTest {
     @Test
     fun aViewerWithNoDownloadsKeepsHomesOwnError() {
         compose.setContent { MaterialTheme(colorScheme = darkColorScheme()) { CatalogHome(failed, account, {}, {}, {}, {}) } }
-        compose.onNodeWithText("Could not reach the server.").assertExists()
+        // The read's own words first, then the reason once Home has looked for the server.
+        compose.onNodeWithText(" reach ", substring = true).assertExists()
         compose.onNodeWithTag("home:watch-downloads").assertDoesNotExist()
         compose.onNodeWithText("Retry").assertIsFocused()
     }

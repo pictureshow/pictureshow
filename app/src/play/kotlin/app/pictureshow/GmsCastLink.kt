@@ -104,6 +104,8 @@ internal class GmsCastLink(private val context: Context, private val mainExecuto
 
     private val newest = NewestSession<CastSession>()
     private var lastStatus: CastStatus? = null
+    private var loadLost = false
+    private val connectionCodes = setOf(CastStatusCodes.NETWORK_ERROR, CastStatusCodes.TIMEOUT, CastStatusCodes.INTERRUPTED)
 
     private val mediaCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() = publishStatus()
@@ -313,9 +315,16 @@ internal class GmsCastLink(private val context: Context, private val mainExecuto
     }
 
     override fun load(request: CastLoadRequest, onResult: (Boolean) -> Unit) {
+        loadLost = watched == null
         val client = watched ?: return onResult(false)
-        client.load(castLoadData(request)).answer(onResult)
+        client.load(castLoadData(request)).setResultCallback {
+            loadLost = it.status.statusCode in connectionCodes ||
+                castContext?.sessionManager?.currentCastSession?.isConnected != true
+            onResult(it.status.isSuccess)
+        }
     }
+
+    override fun loadLostConnection() = loadLost
 
     override fun play(onResult: (Boolean) -> Unit) = watched?.play().answer(onResult)
 

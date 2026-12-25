@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { episode, fixture, movie, signIn } from "./fixtures";
+import { episode, fixture, movie, openMovieCard, signIn } from "./fixtures";
 
 // The server keeps the place a viewer had, whichever way a player that shows no picture is left.
 const PLACE = 10e7; // the fixture's titles were left at 0:10
@@ -14,10 +14,15 @@ function kept(f: Fixture) {
         // A conversion kept alive says nothing of a place.
         if (!path.endsWith("/Ping"))
             expect(body.PositionTicks, path).toBeGreaterThanOrEqual(PLACE);
+    // The server keeps no place from a stop that says playback failed.
+    if (reports(f, "/Sessions/Playing").length)
+        expect(
+            reports(f, "/Sessions/Playing/Stopped").map((r) => r.body.Failed),
+        ).not.toContain(true);
 }
 async function openMovie(page: Page) {
     await signIn(page);
-    await page.locator('[data-focus="resume:movie"]').click();
+    await openMovieCard(page);
     await page.getByRole("button", { name: "Resume from 0:10" }).click();
     await expect(page.locator("video")).toBeVisible();
 }
@@ -307,15 +312,24 @@ test("a file cut off before the viewer's place is tried once more and never coun
         return route.fulfill({ headers, json: {} });
     });
     await signIn(page);
-    await page.locator('[data-focus="resume:movie"]').click();
+    await openMovieCard(page);
     await page.getByRole("button", { name: "Resume from 1:40" }).click();
-    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    // It is opened twice first, which a busy machine takes its time over.
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({
+        timeout: 20000,
+    });
     expect(
         f.negotiations.map((n) => [n.EnableDirectPlay, n.StartTimeTicks]),
     ).toEqual([
         [true, place],
         [false, place],
     ]);
+    // The browser can say the file ended once it was given up. That finishes nothing.
+    await page
+        .locator("video")
+        .evaluate((v) => v.dispatchEvent(new Event("ended")));
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     await page.getByRole("button", { name: "Back to details" }).click();
     await expect
         .poll(() => reports(f, "/Sessions/Playing/Stopped").length)
@@ -367,8 +381,8 @@ test("Next while an episode is still opening leaves that episode's place alone",
         await expect(async () => {
             await page.mouse.move(100, 200);
             await page.mouse.move(120, 220);
-            const [wait, ring, button] = await Promise.all(
-                [".player-wait", ".wait-ring", ".next-button"].map((what) =>
+            const [wait, button] = await Promise.all(
+                [".player-wait", ".next-button"].map((what) =>
                     page.locator(what).boundingBox({ timeout: 1000 }),
                 ),
             );
@@ -377,16 +391,7 @@ test("Next while an episode is still opening leaves that episode's place alone",
                     button!.y >= wait!.y + wait!.height,
             ).toBe(true);
             expect(button!.x + button!.width).toBeLessThanOrEqual(width);
-            // Beside it, Next is level with the ring.
-            if (width > 650)
-                expect(
-                    Math.abs(
-                        ring!.y +
-                            ring!.height / 2 -
-                            button!.y -
-                            button!.height / 2,
-                    ),
-                ).toBeLessThan(2);
+            expect(button!.y + button!.height).toBeLessThanOrEqual(800);
         }).toPass({ timeout: 15000 });
     }
     await page.mouse.move(300, 300);

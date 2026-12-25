@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +65,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -88,7 +86,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
 import androidx.media3.ui.SubtitleView
-import androidx.tv.material3.Button
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
@@ -109,7 +107,14 @@ import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.SleepTimer
 import app.pictureshow.core.playback.TvPlayerBackAction
 import app.pictureshow.core.playback.tvPlayerBackAction
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
 import app.pictureshow.core.trickplayTile
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.TvType
+import app.pictureshow.ui.look.PanelShape
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import org.koin.compose.koinInject
@@ -201,7 +206,9 @@ internal fun PlayerItemScreen(
     catalog: CatalogSession,
     onNext: (MediaItem) -> Unit,
     onExit: () -> Unit,
-    providedOutput: Media3PlaybackOutput? = null
+    providedOutput: Media3PlaybackOutput? = null,
+    /** A test whose video never delivers a picture starts past the opening screen, as mid-film. */
+    opened: Boolean = false
 ) {
     val resources = LocalResources.current
     val remoteTarget: RemoteTargetHost = koinInject()
@@ -217,9 +224,9 @@ internal fun PlayerItemScreen(
     val state by host::state
     val player by host::player
     val speedState by output.speed.collectAsState()
-    var extraPanel by remember { mutableStateOf<String?>(null) }
+    var extraPanel by remember { mutableStateOf<TvPlayerSheet?>(null) }
     var openedFromSettings by remember { mutableStateOf(false) }
-    var settingsReturnFrom by remember { mutableStateOf<String?>(null) }
+    var settingsReturnFrom by remember { mutableStateOf<TvPlayerSheet?>(null) }
     // SUB-DL: the Download subtitles panel, opened from the Subtitles chooser.
     var subtitleDownloadOpen by remember { mutableStateOf(false) }
     // PLAY-11: Subtitle delay, its own sheet opened from the Subtitles sheet.
@@ -233,6 +240,8 @@ internal fun PlayerItemScreen(
     val setupError by host::setupError
     var controls by remember { mutableStateOf(false) }
     var backExitHint by remember { mutableStateOf(false) }
+    // A wait (PLAY-02) has its buttons up: they are all the remote can reach, whatever the controls beneath them do.
+    var waitOffered by remember { mutableStateOf(false) }
     var controlsFeedback by remember { mutableStateOf<String?>(null) }
     var focusSpeaksControlsHidden by remember { mutableStateOf(false) }
     val heldSeek = remember { HeldSeekTracker() }
@@ -296,6 +305,9 @@ internal fun PlayerItemScreen(
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val errorFocus = remember { FocusRequester() }
+
+    /** This viewing has shown its picture, so a later wait stands over the last of it. */
+    var pictureSeen by remember { mutableStateOf(opened) }
     val audioFocus = remember { FocusRequester() }
     val subtitleFocus = remember { FocusRequester() }
     val chaptersFocus = remember { FocusRequester() }
@@ -323,31 +335,39 @@ internal fun PlayerItemScreen(
     var barFrom by remember { mutableStateOf<FocusRequester?>(null) }
 
     // VOD reaches Speed, Quality, Playback info and Watch together through the settings sheet, so they return there.
-    fun extraPanelFocus(title: String?) = when {
+    fun extraPanelFocus(sheet: TvPlayerSheet?) = when {
         !host.isLive -> moreFocus
-        title == "Playback speed" -> speedFocus
-        title == "Quality" -> qualityFocus
+        sheet == TvPlayerSheet.Speed -> speedFocus
+        sheet == TvPlayerSheet.Quality -> qualityFocus
         else -> infoFocus
     }
-    fun openExtraPanel(title: String, opener: FocusRequester) {
+    fun openExtraPanel(sheet: TvPlayerSheet, opener: FocusRequester) {
         // Keep the opener stable for both key and touch activation.
         opener.requestFocus()
         openedFromSettings = false
         settingsReturnFrom = null
-        extraPanel = title
+        extraPanel = sheet
     }
     val timelineFocus = remember { FocusRequester() }
+    var qualityFromWait by remember { mutableStateOf(false) }
+    val waitQualityFocus = remember { FocusRequester() }
+    val onGoBack = remember { booleanArrayOf(false) }
+    // The quality that was set when the wait's list was opened: still set, it was left without choosing.
+    var waitQualityFrom by remember { mutableStateOf<List<Int?>?>(null) }
     var returnFocus by remember { mutableStateOf<FocusRequester?>(null) }
-    fun dismissExtraPanel(title: String?, forceClose: Boolean = false) {
-        if (!forceClose && openedFromSettings && title != null && title != TV_PLAYER_OPTIONS) {
-            settingsReturnFrom = title
+    fun dismissExtraPanel(sheet: TvPlayerSheet?, forceClose: Boolean = false) {
+        if (!forceClose && openedFromSettings && sheet != null && sheet != TvPlayerSheet.Options) {
+            settingsReturnFrom = sheet
             openedFromSettings = false
-            extraPanel = TV_PLAYER_OPTIONS
+            extraPanel = TvPlayerSheet.Options
         } else {
             settingsReturnFrom = null
             openedFromSettings = false
             extraPanel = null
-            returnFocus = extraPanelFocus(title)
+            // Opened from a wait: its buttons take the remote again, or the picture has it if the wait is over.
+            returnFocus = if (qualityFromWait) rootFocus.takeUnless { controls } else extraPanelFocus(sheet)
+            if (qualityFromWait && controls) focusControls = true
+            qualityFromWait = false
         }
     }
     val error = host.error
@@ -371,7 +391,7 @@ internal fun PlayerItemScreen(
     val groupedPrimary = host.sync?.participating == true && deferredNext == null
     val primaryState = if (groupedPrimary && groupPresentation != null) syncPhaseText(groupPresentation) else null
     val primaryLabel = if (groupedPrimary) {
-        stringResource(if (primaryAction == "pause") R.string.sync_pause else R.string.sync_play)
+        if (primaryAction == "pause") tr("Pause") else tr("Play")
     } else {
         null
     }
@@ -386,6 +406,12 @@ internal fun PlayerItemScreen(
     // and nothing is hidden for it while a panel is open again.
     // Any sheet over the video, the subtitle delay sheet included: the controls stand aside while one is open.
     val sheetOpen = chooser != null || extraPanel != null || subtitleDelayOpen || subtitleAppearanceOpen || chaptersOpen || seekOpen
+    // PLAY-02: with nothing to watch the title's own picture stands here, no controls, and the remote moves nothing unseen.
+    val stuck = state.reconnecting || state.bufferingSlow
+    val coming = state.preparing || stuck
+    val waitingNow = !switching && (error != null || !sheetOpen && coming && (stuck || !pictureSeen))
+    // Leaving from it keeps it up until the page beneath is there: no controls, no black in between.
+    val waiting = rememberUntilLeft(waitingNow, exitRequested)
     val openerShown = controls && error == null && !switching
     val openerReturnTag = if (
         !accessibleControls ||
@@ -443,10 +469,12 @@ internal fun PlayerItemScreen(
     val seekRun = remember { SurfaceSeekRun() }
     fun keySeek(delta: Long) {
         if (!onePressSeek.admit(OnePressSeek.Path.Key, delta)) {
+            // Not shown: a log line.
             PlaybackDiagnostics.write("player-seek source=key deltaMs=$delta dropped=paired")
             return
         }
         seekRun.seeked(android.os.SystemClock.uptimeMillis())
+        // Not shown: a log line.
         PlaybackDiagnostics.write("player-seek source=key deltaMs=$delta")
         seek(delta)
     }
@@ -455,9 +483,11 @@ internal fun PlayerItemScreen(
     fun readerSeek(delta: Long, arrow: Boolean = false) {
         if (delta > 0 && !forwardSeekAllowed()) return
         if (arrow && !onePressSeek.admit(OnePressSeek.Path.Reader, delta)) {
+            // Not shown: a log line.
             PlaybackDiagnostics.write("player-seek source=reader deltaMs=$delta dropped=paired")
             return
         }
+        // Not shown: a log line.
         PlaybackDiagnostics.write("player-seek source=reader deltaMs=$delta")
         seek(delta)
         if (accessibleControls) {
@@ -543,6 +573,9 @@ internal fun PlayerItemScreen(
             // Its two buttons are all there is, so Back is the second one. Hiding the controls behind it would take their focus.
             error != null -> finish(reason = "error-back")
 
+            // The controls beneath it can't be seen, so there is nothing to hide first.
+            waiting -> finish(reason = "back")
+
             extraPanel != null -> dismissExtraPanel(extraPanel)
 
             subtitleDelayOpen || subtitleAppearanceOpen -> {
@@ -583,14 +616,14 @@ internal fun PlayerItemScreen(
     LaunchedEffect(pauseFocusPending) {
         if (pauseFocusPending) {
             androidx.compose.runtime.withFrameNanos { }
-            if (controls && error == null && !switching && returnFocus == null && bareSurface()) {
+            if (controls && !waiting && !switching && returnFocus == null && bareSurface()) {
                 (if (primaryEnabled) playFocus else audioFocus).requestIfAttached()
             }
             pauseFocusPending = false
         }
     }
-    LaunchedEffect(controls, focusControls, sheetOpen, error, switching, restoringSeekFocus) {
-        if (controls && focusControls && !sheetOpen && error == null && !switching && !restoringSeekFocus) {
+    LaunchedEffect(controls, focusControls, sheetOpen, waiting, switching, restoringSeekFocus) {
+        if (controls && focusControls && !sheetOpen && !waiting && !switching && !restoringSeekFocus) {
             val restore = lastAction.restorable(android.os.SystemClock.uptimeMillis()).takeIf { preferLastAction }
             preferLastAction = false
             if (restore == null || runCatching { restore.requestFocus() }.isFailure) {
@@ -619,7 +652,7 @@ internal fun PlayerItemScreen(
             conversionDetailsRequested = false
             if (!sheetOpen && error == null && !switching) {
                 // VOD has no Playback info button since round 4; the gear that leads to it is the opener.
-                openExtraPanel("Playback info", if (host.isLive) infoFocus else moreFocus)
+                openExtraPanel(TvPlayerSheet.Info, if (host.isLive) infoFocus else moreFocus)
             }
         }
     }
@@ -708,6 +741,7 @@ internal fun PlayerItemScreen(
     val openerReturnGone = !openerShown && returnFocus in listOf(speedFocus, infoFocus, qualityFocus, moreFocus)
     LaunchedEffect(openerReturnGone) {
         if (openerReturnGone) {
+            // Not shown: a log line.
             PlaybackDiagnostics.write("panel-return cancelled controls=$controls error=${error != null} switching=$switching")
             returnFocus = null
         }
@@ -723,6 +757,8 @@ internal fun PlayerItemScreen(
         windowFocused,
         state.preparing
     ) {
+        // A wait has the remote on its own buttons; the control the sheet came from is not there.
+        if (waiting) returnFocus = null
         val target = returnFocus
         if (target != null &&
             windowFocused &&
@@ -736,6 +772,7 @@ internal fun PlayerItemScreen(
         ) {
             androidx.compose.runtime.withFrameNanos { }
             val requested = target.requestFocus()
+            // Not shown: a log line.
             PlaybackDiagnostics.write("panel-return requested=$requested")
             val openerTag = if (!accessibleControls) {
                 null
@@ -752,6 +789,7 @@ internal fun PlayerItemScreen(
                 val started = android.os.SystemClock.uptimeMillis()
                 val acknowledged = awaitInitialPlayerPanelFocus(view, openerTag)
                 PlaybackDiagnostics.write(
+                    // Not shown: a log line.
                     "panel-return target=$openerTag acknowledged=$acknowledged waitMs=${android.os.SystemClock.uptimeMillis() - started}"
                 )
             }
@@ -759,6 +797,7 @@ internal fun PlayerItemScreen(
                 val started = android.os.SystemClock.uptimeMillis()
                 val acknowledged = awaitInitialPlayerPanelFocus(view, "player:position")
                 PlaybackDiagnostics.write(
+                    // Not shown: a log line.
                     "seek-return requested=$requested acknowledged=$acknowledged waitMs=${android.os.SystemClock.uptimeMillis() - started}"
                 )
             }
@@ -774,7 +813,7 @@ internal fun PlayerItemScreen(
     ) {
         controls = false
         lastAction.hidden(android.os.SystemClock.uptimeMillis())
-        rootFocus.requestFocus()
+        if (!waitOffered) rootFocus.requestFocus()
     }
     /** OK on the seek bar does what the Play/Pause button does. */
     fun playOrPause() {
@@ -785,7 +824,7 @@ internal fun PlayerItemScreen(
 
     PlayerSeekHost((seekOpen || extraPanel != null) && error == null && !switching, player = {
         Box(
-            Modifier.fillMaxSize().background(Color.Black).testTag("player:frame")
+            Modifier.fillMaxSize().background(PlayerLook.shade).testTag("player:frame")
                 .onGloballyPositioned { playerTop = it.positionInRoot().y.toInt() }
                 // PLAY-34: asleep, the first key only wakes (Back included); the dim covers the picture and chrome.
                 .onPreviewKeyEvent { event ->
@@ -795,7 +834,7 @@ internal fun PlayerItemScreen(
                 }
                 .drawWithContent {
                     drawContent()
-                    if (asleep) drawRect(Color.Black.copy(alpha = ASLEEP_DIM))
+                    if (asleep) drawRect(PlayerLook.shade.copy(alpha = ASLEEP_DIM))
                 }
                 .playerTouchClick {
                     if (asleep) {
@@ -806,7 +845,7 @@ internal fun PlayerItemScreen(
                     }
                 }
                 .playerRemoteKeys(
-                    enabled = !sheetOpen && error == null && !switching,
+                    enabled = !sheetOpen && !waiting && !switching,
                     rootFocused = rootFocused,
                     seek = ::keySeek,
                     skipBackMs = host.skipBackMs,
@@ -853,10 +892,16 @@ internal fun PlayerItemScreen(
                 pictureZoom,
                 zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex)
             )
+            val longWait = key(host.attempt) { rememberAfterDelay(waiting && error == null, PLAYER_LONG_WAIT_MS) }
+            val whyDue = key(host.attempt) { rememberAfterDelay(waiting && error == null, PLAYER_USUAL_WAIT_MS) }
+            val waitOffers = waiting && (error != null || longWait || stuck || host.reachWait != null)
+            LaunchedEffect(player != null && !coming && error == null) {
+                if (player != null && !coming && error == null) pictureSeen = true
+            }
             val controlsVisible =
-                controls && !sheetOpen && error == null && !switching
+                controls && !sheetOpen && !waiting && !switching
             val actionsVisible =
-                !restoringSeekFocus && !sheetOpen && error == null && !switching
+                !restoringSeekFocus && !sheetOpen && !waiting && !switching
             // Removal can run after the composition that created the callback; read current state.
             val actionReturnVisible by rememberUpdatedState(actionsVisible)
             val actionReturnControls by rememberUpdatedState(controlsVisible)
@@ -867,7 +912,9 @@ internal fun PlayerItemScreen(
                     if (toTimeline) restoringSeekFocus = true
                     returnFocus = if (toTimeline) timelineFocus else rootFocus
                     PlaybackDiagnostics.write(
+                        // Not shown: a log line.
                         "action-return target=${if (toTimeline) "timeline" else "root"} " +
+                            // Not shown: a log line.
                             "controls=$actionReturnControls accessible=$actionReturnAccessible"
                     )
                 }
@@ -880,9 +927,9 @@ internal fun PlayerItemScreen(
                         // straight fade left the title and "Ends at" grey on light grey.
                         Brush.verticalGradient(
                             0f to Color.Transparent,
-                            .12f to Color(0xB80A0D14),
-                            .3f to Color(0xE00A0D14),
-                            1f to Color(0xF20A0D14)
+                            .12f to PlayerLook.shade.copy(alpha = .72f),
+                            .3f to PlayerLook.shade.copy(alpha = .88f),
+                            1f to PlayerLook.shade.copy(alpha = .95f)
                         )
                     )
                 )
@@ -898,7 +945,7 @@ internal fun PlayerItemScreen(
                 overlayTop?.minus(playerTop),
                 output.subtitleDiagnostics,
                 onTopCues = { topCues = it },
-                hidden = controlsVisible && seekPreview != null && !host.isLive,
+                hidden = waiting || controlsVisible && seekPreview != null && !host.isLive,
                 zoom = pictureZoom,
                 // The track sheets cover the right of the picture: the line being checked stays beside them (rc66 #10).
                 coveredRight = when {
@@ -925,9 +972,9 @@ internal fun PlayerItemScreen(
                         // Once controls are visible, their surface is not another screen-reader target.
                         // A delayed Done click can trigger TalkBack's focus recovery after the
                         // timeline was restored. Keep the root hidden without hiding its children.
-                        if (!restoringSeekFocus && !controls) contentDescription = controlsFeedback ?: "Video player"
+                        if (!restoringSeekFocus && !controls) contentDescription = controlsFeedback ?: tr("Video player")
                         if (!restoringSeekFocus && !controls) {
-                            onClick(label = "Show controls") {
+                            onClick(label = tr("Show controls")) {
                                 controls = true
                                 focusControls = true
                                 interaction++
@@ -939,7 +986,7 @@ internal fun PlayerItemScreen(
                             // arrow's direction, so the arrows keep their meaning: Left/Right skip as set (SET-25) and
                             // land on the position control, or show the controls where that is what they do (SET-26);
                             // Up/Down show the controls. Keys without a reader are unchanged.
-                            val canSeekHere = !host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)
+                            val canSeekHere = !waiting && (!host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired))
                             if (canSeekHere) horizontalScrollAxisRange = ReaderArrowRange
                             verticalScrollAxisRange = ReaderArrowRange
                             scrollBy { x, y ->
@@ -992,6 +1039,7 @@ internal fun PlayerItemScreen(
             val chipTop = if (controlsVisible) TV_PLAYER_TOP_CHROME else 28.dp
             val chipSpace = if (groupChip) with(LocalDensity.current) { chipHeight.toDp() } else 0.dp
             val topNoticeInset = chipTop + 8.dp + chipSpace
+            var conversionHeight by remember { mutableIntStateOf(0) }
             PlayerConversionNotice(
                 state.decision,
                 state.subtitleIndex,
@@ -1013,6 +1061,7 @@ internal fun PlayerItemScreen(
                 // PLAY-33: below the top chrome while the controls are up, never under the logo or clock.
                 modifier = Modifier.align(Alignment.TopStart)
                     .padding(start = TV_PLAYER_SIDE_INSET, end = TV_PLAYER_SIDE_INSET, top = topNoticeInset, bottom = 36.dp)
+                    .onSizeChanged { conversionHeight = it.height }
             ) {
                 controls = true
                 interaction++
@@ -1035,20 +1084,21 @@ internal fun PlayerItemScreen(
             ) {
                 TvPlayerToast(
                     host.adaptiveQualityNotice.takeUnless {
-                        state.preparing || offline != null || error != null || switching || statusWaits
+                        // A wait lies over it and would leave it half read; it is said once the picture is back.
+                        state.preparing || waiting || offline != null || error != null || switching || statusWaits
                     },
                     tag = "player:quality-notice",
                     durationMs = 8_000
                 )
                 TvPlayerToast(
-                    state.reportError?.takeIf { error == null && !statusWaits }?.let { "Could not save progress: $it" },
+                    state.reportError?.takeIf { error == null && !statusWaits && !waiting }?.let { progressNotSaved(it) },
                     tag = "player:report-error",
                     durationMs = 8_000
                 )
             }
-            if (switching) PlaybackStatus("Starting ${nextTitleWord(nextEpisode).lowercase()}…", Modifier.align(Alignment.Center))
+            if (switching) PlaybackStatus(startingNextWords(nextEpisode), Modifier.align(Alignment.Center))
             if (ended && (nextLookup == null || nextLookup?.result is ClientResult.Failure) && !exitRequested && !switching) {
-                PlaybackStatus("Finding next episode…", Modifier.align(Alignment.Center))
+                PlaybackStatus(tr("Finding next episode…"), Modifier.align(Alignment.Center))
             }
             val preparingShown = state.preparing && !state.bufferingSlow && setupError == null && !switching
             // Waiting for data after the picture started (a seek, a slow stretch) shows a spinner, never a silent freeze.
@@ -1065,43 +1115,87 @@ internal fun PlayerItemScreen(
             // 1-1.5 s off a CPU-rendered device's start-up (leg 194). A wait for data mid-play gets one after 500 ms.
             val preparingSpinner = rememberAfterDelay(preparingShown, PLAYER_PREPARING_INDICATOR_DELAY_MS)
             val rebufferSpinner = rememberAfterDelay(rebuffering, PLAYER_WAIT_INDICATOR_DELAY_MS)
-            if (preparingShown) {
+            if (preparingShown && !waiting) {
                 Column(
                     Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (preparingSpinner) PlayerWaitIndicator()
-                    PlaybackStatus(host.preparingMessage)
+                    if (preparingSpinner || host.loweringQuality) PlaybackStatus(host.preparingMessage)
                 }
             }
-            if (rebufferSpinner && !seekPaused) PlayerWaitIndicator(Modifier.align(Alignment.Center))
-            if (state.bufferingSlow && error == null && !switching) {
-                Text(
-                    slowPlaybackMessage(state),
-                    modifier = Modifier.align(Alignment.Center).background(Color(0xEE10131C)).padding(24.dp)
+            if (rebufferSpinner && !seekPaused && !waiting) PlayerWaitIndicator(Modifier.align(Alignment.Center))
+            if (waiting) {
+                val why = if (whyDue && !pictureSeen) openingConversion(host) else null
+                PlayerWait(
+                    if (metadata.id == item.id) metadata else item,
+                    account,
+                    overPicture = pictureSeen && error == null,
+                    // An ordinary start draws nothing that moves: it cost a CPU-drawn device's start 1-1.5 s (leg 194).
+                    moving = error == null && (preparingSpinner || waitOffers),
+                    words = listOfNotNull(
+                        playerWaitWords(host, longWait, converting = why != null),
+                        if (error != null) playbackReportError(state)?.let { progressNotSaved(it) } else null
+                    ).joinToString("\n").ifEmpty { null },
+                    spoken = host.preparingMessage,
+                    nameStyle = TvTitle,
+                    wordStyle = TvType.body,
+                    why = why,
+                    buttons = if (waitOffers) {
+                        {
+                            val again = host.retries || host.startsOver
+                            if (again) {
+                                Button(
+                                    onClick = host::tryAgain,
+                                    modifier = Modifier.focusRequester(errorFocus).testTag("player:try-again")
+                                ) {
+                                    Icon(tvIcon("restart"), contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Text(tr("Try again"), Modifier.padding(start = 8.dp))
+                                }
+                            }
+                            // What cures a stall most often. A failure asks for the original again, and a download has one file.
+                            if (again && error == null && pictureSeen && offline == null) {
+                                Button(
+                                    onClick = {
+                                        qualityFromWait = true
+                                        waitQualityFrom = listOf(host.qualityOverrideMbps)
+                                        extraPanel = TvPlayerSheet.Quality
+                                    },
+                                    modifier = Modifier.focusRequester(waitQualityFocus).testTag("player:wait-quality")
+                                ) { Text(tr("Quality")) }
+                            }
+                            Button(
+                                onClick = { finish(reason = if (error != null) "error-back" else "back") },
+                                modifier = (if (again) Modifier else Modifier.focusRequester(errorFocus))
+                                    .onFocusChanged { onGoBack[0] = it.isFocused }.testTag("player:go-back")
+                            ) { Text(tr("Go back")) }
+                        }
+                    } else {
+                        null
+                    }
                 )
             }
-            if (error != null) {
-                Column(Modifier.align(Alignment.Center).widthIn(max = 720.dp).background(Color(0xEE10131C)).padding(32.dp)) {
-                    Text(error)
-                    playbackReportError(state)?.let { Text("Could not save progress: $it") }
-                    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (host.retries) {
-                            Button(
-                                scale = playerButtonScale(),
-                                onClick = host::retry,
-                                modifier = Modifier.focusRequester(errorFocus)
-                            ) { Text("Try again") }
-                        }
-                        Button(
-                            scale = playerButtonScale(),
-                            onClick = { finish(reason = "error-back") },
-                            modifier = if (host.retries) Modifier else Modifier.focusRequester(errorFocus)
-                        ) { Text("Back to details") }
+            // A wait that becomes a failure takes its Quality button away, and with it the remote when that stood there.
+            LaunchedEffect(error != null, sheetOpen) {
+                if (error != null && waitOffers && !sheetOpen && !onGoBack[0]) awaitCatalogFocus(errorFocus)
+            }
+            // The remote is on the way out of the wait while it offers one, and back on the picture once it is over.
+            LaunchedEffect(waitOffers, host.retries || host.startsOver) {
+                if (waitOffers) {
+                    waitOffered = true
+                    // Back from the Quality list the wait offers, the remote is on the button that opened it.
+                    val back = waitQualityFrom == listOf(host.qualityOverrideMbps)
+                    waitQualityFrom = null
+                    if (!back || !awaitCatalogFocus(waitQualityFocus)) awaitCatalogFocus(errorFocus)
+                } else if (waitOffered) {
+                    waitOffered = false
+                    if (controls) {
+                        focusControls = true
+                    } else if (!sheetOpen) {
+                        rootFocus.requestIfAttached()
                     }
                 }
-                LaunchedEffect(error) { errorFocus.requestFocus() }
             }
             SyncPlayerChip(
                 host.sync,
@@ -1179,19 +1273,15 @@ internal fun PlayerItemScreen(
                             .onGloballyPositioned { controlsTop = it.positionInRoot().y.toInt() },
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            // PLAY-33: the name moved to the top (logo or title); the bottom keeps the episode line or year.
+                        // PLAY-33: the name is at the top (logo or title); the bottom says which episode. A film needs nothing more.
+                        if (host.isLive || item.type == "Episode") {
                             val heading = if (host.isLive) {
                                 host.liveProgram?.name ?: item.name
                             } else {
                                 playerTitleLines(item).second.orEmpty()
                             }
                             Column(
-                                Modifier.weight(1f).then(
+                                Modifier.fillMaxWidth().then(
                                     if (restoringSeekFocus || openerReturnTag != null) {
                                         Modifier.clearAndSetSemantics { hideFromAccessibility() }
                                     } else {
@@ -1209,16 +1299,6 @@ internal fun PlayerItemScreen(
                                     color = if (host.isLive) Color.Unspecified else OsdLineText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            // Read so the time moves on while paused, when nothing else redraws it.
-                            rememberMinute().value
-                            host.endsAtEpochMs(speedState.speed)?.let { endsAt ->
-                                Text(
-                                    "Ends at ${liveTime().clock(endsAt)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = OsdLineText,
-                                    modifier = Modifier.padding(start = 16.dp).testTag("player:ends-at").clearAndSetSemantics {}
                                 )
                             }
                         }
@@ -1245,6 +1325,12 @@ internal fun PlayerItemScreen(
                                 positionMs = position
                             )
                         }
+                        // Read so the time moves on while paused, when nothing else redraws it.
+                        rememberMinute().value
+                        val left = displayRuntimeMillis(duration)?.takeUnless { ended }
+                            ?.let { app.pictureshow.core.timeLeft(it - playbackEndPosition(position, duration)) }
+                        val endsAt = host.endsAtEpochMs(speedState.speed)?.let { tr("Ends at {time}", "time" to liveTime().clock(it)) }
+                        val timeOver = listOfNotNull(left, endsAt).joinToString(" · ")
                         PlayerTimeline(
                             position,
                             announcedPosition,
@@ -1262,6 +1348,7 @@ internal fun PlayerItemScreen(
                             liveEdgeAvailable = host.liveWindow?.goLivePosition() != null,
                             liveWindow = host.liveWindow,
                             onGoLive = host::goLive,
+                            over = if (host.isLive) null else timeOver,
                             onOpenSeek = {
                                 seekOpen = true
                             },
@@ -1273,7 +1360,7 @@ internal fun PlayerItemScreen(
                                     if (!it.isFocused) heldSeek.reset()
                                 }
                                 .playerSeekBarKeys(
-                                    playPause = ::playOrPause,
+                                    playPause = { playOrPause() },
                                     down = {
                                         (barFrom ?: playFocus).let { to -> if (!to.requestIfAttached()) playFocus.requestIfAttached() }
                                     },
@@ -1323,7 +1410,6 @@ internal fun PlayerItemScreen(
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("audio"),
                                     onClick = {
                                         chooserRequest = PlayerTrackChooserRequest(
@@ -1335,10 +1421,9 @@ internal fun PlayerItemScreen(
                                         )
                                     },
                                     modifier = remembersAction(audioFocus).then(readerOpenerOnly("player:audio"))
-                                ) { Text("Audio", maxLines = 1, softWrap = false) }
+                                ) { Text(tr("Audio"), maxLines = 1, softWrap = false) }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("cc"),
                                     onClick = {
                                         chooserRequest = PlayerTrackChooserRequest(
@@ -1351,12 +1436,11 @@ internal fun PlayerItemScreen(
                                     },
                                     modifier = remembersAction(subtitleFocus).then(readerOpenerOnly("player:subtitles"))
                                 ) {
-                                    Text("Subtitles", maxLines = 1, softWrap = false)
+                                    Text(tr("Subtitles"), maxLines = 1, softWrap = false)
                                 }
                                 if (chapterButton) {
                                     PlayerActionButton(
                                         liveStyle = host.isLive,
-                                        scale = playerButtonScale(),
                                         icon = if (host.isLive) null else playerActionIcon("chapters"),
                                         onClick = {
                                             chapterPanelOpen = true
@@ -1364,56 +1448,52 @@ internal fun PlayerItemScreen(
                                         },
                                         modifier = remembersAction(chaptersFocus).then(readerOpenerOnly("player:chapters"))
                                     ) {
-                                        Text("Chapters", maxLines = 1, softWrap = false)
+                                        Text(tr("Chapters"), maxLines = 1, softWrap = false)
                                     }
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("speed"),
                                     onClick = {
-                                        openExtraPanel("Playback speed", speedFocus)
+                                        openExtraPanel(TvPlayerSheet.Speed, speedFocus)
                                     },
                                     modifier = remembersAction(speedFocus).testTag("player:speed").then(readerOpenerOnly("player:speed"))
                                         .playerTouchClick {
-                                            openExtraPanel("Playback speed", speedFocus)
+                                            openExtraPanel(TvPlayerSheet.Speed, speedFocus)
                                         }
                                 ) {
                                     Text(
-                                        "Speed · ${app.pictureshow.core.playback.PlaybackSpeeds.label(speedState.speed)}",
+                                        tr("Speed") + " · " + app.pictureshow.core.playback.PlaybackSpeeds.label(speedState.speed),
                                         maxLines = 1,
                                         softWrap = false
                                     )
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("info"),
                                     onClick = {
-                                        openExtraPanel("Playback info", infoFocus)
+                                        openExtraPanel(TvPlayerSheet.Info, infoFocus)
                                     },
                                     modifier = remembersAction(infoFocus).testTag("player:info").then(readerOpenerOnly("player:info"))
-                                        .playerTouchClick { openExtraPanel("Playback info", infoFocus) }
+                                        .playerTouchClick { openExtraPanel(TvPlayerSheet.Info, infoFocus) }
                                 ) {
-                                    Text("Playback info", maxLines = 1, softWrap = false)
+                                    Text(tr("Playback info"), maxLines = 1, softWrap = false)
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("syncplay"),
                                     onClick = {
                                         host.sync?.show()
                                     },
                                     modifier = remembersAction(syncFocus).testTag("player:syncplay")
                                 ) {
-                                    Text(androidx.compose.ui.res.stringResource(R.string.sync_title), maxLines = 1, softWrap = false)
+                                    Text(tr("Watch together"), maxLines = 1, softWrap = false)
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("quality"),
                                     onClick = {
-                                        openExtraPanel("Quality", qualityFocus)
+                                        openExtraPanel(TvPlayerSheet.Quality, qualityFocus)
                                         interaction++
                                     },
                                     modifier = remembersAction(qualityFocus)
@@ -1424,28 +1504,34 @@ internal fun PlayerItemScreen(
                                                 !state.preparing &&
                                                 state.decision != null
                                             ) {
-                                                openExtraPanel("Quality", qualityFocus)
+                                                openExtraPanel(TvPlayerSheet.Quality, qualityFocus)
                                             }
                                         },
                                     enabled = offline == null && !state.preparing && state.decision != null
                                 ) {
                                     Text(
-                                        "Quality · ${if (offline != null) "Download" else host.qualityLabel}",
+                                        tr("Quality") + " · " + if (offline != null) downloadQuality() else host.qualityLabel,
                                         maxLines = 1,
                                         softWrap = false
                                     )
                                 }
                                 PlayerActionButton(
                                     liveStyle = host.isLive,
-                                    scale = playerButtonScale(),
                                     icon = if (host.isLive) null else playerActionIcon("stop"),
                                     onClick = { finish(reason = "stop-button") },
                                     modifier = remembersAction(stopFocus).then(readerOpenerOnly("player:stop"))
                                 ) {
-                                    Text("Stop", maxLines = 1, softWrap = false)
+                                    Text(tr("Stop"), maxLines = 1, softWrap = false)
                                 }
                             }
                         } else {
+                            val tracksLabel = tr("Audio & subtitles")
+                            val chaptersLabel = tr("Chapters")
+                            val tracksWorded = tvChromeWorded(listOf(tracksLabel))
+                            val endWorded = tvChromeWorded(
+                                listOfNotNull(chaptersLabel.takeIf { chapterButton }, TvPlayerSheet.Options.title),
+                                icons = if (pictureZoom.offered) 1 else 0
+                            )
                             TvVodControlRow(
                                 modifier = if (restoringSeekFocus) {
                                     Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { hideFromAccessibility() }
@@ -1467,12 +1553,14 @@ internal fun PlayerItemScreen(
                                     }
                                 },
                                 start = {
+                                    // PLAY-32: one control for both lists. Subtitle delay and download return here too.
                                     TvChromeButton(
-                                        tvIcon("settings"),
-                                        TV_PLAYER_OPTIONS,
-                                        onClick = { openExtraPanel(TV_PLAYER_OPTIONS, moreFocus) },
-                                        modifier = remembersAction(moreFocus).testTag("player:more").then(readerOpenerOnly("player:more"))
-                                            .playerTouchClick { openExtraPanel(TV_PLAYER_OPTIONS, moreFocus) }
+                                        playerActionIcon("cc"),
+                                        tracksLabel,
+                                        onClick = { openTracks(audioFocus) },
+                                        worded = tracksWorded,
+                                        modifier = remembersAction(audioFocus).focusRequester(subtitleFocus)
+                                            .testTag("player:tracks").then(readerOpenerOnly("player:tracks"))
                                     )
                                 },
                                 center = {
@@ -1485,7 +1573,8 @@ internal fun PlayerItemScreen(
                                         },
                                         modifier = remembersAction(rewindFocus).testTag("player:rewind")
                                             .then(readerOpenerOnly("player:rewind")),
-                                        caption = false
+                                        caption = false,
+                                        skipSeconds = -(host.skipBackMs / 1_000).toInt()
                                     )
                                     PlaybackToggle(
                                         paused,
@@ -1509,7 +1598,8 @@ internal fun PlayerItemScreen(
                                         },
                                         modifier = remembersAction(forwardFocus).testTag("player:forward")
                                             .then(readerOpenerOnly("player:forward")),
-                                        caption = false
+                                        caption = false,
+                                        skipSeconds = (host.skipForwardMs / 1_000).toInt()
                                     )
                                     val next = nextEpisode
                                     if (next != null && host.sync?.participating != true) {
@@ -1529,7 +1619,7 @@ internal fun PlayerItemScreen(
                                     if (pictureZoom.offered) {
                                         TvChromeButton(
                                             playerActionIcon(if (pictureZoom.zoomed) "portrait" else "fullscreen"),
-                                            if (pictureZoom.zoomed) "Whole frame" else "Zoom to picture",
+                                            if (pictureZoom.zoomed) tr("Whole frame") else tr("Zoom to picture"),
                                             onClick = {
                                                 pictureZoom.toggle()
                                                 interaction++
@@ -1541,7 +1631,8 @@ internal fun PlayerItemScreen(
                                     if (chapterButton) {
                                         TvChromeButton(
                                             playerActionIcon("chapters"),
-                                            "Chapters",
+                                            chaptersLabel,
+                                            worded = endWorded,
                                             onClick = {
                                                 chapterPanelOpen = true
                                                 seekPreview = null
@@ -1549,13 +1640,13 @@ internal fun PlayerItemScreen(
                                             modifier = remembersAction(chaptersFocus).then(readerOpenerOnly("player:chapters"))
                                         )
                                     }
-                                    // PLAY-32: one control for both lists. Subtitle delay and download return here too.
                                     TvChromeButton(
-                                        playerActionIcon("cc"),
-                                        "Audio & subtitles",
-                                        onClick = { openTracks(audioFocus) },
-                                        modifier = remembersAction(audioFocus).focusRequester(subtitleFocus)
-                                            .testTag("player:tracks").then(readerOpenerOnly("player:tracks"))
+                                        tvIcon("settings"),
+                                        TvPlayerSheet.Options.title,
+                                        onClick = { openExtraPanel(TvPlayerSheet.Options, moreFocus) },
+                                        worded = endWorded,
+                                        modifier = remembersAction(moreFocus).testTag("player:more").then(readerOpenerOnly("player:more"))
+                                            .playerTouchClick { openExtraPanel(TvPlayerSheet.Options, moreFocus) }
                                     )
                                 }
                             )
@@ -1570,18 +1661,20 @@ internal fun PlayerItemScreen(
                 }
             }
             if (backExitHint && !controlsVisible && error == null && !switching && !accessibleControls) {
+                // Where the title stood a moment ago, away from the subtitles, and under a notice that is up in that corner.
+                val notice = if (statusWaits) with(LocalDensity.current) { conversionHeight.toDp() } + 8.dp else 0.dp
                 Box(
                     Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = TV_PLAYER_SIDE_INSET, bottom = 36.dp)
-                        .background(Color(0xE6141926), RoundedCornerShape(999.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                        .align(Alignment.TopStart)
+                        .padding(start = TV_PLAYER_SIDE_INSET, top = maxOf(TV_PLAYER_TOP_CHROME, topNoticeInset + notice))
+                        .background(DarkLook.panel, CircleShape)
+                        .border(1.dp, DarkLook.quietButton, CircleShape)
                         .padding(horizontal = 20.dp, vertical = 10.dp)
                         .testTag("player:back-hint")
                 ) {
                     Text(
-                        "BACK again stops playback",
-                        color = Color(0xFFE8ECF4),
+                        tr("Press Back again to stop"),
+                        color = DarkLook.text,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -1668,7 +1761,7 @@ internal fun PlayerItemScreen(
                 )
             }
             if (chapterPanelOpen && error == null) {
-                PlayerPanel("Chapters", {
+                PlayerPanel(tr("Chapters"), {
                     chapterPanelOpen = false
                     returnFocus = chaptersFocus
                 }, scrollable = false) {
@@ -1701,9 +1794,9 @@ internal fun PlayerItemScreen(
                     }
                 }
                 val title = when {
-                    request.combined -> "Audio & subtitles"
-                    type == MediaStreamType.Audio -> "Audio"
-                    else -> "Subtitles"
+                    request.combined -> tr("Audio & subtitles")
+                    type == MediaStreamType.Audio -> tr("Audio")
+                    else -> tr("Subtitles")
                 }
                 val currentPreparation by rememberUpdatedState(trackMenus)
                 val closeChooser: () -> Unit = {
@@ -1794,7 +1887,7 @@ internal fun PlayerItemScreen(
                         }
                         if (offersDownload) {
                             TvSheetLinkRow(
-                                stringResource(R.string.subtitle_download_open),
+                                tr("Download subtitles"),
                                 openDownload,
                                 Modifier.testTag("player:subtitle-download")
                             )
@@ -1807,25 +1900,25 @@ internal fun PlayerItemScreen(
                             EmptyTrackPanel(
                                 subtitles.emptyNotice ?: audio.emptyNotice.orEmpty(),
                                 onClose = { close(closeChooser) },
-                                action = if (offersDownload) stringResource(R.string.subtitle_download_open) to openDownload else null
+                                action = if (offersDownload) tr("Download subtitles") to openDownload else null
                             )
                             return@PlayerPanel
                         }
                         TvTracksSheet(
                             audio = {
                                 if (audio.choices.isEmpty()) {
-                                    TvTracksEmptyColumn("Audio", audio.emptyNotice)
+                                    TvTracksEmptyColumn(tr("Audio"), audio.emptyNotice)
                                 } else {
                                     TrackChoices(
                                         audio.choices,
                                         selectedFor(MediaStreamType.Audio),
                                         onSelect = { pick(MediaStreamType.Audio, audio, it, keepOpen = true) },
-                                        title = "Audio",
+                                        title = tr("Audio"),
                                         sheet = false,
                                         tracks = true,
-                                        rowDescription = { _, label -> "Audio, $label" }
+                                        rowDescription = { _, label -> tr("Audio") + ", $label" }
                                     ) {
-                                        TvSheetLinkRow("Audio delay", {
+                                        TvSheetLinkRow(tr("Audio delay"), {
                                             close {
                                                 closeChooser()
                                                 delayingAudio = true
@@ -1837,17 +1930,17 @@ internal fun PlayerItemScreen(
                             },
                             subtitles = {
                                 if (subtitles.choices.isEmpty()) {
-                                    TvTracksEmptyColumn("Subtitles", subtitles.emptyNotice) { subtitleFooter(subtitles) }
+                                    TvTracksEmptyColumn(tr("Subtitles"), subtitles.emptyNotice) { subtitleFooter(subtitles) }
                                 } else {
                                     TrackChoices(
                                         subtitles.choices,
                                         selectedFor(MediaStreamType.Subtitle),
                                         onSelect = { pick(MediaStreamType.Subtitle, subtitles, it, keepOpen = true) },
-                                        title = "Subtitles",
+                                        title = tr("Subtitles"),
                                         sheet = false,
                                         tracks = true,
                                         claimFocus = audio.choices.isEmpty(),
-                                        rowDescription = { _, label -> "Subtitles, $label" }
+                                        rowDescription = { _, label -> tr("Subtitles") + ", $label" }
                                     ) { subtitleFooter(subtitles) }
                                 }
                             }
@@ -1860,7 +1953,7 @@ internal fun PlayerItemScreen(
                             notice,
                             onClose = { close(closeChooser) },
                             action = if (offersDownload && type == MediaStreamType.Subtitle) {
-                                stringResource(R.string.subtitle_download_open) to openDownload
+                                tr("Download subtitles") to openDownload
                             } else {
                                 null
                             }
@@ -1886,7 +1979,7 @@ internal fun PlayerItemScreen(
                 // Where this viewing's subtitles aren't: at the top, unless they are placed up there.
                 val atBottom = remember { topCues || localPreferences.subtitleStyle.position == "Top" }
                 PlayerPanel(
-                    if (delayingAudio) "Audio delay" else "Subtitle delay",
+                    if (delayingAudio) tr("Audio delay") else tr("Subtitle delay"),
                     closeDelay,
                     scrollable = false,
                     alignment = if (atBottom) Alignment.BottomCenter else Alignment.TopCenter
@@ -1915,7 +2008,7 @@ internal fun PlayerItemScreen(
                     returnFocus = subtitleFocus
                 }
                 val search = rememberRemoteSubtitleSearch(account)
-                PlayerPanel(stringResource(R.string.subtitle_download_title), closeDownload, scrollable = false) {
+                PlayerPanel(tr("Download subtitles"), closeDownload, scrollable = false) {
                     val decision = state.decision
                     if (search != null && decision != null) {
                         val target = remember(decision.mediaSourceId) {
@@ -1928,7 +2021,7 @@ internal fun PlayerItemScreen(
                                 selectedAudio = state.audioIndex
                             )
                         }
-                        Column(Modifier.background(Color(0xF510131C)).padding(32.dp).widthIn(max = 720.dp)) {
+                        Column(Modifier.background(DarkLook.panel, PanelShape).padding(32.dp).widthIn(max = 720.dp)) {
                             TvSubtitleDownloadContent(
                                 search,
                                 target,
@@ -1944,29 +2037,30 @@ internal fun PlayerItemScreen(
             }
         }
     }, seek = {
-        extraPanel?.takeIf { error == null && !switching }?.let { title ->
-            val dismiss: () -> Unit = { dismissExtraPanel(title) }
-            val closeAll: () -> Unit = { dismissExtraPanel(title, forceClose = true) }
-            if (title == TV_PLAYER_OPTIONS) {
+        extraPanel?.takeIf { error == null && !switching }?.let { sheet ->
+            val title = sheet.title
+            val dismiss: () -> Unit = { dismissExtraPanel(sheet) }
+            val closeAll: () -> Unit = { dismissExtraPanel(sheet, forceClose = true) }
+            if (sheet == TvPlayerSheet.Options) {
                 PlayerPanel(title, closeAll, scrollable = false, inActivityWindow = true) {
                     TvPlaybackSettingsSheet(
                         speed = app.pictureshow.core.playback.PlaybackSpeeds.label(speedState.speed),
-                        quality = if (offline != null) "Download" else host.qualityLabel,
-                        qualityDetail = if (offline != null) "Quality is fixed for this download." else null,
+                        quality = if (offline != null) downloadQuality() else host.qualityLabel,
+                        qualityDetail = if (offline != null) tr("Quality is fixed for this download.") else null,
                         qualityEnabled = offline == null && !state.preparing && state.decision != null,
-                        watchTogether = androidx.compose.ui.res.stringResource(R.string.sync_title),
+                        watchTogether = tr("Watch together"),
                         onSpeed = {
                             openedFromSettings = true
-                            extraPanel = "Playback speed"
+                            extraPanel = TvPlayerSheet.Speed
                         },
                         onQuality = {
                             openedFromSettings = true
-                            extraPanel = "Quality"
+                            extraPanel = TvPlayerSheet.Quality
                             interaction++
                         },
                         onInfo = {
                             openedFromSettings = true
-                            extraPanel = "Playback info"
+                            extraPanel = TvPlayerSheet.Info
                         },
                         onWatchTogether = {
                             close {
@@ -1981,7 +2075,7 @@ internal fun PlayerItemScreen(
                         dialogueBoostEnabled = !speedState.encodedAudio,
                         onDialogueBoost = {
                             openedFromSettings = true
-                            extraPanel = "Dialogue boost"
+                            extraPanel = TvPlayerSheet.Boost
                         },
                         sleepTimer = if (host.sync?.participating == true) {
                             null
@@ -1991,11 +2085,11 @@ internal fun PlayerItemScreen(
                         sleepTimerDetail = sleepTimeLeft(sleepTimer, sleepNow),
                         onSleepTimer = {
                             openedFromSettings = true
-                            extraPanel = "Sleep timer"
+                            extraPanel = TvPlayerSheet.Sleep
                         }
                     )
                 }
-            } else if (title == "Dialogue boost") {
+            } else if (sheet == TvPlayerSheet.Boost) {
                 PlayerPanel(title, dismiss, scrollable = false, inActivityWindow = true) {
                     val modes = app.pictureshow.core.playback.DialogueBoostMode.entries
                     TrackChoices(
@@ -2011,7 +2105,7 @@ internal fun PlayerItemScreen(
                         title = title
                     )
                 }
-            } else if (title == "Sleep timer") {
+            } else if (sheet == TvPlayerSheet.Sleep) {
                 PlayerPanel(title, dismiss, scrollable = false, inActivityWindow = true) {
                     val choices = app.pictureshow.core.playback.SleepTimerChoice.entries
                     TrackChoices(
@@ -2027,7 +2121,7 @@ internal fun PlayerItemScreen(
                         title = title
                     )
                 }
-            } else if (title == "Quality") {
+            } else if (sheet == TvPlayerSheet.Quality) {
                 PlayerQualityMenu(host.qualityOverrideMbps, host.automaticQualityContext, host.adaptiveQualityNotice, false, {
                     if (!exitRequested && !switching && offline == null) {
                         openedFromSettings = false
@@ -2037,7 +2131,7 @@ internal fun PlayerItemScreen(
                 }, dismiss)
             } else {
                 PlayerPanel(title, dismiss, scrollable = false, inActivityWindow = true) {
-                    if (title == "Playback speed") {
+                    if (sheet == TvPlayerSheet.Speed) {
                         SpeedChoices(speedState, state.decision?.method == app.pictureshow.core.playback.PlayMethod.Transcode) { value ->
                             select({
                                 output.setSpeed(value)
@@ -2066,11 +2160,11 @@ internal fun PlayerItemScreen(
             }
         }
         if (seekOpen) {
-            PlayerPanel("Seek", {
+            PlayerPanel(tr("Seek"), {
                 seekOpen = false
                 restoringSeekFocus = true
                 returnFocus = timelineFocus
-            }, onHandoff = { restoringSeekFocus = true }, inActivityWindow = true) {
+            }, onHandoff = { restoringSeekFocus = true }, inActivityWindow = true, announcePane = false) {
                 SeekPanel(
                     position,
                     if (host.isLive) host.liveWindow?.durationMs ?: 0 else duration,
@@ -2152,6 +2246,9 @@ internal fun PlayerSubtitles(
         val width = with(density) { safe.width().toDp() }
         val height = with(density) { safe.height().toDp() }
         val styledCues = remember(cues, appearance) { appearance.cues(cues.cues) }
+        val placedCues = remember(styledCues, bounds, safe) {
+            subtitleCuesInFrame(styledCues, bounds.width(), bounds.height(), safe.height(), safe.width())
+        }
         LaunchedEffect(styledCues) { currentOnTopCues(cuesNearTop(styledCues)) }
         AndroidView(
             factory = { subtitles },
@@ -2163,7 +2260,7 @@ internal fun PlayerSubtitles(
                 showSubtitleCues(
                     it,
                     cues,
-                    subtitleCuesInFrame(styledCues, bounds.width(), bounds.height(), safe.height()),
+                    placedCues,
                     player?.currentPosition ?: 0,
                     diagnostics
                 )
@@ -2209,7 +2306,10 @@ internal fun PlayerSubtitles(
     }
 }
 
-private const val CONTROLS_HIDDEN_FEEDBACK = "Controls hidden"
+private val CONTROLS_HIDDEN_FEEDBACK get() = tr("Controls hidden")
+
+// For translators: the noun, where the quality would stand. The video plays from a download on this device.
+private fun downloadQuality(): String = trIn("quality", "Download")
 
 /** Both directions always remain available: the surface's "scroll" is a 10 s seek or a reveal, never a position. */
 private val ReaderArrowRange = ScrollAxisRange(value = { 1f }, maxValue = { 2f })
@@ -2243,12 +2343,20 @@ internal fun playerRebuffering(buffering: Boolean, hasPlayer: Boolean, preparing
 
 @Composable
 internal fun PlayerWaitIndicator(modifier: Modifier = Modifier) {
-    androidx.compose.material3.CircularProgressIndicator(
-        modifier = modifier.size(48.dp).semantics { contentDescription = "Loading" },
-        color = Color.White,
+    app.pictureshow.ui.look.CircularProgressIndicator(
+        modifier = modifier.size(48.dp).semantics { contentDescription = tr("Loading") },
+        color = DarkLook.text,
         strokeWidth = 4.dp
     )
 }
 
 /** The OSD's title line and end time: near white, so they read over a light picture through the scrim. */
-internal val OsdLineText = Color(0xFFE8EBF3)
+internal val OsdLineText = DarkLook.text
+
+/** [now], held as it was when the viewer [leaving] pressed: what stood on the screen stays until the page beneath is there. */
+@Composable
+internal fun rememberUntilLeft(now: Boolean, leaving: Boolean): Boolean {
+    val last = remember { booleanArrayOf(now) }
+    if (!leaving) last[0] = now
+    return last[0]
+}

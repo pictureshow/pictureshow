@@ -162,7 +162,7 @@ class DetailFeedbackTest {
             PictureshowTheme { CatalogDetail(state.value, {}, {}, {}, {}, {}) }
         }
         compose.onNodeWithText("Mark watched").assertDoesNotExist()
-        compose.onNodeWithText("Mark unwatched").assertDoesNotExist()
+        compose.onNodeWithText("Watched").assertDoesNotExist()
         compose.onNodeWithText("Watched unavailable", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("detail:played", useUnmergedTree = true).assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Watched")))
@@ -178,7 +178,7 @@ class DetailFeedbackTest {
                 readSucceeded = true
             )
         }
-        compose.onNodeWithText("Mark unwatched").assertIsDisplayed()
+        compose.onNodeWithText("Watched").assertIsDisplayed()
         compose.onNodeWithTag("detail:played")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Watched"))
     }
@@ -290,8 +290,7 @@ class DetailFeedbackTest {
         compose.mainClock.autoAdvance = true
         compose.onNodeWithTag("detail:play").assertIsFocused()
         compose.onNodeWithText(series.name).assertIsDisplayed()
-        compose.onNodeWithText("2026").assertIsDisplayed()
-        compose.onNodeWithText("Arrival overview").assertIsDisplayed()
+        compose.onNodeWithText("First episode").assertIsDisplayed()
     }
 
     @Test fun accessibleCatalogArrivalPublishesPrimaryFocusBeforeTheDefaultFadeEnds() = arrivalScenario(fromPlayback = false)
@@ -387,7 +386,7 @@ class DetailFeedbackTest {
         }
         compose.mainClock.advanceTimeBy(1_000)
         compose.runOnIdle { nav.navigate("item?item=fixture") }
-        compose.mainClock.advanceTimeBy(400)
+        compose.mainClock.advanceTimeBy(if (fromPlayback || !accessible) 100 else 400)
         if (fromPlayback || !accessible) {
             compose.onNodeWithTag("detail:play").assertDoesNotExist()
         } else {

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { tr } from "./words";
 /** Lifecycle policy input is explicit: a browser may permit background playback. */
 // Hidden tabs keep concerts, talk shows and music videos playing. Native page
 // stops are represented independently by the retained pause latch.
@@ -11,7 +12,9 @@ export const visibilityPlay = (
 ) => requested && (!foregroundRequired || foreground) && !pauseLatched;
 
 export const detailRetryDescription = (reason: string) =>
-    `Retry. Loading failed. ${reason.trim().replace(/\.$/, "")}`;
+    tr("Retry. Loading failed. {reason}", {
+        reason: reason.trim().replace(/\.$/, ""),
+    });
 export const detailQuietDepartingChange = (
     handoff: boolean,
     action: boolean,
@@ -53,7 +56,9 @@ export const detailCompletionPresentedPlayed = (
 ) => played || completionIntent;
 export const detailPlayedRequestNotice = (wanted: boolean, current: boolean) =>
     wanted === current
-        ? `Nothing changed. This item is already ${current ? "watched" : "unwatched"}.`
+        ? current
+            ? tr("Nothing changed. This item is already watched.")
+            : tr("Nothing changed. This item is already unwatched.")
         : null;
 export const detailReaderFocusClear = (
     currentPage: boolean,
@@ -129,9 +134,11 @@ export const detailPendingPlainLabel = (
     played: boolean,
     favorite: boolean,
 ) => {
-    if (target === "favorite") return favorite ? "Unfavorite" : "Favorite";
-    if (known) return played ? "Mark unwatched" : "Mark watched";
-    return played ? "Watched" : "Unwatched";
+    if (target === "favorite")
+        // For translators: the button that takes a title out of the favorites.
+        return favorite ? tr("Unfavorite") : tr("Favorite");
+    if (known) return played ? tr("Mark unwatched") : tr("Mark watched");
+    return played ? tr("Watched") : tr("Unwatched");
 };
 
 /**

@@ -22,13 +22,17 @@ import app.pictureshow.core.offline.OfflineManifest
 import app.pictureshow.core.offline.OfflineManifestResult
 import app.pictureshow.core.offline.OfflineMediaKind
 import app.pictureshow.core.offline.OfflinePhase
+import app.pictureshow.core.offline.OfflineProgressStore
 import app.pictureshow.core.offline.OfflineResource
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.OfflineVerifyInput
+import app.pictureshow.core.offline.OfflineViewingSettler
 import app.pictureshow.core.offline.collectionRemoval
 import app.pictureshow.core.offline.commit
 import app.pictureshow.core.offline.commitReady
 import app.pictureshow.core.offline.discard
+import app.pictureshow.core.offline.offerKept
 import app.pictureshow.core.offline.offlineAdmit
 import app.pictureshow.core.offline.offlineCleanupRequest
 import app.pictureshow.core.offline.offlineConversionShort
@@ -45,6 +49,7 @@ import app.pictureshow.core.offline.reconcile
 import app.pictureshow.core.offline.reduceOfflineJob
 import app.pictureshow.core.offline.release
 import app.pictureshow.core.offline.reserve
+import app.pictureshow.core.offline.sendKeptStop
 import app.pictureshow.core.offline.setCap
 import app.pictureshow.core.offline.withCollection
 import java.io.File
@@ -59,7 +64,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -157,6 +164,11 @@ internal class OfflineEngine(
     }
     internal val files = OfflineFiles(context.noBackupFilesDir, cards)
     private val mutex = Mutex()
+
+    /** The account whose kept places the server has just taken: its Continue watching is another one now. */
+    private val placesTaken = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val placesOnServer: SharedFlow<String> = placesTaken
+
     private val mutableLibraries = MutableStateFlow(emptyMap<String, OfflineLibrary>())
     private val mutableAway = MutableStateFlow(emptyMap<String, Set<String>>())
 
@@ -255,6 +267,8 @@ internal class OfflineEngine(
             scope.launch { observeAccounts() }
             registerNetworkCallback()
             networkChanged()
+            // Beside this job, not in it: others wait for its end.
+            scope.launch { offerPlaces() }
         }
         started = job
         return job
@@ -492,11 +506,23 @@ internal class OfflineEngine(
 
     fun progressStore(account: Account): OfflineProgressStore = synchronized(progressStores) {
         if (account.key in signedOut) {
-            OfflineProgressStore(files.progress(account.key), account).apply { retire() }
+            OfflineProgressStore(
+                files.progress(account.key),
+                account,
+                log = { android.util.Log.w("PictureshowOffline", it) },
+                write = File::writeAtomically
+            ).apply { retire() }
         } else {
             // The app's current record beats the caller's copy, which a screen may have held since before a re-sign-in.
             val newest = account(account.key) ?: account
-            progressStores.getOrPut(account.key) { OfflineProgressStore(files.progress(account.key), newest) }.also { it.account = newest }
+            progressStores.getOrPut(account.key) {
+                OfflineProgressStore(
+                    files.progress(account.key),
+                    newest,
+                    log = { android.util.Log.w("PictureshowOffline", it) },
+                    write = File::writeAtomically
+                )
+            }.also { it.account = newest }
         }
     }
 
@@ -867,14 +893,39 @@ internal class OfflineEngine(
         scope.launch { if (networkState() != OfflineNetwork.none) syncAll() }
     }
 
+    /** Only the places waiting here, for a server that has just answered something else. */
+    fun sendPlaces() {
+        scope.launch { if (networkState() != OfflineNetwork.none) syncPlaces() }
+    }
+
     /** Dirty progress only, with the viewer's own session. */
     suspend fun syncAll() {
-        val remote = OfflineApiProgressRemote(api())
-        lastAccountKeys.mapNotNull(::account).filterNot(Account::expired).forEach { current ->
-            runCatching { progressStore(current).sync(remote) }
-        }
+        syncPlaces()
         runCatching { sessions().reconnect() }
         watchRevocations()
+    }
+
+    private suspend fun syncPlaces() {
+        val remote = OfflineApiProgressRemote(api())
+        lastAccountKeys.mapNotNull(::account).filterNot(Account::expired).forEach { current ->
+            runCatching {
+                val store = progressStore(current)
+                val waiting = store.unsent()
+                store.sync(remote)
+                if (waiting && !store.unsent()) placesTaken.tryEmit(current.key)
+                // Another device has gone further since. Only a download has a place to say so.
+                store.conflicts.value.keys.filterNot { downloaded(current, it) }.forEach { store.dismissConflict(it) }
+            }
+        }
+    }
+
+    /**
+     * PLAY-62: places an earlier run left behind. The first try is at the start itself; a server that is back a minute later tells
+     * nobody. Nothing waits for this: a title opened meanwhile asks for its own ([keptStart]).
+     */
+    private suspend fun offerPlaces() = offerKept {
+        if (networkState() != OfflineNetwork.none) syncPlaces()
+        lastAccountKeys.mapNotNull(::account).filterNot(Account::expired).none { progressStore(it).unsent() }
     }
 
     /**
@@ -916,8 +967,9 @@ internal class OfflineEngine(
             val set = when (val token = sessions().token(current)) {
                 is OfflineSetToken.Ready -> token
                 OfflineSetToken.NeedsPassword -> {
-                    fail(key, entryId, attempt, "needs-password")
+                    // In one go: failing cancels this very attempt, and waiting for the lock again would end it before it had asked.
                     mutex.withLock {
+                        eventLocked(key, entryId, OfflineJobEvent("fail", attempt = attempt, reason = "needs-password"))
                         mutableLibraries.update { all -> all[key]?.let { all + (key to it.copy(needsPassword = true)) } ?: all }
                     }
                     return
@@ -1330,6 +1382,78 @@ internal class OfflineEngine(
                 }
             }.also { lastOnlineViewingRead = it }
         }
+
+    private val keptStops = mutableMapOf<String, Job>()
+
+    internal suspend fun downloaded(account: Account, itemId: String): Boolean =
+        ready()[account.key]?.manifest?.entries?.any { it.itemId == itemId } == true
+
+    private suspend fun settleStop(account: Account, itemId: String, withinMs: Long): OfflineSettleResult {
+        if (networkState() == OfflineNetwork.none) return OfflineSettleResult.Failed
+        val result = withTimeoutOrNull(withinMs) { progressStore(account).settle(itemId, OfflineApiProgressRemote(api())) }
+            ?: OfflineSettleResult.Failed
+        if (result == OfflineSettleResult.Conflict) {
+            // Another device has gone further since. Only a download has a place to say so.
+            if (!downloaded(account, itemId)) progressStore(account).dismissConflict(itemId)
+        }
+        return result
+    }
+
+    /** PLAY-62: offers a stop the server didn't take again until it does. [onSettled] once the server's answer is the one to trust. */
+    fun sendStop(account: Account, itemId: String, onSettled: suspend () -> Unit) {
+        synchronized(keptStops) {
+            val key = "${account.key}|$itemId"
+            keptStops.remove(key)?.cancel()
+            keptStops[key] = scope.launch {
+                val result = sendKeptStop { settleStop(account, itemId, OFFLINE_SETTLE_MILLIS) }
+                if (result != OfflineSettleResult.Failed) {
+                    onSettled()
+                    placesTaken.tryEmit(account.key)
+                }
+            }
+        }
+    }
+
+    /**
+     * Where a title with a kept stop starts: the server hears it first, and its answer then counts. The kept place when the
+     * server still can't be told; null when there is none, or the server has it or something newer.
+     */
+    suspend fun keptStart(account: Account, itemId: String, withinMs: Long): Long? {
+        val ticks = progressStore(account).unsentTicks(itemId) ?: return null
+        return ticks.takeIf { settleStop(account, itemId, withinMs) == OfflineSettleResult.Failed }
+    }
+
+    /** The server has something newer about this title from this device: a later stop, or the viewer's own choice. */
+    suspend fun stopLanded(account: Account, itemId: String, viewing: Long? = null) {
+        if (!progressStore(account).forget(itemId, viewing)) return
+        synchronized(keptStops) { keptStops.remove("${account.key}|$itemId") }?.cancel()
+    }
+
+    private val viewingCount = java.util.concurrent.atomic.AtomicLong()
+
+    /** Counts viewings online, so the late answer of one doesn't touch what a later one keeps. */
+    fun nextViewing(): Long = viewingCount.incrementAndGet()
+
+    /** OFF-08: the server took a start from here. Its date is read once, so it isn't taken for another device's later. */
+    fun ownStart(account: Account, itemId: String, adopt: (OfflineUserData) -> Unit) {
+        scope.launch {
+            try {
+                val remote = OfflineApiProgressRemote(api())
+                if (!remote.sameViewer(account)) return@launch
+                val data = remote.read(account, itemId)
+                adopt(data)
+                progressStore(account).started(itemId, data)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                android.util.Log.w("PictureshowOffline", "Start date not read: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun placeReplaced(account: Account, itemId: String) {
+        scope.launch { stopLanded(account, itemId) }
+    }
 
     fun userData(account: Account, itemId: String, data: OfflineUserData) {
         scope.launch { progressStore(account).remember(itemId, data) }

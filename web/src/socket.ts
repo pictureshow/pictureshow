@@ -21,7 +21,8 @@ function start(client: Jellyfin) {
             a = client.account;
         if (!address || !a || a.server.url !== client.server.url) return;
         const url = new URL(address);
-        url.searchParams.set("api_key", a.accessToken);
+        // `api_key` is the old name: Jellyfin 12 turns it away unless its administrator lets it in.
+        url.searchParams.set("ApiKey", a.accessToken);
         url.searchParams.set("deviceId", a.deviceId);
         try {
             const ws = (socket = new WebSocket(url)),

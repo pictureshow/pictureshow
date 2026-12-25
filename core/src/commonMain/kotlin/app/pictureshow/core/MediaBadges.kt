@@ -51,6 +51,7 @@ private fun spatialBadge(stream: MediaStream): String? {
         format.equals("DTSX", ignoreCase = true) -> "DTS:X"
         // A server that reports the field has decided, "None" included; only an older one falls back to the profile.
         format != null -> null
+        // Not shown: how the server names it.
         profile.contains("Dolby Atmos", ignoreCase = true) -> "Atmos"
         profile.contains("DTS:X", ignoreCase = true) -> "DTS:X"
         else -> null
@@ -69,7 +70,8 @@ fun detailPlaysAgain(item: MediaItem, finished: Boolean): Boolean = finished && 
  * only the verb and the time left ("Resume · 7m left", "Play"); a Series page names the episode by its code and name
  * ("Play S1 E1 · Slumber Party Panic") and, once it is in progress, by its code and the time left instead of the name
  * ("Resume S3 E6 · 7m left"), so the pill never ends in a cut-off name. The time is whole minutes rounded up
- * ([detailPillTimeLeft]). Every other page reads [detailPlayLabel].
+ * ([detailPillTimeLeft]). A film or an episode's own page says what is left too ("Resume · 1h 53m left"), and where it
+ * stopped only when its length is unknown.
  */
 /**
  * CAT-05d: the time left on a Detail pill in whole minutes, rounded up so the pill never promises less than is left
@@ -79,26 +81,36 @@ fun detailPillTimeLeft(item: MediaItem): String? {
     val position = item.userData.playbackPositionTicks
     if (position <= 0 || item.isMissing) return null
     val ticks = item.runTimeTicks?.takeIf { it in 1..864_000_000_000L } ?: return null
-    val left = (ticks - position.coerceAtMost(ticks)).coerceAtLeast(0)
-    val minutes = ((left + 599_999_999L) / 600_000_000L).coerceAtLeast(1)
+    return timeLeft((ticks - position.coerceAtMost(ticks)) / 10_000)
+}
+
+/** The same words for the player's bar: "1h 54m left" ([detailPillTimeLeft]). */
+fun timeLeft(milliseconds: Long): String {
+    val minutes = ((milliseconds.coerceAtLeast(0) + 59_999L) / 60_000L).coerceAtLeast(1)
     val h = minutes / 60
     val m = minutes % 60
-    val words = when {
-        h == 0L -> "${m}m"
-        m == 0L -> "${h}h"
-        else -> "${h}h ${m}m"
-    }
-    return "$words left"
+    // For translators: how much of a film or episode is still to play: "1h 53m left".
+    return tr("{time} left", "time" to hoursMinutes(h, m))
+}
+
+/** "Play", "Resume", and with the [code] of an episode "Play S1 E1", "Resume S1 E1". */
+private fun playVerb(resumes: Boolean, code: String? = null): String = when {
+    code != null -> if (resumes) tr("Resume {episode}", "episode" to code) else tr("Play {episode}", "episode" to code)
+    // For translators: a button that goes on with a film or episode where the viewer stopped.
+    resumes -> tr("Resume")
+    else -> tr("Play")
 }
 
 fun detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean = false): String {
     val base = detailPlayLabel(item, playItem, finished)
-    if (item.isMissing || detailPlaysAgain(item, finished) || playItem?.type != "Episode") return base
+    if (item.isMissing || detailPlaysAgain(item, finished) || playItem == null) return base
     val left = detailPillTimeLeft(playItem)
+    if (item.type !in setOf("Series", "Season")) return if (left == null) base else playVerb(resumes = true) + " · " + left
+    if (playItem.type != "Episode") return base
     return when (item.type) {
-        "Season" -> listOfNotNull(if (playItem.userData.playbackPositionTicks > 0) "Resume" else "Play", left).joinToString(" · ")
+        "Season" -> listOfNotNull(playVerb(playItem.userData.playbackPositionTicks > 0), left).joinToString(" · ")
         // In progress, the time left replaces the episode's name: the name is what a narrow pill would cut.
-        "Series" -> if (left == null) base else listOf(base.substringBefore(" · "), left).joinToString(" · ")
+        "Series" -> if (left == null) base else listOf(playVerb(resumes = true, episodeCode(playItem)), left).joinToString(" · ")
         else -> base
     }
 }
@@ -109,15 +121,13 @@ fun detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean 
  */
 fun detailPlayLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean = false): String {
     // CAT-21: nothing plays an episode the library doesn't have; the primary says why instead.
-    if (item.isMissing) return "Not in your library"
-    if (detailPlaysAgain(item, finished)) return "Play again"
+    if (item.isMissing) return tr("Not in your library")
+    if (detailPlaysAgain(item, finished)) return tr("Play again")
     val position = playItem?.userData?.playbackPositionTicks ?: 0
     if (playItem == null || item.type !in setOf("Series", "Season") || playItem.type != "Episode") {
-        return if (position > 0) resumeLabel(position) else "Play"
+        return if (position > 0) resumeLabel(position) else playVerb(resumes = false)
     }
-    val verb = if (position > 0) "Resume" else "Play"
-    val name = episodeTitle(playItem).takeIf { it.isNotBlank() && it != "Untitled" }
+    val name = episodeTitle(playItem).takeUnless(::isUntitled)
     // A date-numbered episode (a video channel's) has no code worth reading: "Play · {name}" (CAT-02b).
-    val code = episodeCode(playItem)
-    return listOfNotNull(code?.let { "$verb $it" } ?: verb, name).joinToString(" · ")
+    return listOfNotNull(playVerb(position > 0, episodeCode(playItem)), name).joinToString(" · ")
 }

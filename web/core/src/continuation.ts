@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { tr, trIn, trn } from "./words";
 export const countdownChoices = [0, 5, 10, 15, 20, 30];
 export const watchingChoices = [0, 2, 3, 5, 8];
 export function countdownFraction(remainingMs: number, totalMs: number) {
@@ -39,11 +40,13 @@ export type SleepChoice = (typeof sleepOptions)[number];
 export const sleepLabel = (choice: SleepChoice, movie: boolean) =>
     choice === "EndOfEpisode"
         ? movie
-            ? "End of movie"
-            : "End of episode"
+            ? tr("End of movie")
+            : tr("End of episode")
         : choice === "Off"
-          ? "Off"
-          : choice.slice(7) + " minutes";
+          ? trIn("sleep timer", "Off")
+          : trn(Number(choice.slice(7)), "{n} minute", "{n} minutes");
+/** A timer that runs: "End of episode", or the date it ends at. */
+export type KeptSleep = { choice: SleepChoice; ends?: number };
 export class SleepTimer {
     choice: SleepChoice = "Off";
     private end = 0;
@@ -69,6 +72,19 @@ export class SleepTimer {
     wake() {
         this.asleep = false;
     }
+    /** For a page that is about to be loaded again; the clocks of two pages have only the date in common. */
+    keep(now: number, date: number): KeptSleep | undefined {
+        if (this.choice === "Off") return;
+        return {
+            choice: this.choice,
+            ends: this.end ? date + this.end - now : undefined,
+        };
+    }
+    /** Goes on where that page's timer stood. */
+    goOn(kept: KeptSleep, now: number, date: number) {
+        this.choice = kept.choice;
+        this.end = kept.ends === undefined ? 0 : now + kept.ends - date;
+    }
     allowsNext(item: string) {
         return (
             !this.asleep && this.held !== item && this.choice !== "EndOfEpisode"
@@ -77,12 +93,13 @@ export class SleepTimer {
     caption(now: number, movie = false) {
         if (this.choice === "EndOfEpisode")
             return movie
-                ? "Sleep after this movie"
-                : "Sleep after this episode";
+                ? tr("Sleep after this movie")
+                : tr("Sleep after this episode");
         return this.end
-            ? "Sleep " +
-                  Math.max(1, Math.ceil((this.end - now) / 60000)) +
-                  " min"
+            ? // For translators: the sleep timer pauses playback in {n} minutes. A short note beside the clock.
+              tr("Sleep {n} min", {
+                  n: Math.max(1, Math.ceil((this.end - now) / 60000)),
+              })
             : null;
     }
 }

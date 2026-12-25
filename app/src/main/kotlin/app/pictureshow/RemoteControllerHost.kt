@@ -18,6 +18,7 @@ import app.pictureshow.core.control.confirmWindowMs
 import app.pictureshow.core.control.reduceRemoteController
 import app.pictureshow.core.control.remoteCapNote
 import app.pictureshow.core.control.remoteRequest
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -234,17 +235,18 @@ internal class RemoteControllerHost(
 }
 
 /** Plain words for a phase, or null while everything is in order. Nothing here names what a denied viewer cannot see. */
-internal const val REMOTE_CHECKING = "Checking the TV…"
-internal const val REMOTE_IDLE = "Nothing is playing on this TV."
+internal val REMOTE_CHECKING get() = tr("Checking the TV…")
+internal val REMOTE_IDLE get() = tr("Nothing is playing on this TV.")
 
 /** A track type the TV hasn't reported: it stays silent about its own automatic choice until someone picks (PLAY-20). */
-internal const val REMOTE_TRACK_UNREPORTED = "TV reports it once you pick"
+// For translators: the TV says which track is on only after one has been chosen from here.
+internal val REMOTE_TRACK_UNREPORTED get() = tr("TV reports it once you pick")
 
 internal fun remoteProblem(phase: String?): String? = when (phase) {
-    "target-gone" -> "This TV isn't available right now. Open Pictureshow on the TV, then try again."
-    "target-restarted" -> "This TV restarted. Reconnect to keep controlling it."
-    "denied" -> "This account isn't allowed to control that device. The server's administrator can change this."
-    "signed-out" -> "Your sign-in has ended. Sign in again to use the remote."
+    "target-gone" -> tr("This TV isn't available right now. Open Pictureshow on the TV, then try again.")
+    "target-restarted" -> tr("This TV restarted. Reconnect to keep controlling it.")
+    "denied" -> tr("This account isn't allowed to control that device. The server's administrator can change this.")
+    "signed-out" -> tr("Your sign-in has ended. Sign in again to use the remote.")
     else -> null
 }
 
@@ -252,13 +254,13 @@ internal fun remoteProblem(phase: String?): String? = when (phase) {
 private const val STATUS_AFTER_WINDOW_MS = 10_000L
 
 /** Every wording of [remoteCommandStatus] and the slot's other lines: the screen reserves room for the longest. */
-internal val REMOTE_STATUS_WORDINGS = listOf(
+internal fun remoteStatusWordings(): List<String> = listOf(
     remoteCapNote(RemoteCap(REMOTE_PLAY_ITEM_LIMIT, 1_000_000)),
-    "Sent to the TV.",
-    "Sending to the TV…",
-    "Sent. Check the queue on the TV.",
-    "The TV didn't confirm that.",
-    "That wasn't allowed.",
+    tr("Sent to the TV."),
+    tr("Sending to the TV…"),
+    tr("Sent. Check the queue on the TV."),
+    tr("The TV didn't confirm that."),
+    tr("That wasn't allowed."),
     REMOTE_CHECKING,
     REMOTE_IDLE
 )
@@ -282,13 +284,13 @@ internal fun remoteCommandStatus(state: RemoteControllerState?, nowMs: Long, cap
     // A cut list says how much went for as long as its command is the one on screen and nothing has gone wrong.
     if (capped != null && capped.id == latestId && result == "sent") return capped.note
     return when (result) {
-        "sent" -> if (operation == "queue") "Sent to the TV." else "Sending to the TV…"
+        "sent" -> if (operation == "queue") tr("Sent to the TV.") else tr("Sending to the TV…")
         "unknown" -> if (operation == "queue") {
-            "Sent. Check the queue on the TV."
+            tr("Sent. Check the queue on the TV.")
         } else {
-            "The TV didn't confirm that."
+            tr("The TV didn't confirm that.")
         }
-        "rejected" -> "That wasn't allowed."
+        "rejected" -> tr("That wasn't allowed.")
         else -> null
     }
 }

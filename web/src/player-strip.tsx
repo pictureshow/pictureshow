@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 // PLAY-67: what else there is to play from here, over the foot of the running picture.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { encode, type Item, type Jellyfin } from "@pictureshow/core";
+import { encode, tr, type Item, type Jellyfin } from "@pictureshow/core";
 import {
     cardProgress,
     resumeFrame,
@@ -102,11 +102,11 @@ export function PlayerStrip({
                 (n, c, i) => (c.startTicks / 1e7 <= position ? i : n),
                 0,
             );
-        heading = "Chapters";
+        heading = tr("Chapters");
         cards = chapters.map((c, i) => ({
             key: "chapter:" + i,
             name: c.name,
-            line: i === now ? `Playing now · ${c.start}` : c.start,
+            line: i === now ? tr("Playing now") + " · " + c.start : c.start,
             now: i === now,
             art: (
                 <ChapterArt
@@ -129,12 +129,12 @@ export function PlayerStrip({
             number = playing.ParentIndexNumber;
         heading =
             kind === "Titles"
-                ? list!.name.trim() || "In this list"
+                ? list!.name.trim() || tr("In this list")
                 : number == null
-                  ? "Episodes"
+                  ? tr("Episodes")
                   : number === 0
-                    ? "Specials"
-                    : `Season ${number}`;
+                    ? tr("Specials")
+                    : tr("Season {n}", { n: number });
         cards = titles.map((t, i) => {
             const facts =
                 kind === "Episodes"
@@ -150,7 +150,7 @@ export function PlayerStrip({
             return {
                 key: `${i}:${t.Id}`,
                 name: episodeTitle(t),
-                line: [i === now && "Playing now", ...facts]
+                line: [i === now && tr("Playing now"), ...facts]
                     .filter(Boolean)
                     .join(" · "),
                 now: i === now,
@@ -225,15 +225,15 @@ export function PlayerStrip({
                 <h2>{heading}</h2>
                 <button
                     className="icon-control"
-                    aria-label="Close"
-                    title="Close"
+                    aria-label={tr("Close")}
+                    title={tr("Close")}
                     onClick={() => close()}
                 >
                     <Icon name="close" />
                 </button>
             </div>
             {failed && (
-                <p role="status">Couldn't load the other episodes.</p>
+                <p role="status">{tr("Couldn't load the other episodes.")}</p>
             )}
             <ul ref={shelf}>
                 {cards.map((c) => (

@@ -13,6 +13,7 @@ import androidx.navigation.NavHostController
 import app.pictureshow.core.Account
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
+import org.koin.core.context.GlobalContext
 
 /** Both Android shells accept the same playback opens and navigation commands. */
 @Composable
@@ -48,6 +49,12 @@ internal fun RemoteTargetBinding(account: Account?, catalog: CatalogSession, nav
             remoteTarget.userDataChanges.collect { change ->
                 val viewer = remoteAccount?.takeUnless { it.expired } ?: return@collect
                 if (change.userId == app.pictureshow.core.normalizedItemId(viewer.user.id)) remoteCatalog.userDataChanged(change.items)
+            }
+        }
+        // PLAY-62: so does a place this device had kept for a server that was away.
+        launch {
+            GlobalContext.getOrNull()?.getOrNull<OfflineEngine>()?.placesOnServer?.collect { key ->
+                if (remoteAccount?.key == key) remoteCatalog.refresh()
             }
         }
         remoteTarget.navigation.collect { name ->

@@ -1,0 +1,536 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+/* ---- Before anybody is signed in: a wall of posters drifting far back, the name of the app, one thing to do. */
+.wall {
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+.wall > div {
+    position: absolute;
+    inset: -10rem -10rem auto;
+    display: grid;
+    grid-template-columns: repeat(10, minmax(7.5rem, 1fr));
+    gap: 1rem;
+    min-width: 75rem;
+    opacity: 0.35;
+    animation:
+        wall-in 600ms linear,
+        drift 60s linear infinite alternate;
+}
+@keyframes wall-in {
+    from {
+        opacity: 0;
+    }
+}
+.wall img {
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    border-radius: var(--round-picture);
+    object-fit: cover;
+}
+.wall img:nth-child(even) {
+    transform: translateY(-50%);
+}
+@keyframes drift {
+    to {
+        transform: translate3d(5rem, -7.5rem, 0);
+    }
+}
+.wall::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+        120% 90% at 50% 45%,
+        color-mix(in srgb, var(--page) 85%, transparent) 30%,
+        transparent
+    );
+}
+@media (prefers-reduced-motion: reduce) {
+    .wall > div {
+        animation: none;
+    }
+}
+.wordmark {
+    position: absolute;
+    top: clamp(3rem, 18vh, 10rem);
+    inset-inline: 0;
+    font: var(--font-title);
+    text-align: center;
+    font-size: min(3.25rem, 13vw);
+}
+main:has(> :is(.welcome, .signin)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    padding: calc(clamp(3rem, 18vh, 10rem) + 6rem) 1rem 3rem;
+}
+main:has(> :is(.welcome, .signin)) > .topline {
+    inset-inline-start: 0.75rem;
+}
+main > :is(.welcome, .signin) {
+    width: min(25rem, 100%);
+    margin-inline: auto;
+}
+main > .error {
+    width: min(25rem, 100%);
+    margin-inline: auto;
+}
+.app-content > .error {
+    width: auto;
+    margin-inline: 0;
+}
+:is(.welcome, .signin) > h1 {
+    font: var(--font-row);
+    text-wrap: balance;
+}
+.signin > .eyebrow {
+    margin-top: 0.25rem;
+    color: var(--second);
+}
+:is(.welcome, .signin) form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 1rem;
+}
+:is(.welcome, .signin) form input {
+    min-height: 3.5rem;
+}
+:is(.welcome, .signin) form .password-field {
+    margin-top: 0.75rem;
+}
+:is(.welcome, .signin) form .primary,
+.signin > .secondary,
+.welcome > .secondary {
+    width: 100%;
+    margin-top: 1rem;
+}
+:is(.welcome, .signin) form .primary {
+    margin-top: 1.5rem;
+}
+.welcome > .link {
+    min-height: 3rem;
+    margin-top: 0.5rem;
+}
+.server-cards {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 1rem;
+}
+.server-cards + form {
+    margin-top: 2rem;
+}
+.server-cards button {
+    justify-content: flex-start;
+    gap: 1rem;
+    min-height: 5rem;
+    padding: 0.5rem 1rem;
+    border-radius: var(--round-panel);
+    text-align: start;
+}
+.server-cards button > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.server-cards small {
+    display: block;
+    overflow: hidden;
+    color: var(--second);
+    font: var(--font-facts);
+    text-overflow: ellipsis;
+}
+.server-cards .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+    color: var(--second);
+}
+.password-field {
+    position: relative;
+}
+.password-field input {
+    padding-inline-end: 4.5rem;
+}
+.password-field > button {
+    position: absolute;
+    inset-block-end: 0.25rem;
+    inset-inline-end: 0.25rem;
+    width: 3rem;
+    min-width: 0;
+    height: 3rem;
+    padding: 0;
+    background-color: transparent;
+    color: var(--second);
+}
+.password-field > button[aria-pressed="true"] {
+    color: var(--text);
+}
+.signing-in-as {
+    margin-top: 0.75rem;
+    color: var(--second);
+}
+.signing-in-as strong {
+    color: var(--text);
+}
+.link {
+    min-height: 0;
+    padding: 0;
+    border-radius: 0.25rem;
+    background: none;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+.user-picker {
+    margin-top: 2rem;
+}
+.user-picker h2 {
+    font: var(--font-card);
+    color: var(--second);
+}
+.user-picker .actions {
+    margin-top: 0.75rem;
+    gap: 0.5rem;
+}
+.user-picker .actions button:not(.link) {
+    min-height: 2.5rem;
+    padding: 0 1rem;
+    font: var(--font-card);
+}
+.user-picker [aria-pressed="true"] {
+    background: var(--amber);
+    color: var(--on-amber);
+}
+.signin h2 {
+    margin-top: 1.5rem;
+}
+.signin > p:not(.eyebrow, .sr-only) {
+    margin-top: 0.75rem;
+    color: var(--second);
+}
+.signin .code {
+    font: var(--font-title);
+    letter-spacing: 0.12em;
+    font-variant-numeric: tabular-nums;
+}
+.signin .quick-code {
+    margin-top: 1.5rem;
+}
+.quick-steps {
+    margin-top: 1.5rem;
+    padding-inline-start: 1.25rem;
+    color: var(--second);
+}
+.quick-steps li + li {
+    margin-top: 0.5rem;
+}
+
+/* ---- Who's watching */
+.account-page > section {
+    margin-top: 1.5rem;
+}
+.account-page section > .muted {
+    margin-top: 0.25rem;
+}
+.account-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-top: 1rem;
+    padding: 0;
+    list-style: none;
+}
+.account-card {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    width: 8rem;
+    min-width: 0;
+    padding: 0 0.25rem;
+    border-radius: 0;
+    background: none;
+    font: var(--font-card);
+    overflow-wrap: anywhere;
+}
+.account-card small {
+    color: var(--second);
+    font: var(--font-small);
+}
+.account-face {
+    display: grid;
+    place-items: center;
+    width: 6.5rem;
+    height: 6.5rem;
+    border-radius: 50%;
+    overflow: hidden;
+    background-color: var(--soft);
+    font: var(--font-page);
+}
+.account-face .icon {
+    width: 2rem;
+    height: 2rem;
+}
+.person-face {
+    color: #fff;
+}
+.person-face img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+html[data-input="keyboard"] .account-card.account-card:focus-visible {
+    outline: none;
+    background: none;
+    color: var(--text);
+}
+html[data-input="keyboard"] .account-card:focus-visible .account-face {
+    outline: 0.125rem solid var(--ring);
+    outline-offset: 0.125rem;
+}
+.account-management {
+    margin-top: 1.5rem;
+}
+.account-management summary {
+    width: fit-content;
+    padding-block: 0.75rem;
+    color: var(--second);
+    cursor: pointer;
+}
+.account-management > p {
+    color: var(--second);
+}
+.account-page > .actions {
+    margin-top: 2rem;
+}
+
+/* ---- Settings: the groups, and the open one beside them where there is room. */
+.settings-page > h1:focus {
+    outline: none;
+}
+.settings-page > [role="alert"] {
+    margin-top: 1rem;
+}
+.settings-groups {
+    display: grid;
+    gap: 0.25rem;
+    align-content: start;
+    margin-top: 1.5rem;
+}
+.settings-groups button {
+    justify-content: flex-start;
+    gap: 1rem;
+    padding: 0 1rem;
+    border-radius: 0.75rem;
+    background-color: transparent;
+    font: var(--font-button);
+    text-align: start;
+}
+.settings-groups button > .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+    color: var(--second);
+}
+.settings-groups button > span {
+    flex: 1;
+}
+.settings-groups button[aria-current] {
+    background: var(--raise);
+}
+.settings-groups button[aria-current] > .icon {
+    color: var(--amber);
+}
+.setting-list {
+    display: flex;
+    flex-direction: column;
+    margin-top: 1rem;
+}
+.setting-list > h2 {
+    margin-bottom: 0.5rem;
+}
+.setting-list h3 {
+    margin: 2rem 0 0.25rem;
+    color: var(--second);
+    font: var(--font-card);
+}
+.setting-rows {
+    display: contents;
+}
+:is(.choice-row, .switch-row),
+.setting-readonly,
+.setting-list .ps-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    width: auto;
+    min-height: var(--row);
+    margin: 0;
+    padding: 0.25rem 0;
+    color: var(--text);
+    font: var(--font-body);
+}
+.setting-list .ps-choice {
+    border-radius: 0;
+}
+.setting-list .ps-choice > span:not(.choice-copy, .choice-name) {
+    margin-inline-start: auto;
+}
+.setting-readonly .muted {
+    color: var(--second);
+}
+.switch-row {
+    cursor: pointer;
+}
+.switch-copy {
+    flex: 1;
+    min-width: 0;
+}
+.switch-copy small {
+    display: block;
+}
+.switch-caption {
+    display: block;
+    font: var(--font-facts);
+}
+/* A closed choice is its own words at the row's end, and opens where it is pressed. */
+.choice-row {
+    gap: 0.75rem;
+}
+/* The name gives way first, a word to a line if it must: a value can't take a second line. */
+.choice-row > .switch-copy {
+    flex: 1 1000 auto;
+    min-width: min-content;
+    overflow-wrap: break-word;
+}
+.choice-row > select {
+    field-sizing: content;
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 2.5rem;
+    padding-inline-start: 0;
+    border-color: transparent;
+    background-color: transparent;
+    color: var(--second);
+    text-align: end;
+    text-align-last: end;
+}
+@media (hover: hover) {
+    .choice-row:hover > select {
+        color: var(--text);
+    }
+}
+.setting-load-error button {
+    margin-top: 0.75rem;
+}
+.look-now {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    aspect-ratio: 16/8;
+    margin-block: 0.5rem 1rem;
+    padding: 1.5rem;
+    border-radius: var(--round-panel);
+    overflow: hidden;
+    background: var(--panel);
+    container-type: inline-size;
+}
+.look-now > .backdrop {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+}
+.look-now .title-place {
+    min-height: 0;
+    max-width: 70%;
+}
+.look-now .title-logo {
+    max-width: 50cqw;
+}
+.look-now .facts {
+    margin-top: 0.5rem;
+}
+.look-now .catalog-art {
+    position: absolute;
+    inset: 1.5rem 1.5rem auto auto;
+    width: 18%;
+    margin: 0;
+    aspect-ratio: 2/3;
+}
+@media (min-width: 900px) {
+    .settings-page {
+        display: grid;
+        grid-template-columns: 17.5rem minmax(0, 40rem);
+        column-gap: 3rem;
+        max-width: 62.5rem;
+    }
+    .settings-page > :is(h1, [role="alert"]) {
+        grid-column: 1 / -1;
+    }
+    .settings-groups {
+        position: sticky;
+        top: 1.5rem;
+        height: fit-content;
+        margin-inline-start: -1rem;
+    }
+    .setting-list {
+        margin-top: 1.5rem;
+    }
+}
+@media (max-width: 899px) {
+    .settings-groups {
+        max-width: 40rem;
+        margin-inline: -1rem;
+    }
+    .settings-groups button {
+        min-height: 3.5rem;
+        border-radius: 0;
+    }
+    .settings-groups button > .icon:last-child {
+        color: var(--dim);
+    }
+    .setting-list {
+        max-width: 40rem;
+    }
+    .setting-list :is(.choice-copy, .choice-name) {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+}
+@media (min-width: 900px) {
+    .settings-groups button > .icon:last-child {
+        display: none;
+    }
+}
+
+/* ---- Help, about and the licences */
+.information > h1 {
+    margin-bottom: 1.5rem;
+}
+.information p {
+    max-width: 40rem;
+}
+.information p + p {
+    margin-top: 0.75rem;
+}
+.information > button {
+    margin-top: 1rem;
+}
+@media (max-width: 599px) {
+    .setting-list {
+        container-type: inline-size;
+    }
+    @container (max-width: 17rem) {
+        .setting-list .ps-choice {
+            gap: 0.5rem;
+            hyphens: auto;
+        }
+        .setting-list .ps-choice > span:not(.choice-copy, .choice-name) {
+            flex-shrink: 1000;
+        }
+    }
+}

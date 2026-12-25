@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { ClientError, type Jellyfin, ticks } from "@pictureshow/core";
+import { ClientError, type Jellyfin, ticks, tr } from "@pictureshow/core";
 import {
     SyncPlayHost,
     syncRendererUnpaused,
@@ -43,10 +43,6 @@ import { accountKey } from "./accounts";
 import { subscribeSocket } from "./socket";
 
 const monotonic = () => Math.floor(performance.now());
-const clockNotice =
-    "Couldn’t synchronize the server clock. Leave and join again.";
-const snapshotNotice =
-    "The server hasn’t supplied the complete group. Leave and join again.";
 type Time = { RequestReceptionTime: string; ResponseTransmissionTime: string };
 type Renderer = SyncHostRenderer & { rateSupported?: boolean };
 
@@ -58,6 +54,7 @@ function requestBody(request: SyncRequest) {
         Object.entries(request.body).map(([key, value]) => {
             if (typeof value !== "bigint") return [key, value];
             if (!Number.isSafeInteger(Number(value)))
+                // Not shown: caught in send() and converted to status 0.
                 throw new Error("Invalid group position.");
             return [key, Number(value)];
         }),
@@ -67,6 +64,7 @@ function requestBody(request: SyncRequest) {
 export class SyncEngine {
     readonly host: SyncPlayHost;
     notice = "";
+    private noticeTag: "clock" | "snapshot" | null = null;
     connected = false;
     quality: SyncQuality = "UNKNOWN";
     private live = false;
@@ -76,6 +74,10 @@ export class SyncEngine {
     private source?: object;
     private seed?: string;
     private opening?: string;
+    /** Titles the group is having opened here: whatever else opens was picked by the viewer. */
+    private sentHere = new Set<string>();
+    /** The viewer's pick, for the group as soon as it can play. */
+    private picked?: string;
     private stopped?: string;
     private timeline?: SyncCommand;
     private applied?: SyncCommand;
@@ -110,7 +112,8 @@ export class SyncEngine {
     get currentEntry() {
         return syncQueueCurrent(this.host.membership.queue);
     }
-    private note(text: string) {
+    private note(text: string, tag: "clock" | "snapshot" | null = null) {
+        this.noticeTag = text ? tag : null;
         if (this.notice === text) return;
         this.notice = text;
         if (this.live) this.changed();
@@ -185,10 +188,17 @@ export class SyncEngine {
         this.source = renderer.sourceIdentity;
         this.host.bindRenderer(token, renderer);
         this.resetTimeline();
+        const opened = renderer.snapshot().itemId,
+            viewers = !this.sentHere.delete(opened);
+        this.picked = undefined;
         if (this.host.participating) {
             renderer.apply(null, false, 1);
-            if (renderer.snapshot().itemId === this.currentEntry?.itemId)
+            if (opened === this.currentEntry?.itemId) {
                 this.opening = undefined;
+                // Back in the player of what the group is watching: along with the group again.
+                if (viewers && !this.following)
+                    this.following = this.host.resumeViewing();
+            } else if (viewers) this.picked = opened;
             this.tick();
         }
         return () => {
@@ -220,7 +230,7 @@ export class SyncEngine {
     }
     private async begin(start: () => Promise<void>, seed?: string) {
         if (!this.connected) {
-            this.note("Waiting for a connection to the server. Try again.");
+            this.note(tr("Waiting for a connection to the server. Try again."));
             return;
         }
         const generation = this.host.membership.generation;
@@ -236,10 +246,12 @@ export class SyncEngine {
             await pending;
             if (this.host.membership.generation === generation)
                 this.note(
-                    "Watch together isn’t available for this viewer or source.",
+                    tr(
+                        "Watch together isn’t available for this viewer or source.",
+                    ),
                 );
         } catch {
-            this.note("Enter a group name of up to 200 characters.");
+            this.note(tr("Enter a group name of up to 200 characters."));
         }
         if (this.live) this.changed();
     }
@@ -267,6 +279,7 @@ export class SyncEngine {
                       this.lastDuration,
                   )
                 : null;
+        this.sentHere.add(entry.itemId);
         this.open(
             entry.itemId,
             Number(target?.positionTicks ?? queue.startPositionTicks) / 1e7,
@@ -304,10 +317,12 @@ export class SyncEngine {
                 this.readiness = { entryId: null, ready: null };
             this.note(
                 status === 401 || status === 403
-                    ? "The server denied this group request."
+                    ? tr("The server denied this group request.")
                     : request.operation === "Leave"
-                      ? "Leaving the group wasn’t confirmed. Try again."
-                      : "Group request not confirmed. Refresh before trying again.",
+                      ? tr("Leaving the group wasn’t confirmed. Try again.")
+                      : tr(
+                            "Group request not confirmed. Refresh before trying again.",
+                        ),
             );
         } else if (
             request.operation === "Join" ||
@@ -326,7 +341,12 @@ export class SyncEngine {
             const { group, queue } = this.host.membership;
             if (!group || (!queue && group.state !== "Idle")) {
                 this.renderer?.apply(null, false, 1);
-                this.note(snapshotNotice);
+                this.note(
+                    tr(
+                        "The server hasn’t supplied the complete group. Leave and join again.",
+                    ),
+                    "snapshot",
+                );
             }
         }, 10000);
         this.ticker = setInterval(() => this.tick(), 250);
@@ -375,10 +395,15 @@ export class SyncEngine {
         if (!this.anchor || !calibration.best) {
             this.renderer?.apply(null, false, 1);
             this.resetTimeline();
-            this.note(clockNotice);
+            this.note(
+                tr(
+                    "Couldn’t synchronize the server clock. Leave and join again.",
+                ),
+                "clock",
+            );
             return;
         }
-        if (this.notice === clockNotice) this.note("");
+        if (this.noticeTag === "clock") this.note("");
         void this.send(syncPing(Number(calibration.best.networkRttMillis)));
         this.tick();
     }
@@ -391,7 +416,7 @@ export class SyncEngine {
         if (!syncMembershipActive(after) || after.phase === "Reconnecting") {
             this.reset();
             this.renderer?.apply(null, false, 1);
-            this.note(after.notice ?? "You’re no longer in the group.");
+            this.note(after.notice ?? tr("You’re no longer in the group."));
             this.changed();
             return;
         }
@@ -401,7 +426,7 @@ export class SyncEngine {
             if (!this.renderer) void this.send(syncNewQueue([seed]));
         }
         if (
-            this.notice === snapshotNotice &&
+            this.noticeTag === "snapshot" &&
             (syncMembershipHasSnapshot(after) || after.group?.state === "Idle")
         )
             this.note("");
@@ -431,6 +456,7 @@ export class SyncEngine {
                     output.playlistItemId !== entry.playlistItemId)
             ) {
                 this.opening = entry.playlistItemId;
+                this.sentHere.add(entry.itemId);
                 this.open(
                     entry.itemId,
                     Number(after.queue.startPositionTicks) / 1e7,
@@ -501,6 +527,21 @@ export class SyncEngine {
             )
         );
     }
+    /** SYN-03: a title the viewer plays while in a group is played by the group. */
+    private pick(renderer: Renderer) {
+        const s = renderer.snapshot(),
+            entry = this.currentEntry;
+        if (entry?.itemId === this.picked) {
+            // Another viewer picked it first: the server's place is the group's.
+            this.picked = undefined;
+            if (!this.following) this.following = this.host.resumeViewing();
+        } else if (s.ready && s.seekable && s.durationTicks > 0n) {
+            this.picked = undefined;
+            this.following = true;
+            if (entry) this.host.resumeViewing();
+            void this.send(syncNewQueue([s.itemId], 0, s.positionTicks));
+        }
+    }
     private tick() {
         const state = this.host.membership;
         if (
@@ -514,6 +555,7 @@ export class SyncEngine {
             void this.calibrate(this.epoch);
         const entry = this.currentEntry,
             r = this.renderer;
+        if (r && this.picked) this.pick(r);
         if (
             !r ||
             !this.following ||
@@ -703,7 +745,7 @@ export class SyncEngine {
             !this.connected ||
             !syncMembershipHasSnapshot(this.host.membership)
         ) {
-            this.note("Waiting for the group to reconnect.");
+            this.note(tr("Waiting for the group to reconnect."));
             return true;
         }
         if (action === "Seek") {

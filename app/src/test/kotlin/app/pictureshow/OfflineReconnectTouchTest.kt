@@ -20,12 +20,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
 import java.io.File
@@ -174,7 +174,7 @@ class OfflineReconnectTouchTest {
         await("reconnect:stream")
         compose.onNodeWithTag("reconnect:stream").performClick()
         await("reconnect:stay")
-        compose.onNodeWithText("Done").performClick()
+        compose.closeTouchSheet()
         sheetGone()
         compose.runOnIdle {
             assertEquals(OfflineReconnectState.Idle, fixture.reconnect.state)

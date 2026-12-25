@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -35,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.livetv.recordingStatus
+import app.pictureshow.core.tr
+
+/** The shelf a recording stands on: its series, or the one for everything without. */
+internal fun liveRecordingGroup(item: MediaItem): String = item.seriesName?.takeIf(String::isNotBlank) ?: LiveTab.RECORDINGS
 
 internal fun LazyListScope.liveRecordingShelves(
     state: LiveTvState,
@@ -48,7 +53,7 @@ internal fun LazyListScope.liveRecordingShelves(
     onOptions: (MediaItem) -> Unit,
     focus: LiveRecordingFocus? = null
 ) {
-    state.recordings.groupBy { it.seriesName?.takeIf(String::isNotBlank) ?: "Recordings" }.forEach { (group, recordings) ->
+    state.recordings.groupBy(::liveRecordingGroup).forEach { (group, recordings) ->
         item("recording-shelf:$group") {
             Column(
                 Modifier.onGloballyPositioned { focus?.onShelfPositioned(group, it) }
@@ -56,7 +61,7 @@ internal fun LazyListScope.liveRecordingShelves(
                 verticalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 8.dp)
             ) {
                 Box(Modifier.onSizeChanged { focus?.onHeadingSize(group, it.height) }.testTag("live:recording-heading:$group")) {
-                    LiveListText(group, tv, heading = true)
+                    LiveListText(if (group == LiveTab.RECORDINGS) tr("Recordings") else group, tv, heading = true)
                 }
                 val row: @Composable () -> Unit = {
                     // Native card scaling stays within the shelf, and horizontal scrolling keeps the platform policy.
@@ -66,7 +71,7 @@ internal fun LazyListScope.liveRecordingShelves(
                     ) {
                         itemsIndexed(recordings, key = { _, item -> item.id }) { index, item ->
                             val key = "r:${item.id}"
-                            val firstGroup = state.recordings.firstOrNull()?.seriesName?.takeIf(String::isNotBlank) ?: "Recordings"
+                            val firstGroup = state.recordings.firstOrNull()?.let(::liveRecordingGroup)
                             val target = Modifier.onGloballyPositioned { focus?.onCardPositioned(item.id, it) }.liveFocus(
                                 key,
                                 tv &&
@@ -110,7 +115,7 @@ private fun LiveRecordingCard(
             label,
             metadata.takeIf(String::isNotBlank)
         ).joinToString(" · ")
-        if (tv && canDelete) onLongClick(label = "Recording options", action = null)
+        if (tv && canDelete) onLongClick(label = tr("Recording options"), action = null)
     }.then(
         if (tv && canDelete) {
             Modifier.onPreviewKeyEvent { event ->

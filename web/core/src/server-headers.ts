@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { addressCandidates } from "./index";
+import { tr, trn } from "./words";
 
 export type CustomHeader = {
     name: string;
@@ -22,7 +23,8 @@ export const MAX_CUSTOM_HEADERS_PER_SERVER = 16;
 const MAX_HEADER_NAME_LENGTH = 128;
 const MAX_HEADER_VALUE_LENGTH = 4096;
 
-const HEADER_NAME_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+// RFC 9110 tchar characters, with ' and ` escaped so words.py doesn't read them as string quotes.
+const HEADER_NAME_TOKEN = /^[!#$%&\x27*+\-.^_\x60|~0-9A-Za-z]+$/;
 
 const RESERVED_CUSTOM_HEADERS = new Set([
     "authorization",
@@ -43,6 +45,7 @@ const RESERVED_CUSTOM_HEADERS = new Set([
 ]);
 
 export function redactCustomHeader(header: CustomHeader): string {
+    // Not shown: for logs.
     return `CustomHeader(name=${header.name}, value=<redacted>)`;
 }
 
@@ -79,7 +82,7 @@ export function validateCustomHeader(
         return {
             valid: false,
             error: "EMPTY_NAME",
-            message: "Enter a header name.",
+            message: tr("Enter a header name."),
         };
     }
     if (
@@ -89,22 +92,23 @@ export function validateCustomHeader(
         return {
             valid: false,
             error: "INVALID_NAME",
-            message:
+            message: tr(
                 "Header names can only use letters, numbers and standard symbols (no spaces).",
+            ),
         };
     }
     if (isReservedCustomHeader(cleanName)) {
         return {
             valid: false,
             error: "RESERVED_NAME",
-            message: "That header is managed by Pictureshow.",
+            message: tr("That header is managed by Pictureshow."),
         };
     }
     if (!cleanValue) {
         return {
             valid: false,
             error: "EMPTY_VALUE",
-            message: "Enter a header value.",
+            message: tr("Enter a header value."),
         };
     }
     if (
@@ -114,15 +118,20 @@ export function validateCustomHeader(
         return {
             valid: false,
             error: "INVALID_VALUE",
-            message:
+            message: tr(
                 "Header values can only use plain letters, numbers and symbols (no accents, smart quotes, non-breaking spaces or line breaks).",
+            ),
         };
     }
     if (!replacingExisting && existingCount >= MAX_CUSTOM_HEADERS_PER_SERVER) {
         return {
             valid: false,
             error: "TOO_MANY",
-            message: `You can save up to ${MAX_CUSTOM_HEADERS_PER_SERVER} custom headers per server.`,
+            message: trn(
+                MAX_CUSTOM_HEADERS_PER_SERVER,
+                "You can save up to {n} custom headers per server.",
+                "You can save up to {n} custom headers per server.",
+            ),
         };
     }
     return { valid: true, header: { name: cleanName, value: cleanValue } };
@@ -360,9 +369,11 @@ export class SignInHeaders {
 
     constructor(origin: string, headers: CustomHeader[]) {
         if (secureServerHeaderOrigin(origin) !== origin) {
+            // Not shown: caller contract error.
             throw new Error("Origin must be a canonical HTTPS origin");
         }
         if (headers.length === 0 || !headers.every(isSendableCustomHeader)) {
+            // Not shown: caller contract error.
             throw new Error("Headers must be non-empty and sendable");
         }
         this.origin = origin;

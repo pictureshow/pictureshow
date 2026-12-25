@@ -2,6 +2,7 @@
 import { emptyContainer, type PresentationItem } from "./catalog-presentation";
 import { missing, similarItems, type DiscoveryItem } from "./discovery";
 import type { HomePrefs, HomeRow } from "./home";
+import { tr, trn } from "./words";
 
 export type NamedItem = { Id?: string; Name?: string };
 
@@ -27,16 +28,25 @@ export type MovieRecommendation = {
     CategoryId?: string;
 };
 
-export const OPTIONAL_HOME_ROWS: readonly [string, string][] = [
-    ["personal:because-you-watched", "Because you watched"],
-    ["personal:top-genres", "Unwatched in your top genres"],
-    ["personal:continue-series", "Continue this series"],
-    ["personal:people", "Cast you watch"],
-];
+export const OPTIONAL_HOME_ROW_KEYS: ReadonlySet<string> = new Set([
+    "personal:because-you-watched",
+    "personal:top-genres",
+    "personal:continue-series",
+    "personal:people",
+]);
 
-export const OPTIONAL_HOME_ROW_KEYS: ReadonlySet<string> = new Set(
-    OPTIONAL_HOME_ROWS.map(([key]) => key),
-);
+export function optionalHomeRows(): [string, string][] {
+    return [
+        ["personal:because-you-watched", tr("Because you watched")],
+        ["personal:top-genres", tr("Unwatched in your top genres")],
+        ["personal:continue-series", tr("Continue this series")],
+        [
+            "personal:people",
+            // For translators: a heading over pictures of the actors in what this viewer watches.
+            tr("Cast you watch"),
+        ],
+    ];
+}
 
 function isWatched(item: PersonalDiscoveryItem): boolean {
     return Boolean(item.UserData?.Played) && !emptyContainer(item);
@@ -85,20 +95,20 @@ export function movieRecommendationTitle(
     baselineName?: string | null,
 ): string {
     const baseline = (baselineName ?? "").trim();
-    if (!baseline) return "Recommended for you";
+    if (!baseline) return tr("Recommended for you");
     switch (type) {
         case "SimilarToRecentlyPlayed":
-            return `Because you watched ${baseline}`;
+            return tr("Because you watched {title}", { title: baseline });
         case "SimilarToLikedItem":
-            return `Because you liked ${baseline}`;
+            return tr("Because you liked {title}", { title: baseline });
         case "HasDirectorFromRecentlyPlayed":
         case "HasLikedDirector":
-            return `Directed by ${baseline}`;
+            return tr("Directed by {names}", { names: baseline });
         case "HasActorFromRecentlyPlayed":
         case "HasLikedActor":
-            return `Starring ${baseline}`;
+            return tr("Starring {name}", { name: baseline });
         default:
-            return `Because you watched ${baseline}`;
+            return tr("Because you watched {title}", { title: baseline });
     }
 }
 
@@ -147,8 +157,8 @@ export function becauseYouWatchedRow(
     const picked = similarItems(seed, similar, limit);
     if (!picked.length) return null;
     const title = liked
-        ? `Because you liked ${seed.Name}`
-        : `Because you watched ${seed.Name}`;
+        ? tr("Because you liked {title}", { title: seed.Name })
+        : tr("Because you watched {title}", { title: seed.Name });
     return { key, title, items: picked };
 }
 
@@ -367,7 +377,10 @@ export function topCastFromHistory(
     for (const acc of ranked) {
         const firstTitle = acc.titles.keys().next().value!;
         captions[acc.id] =
-            acc.titles.size > 1 ? `${acc.titles.size} titles` : `In ${firstTitle}`;
+            acc.titles.size > 1
+                ? trn(acc.titles.size, "{n} title", "{n} titles")
+                : // For translators: under an actor's face, the one title they are in.
+                  tr("In {title}", { title: firstTitle });
         heroTitles[acc.id] = acc.titles.values().next().value!;
     }
     return { people, captions, heroTitles };

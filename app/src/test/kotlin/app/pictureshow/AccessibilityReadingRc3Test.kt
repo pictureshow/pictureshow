@@ -62,11 +62,11 @@ class AccessibilityReadingRc3Test {
 
     private fun offerLines(): List<Pair<String, SemanticsNodeInteraction>> {
         val lines = listOf(
-            context.getString(R.string.supporter_title),
-            context.getString(R.string.supporter_description),
-            context.getString(R.string.supporter_no_guarantee),
-            context.getString(R.string.supporter_price_month, "\$2.99"),
-            context.getString(R.string.supporter_renewal)
+            "Support Pictureshow",
+            "Pictureshow is free and open source. Supporters pay monthly to have their feature requests read and considered first.",
+            "Requests are not guaranteed to be built or delivered by a particular date.",
+            "\$2.99 / month",
+            "Renews monthly until cancelled. Cancel anytime in Google Play."
         )
         val buttons = listOf("supporter:purchase", "supporter:back")
         return lines.map { it to compose.onNodeWithText(it) } + buttons.map { it to compose.onNodeWithTag(it) }

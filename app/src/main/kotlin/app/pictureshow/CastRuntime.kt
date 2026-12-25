@@ -90,7 +90,7 @@ internal class AndroidCastEnvironment(private val context: Context, private val 
     override val osSupported: Boolean get() = true
 
     /** Only reached once the viewer has opened the chooser or a viewing may be live. */
-    override fun services(): String = castServicesState(context)
+    override suspend fun services(): String = withContext(Dispatchers.IO) { castServicesState(context) }
 
     override fun localNetworkAllowed(): Boolean {
         val target = context.applicationInfo.targetSdkVersion
@@ -184,6 +184,12 @@ internal class AndroidCastEnvironment(private val context: Context, private val 
 private const val CAST_DEVICE_ID_LENGTH = 32
 private val REVOKE_FINAL_STATUSES = setOf(403, 404)
 
+/** A small server that is scanning or converting takes seconds for a step that is usually instant. */
+private const val SIGN_IN_STEP_MS = 8_000L
+
+/** Longer than a viewer waits: a sign-in that arrives too late has to be seen, or nobody could end it. */
+private const val SIGN_IN_MS = 45_000L
+
 internal class ClientCastGateway(private val http: HttpClient, private val identity: DeviceIdentityStore, private val name: () -> String) :
     CastMediaGateway {
     private val liveLock = Mutex()
@@ -218,7 +224,8 @@ internal class ClientCastGateway(private val http: HttpClient, private val ident
         val enabled = server.quickConnectEnabled(account.server)
         if ((enabled as? ClientResult.Success)?.value == false) return CastSessionIssue.QuickConnectOff
         if (enabled is ClientResult.Failure) return CastSessionIssue.Failed
-        val issued = server.renewDevice(account, deviceId) as? ClientResult.Success ?: return CastSessionIssue.Failed
+        val issued = server.renewDevice(account, deviceId, SIGN_IN_STEP_MS, SIGN_IN_MS) as? ClientResult.Success
+            ?: return CastSessionIssue.Failed
         return CastSessionIssue.Issued(issued.value)
     }
 

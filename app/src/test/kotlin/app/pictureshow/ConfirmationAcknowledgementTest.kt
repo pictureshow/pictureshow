@@ -144,7 +144,7 @@ class ConfirmationAcknowledgementTest {
         }
         compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("Viewer A").fetchSemanticsNodes().size == 1 }
         compose.switchUser()
-        compose.onNodeWithText("Who’s watching?").assertExists()
+        compose.onNodeWithText("Who's watching?").assertExists()
         // AUTH-20: removal lives in Manage profiles, a page of the same chooser route.
         compose.onNodeWithText("Manage profiles").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onNodeWithText("Manage profiles").assertExists()
@@ -190,9 +190,9 @@ class ConfirmationAcknowledgementTest {
         compose.onNodeWithText("Cancel").assertIsFocused()
         val question = if (serverRemoval) "Remove server?" else "Remove remembered account?"
         val description = if (serverRemoval) {
-            "This removes Fixture server and 2 remembered accounts from this TV."
+            "This removes Fixture server and 2 remembered accounts from this device."
         } else {
-            "This removes Viewer B on Fixture server from this TV."
+            "This removes Viewer B on Fixture server from this device."
         }
         compose.onNodeWithText("Cancel").assertContentDescriptionEquals(
             "$question $description Other accounts stay signed in. You can add it again later. " +

@@ -1,0 +1,897 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+/* ---- A title's page: its picture, its name in its own letters, one line of facts, the story, what to do. */
+.app-content:has(> .title-page) {
+    padding-top: 0;
+}
+.app-content:has(> .title-page) > .topline {
+    top: 0.75rem;
+}
+.title-page {
+    --words-bottom: clamp(14.375rem, calc(100vh - 31.25rem), 40rem);
+    position: relative;
+    isolation: isolate;
+}
+.catalog-detail-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    animation: page-in var(--motion-page) var(--curve);
+}
+.title-page .title-place {
+    min-height: var(--words-bottom);
+    padding-top: 4.5rem;
+}
+.title-page:not(.title-pictured) .title-place {
+    min-height: 0;
+}
+.title-part {
+    margin-top: 0.75rem;
+    max-width: 35rem;
+    font: var(--font-row);
+}
+.catalog-metadata {
+    margin-top: 1rem;
+}
+.title-part + .catalog-metadata {
+    margin-top: 0.25rem;
+}
+.catalog-metadata:empty {
+    display: none;
+}
+.title-overview {
+    max-width: 35rem;
+    margin-top: 0.75rem;
+}
+.catalog-overview {
+    white-space: pre-line;
+    text-wrap: pretty;
+}
+.title-overview .clamp {
+    --lines: 3;
+}
+.title-overview .clamp[data-long] {
+    cursor: pointer;
+}
+.catalog-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 1rem 0;
+    margin-top: 1.5rem;
+}
+.catalog-detail-actions .primary {
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    max-width: 100%;
+    margin-inline-end: 1rem;
+}
+.catalog-detail-actions .primary small {
+    white-space: nowrap;
+    font: inherit;
+}
+.catalog-detail-actions .primary:not(:has(small)) {
+    flex-wrap: nowrap;
+}
+/* The dot ends the first line when large letters need two. */
+.catalog-detail-actions .primary > span:has(+ small)::after {
+    content: "\a0·";
+}
+.catalog-detail-actions .primary > span + small {
+    margin-inline-start: -0.25rem;
+}
+/* A round button and its word. */
+.action-tile {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    width: 5rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border-radius: 0;
+    background: none !important;
+    font: var(--font-small);
+    overflow-wrap: break-word;
+}
+.action-word {
+    max-width: 100%;
+}
+.action-mark {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 50%;
+    background: var(--soft);
+    transition: background-color var(--motion-hover) var(--curve);
+}
+.action-mark .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+.action-tile[data-on] .action-mark .icon {
+    color: var(--amber);
+}
+.action-tile.watched-tile[data-on] .action-mark {
+    background: var(--amber);
+}
+.action-tile.watched-tile[data-on] .action-mark .icon {
+    color: var(--on-amber);
+}
+@media (hover: hover) {
+    html:not([data-input="keyboard"])
+        .action-tile:hover:not(:disabled)
+        .action-mark {
+        background-image: linear-gradient(
+            rgb(128 128 128 / 20%),
+            rgb(128 128 128 / 20%)
+        );
+    }
+}
+html[data-input="keyboard"] .action-tile.action-tile:focus-visible,
+html[data-input="keyboard"] .action-tile[data-ring]:focus {
+    outline: none;
+}
+html[data-input="keyboard"] .action-tile:focus-visible .action-mark,
+html[data-input="keyboard"] .action-tile[data-ring]:focus .action-mark {
+    outline: 0.125rem solid var(--ring);
+    outline-offset: 0.125rem;
+}
+html[data-screen="tv"][data-input="keyboard"]
+    .action-tile:focus-visible
+    .action-mark.action-mark {
+    outline: none;
+    background: var(--main);
+}
+html[data-screen="tv"][data-input="keyboard"]
+    .action-tile:focus-visible
+    .action-mark.action-mark
+    .icon {
+    color: var(--on-main);
+}
+.catalog-requested-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+}
+.catalog-requested-spinner {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 0.125rem solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: turn 800ms linear infinite;
+}
+@keyframes turn {
+    to {
+        transform: rotate(360deg);
+    }
+}
+/* What Play will open; the whole line opens the choices (PLAY-65). */
+.play-choice {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0 1.5rem;
+    max-width: 100%;
+    min-height: 2.5rem;
+    margin: 0.625rem 0 0 -0.75rem;
+    padding: 0 0.75rem;
+    border-radius: 0.75rem;
+    background-color: transparent;
+    color: var(--second);
+    font: var(--font-facts);
+    text-align: start;
+}
+.play-choice > span:last-of-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+.title-tracks {
+    margin-top: 1.25rem;
+    color: var(--second);
+}
+.title-tracks > span + span {
+    margin-inline-start: 1.5rem;
+}
+.play-choice .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+.catalog-finished {
+    margin-top: 0.75rem;
+    color: var(--second);
+}
+.title-page .catalog-shelf,
+.title-page article > section:not(.catalog-detail-hero) {
+    margin-top: 2rem;
+}
+.title-page .catalog-detail-hero + .catalog-shelf {
+    margin-top: 1.125rem;
+}
+.title-page section > h2 {
+    margin-bottom: 0.75rem;
+}
+.title-page .catalog-shelf > h2 {
+    margin-bottom: 0;
+}
+/* Chapters and extras: wide pictures as cards; what has no picture is a pill. */
+.chapter-strip {
+    display: flex;
+    gap: var(--gap);
+    margin-inline: calc(var(--rail) - var(--inset)) calc(-1 * var(--inset-end));
+    padding: 0.5rem var(--inset-end) 0.5rem calc(var(--inset) - var(--rail));
+    margin-block: -0.5rem;
+    scroll-padding-inline: calc(var(--inset) - var(--rail)) var(--inset-end);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.chapter-strip :is(button, a) {
+    flex: 0 0 var(--wide);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border-radius: 0;
+    background: none !important;
+    font: var(--font-card);
+    text-align: start;
+    text-decoration: none;
+}
+.chapter-strip :is(button, a):not(:has(.chapter-art, img)) {
+    flex: 0 0 auto;
+    max-width: 20rem;
+    justify-content: center;
+    min-height: 3.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 0.75rem;
+    background: var(--soft) !important;
+}
+.chapter-strip small {
+    display: block;
+    color: var(--second);
+    line-height: 1.25rem;
+}
+.chapter-strip a > img,
+.chapter-art {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16/9;
+    margin-bottom: 0.5rem;
+    border-radius: var(--round-picture);
+    object-fit: cover;
+    background: var(--panel);
+}
+.chapter-art {
+    position: relative;
+    overflow: hidden;
+}
+.trailer-art {
+    display: grid;
+    place-items: center;
+    color: var(--text);
+}
+.trailer-art > :is(img, .icon) {
+    grid-area: 1/1;
+}
+.trailer-art > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.trailer-art > .icon {
+    z-index: 1;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0.5rem;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 55%);
+    color: #fff;
+}
+.chapter-art > span {
+    position: absolute;
+    inset: 0;
+}
+.chapter-art img {
+    display: block;
+    max-width: none;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.chapter-art > span[style] img {
+    object-fit: fill;
+}
+html[data-input="keyboard"]
+    .chapter-strip
+    :is(button, a):has(.chapter-art, img):focus-visible {
+    outline: none;
+}
+html[data-input="keyboard"]
+    .chapter-strip
+    :is(button, a):focus-visible
+    :is(.chapter-art, img) {
+    outline: 0.125rem solid var(--ring);
+    outline-offset: 0.125rem;
+}
+/* The rest, for whoever scrolls this far. */
+.title-about dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.5rem 2rem;
+    max-width: 50rem;
+}
+.title-about dt {
+    color: var(--second);
+}
+.title-about > p {
+    max-width: 45rem;
+    margin-bottom: 1rem;
+}
+.title-tagline {
+    font-weight: 600;
+}
+@media (max-width: 599px) {
+    .title-page {
+        --words-bottom: 20.5rem;
+        --picture: 21.25rem;
+    }
+    .app-content:has(> .title-page) > .topline {
+        top: 0.25rem;
+        inset-inline-start: 0.5rem;
+    }
+    .app-content:has(> .title-pictured) > .topline > .back {
+        background: none;
+    }
+    .app-content:has(> .title-pictured) > .topline > .back::before {
+        content: "";
+        grid-area: 1/1;
+        width: 2.5rem;
+        height: 2.5rem;
+        border-radius: 50%;
+        background: var(--over);
+    }
+    .app-content:has(> .title-pictured) > .topline > .back > .icon {
+        grid-area: 1/1;
+        position: relative;
+    }
+    .catalog-detail-copy > * {
+        max-width: 100%;
+    }
+    .catalog-metadata {
+        margin-top: 0.75rem;
+    }
+    .catalog-detail-actions {
+        order: 1;
+        align-self: stretch;
+        margin-top: 1rem;
+        gap: 1.25rem 0;
+    }
+    .catalog-detail-actions .primary {
+        flex: 0 0 100%;
+        margin: 0;
+    }
+    .catalog-detail-actions .action-tile {
+        flex: 1 1 25%;
+        width: auto;
+    }
+    .catalog-detail-actions {
+        container-type: inline-size;
+    }
+    @container (max-width: 17rem) {
+        .catalog-detail-actions .action-tile {
+            flex-basis: 50%;
+        }
+    }
+    .play-choice,
+    .title-tracks {
+        order: 2;
+        margin-top: 0.625rem;
+    }
+    .title-tracks {
+        margin-top: 1.25rem;
+    }
+    .catalog-detail-copy > .catalog-finished,
+    .catalog-detail-copy > .catalog-empty {
+        order: 2;
+    }
+    .title-overview {
+        order: 3;
+        margin-top: 0.5rem;
+    }
+    .title-overview .clamp {
+        --lines: 4;
+    }
+    .title-page .catalog-detail-hero + .catalog-shelf {
+        margin-top: 2rem;
+    }
+    .title-about dl {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+    .title-about dd {
+        margin-bottom: 0.75rem;
+    }
+}
+/* On a phone only: the way to a TV. Elsewhere it is in More. */
+.phone-cast {
+    display: none;
+}
+@media (max-width: 599px) {
+    .phone-cast {
+        position: absolute;
+        z-index: 6;
+        top: 0.25rem;
+        inset-inline-end: -0.5rem;
+        display: grid;
+    }
+}
+/* A tablet gives the whole window to a title. */
+@media (min-width: 600px) and (max-width: 999px) {
+    body:has(.title-page) {
+        --rail: 0rem;
+        --inset: 1.5rem;
+    }
+    body:has(.title-page) .root-navigation {
+        display: none;
+    }
+}
+
+/* ---- A person: the portrait beside the words. */
+.catalog-person-page .catalog-detail-hero {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    align-items: flex-start;
+    gap: 2rem;
+    padding-top: 4.5rem;
+}
+.catalog-person-page .title-name {
+    font: var(--font-page);
+}
+.catalog-person-page .title-place {
+    padding: 0;
+}
+.catalog-person-page .title-overview {
+    max-width: 45rem;
+}
+.catalog-detail-art {
+    flex: none;
+    width: 13rem;
+    aspect-ratio: 2/3;
+    object-fit: cover;
+    border-radius: var(--round-picture);
+    background: var(--panel);
+}
+/* A film or episode with no wide picture: its poster stands at the right. */
+.title-page:not(.title-pictured, .catalog-person-page, .list-page)
+    .catalog-detail-hero {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 3rem;
+    padding-top: 4.5rem;
+}
+.title-page:not(.title-pictured) .title-place {
+    padding-top: 0;
+}
+@media (max-width: 599px) {
+    .title-page:not(.title-pictured) .catalog-detail-hero.catalog-detail-hero {
+        flex-direction: column-reverse;
+        align-items: stretch;
+        gap: 1rem;
+        padding-top: 4rem;
+    }
+    .catalog-detail-art {
+        width: 10rem;
+        align-self: flex-start;
+    }
+}
+
+/* ---- BROWSE-12: a playlist. Beside each other on a computer, one under the other on a phone. */
+.playlist-collage {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    place-items: stretch;
+    width: 100%;
+    height: 100%;
+}
+.playlist-collage:is(.tiles-0, .tiles-1) {
+    grid-template-columns: 1fr;
+    place-items: center;
+}
+/* The mark for a kind of media stands in for its picture, so it is read from as far as one. */
+.catalog-art .playlist-collage > .icon {
+    width: 28%;
+    height: auto;
+    max-width: 5rem;
+}
+.playlist-collage.tiles-3 img:first-child {
+    grid-row: span 2;
+}
+.playlist-collage img {
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.list-page .title-name {
+    font: var(--font-page);
+}
+.list-page .title-place {
+    padding: 0;
+}
+.list-art {
+    display: block;
+    width: min(20rem, 60vw, 36vh);
+    aspect-ratio: 1;
+    margin-bottom: 1.5rem;
+    border-radius: var(--round-picture);
+    overflow: hidden;
+    background: var(--panel);
+}
+.list-page .catalog-detail-hero {
+    padding-top: 4.5rem;
+}
+.list-order {
+    display: flex;
+    flex-basis: 100%;
+    gap: 0.5rem;
+}
+.title-list ol {
+    padding: 0;
+    list-style: none;
+}
+.title-list li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 5.5rem;
+}
+.title-row {
+    display: grid;
+    grid-template-columns: 1.75rem 8rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 1rem;
+    width: 100%;
+    min-height: 0;
+    padding: 0.5rem 3.5rem 0.5rem 0.5rem;
+    border-radius: 0.75rem;
+    background: none;
+    font: var(--font-facts);
+    text-align: start;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+[dir="rtl"] .title-row {
+    padding: 0.5rem 0.5rem 0.5rem 3.5rem;
+}
+.title-row-number {
+    color: var(--second);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+.title-row-art {
+    position: relative;
+    aspect-ratio: 16/9;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background: var(--panel);
+}
+.title-row-art > :is(img, .catalog-placeholder) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.title-row-art .catalog-badges {
+    top: 0.375rem;
+    inset-inline-end: 0.375rem;
+}
+.title-row-words {
+    display: grid;
+    min-width: 0;
+}
+.title-row-words > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.title-row-name {
+    font: var(--font-button);
+}
+.title-row :is(small, .title-row-length) {
+    color: var(--second);
+    font: var(--font-facts);
+}
+.title-row-length {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.title-list li > .card-more {
+    inset-block: auto;
+    inset-inline-end: 0.75rem;
+}
+@media (hover: hover) {
+    html[data-mouse] .title-list li:hover {
+        border-radius: 0.75rem;
+        background: color-mix(in srgb, var(--text) 6%, transparent);
+    }
+}
+@media (hover: none) {
+    /* A finger has no hover to find it by. */
+    .title-list li > .card-more {
+        inset-inline-end: 0;
+        width: 3rem;
+        height: 3rem;
+        background: none;
+        opacity: 1;
+        color: var(--second);
+        pointer-events: auto;
+    }
+}
+/* A row draws nothing outside itself, so its ring is inside. */
+html[data-input="keyboard"] .title-row.title-row:focus-visible {
+    outline-offset: -0.125rem;
+}
+html[data-screen="tv"][data-input="keyboard"] .title-row:focus-visible {
+    background: var(--main);
+    color: var(--on-main);
+}
+html[data-screen="tv"][data-input="keyboard"]
+    .title-row:focus-visible
+    :is(small, .title-row-number, .title-row-length) {
+    color: inherit;
+}
+@media (min-width: 1000px) {
+    .list-page article {
+        display: grid;
+        grid-template-columns: 20rem minmax(0, 1fr);
+        align-items: start;
+        column-gap: 3rem;
+    }
+    .list-page article > :not(.catalog-detail-hero, .title-list) {
+        grid-column: 1 / -1;
+    }
+    .list-page .catalog-detail-hero {
+        position: sticky;
+        top: 0;
+        max-height: 100vh;
+        padding-bottom: 1.5rem;
+        overflow-y: auto;
+        scrollbar-width: none;
+    }
+    .title-page.list-page .title-list {
+        margin-top: 0;
+        padding-top: 4rem;
+    }
+    .list-page .catalog-detail-actions .primary {
+        flex: 1 1 100%;
+        margin: 0;
+    }
+}
+.title-list {
+    container-type: inline-size;
+}
+@container (max-width: 40rem) {
+    .title-row {
+        grid-template-columns: 1.5rem 7rem minmax(0, 1fr);
+        gap: 0 0.75rem;
+        padding-inline: 0 3rem;
+    }
+    .title-row-length {
+        grid-column: 3;
+    }
+    .title-row :is(.title-row-number, .title-row-art) {
+        grid-row: 1 / span 2;
+    }
+    .title-row-words {
+        align-self: end;
+    }
+    .title-row-length {
+        align-self: start;
+    }
+}
+
+/* ---- Photos */
+.photo-viewer[open] {
+    display: flex;
+    flex-direction: column;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0.75rem;
+    border: 0;
+    background: #000;
+    color: var(--text);
+}
+.photo-stage {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    overflow: hidden;
+}
+.photo-stage img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+.photo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.5rem;
+}
+.photo-actions h2 {
+    margin-inline-end: auto;
+}
+.photo-actions small {
+    display: block;
+    color: var(--second);
+}
+.photo-actions select {
+    width: auto;
+}
+/* What a wide page has room for, a phone keeps under More. */
+@media (max-width: 599px) {
+    .title-page .restart-button {
+        display: none;
+    }
+}
+@media (min-width: 600px) {
+    .phone-only {
+        display: none;
+    }
+}
+/* What a reader is told while it works; the buttons show it for the eye. */
+.catalog-reader-feedback {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+/* ---- A show and its seasons: one page. The seasons stand over the row they fill. */
+.show-page {
+    --words-bottom: clamp(12.5rem, calc(100vh - 40rem), 30rem);
+}
+.season-pick {
+    margin-top: 2rem;
+}
+.season-pick .catalog-tabs {
+    margin-top: 0;
+}
+.season-pick > select {
+    display: none;
+}
+.season-pick + .catalog-shelf.catalog-shelf {
+    margin-top: 0.75rem;
+}
+.season-pick + .catalog-shelf > h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.card-overview {
+    display: none;
+}
+@media (max-width: 599px) {
+    .show-page {
+        --words-bottom: 20.5rem;
+    }
+    .season-pick .catalog-tabs {
+        display: none;
+    }
+    .season-pick > select {
+        display: block;
+        field-sizing: content;
+        width: auto;
+        max-width: 100%;
+        margin-inline-start: -0.75rem;
+        padding-inline: 0.75rem 2.25rem;
+        border-color: transparent;
+        background-color: transparent;
+        color: var(--text);
+        font: var(--font-row);
+        opacity: 1;
+    }
+    .episode-rows.episode-rows {
+        display: grid;
+        gap: 1rem;
+        overflow: visible;
+    }
+    .episode-rows .catalog-card {
+        display: grid;
+        grid-template-columns: 9rem minmax(0, 1fr);
+        grid-template-rows: auto auto 1fr;
+        column-gap: 0.75rem;
+    }
+    .episode-rows .catalog-art {
+        grid-row: 1 / span 4;
+        height: 5.0625rem;
+        margin: 0;
+    }
+    .episode-rows .catalog-card-title {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        white-space: normal;
+    }
+    .episode-rows .catalog-card-title[data-number]::before {
+        content: attr(data-number) ". ";
+    }
+    .episode-rows .card-overview {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        color: var(--second);
+        font: var(--font-small);
+    }
+    .episode-rows .card-over {
+        width: 9rem;
+    }
+}
+/* Very large text on a phone. */
+@container (max-width: 15rem) {
+    .title-row {
+        grid-template-columns: 4.5rem minmax(0, 1fr);
+        padding-inline: 0 2rem;
+    }
+    .title-row-number {
+        display: none;
+    }
+    .title-row-length {
+        grid-column: 2;
+    }
+}
+/* A page opened from its address: the title's shapes where its words will stand. */
+.loading-words {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 1rem;
+    height: clamp(15rem, calc(100vh - 26.5rem), 31rem);
+}
+.loading-words > .shape {
+    width: min(35rem, 100%);
+    height: 3rem;
+}
+.loading-words > .shape:nth-child(1) {
+    width: min(20rem, 80%);
+    height: 6rem;
+}
+.loading-words > .shape:nth-child(2) {
+    width: min(15rem, 60%);
+    height: 1rem;
+}
+@media (max-width: 599px) {
+    .loading-words {
+        height: 20.5rem;
+    }
+    .loading-words > .shape:nth-child(3) {
+        display: none;
+    }
+}
+/* Its focus ring goes round the words, not across the page. */
+.catalog-loading-slots > h1:not(.sr-only) {
+    width: fit-content;
+}

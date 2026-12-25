@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { languageKey, trackRoles } from "../core/src/track-language";
-import type { Stream } from "@pictureshow/core";
+import { Words, tr, trn, type Stream } from "@pictureshow/core";
 
 /**
  * PLAY-08 track labels: the shared policy of Kotlin core's TrackLabelPolicy.kt,
@@ -19,43 +19,44 @@ type LabelStream = Stream & {
 };
 
 // Exact generated names only; see spec/features/track-labels.md and shared vectors.
-const muxerHandlerNames = new Set([
-    "core media audio",
-    "core media video",
-    "core media text",
-    "core media subtitle",
-    "core media closed caption",
-    "core media metadata",
-    "datahandler",
-    "picturehandler",
-    "videohandler",
-    "soundhandler",
-    "closedcaptionhandler",
-    "subtitlehandler",
-    "hinthandler",
-    "timecodehandler",
-    "gopro met",
-    "cam meta",
-    "cam dbgi",
-    "gpac iso video handler",
-    "gpac iso auxiliary video handler",
-    "gpac iso picture sequence handler",
-    "gpac iso audio handler",
-    "gpac iso hint handler",
-    "gpac timed metadata handler",
-    "gpac mpeg-4 od handler",
-    "gpac mpeg-4 ocr handler",
-    "gpac mpeg-4 scene description handler",
-    "gpac mpeg-4 mpeg-7 handler",
-    "gpac mpeg-4 oci handler",
-    "gpac mpeg-4 ipmp handler",
-    "gpac mpeg-4 mpeg-j handler",
-    "gpac streaming text handler",
-    "gpac mpeg subtitle handler",
-    "gpac dims handler",
-    "gpac tmcd handler",
-    "gpac isomedia handler",
-]);
+const muxerHandlerNames = new Set(
+    // Not shown: exact generated muxer handler names, only compared with.
+    `core media audio
+core media video
+core media text
+core media subtitle
+core media closed caption
+core media metadata
+datahandler
+picturehandler
+videohandler
+soundhandler
+closedcaptionhandler
+subtitlehandler
+hinthandler
+timecodehandler
+gopro met
+cam meta
+cam dbgi
+gpac iso video handler
+gpac iso auxiliary video handler
+gpac iso picture sequence handler
+gpac iso audio handler
+gpac iso hint handler
+gpac timed metadata handler
+gpac mpeg-4 od handler
+gpac mpeg-4 ocr handler
+gpac mpeg-4 scene description handler
+gpac mpeg-4 mpeg-7 handler
+gpac mpeg-4 oci handler
+gpac mpeg-4 ipmp handler
+gpac mpeg-4 mpeg-j handler
+gpac streaming text handler
+gpac mpeg subtitle handler
+gpac dims handler
+gpac tmcd handler
+gpac isomedia handler`.split("\n"),
+);
 const lavfIdentifier = /^lavf(?:[0-9]+\.[0-9]+\.[0-9]+)?$/;
 function isMuxerHandlerName(title: string): boolean {
     const lower = title.toLowerCase();
@@ -88,20 +89,37 @@ const bibliographic: Record<string, string> = {
     wel: "cy",
     tib: "bo",
 };
-let displayNames: Intl.DisplayNames | undefined;
-export function trackLanguage(language?: string | null): string | undefined {
-    if (!language || !language.trim() || language === "und") return undefined;
+const displayNames = new Map<string, Intl.DisplayNames>();
+function languageInLocale(language: string, locale: string): string | undefined {
     const tag = language.replace(/_/g, "-");
     try {
-        displayNames ??= new Intl.DisplayNames(["en"], { type: "language" });
+        let names = displayNames.get(locale);
+        if (!names) {
+            names = new Intl.DisplayNames([locale], { type: "language" });
+            displayNames.set(locale, names);
+        }
         for (const candidate of [tag, bibliographic[tag.toLowerCase()]]) {
             if (!candidate) continue;
-            const name = displayNames.of(candidate);
+            const name = names.of(candidate);
             if (name && name.toLowerCase() !== candidate.toLowerCase())
                 return name;
         }
     } catch {}
-    return language;
+    return undefined;
+}
+function englishTrackLanguage(language?: string | null): string | undefined {
+    if (!language || !language.trim() || language === "und") return undefined;
+    return languageInLocale(language, Words.ENGLISH) ?? language;
+}
+export function trackLanguage(language?: string | null): string | undefined {
+    if (!language || !language.trim() || language === "und") return undefined;
+    const locale = Words.locale;
+    const name = languageInLocale(language, locale);
+    if (!name) return language;
+    const first = Array.from(name)[0] ?? "";
+    return Words.given(
+        first.toLocaleUpperCase(locale) + name.slice(first.length),
+    );
 }
 
 /** A whole phrase of `title`, case-insensitive, not preceded by "non-". */
@@ -123,45 +141,43 @@ export function trackMetadataNames(title: string, value: string): boolean {
     return false;
 }
 
-function format(s: LabelStream): string {
-    const codec = (() => {
-        switch (s.Codec?.toLowerCase()) {
-            case "eac3":
-                return "E-AC-3";
-            case "ac3":
-                return "AC-3";
-            case "truehd":
-                return "TrueHD";
-            case "dts":
-                return "DTS";
-            case "subrip":
-            case "srt":
-                return "SRT";
-            case "hdmv_pgs_subtitle":
-            case "pgssub":
-            case "pgs":
-                return "PGS";
-            case "dvd_subtitle":
-            case "dvdsub":
-            case "vobsub":
-                return "VobSub";
-            case "mov_text":
-                return "mov_text";
-            case "opus":
-                return "Opus";
-            default:
-                return s.Codec?.toUpperCase() ?? "Unknown format";
-        }
-    })();
+function codecName(s: LabelStream): string {
     if (!s.Codec?.trim()) return "";
-    const layout = audioLayout(s);
-    return layout ? codec + " " + layout : codec;
+    switch (s.Codec.toLowerCase()) {
+        case "eac3":
+            return "E-AC-3";
+        case "ac3":
+            return "AC-3";
+        case "truehd":
+            return "TrueHD";
+        case "dts":
+            return "DTS";
+        case "subrip":
+        case "srt":
+            return "SRT";
+        case "hdmv_pgs_subtitle":
+        case "pgssub":
+        case "pgs":
+            return "PGS";
+        case "dvd_subtitle":
+        case "dvdsub":
+        case "vobsub":
+            return "VobSub";
+        case "mov_text":
+            return "mov_text";
+        case "opus":
+            // Not shown: a name, the same in every language.
+            return "Opus";
+        default:
+            return s.Codec.toUpperCase();
+    }
 }
 function audioLayout(s: Stream) {
     if (s.Type !== "Audio") return "";
     const layout = s.ChannelLayout?.trim().toLowerCase() ?? "";
     if (["mono", "1.0"].includes(layout)) return "mono";
     if (["stereo", "2.0"].includes(layout)) return "stereo";
+    // Not shown: see shownLayout.
     if (layout === "downmix") return "stereo downmix";
     if (
         /^(?:quad(?:\(side\))?|hexagonal|octagonal|cube|hexadecagonal|binaural)$/.test(
@@ -174,7 +190,22 @@ function audioLayout(s: Stream) {
     return s.Channels == null
         ? ""
         : ({ 1: "mono", 2: "stereo", 6: "5.1", 8: "7.1" }[s.Channels] ??
+              // Not shown: see shownLayout.
               s.Channels + " channels");
+}
+function shownLayout(s: Stream, english: string): string {
+    if (english === "mono")
+        // For translators: sound with one channel, after a format's name: "AAC mono".
+        return tr("mono");
+    if (english === "stereo")
+        // For translators: sound with two channels, after a format's name: "AAC stereo".
+        return tr("stereo");
+    if (english === "stereo downmix")
+        // For translators: sound mixed down to two channels, after a format's name.
+        return tr("stereo downmix");
+    if (s.Channels != null && english === s.Channels + " channels")
+        return trn(s.Channels, "{n} channel", "{n} channels");
+    return english;
 }
 const formatNoise =
     /\b(?:\d+(?:\.\d+)?\s*(?:k?hz|kbps|kbs|kb\/s|kibs|kib\/s|mbps|mb\/s)|(?:16|24|32)[\s-]?bit|(?:dts|ddp?|aac)\+?[1257]\.[01]|dts(?:-hd)?\s+master\s+audio|dolby\s+(?:digital(?:\s+plus)?|atmos|truehd)|dts-hd(?:\s*ma)?|e-?ac-?3|ac-?3|ddp|dd\+?|dts|truehd|aac|flac|opus|mp[23]|l?pcm|vorbis|alac|subrip|srt|pgssub|pgs|hdmv_pgs_subtitle|vobsub|dvdsub|dvd_subtitle|mov_text|ass|ssa|webvtt|vtt|mono|stereo|surround|[1257]\.[01]|[1-8]ch|audio|subtitles?|track)\b/gi;
@@ -204,50 +235,97 @@ export function playerTrackLabel(
 ) {
     const parts: string[] = [],
         language = trackLanguage(s.Language),
-        fmt = format(s);
+        englishLanguage = englishTrackLanguage(s.Language),
+        codec = codecName(s),
+        englishChannels = audioLayout(s),
+        channels = shownLayout(s, englishChannels),
+        fmt = codec ? (channels ? codec + " " + channels : codec) : "",
+        englishFmt = codec
+            ? englishChannels
+                ? codec + " " + englishChannels
+                : codec
+            : "";
+    const formats = [...new Set([fmt, englishFmt].filter(Boolean))];
     const title =
         s.Title?.trim() && !isMuxerHandlerName(s.Title) ? s.Title : undefined;
     const { forced, sdh, external } = trackRoles(s);
-    const badges: [string, boolean][] = [
-        ["Default", !!s.IsDefault],
-        ["Forced", forced],
-        ["SDH", sdh],
-        ["External", external],
+    const badges: [string, string, boolean][] = [
+        [
+            // Not shown: English word looked for in the server's title.
+            "Default",
+            // For translators: the track the file itself picks.
+            tr("Default"),
+            !!s.IsDefault,
+        ],
+        [
+            // Not shown: English word looked for in the server's title.
+            "Forced",
+            // For translators: subtitles only for speech in a foreign language, shown even with subtitles off.
+            tr("Forced"),
+            forced,
+        ],
+        [
+            "SDH",
+            // For translators: subtitles for the deaf and hard of hearing. Keep SDH unless your language has its own short name.
+            tr("SDH"),
+            sdh,
+        ],
+        [
+            // Not shown: English word looked for in the server's title.
+            "External",
+            // For translators: a subtitle or sound track in a file of its own beside the video.
+            tr("External"),
+            external,
+        ],
     ];
     const descriptive =
         title &&
         (!language ||
             !redundant(title, [
                 language,
+                englishLanguage ?? "",
                 s.Language ?? "",
-                fmt,
-                ...badges.filter((b) => b[1]).map((b) => b[0]),
+                ...formats,
+                ...badges
+                    .filter((b) => b[2])
+                    .flatMap((b) => [b[0], b[1]]),
             ]))
             ? title
             : undefined;
     if (language) parts.push(language);
     else if (title) parts.push(title);
-    if (fmt && (language || !title || !trackMetadataNames(title, fmt)))
+    if (
+        fmt &&
+        (language ||
+            !title ||
+            !formats.some((f) => trackMetadataNames(title, f)))
+    )
         parts.push(fmt);
     if (language && descriptive) parts.push(descriptive);
     if (s.Type !== "Subtitle") {
         if (!fmt)
             parts.push(
-                ["Unknown format", audioLayout(s)].filter(Boolean).join(" "),
+                [tr("Unknown format"), channels].filter(Boolean).join(" "),
             );
         if (!language && trackNumber != null)
-            parts.push("Track " + trackNumber);
+            parts.push(tr("Track {n}", { n: trackNumber }));
     }
-    for (const [word, on] of badges)
+    for (const [english, shown, on] of badges)
         if (
             on &&
-            (word !== "Default" || showDefault) &&
-            !(descriptive && trackMetadataNames(descriptive, word))
+            (english !== "Default" || showDefault) &&
+            !(
+                descriptive &&
+                (trackMetadataNames(descriptive, english) ||
+                    trackMetadataNames(descriptive, shown))
+            )
         )
-            parts.push(word);
+            parts.push(shown);
     return (
         parts.join(" · ") ||
-        (trackNumber != null ? "Track " + trackNumber : "Unknown format")
+        (trackNumber != null
+            ? tr("Track {n}", { n: trackNumber })
+            : tr("Unknown format"))
     );
 }
 
@@ -261,12 +339,13 @@ export function orderedTracks(
         const idx = key ? preferred.indexOf(key) : -1;
         return idx >= 0 ? idx : preferred.length + (key ? 0 : 1);
     };
+    const locale = Words.locale;
     return [...streams].sort(
         (a, b) =>
             priority(a) - priority(b) ||
             (trackLanguage(a.Language) ?? "").localeCompare(
                 trackLanguage(b.Language) ?? "",
-                "en",
+                locale,
             ),
     );
 }
@@ -282,7 +361,9 @@ export function playerTrackLabels(streams: Stream[]): string[] {
         const seen = new Map<string, number>();
         for (const l of labels) seen.set(l, (seen.get(l) ?? 0) + 1);
         labels = labels.map((l, i) =>
-            (seen.get(l) ?? 0) > 1 ? `${l} · Track ${i + 1}` : l,
+            (seen.get(l) ?? 0) > 1
+                ? `${l} · ` + tr("Track {n}", { n: i + 1 })
+                : l,
         );
     }
     return labels;
@@ -292,5 +373,5 @@ export const emptyTrackMessage = (type: string, total: number) =>
     total
         ? null
         : type === "Audio"
-          ? "This video has no audio tracks."
-          : "This video has no subtitles.";
+          ? tr("This video has no audio tracks.")
+          : tr("This video has no subtitles.");

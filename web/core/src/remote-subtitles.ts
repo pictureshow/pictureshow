@@ -113,6 +113,7 @@ export function initialLanguage(
     );
 }
 const common =
+    // Not shown: ISO 639-2 language codes.
     "eng spa fre ger por ita dut pol rus ara chi jpn kor tur swe heb".split(
         " ",
     );

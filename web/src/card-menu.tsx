@@ -3,19 +3,17 @@
 // changes may take its own card, or the whole row, off the page behind it.
 import React, { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import {
-    ClientError,
-    encode,
-    resumeStartMs,
-    type Jellyfin,
-} from "@pictureshow/core";
+import { ClientError, encode, tr, type Jellyfin } from "@pictureshow/core";
 import type { CatalogDestination, CatalogItem } from "./catalog";
 import { emptyContainer } from "../core/src/catalog-presentation";
 import { episodeTitle } from "../core/src/detail-family";
 import { missing } from "../core/src/discovery";
 import { recordPlayedChoice } from "./completion-intents";
 import { invalidateCatalogAccount } from "./detail-reads";
+import { forgetStop, resumeRoute, stopsAnswered } from "./last-stop";
+import { playTitle } from "./play-title";
 import { Sheet } from "./sheet";
+import { WholeShow } from "./whole-show";
 import {
     putBackInWatching,
     removedNote,
@@ -144,10 +142,12 @@ function CardMenu({
 }) {
     const [item, setItem] = useState(request.item),
         [note, setNote] = useState(""),
+        [asking, setAsking] = useState(false),
         [out, setOut] = useState(false);
     const busy = useRef(false),
         dirty = useRef(false),
-        moved = useRef(false);
+        moved = useRef(false),
+        shut = useRef(false);
     const container = ["Series", "Season"].includes(item.Type),
         absent = missing(item) || emptyContainer(item);
     function close() {
@@ -157,6 +157,7 @@ function CardMenu({
                 ...(list?.querySelectorAll<HTMLElement>(".catalog-card") ?? []),
             ],
             at = cards().indexOf(card);
+        shut.current = true;
         flushSync(gone);
         card.focus({ preventScroll: true });
         if (dirty.current) request.changed(item);
@@ -166,23 +167,18 @@ function CardMenu({
             if (card.isConnected || document.activeElement !== document.body)
                 return;
             const left = cards();
-            (left[Math.min(at, left.length - 1)] ??
+            (
+                left[Math.min(at, left.length - 1)] ??
                 document.querySelector<HTMLElement>(
                     "#main :is(.catalog-card, .title-row)",
-                ))?.focus({ preventScroll: true });
+                )
+            )?.focus({ preventScroll: true });
         });
     }
     const start = (title: CatalogItem) => {
         close();
         if (request.play) request.play();
-        else
-            navigate({
-                kind: "player",
-                item: title,
-                start:
-                    resumeStartMs(title.UserData?.PlaybackPositionTicks ?? 0) /
-                    1000,
-            });
+        else navigate(resumeRoute(client, title));
     };
     /** One change at a time: a second press while the server answers would undo the first. */
     async function task(run: () => Promise<void>) {
@@ -194,10 +190,10 @@ function CardMenu({
         } catch (e) {
             setNote(
                 e instanceof ClientError && e.status === 403
-                    ? "Your account can't change this on the server."
+                    ? tr("Your account can't change this on the server.")
                     : e instanceof Error
                       ? e.message
-                      : "The server didn't answer. Try again.",
+                      : tr("The server didn't answer. Try again."),
             );
         } finally {
             busy.current = false;
@@ -205,39 +201,37 @@ function CardMenu({
     }
     const mark = (kind: "UserPlayedItems" | "UserFavoriteItems", on: boolean) =>
         void task(async () => {
-            if (kind === "UserPlayedItems") recordPlayedChoice(client, item.Id);
+            if (kind === "UserPlayedItems") {
+                recordPlayedChoice(client, item.Id);
+                // A stop still on its way would undo the mark.
+                await stopsAnswered(client, item.Id);
+            }
+            // OFF-08: when it was marked, so another device can tell which is newer.
+            const at =
+                on && kind === "UserPlayedItems"
+                    ? `&datePlayed=${encode(new Date().toISOString())}`
+                    : "";
             const state = await client.request<CatalogItem["UserData"]>(
-                `${kind}/${encode(item.Id)}?userId=${encode(client.account!.user.Id)}`,
+                `${kind}/${encode(item.Id)}?userId=${encode(client.account!.user.Id)}${at}`,
                 undefined,
                 on ? "POST" : "DELETE",
             );
+            if (kind === "UserPlayedItems") forgetStop(client, item.Id);
             invalidateCatalogAccount(client);
             dirty.current = true;
             setItem((i) => ({ ...i, UserData: { ...i.UserData, ...state } }));
         });
+    /** A show goes on where it was left. */
     async function playShow() {
-        type Page = { Items: CatalogItem[] };
-        const read = (path: string, values: Record<string, string>) =>
-            client
-                .catalog<Page>(path + "?" + new URLSearchParams(values))
-                .then((p) => p.Items.filter((i) => !missing(i)));
-        const next = await read("Shows/NextUp", {
-            seriesId: item.Id,
-            limit: "1",
-        }).catch(() => []);
-        const all = next.length
-            ? next
-            : await read("Items", {
-                  parentId: item.Id,
-                  includeItemTypes: "Episode",
-                  recursive: "true",
-                  sortBy: "ParentIndexNumber,IndexNumber",
-                  limit: "100",
-              });
-        const first =
-            all.find((e) => (e.ParentIndexNumber ?? 0) > 0) ?? all[0];
-        if (first) start(next[0] ?? first);
-        else setNote("There are no episodes to play.");
+        if (
+            !(await playTitle(client, item, (route) => {
+                // Closed meanwhile: the viewer thought better of it.
+                if (shut.current) return;
+                close();
+                navigate(route);
+            }))
+        )
+            setNote(tr("There are no episodes to play."));
     }
     const row = (label: string, onClick: () => void, first = false) => (
         <button
@@ -251,14 +245,25 @@ function CardMenu({
     const plays = item.Type !== "Season" && !absent,
         watched = item.UserData?.Played === true && !emptyContainer(item),
         favorite = !!item.UserData?.IsFavorite;
+    if (asking)
+        return (
+            <WholeShow
+                show={item}
+                watched={!watched}
+                close={() => setAsking(false)}
+                sure={() => mark("UserPlayedItems", !watched)}
+            />
+        );
     return (
         <Sheet title={episodeTitle(item)} close={close}>
             {plays &&
                 row(
                     (item.UserData?.PlaybackPositionTicks ?? 0) > 0 &&
                         !container
-                        ? "Resume"
-                        : "Play",
+                        ? // For translators: a button that goes on with a film or episode where the viewer stopped.
+                          tr("Resume")
+                        : // For translators: the button that starts a film or episode.
+                          tr("Play"),
                     () =>
                         item.Type === "Series"
                             ? void task(playShow)
@@ -266,7 +271,8 @@ function CardMenu({
                     true,
                 )}
             {row(
-                "Open",
+                // For translators: a button: open the page of this title.
+                tr("Open"),
                 () => {
                     close();
                     navigate({ kind: "detail", id: item.Id });
@@ -274,17 +280,24 @@ function CardMenu({
                 !plays,
             )}
             {!absent &&
-                row(watched ? "Mark unwatched" : "Mark watched", () =>
-                    mark("UserPlayedItems", !watched),
+                row(
+                    watched ? tr("Mark unwatched") : tr("Mark watched"),
+                    () =>
+                        item.Type === "Series"
+                            ? setAsking(true)
+                            : mark("UserPlayedItems", !watched),
                 )}
-            {row(favorite ? "Remove from favorites" : "Add to favorites", () =>
-                mark("UserFavoriteItems", !favorite),
+            {row(
+                favorite
+                    ? tr("Remove from favorites")
+                    : tr("Add to favorites"),
+                () => mark("UserFavoriteItems", !favorite),
             )}
             {request.inWatching &&
                 row(
                     out
-                        ? "Put back in Continue watching"
-                        : "Remove from Continue watching",
+                        ? tr("Put back in Continue watching")
+                        : tr("Remove from Continue watching"),
                     () =>
                         void task(async () => {
                             const after = out

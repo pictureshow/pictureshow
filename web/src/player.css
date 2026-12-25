@@ -11,11 +11,11 @@
     font-size: 1rem;
     --caption-scale: 1;
     --quiet: rgb(255 255 255 / 76%);
-    --edge: clamp(16px, 2.4vw, 32px);
-    --play: 72px;
-    --skip: 56px;
-    --mark: 24px;
-    --track-height: 8px;
+    --edge: clamp(1rem, 2.4vw, 2rem);
+    --play: 4.5rem;
+    --skip: 3.5rem;
+    --mark: 1.5rem;
+    --track-height: 0.25rem;
 }
 .player.player-overlay video {
     position: absolute;
@@ -36,7 +36,7 @@
 }
 /* ---- Buttons */
 .player-overlay button {
-    min-height: 48px;
+    min-height: 3rem;
     background: transparent;
     border: 0;
     color: #fff;
@@ -46,18 +46,18 @@ html:not([data-input="keyboard"]) .player-overlay button:hover {
     background-color: rgb(255 255 255 / 12%);
 }
 .player-overlay button.primary {
-    background: var(--color-tv-primary);
-    color: #29194b;
+    background: var(--main);
+    color: var(--on-main);
 }
 html:not([data-input="keyboard"]) .player-overlay button.primary:hover {
-    background: #eaddff;
+    background: var(--main);
 }
 html[data-input="keyboard"] .player-overlay button:focus-visible {
-    outline: 3px solid var(--focus-tv-fieldRingColor);
-    outline-offset: 3px;
-    box-shadow: 0 0 0 7px rgb(9 10 14 / 60%);
-    background: var(--color-tv-buttonFocused);
-    color: var(--color-tv-buttonFocusedContent);
+    outline: 0.125rem solid var(--ring);
+    outline-offset: 0.125rem;
+    box-shadow: 0 0 0 0.4375rem rgb(0 0 0 / 60%);
+    background: var(--main);
+    color: var(--on-main);
 }
 html:not([data-input="keyboard"]) .player-overlay button:focus,
 html:not([data-input="keyboard"]) .player-overlay input:focus {
@@ -69,8 +69,8 @@ html:not([data-input="keyboard"]) .player-overlay input:focus {
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 48px;
-    min-width: 48px;
+    width: 3rem;
+    min-width: 3rem;
     padding: 0;
     border-radius: 50%;
 }
@@ -99,7 +99,7 @@ html:not([data-input="keyboard"]) .player-overlay input:focus {
     flex-wrap: nowrap;
     align-items: center;
     justify-content: center;
-    gap: clamp(20px, 3vw, 40px);
+    gap: clamp(1.25rem, 3vw, 2.5rem);
     margin: 0;
     pointer-events: none;
     direction: ltr;
@@ -126,6 +126,7 @@ html:not([data-input="keyboard"]) .player-overlay input:focus {
 }
 .player-overlay .player-controls .skip-button {
     width: var(--skip);
+    min-width: 0;
     height: var(--skip);
     background: rgb(0 0 0 / 46%);
 }
@@ -137,6 +138,7 @@ html:not([data-input="keyboard"])
 }
 .player-overlay .player-controls .play-button {
     width: var(--play);
+    min-width: 0;
     height: var(--play);
 }
 .player-overlay .skip-button .icon {
@@ -157,7 +159,7 @@ html:not([data-input="keyboard"])
     position: absolute;
     inset: auto 0 0;
     padding: 0 max(var(--edge), env(safe-area-inset-right))
-        max(10px, env(safe-area-inset-bottom))
+        max(0.625rem, env(safe-area-inset-bottom))
         max(var(--edge), env(safe-area-inset-left));
     pointer-events: none;
 }
@@ -166,19 +168,19 @@ html:not([data-input="keyboard"])
     position: absolute;
     z-index: -1;
     /* Starts just above the title: subtitles sit right over the bar and must not be dimmed by it. */
-    inset: -28px 0 0;
+    inset: -1.75rem 0 0;
     background: linear-gradient(
         transparent,
-        rgb(9 10 14 / 64%) 52px,
-        rgb(9 10 14 / 90%)
+        rgb(0 0 0 / 64%) 3.25rem,
+        rgb(0 0 0 / 90%)
     );
 }
 .player-overlay .player-bar > * {
     pointer-events: auto;
 }
 .player-overlay .sleep-caption {
-    margin: 0 0 4px;
-    color: var(--quiet);
+    margin: 0 0 0.25rem;
+    color: var(--second);
     font-size: 0.875rem;
     line-height: 1.4;
 }
@@ -187,11 +189,11 @@ html:not([data-input="keyboard"])
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 4px;
-    min-height: 48px;
+    gap: 0.25rem;
+    min-height: 3rem;
 }
 .player-overlay .leave-button {
-    margin-inline-start: -12px;
+    margin-inline-start: -0.75rem;
 }
 .player-overlay .player-title {
     flex: 1 1 auto;
@@ -206,7 +208,7 @@ html:not([data-input="keyboard"])
 .player-overlay .player-series,
 .player-overlay .player-title h1:first-child {
     font-size: 1.25rem;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.3;
     letter-spacing: 0;
 }
@@ -221,8 +223,8 @@ html:not([data-input="keyboard"])
 }
 .player-overlay .ends-at {
     align-self: flex-end;
-    padding: 0 0 4px 12px;
-    color: var(--quiet);
+    padding: 0 0 0.25rem 0.75rem;
+    color: var(--second);
     font-size: 0.875rem;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
@@ -230,7 +232,7 @@ html:not([data-input="keyboard"])
 .player-overlay .player-timeline {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 0.75rem;
     width: 100%;
 }
 .player-overlay .player-timeline .current-position,
@@ -240,22 +242,22 @@ html:not([data-input="keyboard"])
     min-width: 0;
     padding: 0;
     font-size: 0.875rem;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.4;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
 .player-overlay .player-timeline .current-position {
-    min-width: 40px;
-    margin-inline: -6px;
-    padding: 0 6px;
-    border-radius: 8px;
+    min-width: 2.5rem;
+    margin-inline: -0.375rem;
+    padding: 0 0.375rem;
+    border-radius: 0.5rem;
 }
 .player-overlay .player-track {
     position: relative;
     flex: 1 1 auto;
     min-width: 0;
-    height: 44px;
+    height: 2.75rem;
 }
 .player-overlay .player-track::before,
 .player-overlay .track-fill {
@@ -266,65 +268,66 @@ html:not([data-input="keyboard"])
     width: 100%;
     height: var(--track-height);
     margin-top: calc(var(--track-height) / -2);
-    border-radius: 99px;
-    background: rgb(202 196 208 / 34%);
+    border-radius: 6.1875rem;
+    background: rgb(255 255 255 / 28%);
     pointer-events: none;
 }
 .player-overlay .track-fill {
     width: calc(var(--fill) * 100%);
-    background: var(--color-tv-primary);
+    background: var(--amber);
 }
 .player-overlay .track-tick {
     position: absolute;
     top: 50%;
     inset-inline-start: calc(var(--fill) * 100%);
-    width: 2px;
+    width: 0.125rem;
     height: var(--track-height);
     margin-top: calc(var(--track-height) / -2);
-    background: rgb(9 10 14 / 80%);
+    background: rgb(0 0 0 / 80%);
     pointer-events: none;
 }
 .player-overlay .player-track input[type="range"] {
     position: absolute;
     inset: 0;
-    width: calc(100% + 4px);
-    margin: 0 -2px;
+    width: calc(100% + 0.25rem);
+    margin: 0 -0.125rem;
     height: 100%;
 }
 .player-overlay input[type="range"] {
     appearance: none;
     -webkit-appearance: none;
-    height: 44px;
+    height: 2.75rem;
     margin: 0;
     padding: 0;
     background: transparent;
     cursor: pointer;
 }
 .player-overlay input[type="range"]::-webkit-slider-runnable-track {
-    height: 24px;
+    height: 1.5rem;
     background: transparent;
 }
 .player-overlay input[type="range"]::-webkit-slider-thumb {
     appearance: none;
     -webkit-appearance: none;
-    width: 4px;
-    height: 24px;
+    width: 1rem;
+    height: 1rem;
     border: 0;
-    border-radius: 2px;
-    background: var(--color-tv-primary);
-    box-shadow: 0 0 0 3px rgb(9 10 14 / 70%);
+    border-radius: 50%;
+    background: var(--amber);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 60%);
+    margin-top: 0.25rem;
 }
 .player-overlay input[type="range"]::-moz-range-track {
-    height: 24px;
+    height: 1.5rem;
     background: transparent;
 }
 .player-overlay input[type="range"]::-moz-range-thumb {
-    width: 4px;
-    height: 24px;
+    width: 1rem;
+    height: 1rem;
     border: 0;
-    border-radius: 2px;
-    background: var(--color-tv-primary);
-    box-shadow: 0 0 0 3px rgb(9 10 14 / 70%);
+    border-radius: 50%;
+    background: var(--amber);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 60%);
 }
 .player-overlay input[type="range"]:disabled {
     cursor: default;
@@ -340,45 +343,45 @@ html:not([data-input="keyboard"])
 html[data-input="keyboard"]
     .player-overlay
     input[type="range"]:focus-visible::-webkit-slider-thumb {
-    width: 18px;
-    height: 18px;
-    margin-top: 3px;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin-top: 0.1875rem;
     border-radius: 50%;
     background: #fff;
     box-shadow:
-        0 0 0 3px var(--color-app-window),
-        0 0 0 6px #fff;
+        0 0 0 0.1875rem var(--page),
+        0 0 0 0.375rem #fff;
 }
 html[data-input="keyboard"]
     .player-overlay
     input[type="range"]:focus-visible::-moz-range-thumb {
-    width: 18px;
-    height: 18px;
+    width: 1.125rem;
+    height: 1.125rem;
     border-radius: 50%;
     background: #fff;
     box-shadow:
-        0 0 0 3px var(--color-app-window),
-        0 0 0 6px #fff;
+        0 0 0 0.1875rem var(--page),
+        0 0 0 0.375rem #fff;
 }
 .player-overlay .track-controls {
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
-    gap: 4px;
+    gap: 0.25rem;
     margin: 0;
 }
 .player-overlay .bar-button {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 0.625rem;
     min-width: 0;
-    padding: 0 12px;
-    font-size: 0.9375rem;
-    font-weight: 500;
+    padding: 0 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 600;
     white-space: nowrap;
 }
 .player-overlay .bar-button:first-child {
-    margin-inline-start: -12px;
+    margin-inline-start: -0.75rem;
 }
 .player-overlay .bar-space {
     flex: 1 1 0;
@@ -388,38 +391,38 @@ html[data-input="keyboard"]
     align-items: center;
 }
 .player-overlay .volume-control input {
-    width: 104px;
+    width: 6.5rem;
     background: linear-gradient(
             to right,
             #fff calc(var(--fill) * 100%),
-            rgb(202 196 208 / 34%) 0
+            rgb(255 255 255 / 28%) 0
         )
-        center / 100% 4px no-repeat;
+        center / 100% 0.25rem no-repeat;
 }
 [dir="rtl"] .player-overlay .volume-control input {
     background-image: linear-gradient(
         to left,
         #fff calc(var(--fill) * 100%),
-        rgb(202 196 208 / 34%) 0
+        rgb(255 255 255 / 28%) 0
     );
 }
 .player-overlay .volume-control input::-webkit-slider-thumb {
-    width: 14px;
-    height: 14px;
-    margin-top: 5px;
+    width: 0.875rem;
+    height: 0.875rem;
+    margin-top: 0.3125rem;
     border-radius: 50%;
     background: #fff;
     box-shadow: none;
 }
 .player-overlay .volume-control input::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
+    width: 0.875rem;
+    height: 0.875rem;
     border-radius: 50%;
     background: #fff;
     box-shadow: none;
 }
 .player-overlay .fullscreen-control {
-    margin-inline-end: -12px;
+    margin-inline-end: -0.75rem;
 }
 /* A phone or tablet has its own volume buttons. */
 @media (pointer: coarse) {
@@ -432,12 +435,12 @@ html[data-input="keyboard"]
 .player-overlay .trickplay-preview {
     position: absolute;
     z-index: 2;
-    bottom: calc(100% + 8px);
+    bottom: calc(100% + 0.5rem);
     left: clamp(var(--wide) / 2, var(--at) * 100%, 100% - var(--wide) / 2);
     transform: translateX(-50%);
-    padding: 4px;
-    background: rgb(28 27 34 / 96%);
-    border-radius: 10px;
+    padding: 0.25rem;
+    background: var(--panel);
+    border-radius: 0.625rem;
     pointer-events: none;
 }
 [dir="rtl"] .player-overlay .trickplay-preview {
@@ -448,12 +451,12 @@ html[data-input="keyboard"]
     );
 }
 .player-overlay .trickplay-preview > div {
-    border-radius: 7px;
+    border-radius: 0.4375rem;
 }
 .player-overlay .trickplay-preview p {
     margin: 0;
-    padding: 4px 10px;
-    max-width: 320px;
+    padding: 0.25rem 0.625rem;
+    max-width: 20rem;
     overflow: hidden;
     text-align: center;
     text-overflow: ellipsis;
@@ -476,25 +479,25 @@ html[data-input="keyboard"]
     inset: auto 0 0;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 72px var(--edge) max(16px, env(safe-area-inset-bottom));
-    background: linear-gradient(transparent, rgb(9 10 14 / 84%));
+    gap: 0.75rem;
+    padding: 4.5rem var(--edge) max(1rem, env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, rgb(0 0 0 / 84%));
     pointer-events: none;
 }
 /* ---- Messages: status, errors, skip and the next episode, above the bar */
 .player-overlay .player-messages {
     position: absolute;
     inset-inline-end: var(--edge);
-    bottom: calc(100% - min(var(--controls-top, 100%), 88%) + 12px);
-    max-height: max(0px, calc(min(var(--controls-top, 100%), 88%) - 24px));
-    width: min(440px, calc(100% - 2 * var(--edge)));
+    bottom: calc(100% - min(var(--controls-top, 100%), 88%) + 0.75rem);
+    max-height: max(0px, calc(min(var(--controls-top, 100%), 88%) - 1.5rem));
+    width: min(27.5rem, calc(100% - 2 * var(--edge)));
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 12px;
+    gap: 0.75rem;
     overflow: auto;
-    padding: 8px;
-    margin: -8px;
+    padding: 0.5rem;
+    margin: -0.5rem;
     z-index: 3;
     pointer-events: none;
 }
@@ -512,18 +515,18 @@ html[data-input="keyboard"]
     width: fit-content;
     max-width: 100%;
     margin: 0;
-    padding: 10px 18px;
-    border-radius: 22px;
-    background: rgb(28 27 34 / 92%);
-    font-size: 0.9375rem;
+    padding: 0.625rem 1.125rem;
+    border-radius: 1.375rem;
+    background: var(--panel);
+    font-size: 0.875rem;
     line-height: 1.4;
     min-height: 0;
     pointer-events: none;
 }
 /* The wait: its ring stands where the round buttons were, and what it says hangs under it, so the ring never moves. */
 .player.player-overlay > .player-wait {
-    --ring: 48px;
-    --ground: 20px;
+    --ring: 3rem;
+    --ground: 1.25rem;
     position: absolute;
     top: 50%;
     left: 50%;
@@ -532,15 +535,15 @@ html[data-input="keyboard"]
     display: none;
     flex-direction: column;
     align-items: center;
-    gap: 14px;
+    gap: 0.875rem;
     box-sizing: border-box;
     width: max-content;
-    max-width: min(420px, calc(100% - 2 * var(--edge)));
+    max-width: min(26.25rem, calc(100% - 2 * var(--edge)));
     margin: 0;
     padding: var(--ground);
-    border-radius: 20px;
+    border-radius: 1.25rem;
     background: rgb(0 0 0 / 56%);
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
     line-height: 1.4;
     text-align: center;
     text-wrap: balance;
@@ -565,7 +568,7 @@ html[data-input="keyboard"]
     box-sizing: border-box;
     width: var(--ring);
     height: var(--ring);
-    border: 4px solid #fff;
+    border: 0.25rem solid #fff;
     border-right-color: transparent;
     border-radius: 50%;
     animation: wait-ring 0.9s linear infinite;
@@ -597,7 +600,7 @@ html[data-input="keyboard"]
     .next-button {
     position: absolute;
     top: 50%;
-    left: calc(50% + 250px);
+    left: calc(50% + 15.625rem);
     transform: translate(-50%, -50%);
 }
 .player-overlay:has(.next-episode)
@@ -613,60 +616,52 @@ html[data-input="keyboard"]
         ~ .player-controls
         > .transport
         .next-button {
-        top: calc(50% + 140px);
+        top: calc(50% + 8.75rem);
         left: 50%;
     }
 }
-@media (min-width: 1800px) {
-    .player-overlay
-        .player-wait[data-shown]
-        ~ .player-controls
-        > .transport
-        .next-button {
-        left: calc(50% + 450px);
-    }
-}
+
 .player-overlay .player-error {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 8px;
+    gap: 0.5rem;
 }
 /* An error takes the middle of the picture, where the round buttons were. */
 .player-overlay .player-messages[data-error] {
     inset: 0;
     margin: auto;
-    width: min(480px, calc(100% - 2 * var(--edge)));
+    width: min(30rem, calc(100% - 2 * var(--edge)));
     height: fit-content;
     max-height: none;
     box-sizing: border-box;
     align-items: center;
-    gap: 20px;
-    padding: 24px;
-    border-radius: 28px;
-    background: rgb(28 27 34 / 92%);
+    gap: 1.25rem;
+    padding: 1.5rem;
+    border-radius: 1.75rem;
+    background: var(--panel);
 }
 .player-overlay .player-messages[data-error] .playback-feedback {
     padding: 0;
     border-radius: 0;
     background: none;
-    font-size: 1.0625rem;
+    font-size: 1rem;
     text-align: center;
     text-wrap: balance;
 }
 @media (max-height: 480px) {
     .player-overlay .player-messages[data-error] {
         bottom: calc(100% - min(var(--controls-top, 100%), 88%));
-        gap: 12px;
-        padding: 16px;
+        gap: 0.75rem;
+        padding: 1rem;
     }
 }
 .player-overlay .player-error button,
 .player-overlay .skip-segment {
     flex-shrink: 0;
-    padding: 0 22px;
-    background: rgb(28 27 34 / 92%);
-    font-weight: 500;
+    padding: 0 1.375rem;
+    background: var(--panel);
+    font-weight: 600;
 }
 .player-overlay .player-error button {
     background: rgb(255 255 255 / 12%);
@@ -674,38 +669,38 @@ html[data-input="keyboard"]
 .player-overlay .player-error button:first-child,
 .player-overlay .skip-segment {
     background: #fff;
-    color: #1c1b22;
+    color: var(--on-main);
 }
 html:not([data-input="keyboard"])
     .player-overlay
     :is(.player-error button:first-child, .skip-segment):hover {
-    background: #eaddff;
+    background: var(--main);
 }
 .player-overlay .next-episode {
     order: -1;
     flex-shrink: 0;
     box-sizing: border-box;
     width: 100%;
-    padding: 16px 18px;
-    border-radius: 20px;
-    background: rgb(28 27 34 / 96%);
+    padding: 1rem 1.125rem;
+    border-radius: 1.25rem;
+    background: var(--panel);
 }
 .player-overlay .next-episode h2 {
     margin: 0;
-    color: var(--quiet);
+    color: var(--second);
     font-size: 0.875rem;
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: 0;
 }
 .player-overlay .next-episode p {
-    margin: 6px 0 0;
-    font-size: 1.125rem;
-    font-weight: 500;
+    margin: 0.375rem 0 0;
+    font-size: 1rem;
+    font-weight: 600;
     line-height: 1.35;
 }
 .player-overlay .next-episode .next-facts,
 .player-overlay .next-episode .next-overview {
-    color: var(--quiet);
+    color: var(--second);
     font-size: 0.875rem;
     font-weight: 400;
 }
@@ -728,34 +723,34 @@ html:not([data-input="keyboard"])
     -webkit-appearance: none;
     display: block;
     width: 100%;
-    height: 4px;
-    margin-top: 8px;
+    height: 0.25rem;
+    margin-top: 0.5rem;
     border: 0;
-    border-radius: 2px;
+    border-radius: 0.125rem;
     overflow: hidden;
-    background: rgb(202 196 208 / 34%);
+    background: rgb(255 255 255 / 28%);
 }
 .player-overlay .next-episode progress::-webkit-progress-bar {
     background: transparent;
 }
 .player-overlay .next-episode progress::-webkit-progress-value {
-    background: var(--color-tv-primary);
+    background: var(--amber);
 }
 .player-overlay .next-episode progress::-moz-progress-bar {
-    background: var(--color-tv-primary);
+    background: var(--amber);
 }
 .player-overlay .next-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 14px;
+    gap: 0.5rem;
+    margin-top: 0.875rem;
 }
 .player-overlay .next-actions button {
     margin: 0;
-    padding: 0 20px;
+    padding: 0 1.25rem;
     width: auto;
     white-space: nowrap;
-    font-weight: 500;
+    font-weight: 600;
 }
 /* PLAY-27: why the server is converting, once, small, out of the way of captions and controls. */
 .player-overlay .conversion-notice {
@@ -764,10 +759,10 @@ html:not([data-input="keyboard"])
     inset-inline-start: max(var(--edge), env(safe-area-inset-left));
     z-index: 3;
     width: fit-content;
-    max-width: min(400px, calc(100% - 2 * var(--edge)));
-    padding: 12px 16px;
-    border-radius: 14px;
-    background: rgb(28 27 34 / 92%);
+    max-width: min(25rem, calc(100% - 2 * var(--edge)));
+    padding: 0.75rem 1rem;
+    border-radius: 0.875rem;
+    background: var(--panel);
     cursor: pointer;
 }
 .player-overlay .conversion-notice p {
@@ -788,9 +783,9 @@ html:not([data-input="keyboard"])
     z-index: 1;
     top: max(var(--edge), env(safe-area-inset-top));
     margin: 0;
-    padding: 8px 14px;
-    border-radius: 18px;
-    background: rgb(28 27 34 / 92%);
+    padding: 0.5rem 0.875rem;
+    border-radius: 1.125rem;
+    background: var(--panel);
     font-size: 0.875rem;
     line-height: 1.4;
     pointer-events: none;
@@ -814,27 +809,27 @@ html:not([data-input="keyboard"])
     height: 100%;
     border-radius: 0;
     background: rgb(0 0 0 / 92%);
-    color: #bbb;
+    color: var(--second);
 }
 /* ---- Sheets: a sheet from the foot of the window, a side panel on a TV */
 .player-overlay .player-panel {
     position: fixed;
     inset: auto 0 0;
     box-sizing: border-box;
-    width: min(640px, 100%);
+    width: min(40rem, 100%);
     max-width: 100%;
-    max-height: min(88dvh, 760px);
+    max-height: min(88dvh, 47.5rem);
     margin: 0 auto;
-    padding: 12px 24px max(16px, env(safe-area-inset-bottom));
+    padding: 0.75rem 1.5rem max(1rem, env(safe-area-inset-bottom));
     border: 0;
-    border-radius: 28px 28px 0 0;
-    background: #1d1b22;
-    color: #e6e0e9;
+    border-radius: 1.75rem 1.75rem 0 0;
+    background: var(--panel);
+    color: var(--text);
     overflow: hidden;
     font-size: 1rem;
 }
 .player-overlay .player-panel:has(.track-lists) {
-    width: min(860px, 100%);
+    width: min(53.75rem, 100%);
 }
 .player-overlay .player-panel[open] {
     display: flex;
@@ -843,11 +838,11 @@ html:not([data-input="keyboard"])
 .player-overlay .player-panel::before {
     content: "";
     flex: none;
-    width: 32px;
-    height: 4px;
-    margin: 0 auto 4px;
-    border-radius: 2px;
-    background: var(--color-touch-outline);
+    width: 2rem;
+    height: 0.25rem;
+    margin: 0 auto 0.25rem;
+    border-radius: 0.125rem;
+    background: var(--rest);
 }
 .player-overlay .player-panel::backdrop {
     background: rgb(0 0 0 / 40%);
@@ -859,39 +854,44 @@ html:not([data-input="keyboard"])
     flex: none;
     display: flex;
     align-items: center;
-    gap: 4px;
-    min-height: 56px;
+    gap: 0.25rem;
+    min-height: 3.5rem;
 }
 .player-overlay .player-panel-top .icon-control {
-    margin-inline-start: -12px;
+    margin-inline-start: -0.75rem;
 }
 .player-overlay .player-panel h2 {
     flex: 1 1 auto;
     margin: 0;
-    font-size: 1.375rem;
+    font-size: 1.25rem;
     font-weight: 400;
     letter-spacing: 0;
     line-height: 1.3;
 }
 .player-overlay .player-panel h3 {
-    margin: 0 0 4px;
-    color: var(--color-tv-primary);
+    margin: 0 0 0.25rem;
+    color: var(--second);
     font-size: 0.875rem;
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: 0;
 }
 .player-overlay .player-panel .player-panel-done {
-    margin-inline-end: -12px;
-    padding: 0 12px;
-    color: var(--color-tv-primary);
-    font-size: 0.9375rem;
-    font-weight: 500;
+    margin-inline-end: -0.75rem;
+    padding: 0 0.75rem;
+    color: var(--text);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+/* A press anywhere else, Escape or Back closes the sheet; the keys and a reader still find the button. */
+.player-overlay .player-panel .player-panel-done:not(:focus-visible) {
+    opacity: 0;
+    cursor: default;
 }
 .player-overlay .player-panel-status {
     flex: none;
-    margin: 0 0 8px;
+    margin: 0 0 0.5rem;
     line-height: 1.4;
-    color: var(--color-app-warning);
+    color: var(--second);
 }
 .player-overlay .player-panel-status:empty {
     display: none;
@@ -899,8 +899,8 @@ html:not([data-input="keyboard"])
 .player-overlay .player-panel-body {
     flex: 1 1 auto;
     min-height: 0;
-    margin: 0 -12px;
-    padding: 0 12px 8px;
+    margin: 0 -0.75rem;
+    padding: 0 0.75rem 0.5rem;
     overflow: auto;
     overscroll-behavior: contain;
 }
@@ -908,11 +908,11 @@ html:not([data-input="keyboard"])
 .player-overlay .player-panel-body::after {
     content: "";
     position: sticky;
-    bottom: -8px;
+    bottom: -0.5rem;
     display: block;
-    height: 20px;
-    margin-top: -12px;
-    background: linear-gradient(transparent, var(--panel-surface, #1c1b22));
+    height: 1.25rem;
+    margin-top: -0.75rem;
+    background: linear-gradient(transparent, var(--panel, var(--on-main)));
     pointer-events: none;
 }
 .player-overlay .player-panel p {
@@ -920,7 +920,7 @@ html:not([data-input="keyboard"])
 }
 .player-overlay .player-panel .muted,
 .player-overlay .subtitle-delay-help {
-    color: var(--color-touch-onSurfaceVariant);
+    color: var(--second);
     font-size: 0.875rem;
     line-height: 1.45;
 }
@@ -928,12 +928,13 @@ html:not([data-input="keyboard"])
 .player-overlay .option-row {
     display: flex;
     align-items: center;
-    gap: 12px;
-    width: calc(100% + 24px);
-    min-height: 52px;
-    margin: 0 -12px;
-    padding: 6px 12px;
-    border-radius: 12px;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    width: calc(100% + 1.5rem);
+    min-height: 3.25rem;
+    margin: 0 -0.75rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: 0.75rem;
     font-size: 1rem;
     font-weight: 400;
     text-align: start;
@@ -950,25 +951,26 @@ html:not([data-input="keyboard"])
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    color: var(--color-touch-onSurfaceVariant);
+    color: var(--second);
 }
 .player-overlay .option-row .icon {
     flex: none;
-    width: 16px;
-    height: 16px;
-    margin-inline-start: -4px;
+    width: 1rem;
+    height: 1rem;
+    margin-inline-start: -0.25rem;
     opacity: 0.6;
 }
 /* One of several: Android's radio ring. */
 .player-overlay .player-panel [role="radio"] {
     display: flex;
     align-items: center;
-    gap: 16px;
-    width: calc(100% + 24px);
-    min-height: 52px;
-    margin: 0 -12px;
-    padding: 8px 12px;
-    border-radius: 12px;
+    justify-content: flex-start;
+    gap: 1rem;
+    width: calc(100% + 1.5rem);
+    min-height: 3.25rem;
+    margin: 0 -0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.75rem;
     font-size: 1rem;
     font-weight: 400;
     line-height: 1.4;
@@ -978,17 +980,17 @@ html:not([data-input="keyboard"])
     content: "";
     flex: none;
     box-sizing: border-box;
-    width: 20px;
-    height: 20px;
-    border: 2px solid var(--color-touch-onSurfaceVariant);
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 0.125rem solid var(--second);
     border-radius: 50%;
 }
 .player-overlay .player-panel [role="radio"][aria-checked="true"]::before {
-    border-color: var(--color-tv-primary);
+    border-color: var(--amber);
     background: radial-gradient(
         circle,
-        var(--color-tv-primary) 0 5px,
-        transparent 5.6px
+        var(--amber) 0 0.3125rem,
+        transparent 0.35rem
     );
 }
 html[data-input="keyboard"]
@@ -997,8 +999,8 @@ html[data-input="keyboard"]
     :is(button, summary):focus-visible {
     outline: none;
     box-shadow: none;
-    background: var(--color-tv-buttonFocused);
-    color: var(--color-tv-buttonFocusedContent);
+    background: var(--main);
+    color: var(--on-main);
 }
 html[data-input="keyboard"]
     .player-overlay
@@ -1017,17 +1019,21 @@ html[data-input="keyboard"]
     .player-overlay
     .player-panel
     [role="radio"][aria-checked="true"]:focus-visible::before {
-    background: radial-gradient(circle, currentColor 0 5px, transparent 5.6px);
+    background: radial-gradient(
+        circle,
+        currentColor 0 0.3125rem,
+        transparent 0.35rem
+    );
 }
 .player-overlay .track-lists {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 40px;
+    gap: 0.5rem 2.5rem;
 }
 .player-overlay .subtitle-timing {
-    margin-top: 8px;
-    padding-top: 12px;
-    border-top: 1px solid var(--color-touch-outlineVariant);
+    margin-top: 0.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--raise);
 }
 .player-overlay .subtitle-delay-value {
     margin: 0;
@@ -1035,73 +1041,75 @@ html[data-input="keyboard"]
 }
 .player-overlay .subtitle-delay {
     display: flex;
-    gap: 4px;
-    margin-inline-start: -12px;
+    gap: 0.25rem;
+    margin-inline-start: -0.75rem;
 }
 .player-overlay .player-panel .subtitle-delay button {
-    padding: 0 12px;
-    color: var(--color-tv-primary);
-    font-size: 0.9375rem;
-    font-weight: 500;
+    padding: 0 0.75rem;
+    color: var(--text);
+    font-size: 0.875rem;
+    font-weight: 600;
 }
 .player-overlay
     .player-panel
     .subtitle-delay
     button:is(:disabled, [aria-disabled="true"]) {
-    color: var(--color-touch-onSurfaceVariant);
+    color: var(--second);
 }
 .player-overlay .subtitle-delay-help {
-    margin: 0 0 8px;
+    margin: 0 0 0.5rem;
 }
 .player-overlay .player-panel select {
     width: auto;
-    background: #2b2930;
+    background: var(--raise);
     border: 0;
-    border-radius: 12px;
-    padding: 0 12px;
+    border-radius: 0.75rem;
+    padding: 0 0.75rem;
 }
 .player-overlay .chapter-list button {
     display: flex;
     align-items: center;
-    gap: 16px;
-    width: calc(100% + 24px);
-    margin: 0 -12px;
-    padding: 6px 12px;
-    border-radius: 12px;
+    justify-content: flex-start;
+    gap: 1rem;
+    width: calc(100% + 1.5rem);
+    margin: 0 -0.75rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: 0.75rem;
     text-align: start;
     font-weight: 400;
 }
 .player-overlay .chapter-list img {
     flex: none;
-    width: 112px;
+    width: 7rem;
     aspect-ratio: 16/9;
     object-fit: cover;
-    border-radius: 6px;
+    border-radius: 0.375rem;
 }
 .player-overlay .chapter-list [aria-current="true"] {
-    color: var(--color-tv-primary);
-    font-weight: 500;
+    color: var(--amber);
+    font-weight: 600;
 }
 .player-overlay .player-panel .transport {
     position: static;
     transform: none;
-    margin: 8px 0;
+    margin: 0.5rem 0;
 }
 .player-overlay .player-panel .transport button {
-    padding: 0 20px;
-    border-radius: 24px;
-    background: #2b2930;
+    padding: 0 1.25rem;
+    border-radius: 1.5rem;
+    background: var(--raise);
 }
 /* PLAY-29: the ? sheet lists each key beside what it does. */
 .player-overlay .shortcut-list {
     display: grid;
-    gap: 0.6rem;
+    grid-template-columns: fit-content(60%) minmax(0, 1fr);
+    gap: 0.6rem 1rem;
     margin: 0 0 1rem;
 }
 .player-overlay .shortcut-list div {
     display: grid;
-    grid-template-columns: minmax(9rem, 16rem) 1fr;
-    gap: 1rem;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     /* Keycaps are taller than text: line the description up with them. */
     align-items: baseline;
 }
@@ -1115,17 +1123,17 @@ html[data-input="keyboard"]
     display: inline-block;
     min-width: 1.9em;
     padding: 0.1em 0.5em;
-    border: 1px solid var(--color-app-fieldOutline);
-    border-bottom-width: 3px;
+    border: 1px solid var(--field-edge);
+    border-bottom-width: 0.1875rem;
     border-radius: 0.4rem;
-    background: var(--color-app-field);
+    background: var(--raise);
     font: inherit;
     font-weight: 700;
     text-align: center;
     line-height: 1.5;
 }
 .player-overlay .shortcut-or {
-    color: var(--color-app-muted);
+    color: var(--second);
 }
 .player-overlay .shortcut-list dd {
     margin: 0;
@@ -1162,7 +1170,7 @@ html[data-input="keyboard"]
 }
 .player-overlay.caption-Shadow video::cue {
     background: transparent;
-    text-shadow: 1px 2px 3px #000;
+    text-shadow: 1px 0.125rem 0.1875rem #000;
 }
 .player-overlay.caption-Box video::cue {
     background: #000c;
@@ -1202,13 +1210,13 @@ html[data-input="keyboard"]
     margin: 0 -0.5rem -1.5rem;
     border-top: 1px solid transparent;
     pointer-events: none;
-    background: linear-gradient(to top, transparent, #1d1b22);
+    background: linear-gradient(to top, transparent, var(--panel));
     opacity: 0;
     transition: opacity 120ms;
 }
 .player-overlay .playback-info[data-scrolled]::before {
     opacity: 1;
-    border-top-color: var(--color-app-field);
+    border-top-color: var(--raise);
 }
 .player-overlay .playback-info::after {
     content: "";
@@ -1218,12 +1226,12 @@ html[data-input="keyboard"]
     height: 1.5rem;
     margin-top: -0.5rem;
     pointer-events: none;
-    background: linear-gradient(to bottom, transparent, #1d1b22);
+    background: linear-gradient(to bottom, transparent, var(--panel));
 }
 .player-overlay .playback-info:focus-visible {
-    outline: 3px solid var(--color-tv-primary);
+    outline: 0.125rem solid var(--ring);
 }
-/* Relative to the rows (24px on a TV-sized window), never smaller than them. */
+/* Relative to the rows (1.5rem on a TV-sized window), never smaller than them. */
 .player-overlay .playback-info h3 {
     margin: 1rem 0 0.5rem;
     font-size: 1.05em;
@@ -1239,7 +1247,7 @@ html[data-input="keyboard"]
     gap: 1rem;
 }
 .player-overlay .playback-info dt {
-    color: var(--color-app-muted);
+    color: var(--second);
 }
 .player-overlay .playback-info dd {
     margin: 0;
@@ -1265,7 +1273,7 @@ html[data-input="keyboard"]
 }
 .player-overlay .playback-info details {
     margin-top: 1rem;
-    border-top: 1px solid var(--color-app-field);
+    border-top: 1px solid var(--raise);
     padding-top: 0.5rem;
 }
 .player-overlay .playback-info summary {
@@ -1275,31 +1283,31 @@ html[data-input="keyboard"]
     border-radius: 0.5rem;
 }
 .player-overlay .playback-info summary:focus-visible {
-    outline: 3px solid var(--color-tv-primary);
+    outline: 0.125rem solid var(--ring);
 }
 
 /* On a computer: beside the button that opened it, and gone with a click anywhere else. */
 .player-overlay .player-panel.player-popover {
-    --w: 380px;
-    inset: auto auto calc(var(--from-foot) + 4px)
-        clamp(12px, var(--from-start), 100vw - var(--w) - 12px);
+    --w: 23.75rem;
+    inset: auto auto calc(var(--from-foot) + 0.25rem)
+        clamp(0.75rem, var(--from-start), 100vw - var(--w) - 0.75rem);
     width: var(--w);
-    max-height: min(640px, 100dvh - var(--from-foot) - 20px);
+    max-height: min(40rem, 100dvh - var(--from-foot) - 1.25rem);
     margin: 0;
-    padding: 8px 20px 12px;
-    border-radius: 16px;
-    background: rgb(29 27 34 / 98%);
-    box-shadow: 0 12px 40px rgb(0 0 0 / 50%);
+    padding: 0.5rem 1.25rem 0.75rem;
+    border-radius: 1rem;
+    background: var(--panel);
+    box-shadow: 0 0.75rem 2.5rem rgb(0 0 0 / 50%);
 }
 [dir="rtl"] .player-overlay .player-panel.player-popover {
-    inset: auto clamp(12px, var(--from-start), 100vw - var(--w) - 12px)
-        calc(var(--from-foot) + 4px) auto;
+    inset: auto clamp(0.75rem, var(--from-start), 100vw - var(--w) - 0.75rem)
+        calc(var(--from-foot) + 0.25rem) auto;
 }
 .player-overlay .player-panel.player-popover:has(.track-lists) {
-    --w: min(640px, 100vw - 24px);
+    --w: min(40rem, 100vw - 1.5rem);
 }
 .player-overlay .player-panel.player-popover:has(.playback-info) {
-    --w: 460px;
+    --w: 28.75rem;
 }
 .player-overlay .player-panel.player-popover::before {
     display: none;
@@ -1308,32 +1316,38 @@ html[data-input="keyboard"]
     background: transparent;
 }
 .player-overlay .player-popover h2 {
-    font-size: 1.125rem;
-    font-weight: 500;
+    font-size: 1rem;
+    font-weight: 600;
 }
 .player-overlay .player-popover .player-panel-top {
-    min-height: 48px;
+    min-height: 3rem;
 }
 .player-overlay .player-popover :is(.option-row, [role="radio"]) {
-    min-height: 44px;
-    font-size: 0.9375rem;
+    min-height: 2.75rem;
+    font-size: 0.875rem;
 }
 /* ---- Phones, upright and sideways */
 @media (max-width: 650px) {
     .player.player-overlay {
-        --play: 64px;
-        --skip: 48px;
-        --track-height: 8px;
+        --play: min(4rem, 20vw);
+        --skip: min(3rem, 15vw);
+        --track-height: 0.25rem;
     }
     .player-overlay .transport {
-        gap: 28px;
+        gap: min(1.75rem, 8.75vw);
     }
     .player-overlay .transport:has(.next-button) {
-        gap: 16px;
+        gap: min(1rem, 5vw);
+    }
+    .player-overlay .player-controls > .transport button {
+        min-height: 0;
+    }
+    .player-overlay :is(.player-controls, .player-panel) {
+        container-type: inline-size;
     }
     .player-overlay .player-series,
     .player-overlay .player-title h1:first-child {
-        font-size: 1.0625rem;
+        font-size: 1rem;
     }
     .player-overlay .player-title h1 {
         font-size: 0.875rem;
@@ -1341,24 +1355,27 @@ html[data-input="keyboard"]
     .player-overlay .ends-at,
     .player-overlay .player-timeline .current-position,
     .player-overlay .total-time {
-        font-size: 0.8125rem;
+        font-size: 0.75rem;
+    }
+    .ends-clock {
+        display: none;
     }
     .player-overlay .volume-control input {
-        width: 64px;
+        width: 4rem;
     }
     .player-overlay .player-panel {
-        padding-inline: 20px;
+        padding-inline: 1.25rem;
     }
     .player-overlay .track-lists {
         grid-template-columns: minmax(0, 1fr);
-        gap: 20px;
+        gap: 1.25rem;
     }
     .player-overlay .playback-info dl > div {
         grid-template-columns: 1fr;
         gap: 0;
     }
     .player-overlay .chapter-list img {
-        width: 88px;
+        width: 5.5rem;
     }
 }
 @media (max-width: 420px) {
@@ -1366,43 +1383,46 @@ html[data-input="keyboard"]
         display: none;
     }
     .player-overlay .bar-button {
-        padding-inline: 8px;
-        gap: 8px;
+        padding-inline: 0.5rem;
+        gap: 0.5rem;
         font-size: 0.875rem;
     }
     .player-overlay .bar-button:first-child {
-        margin-inline-start: -8px;
+        margin-inline-start: -0.5rem;
     }
 }
 @media (max-height: 480px) {
     .player.player-overlay {
-        --play: 60px;
-        --skip: 48px;
+        --play: 3.75rem;
+        --skip: 3rem;
     }
     .player-overlay .transport,
     .player.player-overlay > .player-wait {
         top: calc(var(--controls-top, 70%) / 2);
     }
     .player-overlay .player-bar {
-        padding-bottom: max(4px, env(safe-area-inset-bottom));
+        padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
     }
     .player-overlay .player-track {
-        height: 32px;
+        height: 2rem;
     }
     .player-overlay .player-panel {
         max-height: 96dvh;
     }
     .player-overlay .player-panel-top {
-        min-height: 48px;
+        min-height: 3rem;
     }
     .player-overlay .next-episode .next-overview {
         display: none;
     }
     .player-overlay .next-episode {
-        padding: 10px 14px;
+        padding: 0.5rem 0.875rem;
+    }
+    .player-overlay .next-episode p {
+        margin-top: 0.125rem;
     }
     .player-overlay .next-actions {
-        margin-top: 8px;
+        margin-top: 0.375rem;
     }
 }
 /* Up next on an upright phone: Play now across the card, the other two share the line under it, and
@@ -1410,7 +1430,7 @@ html[data-input="keyboard"]
 @media (max-width: 599px) and (min-height: 481px) {
     .player-overlay .next-actions button {
         flex: 1 1 0;
-        padding: 0 12px;
+        padding: 0 0.75rem;
     }
     .player-overlay .next-actions button.primary {
         flex-basis: 100%;
@@ -1421,11 +1441,9 @@ html[data-input="keyboard"]
     }
 }
 /* Up next where the card would reach the middle: the round buttons stand in the space beside it. */
-@media (min-width: 600px) and (max-width: 1499px),
-    (max-height: 480px),
-    (min-width: 1800px) {
+@media (min-width: 600px) and (max-width: 1499px), (max-height: 30rem) {
     .player.player-overlay {
-        --next-card: clamp(264px, 44vw, 440px);
+        --next-card: clamp(16.5rem, 44vw, 27.5rem);
     }
     .player-overlay .player-messages:has(.next-episode) {
         width: var(--next-card);
@@ -1440,11 +1458,7 @@ html[data-input="keyboard"]
         display: none;
     }
 }
-@media (min-width: 1800px) {
-    .player.player-overlay {
-        --next-card: 800px;
-    }
-}
+
 /* A phone on its side has room for the card and nothing under it. */
 @media (max-height: 480px) {
     .player-overlay .player-messages:has(.next-episode) .playback-feedback {
@@ -1464,269 +1478,18 @@ html[data-input="keyboard"]
         visibility: hidden;
     }
 }
-/* ---- A TV: Android TV's own sizes at the same resolution */
-@media (min-width: 1800px) {
-    .player.player-overlay {
-        --edge: 96px;
-        --play: 128px;
-        --skip: 96px;
-        --mark: 44px;
-        --track-height: 12px;
-        font-size: 30px;
-    }
-    .player-overlay button {
-        min-height: 72px;
-    }
-    .player-overlay .icon-control {
-        width: 80px;
-        min-width: 80px;
-        min-height: 80px;
-    }
-    .player-overlay .leave-button {
-        margin-inline-start: -18px;
-    }
-    .player-overlay .player-top {
-        position: absolute;
-        inset: 0 0 auto;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 56px var(--edge) 96px;
-        background: linear-gradient(rgb(9 10 14 / 70%), transparent);
-        font-size: 44px;
-        font-weight: 500;
-        font-variant-numeric: tabular-nums;
-        pointer-events: none;
-    }
-    .player-overlay .playing-logo {
-        width: auto;
-        height: 112px;
-        max-width: 480px;
-        object-fit: contain;
-        object-position: left center;
-    }
-    [dir="rtl"] .player-overlay .playing-logo {
-        object-position: right center;
-    }
-    .player-overlay .playing-logo.catalog-placeholder {
-        visibility: hidden;
-    }
-    .player-overlay .player-bar {
-        padding-bottom: 40px;
-    }
-    .player-overlay .player-bar::before {
-        inset-block-start: -44px;
-    }
-    .player-overlay .player-series,
-    .player-overlay .player-title h1:first-child {
-        font-size: 38px;
-    }
-    .player-overlay .player-title h1 {
-        font-size: 32px;
-    }
-    .player-overlay .bar-button {
-        gap: 16px;
-        padding: 0 22px;
-        border-radius: 40px;
-        font-size: 32px;
-    }
-    .player-overlay .bar-button:first-child {
-        margin-inline-start: -22px;
-    }
-    .player-overlay .fullscreen-control {
-        margin-inline-end: -18px;
-    }
-    .player-overlay .player-timeline {
-        gap: 24px;
-    }
-    .player-overlay .player-track {
-        height: 60px;
-    }
-    .player-overlay .ends-at,
-    .player-overlay .sleep-caption,
-    .player-overlay .player-timeline .current-position,
-    .player-overlay .total-time,
-    .player-overlay .seek-strip > span,
-    .player-overlay .playback-feedback,
-    .player-overlay .trickplay-preview p,
-    .player-overlay .conversion-notice p,
-    .player-overlay .quality-reduction,
-    .group-phase {
-        font-size: 28px;
-    }
-    .player-overlay .player-timeline .current-position {
-        min-width: 72px;
-    }
-    .player.player-overlay > .player-wait {
-        --ring: 80px;
-        font-size: 28px;
-        --ground: 32px;
-        max-width: 760px;
-    }
-    .player-overlay .playback-feedback {
-        padding: 18px 30px;
-        border-radius: 38px;
-    }
-    .player-overlay .conversion-notice {
-        max-width: 780px;
-        padding: 24px 32px;
-        border-radius: 22px;
-    }
-    .player-overlay .volume-control input {
-        width: 180px;
-    }
-    .player-overlay input[type="range"] {
-        height: 60px;
-    }
-    .player-overlay input[type="range"]::-webkit-slider-runnable-track {
-        height: 32px;
-    }
-    .player-overlay input[type="range"]::-webkit-slider-thumb {
-        width: 6px;
-        height: 32px;
-    }
-    .player-overlay .volume-control input::-webkit-slider-thumb {
-        width: 20px;
-        height: 20px;
-        margin-top: 6px;
-    }
-    html[data-input="keyboard"]
-        .player-overlay
-        input[type="range"]:focus-visible::-webkit-slider-thumb {
-        width: 28px;
-        height: 28px;
-        margin-top: 2px;
-    }
-    .player-overlay .player-messages {
-        width: 800px;
-    }
-    .player-overlay .player-messages[data-error] {
-        width: 860px;
-        gap: 36px;
-        padding: 44px 48px;
-        border-radius: 40px;
-    }
-    .player-overlay .player-messages[data-error] .playback-feedback {
-        padding: 0;
-        font-size: 32px;
-    }
-    .player-overlay .player-error {
-        gap: 16px;
-    }
-    .player-overlay .next-episode {
-        padding: 32px 36px;
-        border-radius: 28px;
-    }
-    .player-overlay .next-episode h2,
-    .player-overlay .next-episode .next-facts,
-    .player-overlay .next-episode .next-overview {
-        font-size: 28px;
-    }
-    .player-overlay .next-episode p {
-        font-size: 36px;
-    }
-    .player-overlay .next-actions {
-        gap: 16px;
-        margin-top: 24px;
-    }
-    .player-overlay .next-actions button,
-    .player-overlay .skip-segment,
-    .player-overlay .player-error button {
-        padding: 0 38px;
-        border-radius: 40px;
-        font-size: 32px;
-    }
-    .player-overlay .player-panel:not(.player-popover) {
-        inset: 0 0 0 auto;
-        width: 840px;
-        height: 100dvh;
-        max-height: 100dvh;
-        margin: 0;
-        padding: 56px 64px 40px;
-        border-radius: 32px 0 0 32px;
-        font-size: 32px;
-    }
-    .player-overlay .player-panel:not(.player-popover):has(.track-lists) {
-        width: 1400px;
-    }
-    [dir="rtl"] .player-overlay .player-panel:not(.player-popover) {
-        inset: 0 auto 0 0;
-        border-radius: 0 32px 32px 0;
-    }
-    .player-overlay .player-panel:not(.player-popover)::before {
-        display: none;
-    }
-    .player-overlay .player-panel:not(.player-popover) {
-        .player-panel-top {
-            min-height: 88px;
-        }
-        h2 {
-            font-size: 44px;
-        }
-        h3,
-        .muted,
-        .subtitle-delay-help {
-            font-size: 28px;
-        }
-        .player-panel-done,
-        .subtitle-delay button,
-        .option-row,
-        .chapter-list button,
-        [role="radio"],
-        .playback-info,
-        select {
-            font-size: 32px;
-        }
-        .option-row,
-        [role="radio"] {
-            min-height: 100px;
-            padding-inline: 24px;
-            width: calc(100% + 48px);
-            margin-inline: -24px;
-            border-radius: 20px;
-        }
-        .player-panel-body {
-            margin: 0 -24px;
-            padding: 0 24px 16px;
-        }
-        [role="radio"]::before {
-            width: 36px;
-            height: 36px;
-            border-width: 3px;
-        }
-        [role="radio"][aria-checked="true"]::before {
-            background: radial-gradient(
-                circle,
-                var(--color-tv-primary) 0 9px,
-                transparent 10px
-            );
-        }
-        .option-row .icon {
-            width: 28px;
-            height: 28px;
-        }
-        .chapter-list img {
-            width: 224px;
-        }
-        .track-lists {
-            gap: 28px 80px;
-        }
-        .shortcut-list {
-            font-size: 28px;
-        }
-    }
-}
+
 /* ---- Find subtitles */
 .subtitle-search {
     box-sizing: border-box;
-    width: min(36rem, 100vw - 32px);
+    width: min(36rem, 100vw - 2rem);
     max-height: 82dvh;
-    padding: 20px 24px;
+    padding: 1.25rem 1.5rem;
     overflow: auto;
     border: 0;
-    border-radius: 28px;
-    background: #1d1b22;
-    color: #e6e0e9;
+    border-radius: 1.75rem;
+    background: var(--panel);
+    color: var(--text);
 }
 .subtitle-search::backdrop {
     background: rgb(0 0 0 / 50%);
@@ -1739,9 +1502,9 @@ html[data-input="keyboard"]
     overflow: auto;
 }
 .subtitle-results button {
-    padding: 10px 12px;
+    padding: 0.625rem 0.75rem;
     border: 0;
-    border-radius: 12px;
+    border-radius: 0.75rem;
     background: transparent;
     text-align: start;
 }
@@ -1791,7 +1554,7 @@ html[data-input="keyboard"]
     transform: translateX(-50%);
     width: max-content;
     max-width: 94%;
-    background: #181b26;
+    background: var(--panel);
     color: white;
     border-radius: 1rem;
     padding: 0.45rem 0.8rem;
@@ -1804,7 +1567,7 @@ html[data-input="keyboard"]
     white-space: nowrap;
     text-overflow: ellipsis;
 }
-/* TOUCH-10: a window whose smallest side reaches 600px follows the device, so no sideways button. */
+/* TOUCH-10: a window whose smallest side reaches 37.5rem follows the device, so no sideways button. */
 @media (min-width: 600px) and (min-height: 600px) {
     .player-overlay .orientation-control {
         display: none;
@@ -1816,11 +1579,11 @@ html[data-input="keyboard"]
     position: absolute;
     z-index: 4;
     inset: auto 0 0;
-    padding: 56px 0 max(20px, env(safe-area-inset-bottom));
+    padding: 3.5rem 0 max(1.25rem, env(safe-area-inset-bottom));
     background: linear-gradient(
         transparent,
-        rgb(9 10 14 / 82%) 60px,
-        rgb(9 10 14 / 97%)
+        rgb(0 0 0 / 82%) 3.75rem,
+        rgb(0 0 0 / 97%)
     );
 }
 .player-strip .strip-top {
@@ -1831,19 +1594,19 @@ html[data-input="keyboard"]
 }
 .player-strip h2 {
     margin: 0;
-    font-size: 1.125rem;
+    font-size: 1rem;
     font-weight: 600;
 }
 .player-strip > p {
     margin: 0;
     padding: 0 var(--edge);
-    color: var(--quiet);
+    color: var(--second);
 }
 .player-strip ul {
     display: flex;
-    gap: 16px;
+    gap: 1rem;
     margin: 0;
-    padding: 8px var(--edge) 12px;
+    padding: 0.5rem var(--edge) 0.75rem;
     list-style: none;
     overflow-x: auto;
     overscroll-behavior: contain;
@@ -1851,20 +1614,23 @@ html[data-input="keyboard"]
     scrollbar-color: rgb(255 255 255 / 30%) transparent;
 }
 .player-strip li {
-    flex: 0 0 clamp(168px, 17vw, 260px);
+    flex: 0 0 clamp(10.5rem, 17vw, 16.25rem);
     min-width: 0;
 }
 .player-overlay .strip-card {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 0.25rem;
     width: 100%;
     padding: 0;
-    border-radius: 8px;
+    border-radius: 0.5rem;
     text-align: start;
-    font-weight: 500;
+    font-weight: 600;
 }
-html .player-overlay .player-strip .strip-card.strip-card:is(:hover, :focus-visible) {
+html
+    .player-overlay
+    .player-strip
+    .strip-card.strip-card:is(:hover, :focus-visible) {
     background: transparent;
     color: #fff;
     outline: none;
@@ -1876,9 +1642,9 @@ html .player-overlay .player-strip .strip-card.strip-card:is(:hover, :focus-visi
     place-items: center;
     width: 100%;
     aspect-ratio: 16/9;
-    border-radius: 8px;
+    border-radius: 0.5rem;
     overflow: hidden;
-    background: #2b2930;
+    background: var(--raise);
 }
 .strip-art > :is(img, .catalog-placeholder, .chapter-art) {
     width: 100%;
@@ -1897,46 +1663,46 @@ html .player-overlay .player-strip .strip-card.strip-card:is(:hover, :focus-visi
     position: absolute;
     inset: auto 0 0;
     width: 100%;
-    height: 5px;
-    accent-color: var(--color-tv-primary);
+    height: 0.3125rem;
+    accent-color: var(--amber);
 }
 .strip-watched {
     position: absolute;
-    top: 6px;
-    inset-inline-end: 6px;
-    padding: 1px 7px;
-    border-radius: 50px;
-    background: rgb(9 10 14 / 82%);
+    top: 0.375rem;
+    inset-inline-end: 0.375rem;
+    padding: 1px 0.4375rem;
+    border-radius: 3.125rem;
+    background: rgb(0 0 0 / 82%);
     font-size: 0.875rem;
 }
 .strip-card[aria-current] .strip-art {
-    box-shadow: 0 0 0 2px var(--color-tv-primary);
+    box-shadow: 0 0 0 0.125rem var(--amber);
 }
 html[data-mouse] .strip-card:hover .strip-art {
-    box-shadow: 0 0 0 2px rgb(255 255 255 / 70%);
+    box-shadow: 0 0 0 0.125rem rgb(255 255 255 / 70%);
 }
 html[data-input="keyboard"] .strip-card:focus .strip-art {
     box-shadow:
-        0 0 0 3px #fff,
-        0 0 0 7px rgb(9 10 14 / 60%);
+        0 0 0 0.1875rem #fff,
+        0 0 0 0.4375rem rgb(0 0 0 / 60%);
 }
 .strip-name {
-    margin-top: 4px;
+    margin-top: 0.25rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
 }
 .strip-card small {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--quiet);
-    font-size: 0.8125rem;
+    color: var(--second);
+    font-size: 0.75rem;
     font-weight: 400;
 }
 .strip-card[aria-current] small {
-    color: var(--color-tv-primary);
+    color: var(--amber);
 }
 .player-overlay .strip-button span {
     overflow: hidden;
@@ -1947,6 +1713,17 @@ html[data-input="keyboard"] .strip-card:focus .strip-art {
 @media (max-width: 599px) and (min-height: 481px) {
     .player-overlay .track-controls:has(.strip-button) {
         flex-wrap: wrap;
+    }
+    /* A long name takes a second line instead of pushing the last button under the others. */
+    .player-overlay .track-controls > .bar-button:not(.strip-button) {
+        flex: 1 1 0;
+        max-width: max-content;
+        text-align: start;
+        line-height: 1.25;
+        white-space: normal;
+    }
+    .player-overlay .track-controls > .bar-space {
+        flex-grow: 0.001;
     }
     .player-overlay .strip-button {
         order: 1;
@@ -1959,17 +1736,198 @@ html[data-input="keyboard"] .strip-card:focus .strip-art {
         flex: 0 0 100%;
     }
 }
-@media (min-width: 1800px) {
-    .player-strip li {
-        flex-basis: 392px;
+
+/* ---- Before the first picture: the title's own, darkened, its name and a thin moving line. */
+.player-first {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    display: grid;
+    place-items: end center;
+    padding: 1.5rem 1.5rem 52%;
+    padding-block-end: 52vh;
+    background: var(--page);
+    animation: fade-in 0.2s var(--curve) 0.15s backwards;
+}
+.player-first > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 20%;
+    opacity: 0.28;
+    animation: player-first 0.4s var(--curve);
+}
+@keyframes player-first {
+    from {
+        opacity: 0;
     }
-    .player-strip h2 {
-        font-size: 32px;
+}
+.player-first > :is(.title-name, .title-logo) {
+    position: relative;
+}
+.player-first > .title-name {
+    max-width: 40rem;
+    margin: 0;
+    font: var(--font-title);
+    text-align: center;
+    text-wrap: balance;
+}
+.player.player-overlay > .player-wait[data-first] {
+    top: 54vh;
+    gap: 1.25rem;
+    width: min(26rem, calc(100% - 3rem));
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    transform: translateX(-50%);
+}
+.player-wait[data-first] .wait-ring {
+    position: relative;
+    width: 15rem;
+    max-width: 100%;
+    height: 0.1875rem;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0.1875rem;
+    background: var(--rest);
+    animation: none;
+}
+.player-wait[data-first] .wait-ring::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 35%;
+    border-radius: inherit;
+    background: var(--amber);
+    animation: wait-line 1.4s ease-in-out infinite alternate;
+}
+@keyframes wait-line {
+    to {
+        transform: translateX(185.7%);
     }
-    .strip-name {
-        font-size: 28px;
+}
+.player.player-overlay
+    > .player-wait[data-first]:not([data-slow], [data-why])
+    > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.player-ways {
+    position: absolute;
+    top: calc(54vh + 5.5rem);
+    left: 50%;
+    z-index: 6;
+    display: flex;
+    gap: 0.75rem;
+    transform: translateX(-50%);
+}
+/* What the server is doing and why takes more lines. */
+.player-wait[data-why] ~ .player-ways {
+    top: calc(54vh + 9.5rem);
+}
+.wait-why > :is(b, small) {
+    display: block;
+}
+.wait-why > b {
+    margin-bottom: 0.25rem;
+    font: var(--font-card);
+}
+.wait-why > small {
+    margin-top: 0.5rem;
+    font-size: inherit;
+    color: var(--second);
+}
+.player-ways button {
+    white-space: nowrap;
+}
+/* The controls come when somebody reaches for them: a track can be chosen before the picture is there. */
+.player-first ~ .player-controls[data-away] {
+    opacity: 0;
+    pointer-events: none;
+}
+.player-first ~ .player-controls[data-away] * {
+    pointer-events: none;
+}
+.player-overlay
+    .player-first
+    ~ .player-wait[data-shown]
+    ~ .player-controls
+    > .transport
+    .next-button {
+    /* Counted from the middle of the picture, where the round buttons stand. */
+    top: calc(50% + 4vh + 11rem);
+    left: 50%;
+}
+@media (max-height: 600px) {
+    .player-overlay
+        .player-first
+        ~ .player-wait[data-shown]
+        ~ .player-controls
+        > .transport
+        .next-button {
+        top: 50%;
+        left: calc(50% + 15.625rem);
     }
-    .strip-card small {
-        font-size: 24px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .player-wait[data-first] .wait-ring::after {
+        animation-duration: 4s;
+    }
+}
+/* Text at twice its size: the bar keeps its marks without their names, and the title has a line to itself. */
+@container (max-width: 17rem) {
+    .player-overlay .bar-button > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    .player-overlay .player-heading {
+        flex-wrap: wrap;
+    }
+    .player-overlay .player-heading > .player-title {
+        flex: 1 1 60%;
+    }
+    .player-overlay .player-title > :is(.player-series, h1) {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-height: 1.15;
+        white-space: normal;
+    }
+    .player-overlay .ends-at {
+        margin-inline-start: auto;
+    }
+    .player-overlay
+        .track-controls
+        > :is(.bar-button.bar-button, .icon-control.icon-control) {
+        flex: none;
+        justify-content: center;
+        width: min(3rem, 15vw);
+        max-width: none;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+    }
+    .player-overlay .track-controls:has(.strip-button) {
+        flex-wrap: nowrap;
+    }
+    .player-overlay .track-controls:has(.strip-button)::after {
+        display: none;
+    }
+    .player-overlay .strip-button {
+        order: 0;
+    }
+    .player-overlay .option-value {
+        flex: 0 0 auto;
+        max-width: 50%;
+        white-space: normal;
     }
 }

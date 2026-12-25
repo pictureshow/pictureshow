@@ -35,6 +35,7 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.MediaSegment
 import app.pictureshow.core.PlaybackExtrasClient
+import app.pictureshow.core.ServerReach
 import app.pictureshow.core.UserConfiguration
 import app.pictureshow.core.UserConfigurationClient
 import app.pictureshow.core.playback.MediaSourceInfo
@@ -43,9 +44,12 @@ import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayOutcome
 import app.pictureshow.core.playback.PlaybackClient
 import app.pictureshow.core.playback.PlaybackNetwork
+import app.pictureshow.core.playback.PlaybackReconnect
 import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.PostCredits
 import app.pictureshow.core.playback.TrackCarry
+import app.pictureshow.core.playbackReachText
+import app.pictureshow.core.tr
 import io.ktor.client.HttpClient
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
@@ -107,6 +111,15 @@ internal fun capabilityTrackedGateway(
 }
 
 /** A pending or failed optional lookup is not evidence that this is the last episode. */
+/** What the player is waiting for the server with. */
+internal enum class ServerWait { Preparing, Lowering, Stalled, Reconnecting, Failed }
+
+/** A wait shorter than this needs no reason. */
+private const val USUAL_WAIT_MS = 3_000L
+
+/** From here a server that answers is a slow one. */
+private const val LONG_WAIT_MS = 10_000L
+
 internal data class EpisodeLookup(val attempt: Int, val result: ClientResult<MediaItem?>)
 
 /**
@@ -115,13 +128,24 @@ internal data class EpisodeLookup(val attempt: Int, val result: ClientResult<Med
  * A presentation adds buttons, focus and speech, and tells the host only what it must react to through the
  * `on...` hooks. New player behaviour belongs here unless it is about one mode's input or layout.
  */
+/**
+ * PLAY-62: whether a start looks for a place kept here that the server hasn't taken. Every ordinary Play does, also one on a title the
+ * page shows as watched with no place in it: being watched again is only known here then. "Play from start" and an exact position don't.
+ */
+internal fun looksForKeptPlace(item: MediaItem, origin: PlaybackStartOrigin, startMs: Long): Boolean =
+    origin == PlaybackStartOrigin.SavedResume ||
+        startMs == 0L &&
+        item.userData.played &&
+        item.userData.playbackPositionTicks == 0L
+
 /** How long a resume press waits for the server's current position before trusting the page's copy (PLAY-62). */
 internal const val FRESH_START_TIMEOUT_MS = 2_500L
 
 /**
  * PLAY-62: where a viewing opened from a page starts. A saved resume reads the item's position from the server now, since
  * another device may have moved it while the page sat open; the route's value (the page's copy) is only the fallback when
- * that read fails or is slow. Exact positions, Live TV and this device's own downloads keep the route's value.
+ * that read fails or is slow. A stop of this device's own that the server hasn't taken yet is newer than both, and one it
+ * has taken is still newer than a page kept from before it. Exact positions, Live TV and this device's own downloads keep the route's value.
  */
 internal suspend fun freshStartPositionMs(
     account: Account,
@@ -130,9 +154,12 @@ internal suspend fun freshStartPositionMs(
     routeStartMs: Long,
     origin: PlaybackStartOrigin,
     localCopy: Boolean,
-    timeoutMs: Long = FRESH_START_TIMEOUT_MS
+    timeoutMs: Long = FRESH_START_TIMEOUT_MS,
+    /** What the server says about this title now, to the tick. */
+    onRead: (app.pictureshow.core.ItemUserData) -> Unit = {}
 ): Long {
     if (origin != PlaybackStartOrigin.SavedResume || localCopy || item.type == "TvChannel") return routeStartMs
+    catalog.unsavedStopMs(item.id)?.let { return it }
     val id = item.id
     val fresh = try {
         kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { catalog.call(account) { this.item(account, id) } }
@@ -143,8 +170,8 @@ internal suspend fun freshStartPositionMs(
     }
     val freshTicks = ((fresh as? ClientResult.Success)?.value)
         ?.takeIf { it.id.equals(item.id, ignoreCase = true) }
-        ?.userData?.playbackPositionTicks
-    return app.pictureshow.core.pressStartPositionMs(false, routeStartMs * 10_000, freshTicks)
+        ?.userData?.also(onRead)?.playbackPositionTicks
+    return app.pictureshow.core.pressStartPositionMs(false, catalog.lastStopTicks(id) ?: (routeStartMs * 10_000), freshTicks)
 }
 
 internal class PlaybackHostState(
@@ -244,17 +271,129 @@ internal class PlaybackHostState(
     )
 
     /** From the moment automatic quality asks for a smaller stream until it plays: the picture is gone, so the wait says why. */
-    private var loweringQuality by mutableStateOf(false)
+    var loweringQuality by mutableStateOf(false)
+        private set
 
     /** What the wait before a picture says. */
-    val preparingMessage: String get() = when {
+    val preparingMessage: String get() = reachWait ?: when {
         state.reconnecting -> PLAYBACK_RECONNECTING
-        loweringQuality -> "The connection is slow. Lowering the quality…"
-        else -> "Preparing playback…"
+        // Bytes that stop coming look like a slow connection at first; only a server that answers makes it one.
+        loweringQuality && reach == ServerReach.Answers -> tr("The connection is slow. Lowering the quality…")
+        else -> tr("Preparing playback…")
     }
+
+    /** What a wait says once it is longer than usual. */
+    val slowMessage: String get() = reachWait ?: slowPlaybackMessage(state)
 
     fun prepared() {
         loweringQuality = false
+    }
+
+    /** PLAY-66: why nothing comes, looked up while the player waits; null when it doesn't or isn't known yet. */
+    var reach by mutableStateOf<ServerReach?>(null)
+        private set
+
+    /** This wait has lasted long enough to call a server that answers slow. */
+    private var waitedLong by mutableStateOf(false)
+
+    /** A failure for want of the server is still being looked after. */
+    private var watching by mutableStateOf(true)
+    private var stalled by mutableStateOf(false)
+
+    /** Which device this is, set by the presentation; see [CONVERSION_NOTICE_DEVICE]. */
+    var device = CONVERSION_NOTICE_DEVICE
+    var serverName: String? = null
+
+    private fun reachText(failed: Boolean, watching: Boolean): String? = reach?.takeIf { it.lost || waitedLong }?.let {
+        playbackReachText(it, failed, controller?.hasPlayed == true, watching, device, serverName)
+    }
+
+    /** Says that it is the server or the network, as soon as the player knows it. */
+    val reachWait get() = reachText(failed = false, watching = !isLive).takeIf { setupError == null && state.error == null }
+
+    private val errorText: String? get() = state.error?.let { own ->
+        reachText(failed = true, watching = watching && retries)
+            ?: if (state.unreached && reach == ServerReach.Answers) PLAYBACK_SERVER_SLOW else own
+    }
+
+    fun buffering(waiting: Boolean) {
+        stalled = waiting
+    }
+
+    /** What the player waits for the server with, or null when it doesn't. A copy on this device never does. */
+    internal val serverWait: ServerWait? get() = when {
+        localCopy || setupError != null || exitRequested -> null
+        state.error != null -> ServerWait.Failed
+        state.reconnecting -> ServerWait.Reconnecting
+        loweringQuality -> ServerWait.Lowering
+        state.preparing -> ServerWait.Preparing
+        stalled -> ServerWait.Stalled
+        else -> null
+    }
+
+    /**
+     * PLAY-66: while [wait] lasts, looks for the server and tells the viewer which of the three it is. One that was gone and
+     * is back is asked at once, from the same place.
+     */
+    internal suspend fun watchServer(wait: ServerWait, look: suspend () -> ServerReach) {
+        waitedLong = false
+        watching = true
+        if (wait == ServerWait.Preparing || wait == ServerWait.Stalled) delay(USUAL_WAIT_MS)
+        val since = android.os.SystemClock.elapsedRealtime()
+        // Counted from the first drop: a server that comes and goes doesn't start the half hour over each time.
+        val first = lookingSince ?: since.also { lookingSince = it }
+        var looks = 0
+        var missed = 0
+        while (true) {
+            val before = reach
+            val now = look()
+            looks++
+            missed = if (now.lost) missed + 1 else 0
+            val clock = android.os.SystemClock.elapsedRealtime()
+            val waited = clock - since
+            // One look that failed can be a busy server.
+            if (now != ServerReach.Unreachable || missed > 1 || wait == ServerWait.Failed || wait == ServerWait.Reconnecting) {
+                // Not shown: a log line.
+                if (now != before) PlaybackDiagnostics.write("server-reach item=${item.id} reach=$now wait=$wait")
+                reach = now
+                if (now.lost) {
+                    when (wait) {
+                        // What was measured was the connection going, not its speed.
+                        ServerWait.Lowering -> {
+                            loweringQuality = false
+                            resetAutomaticQuality()
+                        }
+                        ServerWait.Stalled -> if (controller?.hasPlayed == true) controller?.failed(false, reason = CONNECTION_LOST)
+                        else -> Unit
+                    }
+                } else if (before?.lost == true) {
+                    sendKeptPlaces()
+                    if (wait == ServerWait.Failed && retries) controller?.retry(asLeft = true)
+                    if (wait == ServerWait.Reconnecting) controller?.serverBack()
+                }
+            }
+            if (waited >= LONG_WAIT_MS) waitedLong = true
+            val next = PlaybackReconnect.lookMs(looks, clock - first, network = now != ServerReach.NoNetwork)
+            if (next == null) {
+                lookAfresh()
+                watching = false
+                return
+            }
+            delay(next)
+        }
+    }
+
+    private var lookingSince: Long? = null
+
+    /** The next wait gets its whole half hour: playback went on, the viewer asked again, or came back to the app. */
+    fun lookAfresh() {
+        lookingSince = null
+    }
+
+    fun forgetReach() {
+        lookAfresh()
+        reach = null
+        waitedLong = false
     }
 
     /** PLAY-26: a paused viewer's reads say nothing about the connection; the next sample starts a fresh baseline. */
@@ -268,7 +407,10 @@ internal class PlaybackHostState(
         original = state.decision?.method.let { it != null && it != app.pictureshow.core.playback.PlayMethod.Transcode },
         streamBitrate = app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision),
         cap = effectiveSettings.maxStreamingBitrate
-    ).also { if (it) PlaybackDiagnostics.write("network-keep network=${network.name} cap=${effectiveSettings.maxStreamingBitrate}") }
+    ).also {
+        // Not shown: a log line.
+        if (it) PlaybackDiagnostics.write("network-keep network=${network.name} cap=${effectiveSettings.maxStreamingBitrate}")
+    }
 
     fun resetAutomaticQuality() {
         estimatedBandwidth = null
@@ -317,6 +459,7 @@ internal class PlaybackHostState(
             app.pictureshow.core.playback.PlaybackNetworkPolicy.reroutes(proposedCap, proposed, streamBitrate).also {
                 if (!it) {
                     PlaybackDiagnostics.write(
+                        // Not shown: a log line.
                         "quality-keep estimate=$proposed stream=$streamBitrate cap=$proposedCap network=${network.name}"
                     )
                 }
@@ -326,6 +469,7 @@ internal class PlaybackHostState(
         estimatedBandwidth = lower
         loweringQuality = true
         PlaybackDiagnostics.write(
+            // Not shown: a log line.
             "quality-adjust cap=${effectiveSettings.maxStreamingBitrate} estimate=$lower stream=$streamBitrate network=${network.name}"
         )
         controller?.routeChanged()
@@ -406,6 +550,7 @@ internal class PlaybackHostState(
         val change = { it: PlaybackPreferences -> it.copy(tuning = it.tuning.copy(dialogueBoost = mode)) }
         localPreferences = change(localPreferences)
         output.setDialogueBoost(mode)
+        // Not shown: a log line.
         PlaybackDiagnostics.write("dialogue-boost mode=$mode encoded=${output.speed.value.encodedAudio}")
         keepPreferences(change)
     }
@@ -479,13 +624,31 @@ internal class PlaybackHostState(
     var onStopped: () -> Unit = {}
     val state get() = stateSource.value
     val player get() = playerSource.value
-    val error get() = setupError ?: state.error
+    val error get() = setupError ?: errorText
 
     /** The failure's Try again (PLAY-66); a channel is tuned again from the channels. */
     val retries get() = setupError == null && state.error != null && !isLive && !exitRequested
 
     fun retry() {
+        lookAfresh()
         if (retries) controller?.retry()
+    }
+
+    /** A wait the viewer can end by asking again: a slow start, a stalled picture, a server that went away. */
+    val startsOver get() = error == null && !isLive && !exitRequested && (state.reconnecting || state.bufferingSlow)
+
+    /** Counts Try again, so the wait after it is a new one. */
+    var attempt by mutableIntStateOf(0)
+        private set
+
+    fun tryAgain() {
+        if (!retries && !startsOver) return
+        attempt++
+        when {
+            retries -> retry()
+            state.reconnecting -> controller?.askNow()
+            else -> controller?.startOver()
+        }
     }
     val nextEpisode get() = remoteNext ?: (nextLookup?.result as? ClientResult.Success)?.value
     val findingNext get() = ended && (nextLookup == null || nextLookup?.result is ClientResult.Failure)
@@ -524,6 +687,7 @@ internal class PlaybackHostState(
         fun mayAdvance() = !exitRequested && output.foreground.value && output.stopGeneration == generation
         // PLAY-18: Next before the card's window is an ordinary stop at the real position; the server decides played.
         val completes = app.pictureshow.core.nextAdvanceCompletes(output.position().milliseconds, nextTriggerMs(), atEnd)
+        // Not shown: a log line.
         PlaybackDiagnostics.write("continuation-advance item=${item.id} reason=$reason completes=$completes")
         controller?.closeForNext(::mayAdvance, completes) {
             advanceReported = true
@@ -536,6 +700,7 @@ internal class PlaybackHostState(
                     position = output.position().milliseconds
                     deferredNext = next
                     switching = false
+                    // Not shown: a log line.
                     PlaybackDiagnostics.write("continuation-deferred positionMs=$position")
                 }
             }
@@ -544,6 +709,7 @@ internal class PlaybackHostState(
 
     /** The viewer turned down what comes next, so the end of this title leaves the player. */
     fun cancelNext() {
+        // Not shown: a log line.
         PlaybackDiagnostics.write("continuation-cancel item=${item.id}")
         nextCancelled = true
         deferredNext = null
@@ -653,6 +819,7 @@ internal fun rememberPlaybackHostState(
         PlaybackHostState(item, startMs, output, { latestNext(it) }, { latestExit() }, remote, startOrigin, localCopy = offline != null)
     }
     val emptyState = remember { MutableStateFlow(PlaybackState()) }
+    host.serverName = account.server.name
     host.stateSource = (host.controller?.state ?: emptyState).collectAsState()
     host.playerSource = output.player.collectAsState()
     val player = host.player
@@ -676,6 +843,7 @@ internal fun rememberPlaybackHost(
     remote: RemoteTargetHost? = null
 ): PlaybackHostState {
     val host = rememberPlaybackHostState(account, item, startMs, onNext, onExit, providedOutput, remote)
+    host.device = thisDevice(touch = true)
     val paused by host.output.pauseIntent.collectAsState()
     PlaybackHostEffects(host, account, catalog, paused)
     return host
@@ -832,7 +1000,18 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
         LaunchedEffect(Unit) {
             // PLAY-62: read the server's position beside the setup below, not before it. A download handed off to
             // streaming keeps its exact position: the viewer was just watching it here.
-            val freshStart = async { freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy || handoff != null) }
+            // A stop the server hasn't taken is offered to it first, since what it holds until then is older.
+            val keptMs = if (!looksForKeptPlace(item, startOrigin, startMs) || localCopy || handoff != null || isLive) {
+                null
+            } else if (catalog.stopIsOnItsWay(item.id)) {
+                catalog.unsavedStopMs(item.id)
+            } else {
+                keptStartMs(account, item.id).also { if (it == null) catalog.stopSettled(item.id) }
+            }
+            var onServer = item.userData
+            val freshStart = async {
+                freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy || handoff != null) { onServer = it }
+            }
             try {
                 val chosenLoad = if (offline == null && handoff == null && !localCopy && item.type in PLAY_CHOICE_TYPES) {
                     async {
@@ -945,9 +1124,31 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     },
                     MetadataPlaybackOutput(output) { playbackMetadata(metadata) },
                     item.id
-                ) { reason -> PlaybackDiagnostics.write("owner-report suppressed reason=$reason") }
+                ) { reason ->
+                    // Not shown: a log line.
+                    PlaybackDiagnostics.write("owner-report suppressed reason=$reason")
+                }
+                fun recorded(positionTicks: Long, naturalEnd: Boolean = false) = app.pictureshow.core.reportedStop(
+                    positionTicks.coerceAtLeast(0),
+                    item.runTimeTicks,
+                    naturalEnd,
+                    video = item.type in REPORTED_STOP_VIDEO_TYPES
+                )
                 val session = PlaybackSession(
-                    localOwner.playbackGateway,
+                    // A download keeps its own record.
+                    if (offline != null) {
+                        localOwner.playbackGateway
+                    } else {
+                        stopKeepingGateway(
+                            account,
+                            item,
+                            localOwner.playbackGateway,
+                            ::recorded,
+                            { catalog.stopSettled(item.id) },
+                            fromDownload = handoff != null,
+                            onServer = { onServer }
+                        ) { startMs }
+                    },
                     localOwner.playbackOutput,
                     reportScope,
                     Locale.getDefault().language,
@@ -959,12 +1160,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                             report,
                             setOfNotNull(item.seriesId, item.seasonId),
                             stoppedMs?.takeIf { item.type != "TvChannel" }?.let { ms ->
-                                app.pictureshow.core.reportedStop(
-                                    ms.coerceAtLeast(0) * 10_000,
-                                    item.runTimeTicks,
-                                    naturalEnd,
-                                    video = item.type in REPORTED_STOP_VIDEO_TYPES
-                                )
+                                recorded(ms * 10_000, naturalEnd)
                             }
                         )
                     },
@@ -992,7 +1188,10 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.onSeek = { target, source -> session.seek(target, source) }
                 output.onReady = { source, position, target -> session.ready(source, position, target) }
                 output.onMoved = { session.moved(it) }
-                output.onBuffering = { waiting, source -> session.buffering(waiting, source) }
+                output.onBuffering = { waiting, source ->
+                    host.buffering(waiting)
+                    session.buffering(waiting, source)
+                }
                 output.onProgress = { session.progress(it) }
                 output.onFailure = { retry, source -> session.failed(retry, source) }
                 output.onConnectionLost = { retry, source -> session.failed(retry, source, CONNECTION_LOST) }
@@ -1013,6 +1212,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                         position = finalPosition
                         duration = finalDuration
                         PlaybackDiagnostics.write(
+                            // Not shown: a log line.
                             "continuation item=${item.id} lookup=${when (val result = nextLookup?.result) {
                                 null -> "pending"
                                 is ClientResult.Failure -> "failed"
@@ -1046,16 +1246,18 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 val routeStartMs = startMs
                 chosen = chosenLoad?.await()
                 // Play from start stays zero; a resume uses the place of the version that plays, where the server keeps one.
-                startMs = chosen?.startMs ?: freshStart.await()
+                startMs = keptMs ?: chosen?.startMs ?: freshStart.await()
                 if (startMs != routeStartMs) position = startMs
+                // Not shown: a log line.
                 PlaybackDiagnostics.write("start-request item=${item.id} requestedMs=$startMs routeMs=$routeStartMs")
                 session.start(initialPositionMs, handoff?.tracks ?: chosen?.tracks)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 freshStart.cancel()
+                // Not shown: a log line.
                 PlaybackDiagnostics.write("failure item=${item.id} reason=setup")
-                setupError = "Could not start the player. Return to the item and try again."
+                setupError = tr("Could not start the player. Return to the item and try again.")
             }
         }
         LaunchedEffect(extras) {
@@ -1077,7 +1279,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             if (isLive) return@LaunchedEffect
             segments = (client.segments(account, item.id) as? ClientResult.Success)?.value.orEmpty()
         }
-        LaunchedEffect(extras, metadata.id, metadata.type, metadata.seriesId, nextRetry) {
+        LaunchedEffect(extras, metadata.id, metadata.type, metadata.seriesId, nextRetry, list?.titles) {
             val client = extras ?: return@LaunchedEffect
             if (list != null) {
                 // BROWSE-06: in a playlist or collection the next title is the list's, and after its last there is none.
@@ -1106,7 +1308,14 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             } else if (!remoteQueueHoldsEnd(upcoming, remoteNext, remoteNextResolving)) {
                 when (val result = lookup?.result) {
                     is ClientResult.Failure -> if (lookup.attempt == 0) nextRetry = 1 else finish(reason = "natural-end")
-                    is ClientResult.Success -> if (result.value == null) finish(reason = "natural-end")
+                    is ClientResult.Success -> if (result.value == null) {
+                        // BROWSE-06: more of the list is still being read. What comes in time plays; else the viewer is told.
+                        if (list?.unread == true) {
+                            list.cutShort = true
+                            delay(ENGINE_FALLBACK_NOTICE_MS)
+                        }
+                        finish(reason = "natural-end")
+                    }
                     null -> Unit
                 }
             }
@@ -1115,6 +1324,14 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             if (seekPreview != null) {
                 delay(2_000)
                 seekPreview = null
+            }
+        }
+        val serverWait = host.serverWait
+        LaunchedEffect(serverWait, foreground) {
+            when {
+                serverWait == null -> host.forgetReach()
+                foreground -> host.watchServer(serverWait) { ServerLook.look(context, account.server) }
+                else -> host.lookAfresh()
             }
         }
         LaunchedEffect(player) {
@@ -1155,6 +1372,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                             )
                         )
                         if (frozenAtEnd.due && decision != null) {
+                            // Not shown: a log line.
                             PlaybackDiagnostics.write(decision, "end", "reason=frozen-at-end positionMs=$position durationMs=$duration")
                             frozenAtEnd = EndStall()
                             output.onEnded(decision)
@@ -1180,6 +1398,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
         }
         DisposableEffect(Unit) {
             onDispose {
+                // Not shown: a log line.
                 if (!exitRequested && !switching) PlaybackDiagnostics.write("exit-request item=${item.id} reason=dispose")
                 exitRequested = true
                 view.keepScreenOn = false
@@ -1245,7 +1464,7 @@ internal data class EndStall(val positionMs: Long? = null, val stillMs: Long = 0
 internal fun PlayerSubtitleAppearance(host: PlaybackHostState, touch: Boolean, onClose: () -> Unit) {
     val store: PlaybackPreferencesStore = koinInject()
     CompositionLocalProvider(LocalSettingsOverVideo provides true) {
-        AdvancedPlaybackSettings(SUBTITLE_APPEARANCE, host.localPreferences, touch, onLocal = { change ->
+        AdvancedPlaybackSettings(SettingsPage.SubtitleLook, host.localPreferences, touch, onLocal = { change ->
             host.localPreferences = change(host.localPreferences)
             host.output.setSubtitleAppearance(host.localPreferences.appearance)
             // Outlives the panel: closing it right after a change must not lose the change.

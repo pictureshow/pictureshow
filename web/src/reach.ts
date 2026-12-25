@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { useEffect, useRef, useState } from "react";
-import { ClientError, type Jellyfin } from "@pictureshow/core";
+import type { Jellyfin } from "@pictureshow/core";
+import type { ServerReach } from "../core/src/server-reach";
+import { lookForServer } from "./server-look";
+
+/** HOME-09: the page reads itself again when the server is back, and says why it can't meanwhile. */
 export function useReach(
     client: Jellyfin,
     offline: boolean,
@@ -12,7 +16,17 @@ export function useReach(
         reads = useRef(0),
         refresh = useRef(retry);
     refresh.current = retry;
-    const [pulling, pull] = useState(false);
+    const [pulling, pull] = useState(false),
+        [reach, setReach] = useState<ServerReach>();
+    useEffect(() => {
+        if (!offline) return setReach(undefined);
+        let live = true;
+        // Why, at once; asking for the page again waits its turn below.
+        void lookForServer(client, 4000).then((now) => live && setReach(now));
+        return () => {
+            live = false;
+        };
+    }, [client, offline]);
     useEffect(() => {
         if (!busy) pull(false);
         if (busy || editing) return;
@@ -59,21 +73,14 @@ export function useReach(
                         return;
                     }
                     step.current++;
-                    try {
-                        await client.request(
-                            "System/Info/Public",
-                            undefined,
-                            "GET",
-                            false,
-                            undefined,
-                            4000,
-                        );
-                    } catch (e) {
-                        if (!(e instanceof ClientError && e.status)) {
-                            reads.current = 0;
-                            if (active) schedule();
-                            return;
-                        }
+                    const now = await lookForServer(client, 4000);
+                    // Back: the page is about to be read. It is slow only if that read can't be had either.
+                    if (active && (now !== "Answers" || reads.current))
+                        setReach(now);
+                    if (now !== "Answers") {
+                        reads.current = 0;
+                        if (active) schedule();
+                        return;
                     }
                     if (!active) return;
                     if (reads.current < 3) {
@@ -81,7 +88,7 @@ export function useReach(
                         refresh.current();
                     } else schedule();
                 },
-                [3000, 5000, 10000, 20000][step.current] ?? 30000,
+                step.current >= 36 ? 30_000 : step.current ? 5000 : 3000,
             );
         };
         const resume = () => {
@@ -123,5 +130,5 @@ export function useReach(
             window.removeEventListener("focus", resume);
         };
     }, [client, offline, busy, editing]);
-    return pulling;
+    return { pulling, reach };
 }

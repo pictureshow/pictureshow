@@ -18,7 +18,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -29,12 +28,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.look.PanelShape
 
-internal const val RECONNECT_STREAM = "Stream from the server"
-internal const val RECONNECT_STAY = "Stay on the download"
+internal val RECONNECT_STREAM get() = tr("Stream from the server")
+internal val RECONNECT_STAY get() = tr("Stay on the download")
 
 /** Closing the panel any way is a no. An app going to the background says no without restarting playback behind itself. */
 @Composable
@@ -55,7 +57,7 @@ internal fun OfflineReconnectLifetime(reconnect: OfflineReconnect) {
 internal fun OfflineReconnectTvContent(state: OfflineReconnectState, title: String, onStream: () -> Unit, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
     val latest by rememberUpdatedState(state)
-    Column(Modifier.background(Color(0xF510131C)).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.background(DarkLook.panel, PanelShape).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.headlineSmall,
@@ -72,7 +74,7 @@ internal fun OfflineReconnectTvContent(state: OfflineReconnectState, title: Stri
                 Button(onClick = onClose, Modifier.testTag("reconnect:stay")) { Text(RECONNECT_STAY) }
             }
             is OfflineReconnectState.Refused ->
-                Button(onClick = onClose, Modifier.focusRequester(first).testTag("reconnect:ok")) { Text("OK") }
+                Button(onClick = onClose, Modifier.focusRequester(first).testTag("reconnect:ok")) { Text(tr("OK")) }
             is OfflineReconnectState.Checking, is OfflineReconnectState.Connecting ->
                 Button(onClick = onClose, Modifier.focusRequester(first).testTag("reconnect:stay")) { Text(RECONNECT_STAY) }
         }
@@ -102,7 +104,7 @@ internal fun OfflineReconnectTouchContent(state: OfflineReconnectState, onStream
                 }
             }
             is OfflineReconnectState.Refused -> TextButton(onClick = onClose, Modifier.fillMaxWidth().testTag("reconnect:ok")) {
-                androidx.compose.material3.Text("OK")
+                androidx.compose.material3.Text(tr("OK"))
             }
             is OfflineReconnectState.Checking, is OfflineReconnectState.Connecting ->
                 TextButton(onClick = onClose, Modifier.fillMaxWidth().testTag("reconnect:stay")) {

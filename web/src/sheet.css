@@ -1,420 +1,373 @@
-dialog.ps-sheet {
-    color: inherit;
-    background: var(--color-app-window);
-    border: 1px solid var(--border);
-    padding: 0 clamp(1rem, 3vw, 2rem) 2rem;
-    width: min(100%, 40rem);
-    max-width: 100%;
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+/* One shape for every sheet: from the bottom on a phone, a panel at the right elsewhere. The page behind it dims. */
+dialog:is(.ps-sheet, .library-filters) {
+    width: min(var(--size-wide-sheetWidth), 100vw);
+    max-width: none;
     height: 100dvh;
-    max-height: 100dvh;
+    max-height: none;
     margin: 0;
     margin-inline-start: auto;
-    overscroll-behavior: contain;
-    scroll-padding: 6rem 0 1rem;
+    padding: 0 1.5rem 1.5rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--panel);
+    color: var(--text);
+    overflow: hidden auto;
     overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
 }
-.ps-sheet::backdrop {
-    background: #07060aa8;
+dialog:is(.ps-sheet, .library-filters)[open] {
+    animation: sheet-in var(--motion-sheetIn) var(--curve);
 }
-.sheet-top,
-.ps-line,
-.ps-choice {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    justify-content: space-between;
+dialog:is(.ps-sheet, .library-filters)[open]::backdrop {
+    animation: fade-in var(--motion-sheetIn) var(--curve);
+}
+@keyframes sheet-in {
+    from {
+        transform: translateX(100%);
+    }
+}
+@keyframes sheet-up {
+    from {
+        transform: translateY(100%);
+    }
 }
 .sheet-top {
     position: sticky;
-    top: 0;
-    background: var(--color-app-window);
     z-index: 3;
-    padding: 1rem 0;
-    border-bottom: 1px solid var(--border);
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 4.5rem;
+    padding: 1.5rem 0 0.5rem;
+    background: var(--panel);
 }
 .sheet-top h2 {
-    margin: 0;
-    font-size: 1.5rem;
+    flex: 1;
+    min-width: 0;
 }
-.ps-sheet h3 {
-    font-size: 1rem;
-    color: var(--accent);
-    margin: 1.6rem 0 0.6rem;
+.sheet-close {
+    width: 3rem;
+    min-width: 0;
+    height: 3rem;
+    margin-block: -0.5rem;
+    padding: 0;
+    background-color: transparent;
 }
-.ps-sheet small,
-.ps-choice span {
-    color: var(--muted);
-    font-size: 0.92em;
-    display: block;
+.sheet-close:first-child {
+    margin-inline-start: -0.75rem;
+}
+.sheet-close:last-child:not(:first-child) {
+    margin-inline-end: -0.75rem;
+}
+/* Closing by the keys needs no button; a screen reader's list of them still has it. */
+.sheet-close.sheet-done:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+}
+.sheet-close .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+}
+:is(.ps-sheet, .library-filters) h3 {
+    margin: 1.5rem 0 0.25rem;
+    color: var(--second);
+    font: var(--font-card);
+}
+.ps-sheet p {
+    margin-block: 0.5rem;
+    color: var(--second);
 }
 .ps-line,
 .ps-choice {
-    padding: 0.65rem 0.25rem;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    min-height: 3.75rem;
-    width: 100%;
-    border-radius: 0;
-    text-align: start;
-    background: transparent;
-}
-.ps-choice[aria-pressed="true"] span {
-    color: var(--accent);
-}
-.ps-line > button,
-.ps-line > select {
-    width: auto;
-    max-width: 58%;
-    min-width: 46px;
-    padding: 0.55rem;
-}
-.ps-sheet input {
-    width: 100%;
-    margin-block: 1rem;
-}
-.ps-line > button:first-child {
-    flex: 1;
-    text-align: start;
-    background: transparent;
-    border: 0;
-    max-width: none;
-}
-.ps-line:focus-within {
-    background: rgb(var(--ink) / 4%);
-}
-.ps-options {
-    display: flex;
-    gap: 0.65rem;
-    flex-wrap: wrap;
-    margin-block: 1rem;
-}
-@media (max-width: 820px) {
-    dialog.ps-sheet {
-        margin: auto;
-    }
-}
-.ps-line > button[aria-pressed] small {
-    color: var(--muted);
-}
-.ps-line > button[aria-pressed="true"] small {
-    color: var(--accent);
-}
-@media (max-width: 640px) {
-    dialog.ps-sheet {
-        border: 0;
-        border-radius: 0;
-    }
-}
-.request-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr));
-    gap: 0.8rem;
-}
-.request-grid button {
-    display: flex;
-    flex-direction: column;
-    text-align: start;
-    gap: 0.4rem;
-    overflow-wrap: anywhere;
-    padding: 0.35rem;
-    background: transparent;
-    border: 0;
-    border-radius: 0.6rem;
-}
-.request-grid img,
-.request-placeholder {
-    width: 100%;
-    aspect-ratio: 2/3;
-    object-fit: cover;
-    border-radius: 0.6rem;
-    background: var(--surface);
-    display: grid;
-    place-items: center;
-}
-.ps-sheet .ps-options [aria-pressed="true"] {
-    background: var(--accent);
-    color: var(--color-app-window);
-}
-.pin {
-    text-align: center;
-    max-width: 21rem;
-    margin: 2rem auto;
-}
-.pin output {
-    font-size: 1.5rem;
-    letter-spacing: 0.35em;
-}
-.pin-pad {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.5rem;
-    direction: ltr;
-    margin: 1rem 0;
-}
-.pin-pad button {
-    font-size: 1.25rem;
-    min-height: 3.5rem;
-}
-.quick-code {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    flex-wrap: wrap;
-}
-.quick-code svg {
-    width: min(10rem, 100%);
-    height: auto;
-}
-
-/* ---- One shape for every sheet: from the bottom on a phone, a panel at the side elsewhere. */
-dialog.ps-sheet {
-    width: min(100%, 27rem);
-    height: 100dvh;
-    padding: 0 1.25rem 1.5rem;
-    border: 0;
-    border-radius: 24px 0 0 24px;
-    background: var(--raised);
-    box-shadow: -8px 0 40px rgb(0 0 0 / 45%);
-}
-[dir="rtl"] dialog.ps-sheet {
-    border-radius: 0 24px 24px 0;
-}
-.sheet-top {
-    background: var(--raised);
-    border: 0;
-    padding: 1.1rem 0 0.6rem;
-    /* A first row's focus ring clears the heading. */
-    margin-bottom: 0.4rem;
-}
-.sheet-top h2 {
-    flex: 1;
-    min-width: 0;
-    font-size: 1.375rem;
-    font-weight: 600;
-}
-.sheet-close {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: rgb(var(--ink) / 8%);
-}
-.sheet-close .icon {
-    width: 22px;
-    height: 22px;
-}
-.ps-line,
-.ps-choice {
-    min-height: 56px;
+    width: calc(100% + 1.5rem);
+    min-height: var(--row);
+    margin-inline: -0.75rem;
     padding: 0.5rem 0.75rem;
-    border: 0;
-    border-radius: 12px;
-    font-size: 1rem;
-    font-weight: 400;
+    border-radius: 0.75rem;
+    background-color: transparent;
+    font: var(--font-body);
+    text-align: start;
 }
-html:not([data-input="keyboard"]) :is(.ps-choice, .queue-line):hover {
-    background: rgb(var(--ink) / 7%);
-}
-.ps-choice .icon {
-    width: 20px;
-    height: 20px;
-    color: var(--muted);
-}
-/* On the row the keys are on, the mark reads against that row's light. */
-html[data-input="keyboard"] .ps-choice:focus-visible .icon {
-    color: inherit;
-}
-/* A row as wide as the sheet lights up in place; growing would slide its words sideways. */
-html[data-input="keyboard"] .app-content .ps-sheet .ps-choice:focus-visible {
+button.ps-choice:active {
     transform: none;
 }
-.ps-line > select {
-    border: 0;
-    border-radius: 99px;
-    background: rgb(var(--ink) / 8%);
-    padding: 0 1rem;
-    min-height: 44px;
+.ps-choice > .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    color: var(--second);
 }
-.queue-clear {
+.ps-choice > .icon.lead {
+    width: 1.5rem;
+    height: 1.5rem;
+}
+.ps-choice > .lead + * {
+    flex: 1;
+    min-width: 0;
+}
+.ps-choice > span:not(.choice-copy, .choice-name),
+.ps-choice small {
     display: block;
-    margin: 0 0 0.25rem auto;
-    border: 0;
-    background: transparent;
-    color: var(--accent);
-    font-size: 0.9375rem;
+    color: var(--second);
+    font: var(--font-facts);
+}
+.ps-choice[aria-checked="true"],
+.ps-sheet .ps-choice[aria-pressed="true"] {
     font-weight: 600;
+}
+.ps-choice[aria-checked="true"] > .icon:last-child,
+.ps-sheet .ps-choice[aria-pressed="true"] > .icon:last-child {
+    color: var(--amber);
+}
+html[data-screen="tv"][data-input="keyboard"]
+    .ps-choice:focus-visible
+    :is(.icon, span, small) {
+    color: inherit;
+}
+.ps-line > select,
+.ps-line > button {
+    width: auto;
+    max-width: 58%;
+    min-height: 2.5rem;
+}
+.ps-line > button:first-child {
+    flex: 1;
+    justify-content: flex-start;
+    max-width: none;
+    padding: 0;
+    background: transparent;
+    font: var(--font-body);
+    text-align: start;
+}
+.home-row-line > button:first-child {
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+}
+.home-row-line small {
+    white-space: nowrap;
+}
+.ps-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-block: 1rem;
+}
+.ps-options button,
+.sheet-action,
+.home-row-line > button:not(:first-child) {
+    min-height: 2.5rem;
+    padding: 0 1rem;
+    font: var(--font-card);
+}
+.ps-options [aria-pressed="true"] {
+    background: var(--amber);
+    color: var(--on-amber);
+}
+.ps-sheet form {
+    margin-block: 0.5rem;
+}
+.ps-sheet label > input {
+    margin-top: 0.5rem;
+}
+@media (max-width: 599px) {
+    dialog:is(.ps-sheet, .library-filters) {
+        width: 100%;
+        height: auto;
+        max-height: 88dvh;
+        margin: auto 0 0;
+        padding: 0 1rem max(1rem, env(safe-area-inset-bottom));
+        border-radius: var(--round-panel) var(--round-panel) 0 0;
+    }
+    dialog:is(.ps-sheet, .library-filters)[open] {
+        animation-name: sheet-up;
+    }
+    .sheet-top::before {
+        content: "";
+        position: absolute;
+        top: 0.5rem;
+        inset-inline-start: calc(50% - 1rem);
+        width: 2rem;
+        height: 0.25rem;
+        border-radius: 0.25rem;
+        background: var(--rest);
+    }
+    dialog:is(.ps-sheet, .library-filters) {
+        container-type: inline-size;
+    }
+    .sheet-top h2 {
+        font-size: min(1.25rem, 7vw);
+        line-height: min(1.625rem, 9.1vw);
+        hyphens: auto;
+    }
+    .sheet-close {
+        width: min(3rem, 15vw);
+    }
+    /* The name has the line to itself, and what it is set to stands under it. */
+    @container (max-width: 17rem) {
+        :is(.ps-line, .library-filter-row):has(> select),
+        .choice-row.choice-row,
+        .home-row-line {
+            flex-wrap: wrap;
+            gap: 0 0.5rem;
+            padding-block: 0.5rem;
+        }
+        .choice-row > .switch-copy,
+        .home-row-line > button:first-child {
+            flex: 1 1 100%;
+        }
+        .home-row-line > button:not(:first-child) {
+            max-width: 100%;
+        }
+        .ps-line > select {
+            flex: 1 1 100%;
+            max-width: 100%;
+        }
+        :is(.library-filter-row.library-filter-row, .choice-row.choice-row)
+            > select {
+            flex: 1 1 100%;
+            max-width: 100%;
+            padding-inline: 0 0.25rem;
+            font-size: min(1rem, 6vw);
+            text-align: start;
+            text-align-last: start;
+        }
+        .ps-choice:not(:has(.icon, .switch-face)) {
+            flex-wrap: wrap;
+            gap: 0 1rem;
+        }
+    }
+}
+/* A list's order: a name, and what moves it. */
+.queue-line > button:not(:first-child) {
+    width: 2.5rem;
+    min-width: 0;
+    padding: 0;
+    background-color: transparent;
+    color: var(--second);
 }
 .queue-line {
     gap: 0;
-    padding: 0 0 0 0.75rem;
-}
-.queue-line > button:not(:first-child) {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    min-width: 40px;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--muted);
 }
 .queue-line > button:first-child {
     min-width: 0;
-    padding: 0.5rem 0;
     overflow: hidden;
-    font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.queue-line small {
-    overflow: hidden;
-    font-weight: 400;
-    text-overflow: ellipsis;
+.queue-cleared {
+    flex: 1;
+    color: var(--second);
 }
-.queue-line .icon {
-    width: 20px;
-    height: 20px;
+.queue-taken {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--second);
+    text-overflow: ellipsis;
+    text-decoration: line-through;
+    white-space: nowrap;
+}
+.queue-line small {
+    display: block;
+    overflow: hidden;
+    color: var(--second);
+    text-overflow: ellipsis;
 }
 .queue-line button:disabled {
     opacity: 0.3;
 }
 .queue-time {
     padding-inline: 0.5rem;
-    color: var(--muted);
-    font-size: 0.875rem;
+    color: var(--second);
+    font: var(--font-facts);
     font-variant-numeric: tabular-nums;
 }
-@media (max-width: 599px) {
-    dialog.ps-sheet,
-    [dir="rtl"] dialog.ps-sheet {
-        width: 100%;
-        height: auto;
-        max-height: 86dvh;
-        margin: auto 0 0;
-        border-radius: 28px 28px 0 0;
-        padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
-    }
-    .sheet-top::before {
-        content: "";
-        position: absolute;
-        top: 10px;
-        inset-inline-start: calc(50% - 18px);
-        width: 36px;
-        height: 4px;
-        border-radius: 4px;
-        background: rgb(var(--ink) / 30%);
-    }
-    .sheet-top {
-        padding-top: 1.6rem;
-    }
-}
-@media (min-width: 1500px) {
-    dialog.ps-sheet {
-        width: 34rem;
-    }
-    .sheet-top h2 {
-        font-size: 1.6rem;
-    }
-    .ps-line,
-    .ps-choice {
-        min-height: 68px;
-        font-size: 1.2rem;
-    }
-    .ps-sheet small {
-        font-size: 1rem;
-    }
-}
-
-/* Buttons inside a sheet are filled quietly, without outlines. */
-.ps-sheet :is(.ps-options button, .pin-pad button, .sheet-action),
-.home-row-line > button:not(:first-child) {
-    border: 0;
-    background: rgb(var(--ink) / 8%);
-}
-.home-row-line > button:not(:first-child) {
-    flex: none;
-    width: auto;
-    min-height: 44px;
-    padding: 0 1rem;
-    border-radius: 99px;
-    font-size: 0.9375rem;
-}
-.home-row-line > button:first-child {
-    min-width: 0;
-    padding: 0.4rem 0;
+.queue-clear {
+    display: flex;
+    margin-inline-start: auto;
+    background-color: transparent;
+    color: var(--second);
+    font: var(--font-card);
 }
 /* A device's name, and under it who is on it and what plays there. */
 .device-line {
     flex-direction: column;
     align-items: flex-start;
     justify-content: center;
-    gap: 2px;
-    font-weight: 500;
+    gap: 0;
 }
-.device-line > span {
-    font-size: 0.875rem;
-    font-weight: 400;
+.file-facts > div {
+    padding-block: 0.75rem;
 }
-/* From the couch: Android TV's sizes. */
-@media (min-width: 1500px) {
-    dialog.ps-sheet {
-        width: 40rem;
-        padding-inline: 2rem;
-    }
-    .sheet-top h2 {
-        font-size: 1.9rem;
-    }
-    .ps-choice .icon {
-        width: 30px;
-        height: 30px;
-    }
-    .sheet-close {
-        width: 64px;
-        height: 64px;
-    }
-    .sheet-close .icon {
-        width: 32px;
-        height: 32px;
-    }
-    .ps-sheet :is(.ps-line, .ps-choice) {
-        min-height: 88px;
-        font-size: 1.6rem;
-    }
-    .ps-sheet :is(.ps-line > button:first-child, .queue-line strong) {
-        font-size: 1.6rem;
-    }
-    .ps-sheet :is(small, p, label, h3, .ps-choice > span, .device-line > span) {
-        font-size: 1.3rem;
-    }
-    .ps-sheet
-        :is(
-            input,
-            select,
-            .primary,
-            .sheet-action,
-            .ps-options button,
-            .home-row-line > button:not(:first-child)
-        ) {
-        min-height: 64px;
-        font-size: 1.4rem;
-    }
-    .ps-sheet .pin {
-        max-width: 28rem;
-    }
-    .pin-pad button {
-        min-height: 5rem;
-        font-size: 1.8rem;
-    }
-    .information {
-        font-size: 1.4rem;
-    }
+.file-facts dt {
+    color: var(--second);
+    font: var(--font-facts);
+}
+.file-facts dd {
+    white-space: pre-line;
+}
+.request-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr));
+    gap: 1rem var(--gap);
+}
+.request-grid button {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    font: var(--font-card);
+    text-align: start;
+}
+.request-grid :is(img, .request-placeholder) {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 2/3;
+    object-fit: cover;
+    border-radius: var(--round-picture);
+    background: var(--raise);
+}
+.pin {
+    max-width: 21rem;
+    margin: 2rem auto;
+    text-align: center;
+}
+.pin:focus {
+    outline: none;
+}
+.pin output {
+    font: var(--font-page);
+    letter-spacing: 0.35em;
+}
+.pin-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem;
+    margin-block: 1rem;
+    direction: ltr;
+}
+.pin-pad button {
+    min-height: 3.5rem;
+    font: var(--font-row);
+}
+.quick-code {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+.quick-code svg {
+    width: min(10rem, 100%);
+    height: auto;
 }
