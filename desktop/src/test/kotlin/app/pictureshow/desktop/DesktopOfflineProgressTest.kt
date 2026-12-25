@@ -4,9 +4,18 @@
 package app.pictureshow.desktop
 
 import app.pictureshow.core.Account
+import app.pictureshow.core.ClientError
+import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
+import app.pictureshow.core.ReportedStop
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
+import app.pictureshow.core.offline.OfflineProgressRemote
+import app.pictureshow.core.offline.OfflineProgressStore
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.offline.OfflineUserData
+import app.pictureshow.core.offline.OfflineUserDataWrite
+import app.pictureshow.core.offline.StopKeeper
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
@@ -35,8 +44,10 @@ class DesktopOfflineProgressTest {
 
         override suspend fun read(account: Account, itemId: String): OfflineUserData = data
 
-        override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? {
+        override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? {
+            val (positionTicks, played) = write
             writes += positionTicks to played
+            write.lastPlayedDate?.let { data = data.copy(lastPlayedDate = it) }
             if (!ignoreWrites) {
                 data = data.copy(positionTicks = positionTicks ?: data.positionTicks, played = played ?: data.played)
                 if (played == true) data = data.copy(playCount = data.playCount + 1)
@@ -46,7 +57,56 @@ class DesktopOfflineProgressTest {
     }
 
     private val file: File get() = File(folder.root, "progress.json")
-    private fun store() = OfflineProgressStore(file, account)
+    private fun store() = OfflineProgressStore(file, account, write = File::writeAtomically)
+
+    private fun keeper(store: OfflineProgressStore) = StopKeeper(
+        { OfflineUserData(positionTicks = 100) }, { ticks, ended -> ReportedStop(ticks, ended) },
+        keep = { held, before, place, sent -> store.keepPlace("i", held, before, place, sent) },
+        send = { held, before, place, sent -> store.keepPlace("i", held, before, place, sent) },
+        landed = { store.forget("i") }
+    )
+    private val taken: ClientResult<Unit> = ClientResult.Success(Unit)
+    private val refused: ClientResult<Unit> = ClientResult.Failure(ClientError(ErrorKind.NETWORK, "timeout"))
+
+    @Test
+    fun `a stop the server didn't take outlives the app, and yields to another device's`() = runBlocking<Unit> {
+        val store = store(); val keeper = keeper(store)
+        keeper.start { taken }
+        keeper.progress(400, false) { taken }
+        keeper.stopped(500, false) { refused }
+        assertEquals("after a restart", 500L, store().unsentTicks("i"))
+        val remote = Remote(OfflineUserData(positionTicks = 400)).apply { reachable = false }
+        assertEquals(OfflineSettleResult.Failed, store.settle("i", remote))
+        remote.reachable = true
+        assertEquals(OfflineSettleResult.Settled, store.settle("i", remote))
+        assertEquals(500L, remote.data.positionTicks)
+        assertEquals(null, store.unsentTicks("i"))
+        keeper.stopped(600, false) { refused }
+        remote.data = OfflineUserData(positionTicks = 900)
+        assertEquals(OfflineSettleResult.Conflict, store.settle("i", remote))
+        assertEquals(900L, remote.data.positionTicks)
+        store.dismissConflict("i")
+        keeper.progress(700, false) { refused }
+        assertEquals("killed during an outage", 700L, store().unsentTicks("i"))
+        keeper.stopped(990, false) { taken }
+        assertEquals(null, store.unsentTicks("i"))
+    }
+
+    @Test
+    fun `a place the server took without answering is this computer's own`() = runBlocking<Unit> {
+        val store = store(); val keeper = keeper(store); val remote = Remote(OfflineUserData(positionTicks = 100))
+        keeper.progress(200, false) { taken }
+        keeper.progress(300, false) { remote.data = remote.data.copy(positionTicks = 300); refused }
+        val onDisk = mutableListOf<Long?>()
+        runCatching { keeper.stopped(500, false) { onDisk += store().unsentTicks("i"); throw IOException("gone") } }
+        assertEquals("on disk before the report leaves", listOf<Long?>(500), onDisk)
+        assertEquals(OfflineSettleResult.Settled, store().settle("i", remote))
+        assertEquals(500L, remote.data.positionTicks)
+        // A film that ran to its end short of its listed length is watched, not half seen.
+        keeper.stopped(600, true) { refused }
+        assertEquals(OfflineSettleResult.Settled, store().settle("i", remote))
+        assertEquals(true to 0L, remote.data.played to remote.data.positionTicks)
+    }
 
     @Test
     fun `an unchanged server takes the new position and only that`() = runBlocking<Unit> {
@@ -74,11 +134,25 @@ class DesktopOfflineProgressTest {
     }
 
     @Test
+    fun `a viewing that began at another device's place is saved, with its date`() = runBlocking<Unit> {
+        val store = store()
+        store.remember("i", OfflineUserData(positionTicks = 100, lastPlayedDate = "2026-12-01T10:00:00Z"))
+        val there = OfflineUserData(positionTicks = 900, lastPlayedDate = "2026-12-02T10:00:00Z")
+        store.startsFrom("i", there)
+        store.viewing("i", 1, 1_500)
+        val remote = Remote(there)
+        assertTrue(store.sync(remote))
+        assertEquals(1_500L, remote.data.positionTicks)
+        assertTrue(store.conflicts.value.isEmpty())
+        assertTrue(remote.data.lastPlayedDate!! > "2026-12-03")
+    }
+
+    @Test
     fun `a value already there is not written again`() = runBlocking<Unit> {
         val store = store()
         store.remember("i", OfflineUserData(positionTicks = 100))
         store.completed("i", 1)
-        val remote = Remote(OfflineUserData(positionTicks = 0, played = true, playCount = 3))
+        val remote = Remote(OfflineUserData(positionTicks = 0, played = true, playCount = 3, lastPlayedDate = "2999-01-01T00:00:00Z"))
         store.sync(remote)
         assertTrue(remote.writes.isEmpty())
         assertEquals(3, remote.data.playCount)

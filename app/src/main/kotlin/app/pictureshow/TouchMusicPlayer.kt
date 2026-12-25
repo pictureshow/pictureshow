@@ -53,7 +53,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -63,6 +62,7 @@ import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.music.ArtistRole
+import app.pictureshow.core.tr
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -191,7 +191,7 @@ internal fun TouchMusicBar(host: MusicHost, sheet: MusicPlayerSheet? = null, onO
     val row = ui.current ?: return
     val position by rememberMusicPosition(host, row.entry, ui.isPlaying)
     val casting = host.castDestination()
-    val line = MaterialTheme.colorScheme.primary
+    val line = MaterialTheme.colorScheme.tertiary
     val rest = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
     Row(
         Modifier.fillMaxWidth().onGloballyPositioned { sheet?.bar = it.boundsInWindow() }
@@ -214,7 +214,7 @@ internal fun TouchMusicBar(host: MusicHost, sheet: MusicPlayerSheet? = null, onO
                     )
                 }
             )
-            .clickable(onClickLabel = "Open Now playing", onClick = onOpen)
+            .clickable(onClickLabel = tr("Open Now playing"), onClick = onOpen)
             .testTag("music:bar").padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -230,8 +230,7 @@ internal fun TouchMusicBar(host: MusicHost, sheet: MusicPlayerSheet? = null, onO
                 row.track.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                style = MaterialTheme.typography.bodyMedium
             )
             row.track.artist?.takeIf(String::isNotBlank)?.let {
                 Text(
@@ -245,19 +244,19 @@ internal fun TouchMusicBar(host: MusicHost, sheet: MusicPlayerSheet? = null, onO
         }
         MusicIconButton(
             if (casting == null) "cast" else "casting",
-            if (casting == null) "Play on" else "Playing on $casting. Change",
+            if (casting == null) tr("Play on") else tr("Playing on {device}. Change", "device" to casting),
             Modifier.testTag("music:bar:cast"),
             on = casting != null,
             onClick = host::openCastChooser
         )
         MusicIconButton(
             if (ui.sounding) "pause" else "play",
-            if (ui.sounding) "Pause" else "Play",
+            if (ui.sounding) tr("Pause") else tr("Play"),
             Modifier.testTag("music:bar:toggle"),
             size = 28.dp,
             onClick = host::toggle
         )
-        MusicIconButton("next", "Next", Modifier.testTag("music:bar:next"), enabled = host.hasNext(), onClick = host::next)
+        MusicIconButton("next", tr("Next"), Modifier.testTag("music:bar:next"), enabled = host.hasNext(), onClick = host::next)
     }
 }
 

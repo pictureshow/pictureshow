@@ -99,6 +99,13 @@ data class SubtitleAppearance(
         return ResolvedSubtitleAppearance(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale, style)
     }
 
+    /** The height of two lines on a picture [videoHeight] tall, the most a caption usually has. */
+    internal fun twoLines(context: Context, videoHeight: Int): Int {
+        val manager = context.getSystemService(Context.CAPTIONING_SERVICE) as? CaptioningManager
+        val systemScale = if (manager?.isEnabled == true) manager.fontScale else 1f
+        return (resolve(systemScale, CaptionStyleCompat.DEFAULT).textFraction * videoHeight * 2 * CAPTION_LINE).toInt()
+    }
+
     /** Called once per cue group/style, before safe-frame layout; image alpha never fades text. */
     internal fun cues(cues: List<Cue>): List<Cue> {
         val style = styling.normalized()
@@ -174,6 +181,9 @@ data class SubtitleAppearance(
     )
 }
 
+/** A line of text with its own leading, against its size. */
+private const val CAPTION_LINE = 1.2f
+
 internal data class ResolvedSubtitleAppearance(val textFraction: Float, val style: CaptionStyleCompat)
 
 /** Bounds of fit-mode video; bitmap subtitle fractions must be relative to these bounds. */
@@ -219,10 +229,18 @@ internal fun subtitleBottomPadding(video: android.graphics.Rect, safe: android.g
  * width. Clamp bitmap anchors as Media3's text painter does for text, so positioned PGS/DVD cues cannot extend beneath
  * the safe viewport.
  */
-internal fun subtitleCuesInFrame(cues: List<Cue>, videoWidth: Int, videoHeight: Int, safeHeight: Int): List<Cue> {
-    if (safeHeight <= 0 || videoHeight <= 0 || safeHeight == videoHeight) return cues
+internal fun subtitleCuesInFrame(
+    cues: List<Cue>,
+    videoWidth: Int,
+    videoHeight: Int,
+    safeHeight: Int,
+    safeWidth: Int = videoWidth
+): List<Cue> {
+    if (safeHeight <= 0 || videoHeight <= 0) return cues
+    val beside = if (safeWidth in 1 until videoWidth) imagesBeside(cues, videoWidth, videoHeight, safeWidth) else cues
+    if (safeHeight == videoHeight) return beside
     val scale = videoHeight.toFloat() / safeHeight
-    return cues.map { cue ->
+    return beside.map { cue ->
         val builder = cue.buildUpon()
         if (cue.textSize != Cue.DIMEN_UNSET &&
             cue.textSizeType != Cue.TEXT_SIZE_TYPE_ABSOLUTE
@@ -237,16 +255,80 @@ internal fun subtitleCuesInFrame(cues: List<Cue>, videoWidth: Int, videoHeight: 
             } else {
                 videoWidth * cue.size * bitmap.height / bitmap.width / safeHeight
             }.coerceIn(0f, 1f)
-            val anchor = when (cue.lineAnchor) {
-                Cue.ANCHOR_TYPE_END -> 1f
-                Cue.ANCHOR_TYPE_MIDDLE -> 0.5f
-                else -> 0f
-            }
+            val anchor = anchorShare(cue.lineAnchor)
             builder.setBitmapHeight(height)
                 .setLine(line.coerceIn(height * anchor, 1f - height * (1f - anchor)), Cue.LINE_TYPE_FRACTION)
         }
         builder.build()
     }
+}
+
+/** The part of the free width a line of image subtitles may take beside a side sheet. */
+private const val IMAGE_LINE_ROOM = 0.94f
+
+/** One image subtitle on the whole picture, in pixels, without the empty columns some discs put around the line. */
+private class ImageLine(val image: Bitmap, val center: Float, val width: Float, val height: Float)
+
+/**
+ * PLAY-32: image subtitles beside a side sheet. Their places and sizes are shares of the picture's width, so a narrower
+ * frame would squeeze them flat. They keep the size they have on the whole picture; only a line wider than the free part
+ * gets smaller, in proportion, and the other lines on screen with it.
+ */
+private fun imagesBeside(cues: List<Cue>, videoWidth: Int, videoHeight: Int, safeWidth: Int): List<Cue> {
+    val lines = cues.map { imageLine(it, videoWidth, videoHeight) }
+    val widest = lines.maxOfOrNull { it?.width ?: 0f } ?: 0f
+    if (widest <= 0f) return cues
+    val room = safeWidth * IMAGE_LINE_ROOM
+    val shrink = (room / widest).coerceAtMost(1f)
+    return cues.zip(lines) { cue, line ->
+        if (line == null) return@zip cue
+        val width = line.width * shrink / safeWidth
+        val margin = (1f - IMAGE_LINE_ROOM) / 2
+        val height = line.height * shrink / videoHeight
+        val builder = cue.buildUpon().setBitmap(line.image).setSize(width).setBitmapHeight(height)
+            // A line in the middle of the picture is in the middle of the free part.
+            .setPosition((line.center / videoWidth - width / 2).coerceIn(margin, (1f - margin - width).coerceAtLeast(margin)))
+            .setPositionAnchor(Cue.ANCHOR_TYPE_START)
+        if (cue.line != Cue.DIMEN_UNSET && cue.lineType == Cue.LINE_TYPE_FRACTION) {
+            // Smaller around its own middle, so two lines stay apart.
+            val anchor = anchorShare(cue.lineAnchor)
+            builder.setLine(cue.line + (line.height / videoHeight - height) * (0.5f - anchor), Cue.LINE_TYPE_FRACTION)
+        }
+        builder.build()
+    }
+}
+
+private fun imageLine(cue: Cue, videoWidth: Int, videoHeight: Int): ImageLine? {
+    val bitmap = cue.bitmap ?: return null
+    if (cue.size == Cue.DIMEN_UNSET || cue.size <= 0f || cue.position == Cue.DIMEN_UNSET) return null
+    val width = cue.size * videoWidth
+    val height = if (cue.bitmapHeight != Cue.DIMEN_UNSET) cue.bitmapHeight * videoHeight else width * bitmap.height / bitmap.width
+    val left = cue.position * videoWidth - width * anchorShare(cue.positionAnchor)
+    val ink = inkColumns(bitmap) ?: return ImageLine(bitmap, left + width / 2, width, height)
+    val column = width / bitmap.width
+    val image = if (ink.count() == bitmap.width) bitmap else Bitmap.createBitmap(bitmap, ink.first, 0, ink.count(), bitmap.height)
+    return ImageLine(image, left + column * (ink.first + ink.last + 1) / 2, column * ink.count(), height)
+}
+
+/** The columns from the first to the last with anything drawn in them; null for an empty image. */
+private fun inkColumns(bitmap: Bitmap): IntRange? {
+    val row = IntArray(bitmap.width)
+    var first = bitmap.width
+    var last = -1
+    for (y in 0 until bitmap.height) {
+        bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+        val start = row.indexOfFirst { Color.alpha(it) != 0 }
+        if (start < 0) continue
+        first = minOf(first, start)
+        last = maxOf(last, row.indexOfLast { Color.alpha(it) != 0 })
+    }
+    return if (last < 0) null else first..last
+}
+
+private fun anchorShare(anchor: Int): Float = when (anchor) {
+    Cue.ANCHOR_TYPE_END -> 1f
+    Cue.ANCHOR_TYPE_MIDDLE -> 0.5f
+    else -> 0f
 }
 
 /**

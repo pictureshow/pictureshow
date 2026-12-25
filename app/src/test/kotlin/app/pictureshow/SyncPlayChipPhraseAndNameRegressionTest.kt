@@ -118,7 +118,7 @@ class SyncPlayChipPhraseAndNameRegressionTest {
         assertTrue(first.startsWith(expectedPhase), "First painted status line must contain the entire phase; lines=$lines")
         val all = lines.joinToString(" ") { it.text }
         assertTrue(
-            all.contains(compose.activity.getString(R.string.sync_quality_in_sync)),
+            all.contains("Looks in sync"),
             "Known quality must remain visible; lines=$lines"
         )
         assertTrue(lines.none { it.text.startsWith("·") }, "A separator must not lead a visual row; lines=$lines")
@@ -127,14 +127,14 @@ class SyncPlayChipPhraseAndNameRegressionTest {
 
     @Test fun pausedPhaseDoesNotBreakBeforeGroupWhenQualityWrapsAtFont13() {
         show(state())
-        assertPhaseStaysWholeOnFirstPaintedLine(compose.activity.getString(R.string.sync_group_paused))
+        assertPhaseStaysWholeOnFirstPaintedLine("Paused by the group")
     }
 
     @Test
     @Config(qualifiers = "w280dp-h640dp-port-xhdpi")
     fun playingPhaseDoesNotBreakBeforeGroupOnNarrowPhoneAtFont13() {
         show(state(phase = "Playing", count = 12), widthDp = 280)
-        assertPhaseStaysWholeOnFirstPaintedLine(compose.activity.getString(R.string.sync_group_playing))
+        assertPhaseStaysWholeOnFirstPaintedLine("Playing with the group")
     }
 
     private fun assertNameUsefulOrOmitted(expected: String, expectedCount: String) {
@@ -222,7 +222,7 @@ class SyncPlayChipPhraseAndNameRegressionTest {
         val lines = statusLines()
         assertTrue(lines.isNotEmpty())
         assertEquals(
-            compose.activity.getString(R.string.sync_group_paused),
+            "Paused by the group",
             lines.joinToString(" ") { it.text },
             "Actual rendered chip must still omit UNKNOWN quality, not merely the pure quality helper"
         )

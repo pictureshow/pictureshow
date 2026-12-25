@@ -84,9 +84,47 @@ fun nextEpisodeTriggerMs(durationMs: Long, segments: List<MediaSegment>, earlyNe
     return durationMs - lead
 }
 
+/** Two episodes in one file have credits in the middle too, and the story goes on after those. */
+private fun lastCredits(durationMs: Long, segments: List<MediaSegment>): MediaSegment? =
+    segments.filter { it.type == SegmentType.Outro && it.isPlausible() && it.startMs < durationMs }.maxByOrNull { it.startTicks }
+
+/** What the next card does at a moment: not there, there without a countdown, or there as [nextEpisodeTriggerMs] times it. */
+enum class NextCard { None, Quiet, Counting }
+
+/**
+ * PLAY-17: the next card comes with the credits, without a countdown, wherever the server knows them, so going on needs no
+ * waiting and a scene after them isn't lost. It is gone while the story goes on between or after credits, and once the
+ * viewer [putAway] it; either way it is back with the countdown.
+ */
+fun nextCard(
+    positionMs: Long,
+    durationMs: Long,
+    segments: List<MediaSegment>,
+    earlyNext: Boolean = true,
+    putAway: Boolean = false
+): NextCard {
+    val counting = nextEpisodeTriggerMs(durationMs, segments, earlyNext) ?: return NextCard.None
+    if (positionMs >= counting) return NextCard.Counting
+    val credits = lastCredits(durationMs, segments)
+    return if (!putAway && credits != null && positionMs >= credits.startMs && positionMs < credits.endMs) NextCard.Quiet else NextCard.None
+}
+
+/**
+ * PLAY-18: whether moving on to the next item at [positionMs] completes this one: exactly while its card is due, put away or
+ * not, or after the physical end ([ended]). In a scene after the credits, or in the second of two episodes in one file, it is
+ * an ordinary stop with its place, and the server's own rule decides.
+ */
+fun nextCompletes(
+    positionMs: Long,
+    durationMs: Long,
+    segments: List<MediaSegment>,
+    earlyNext: Boolean = true,
+    ended: Boolean = false
+): Boolean = ended || nextCard(positionMs, durationMs, segments, earlyNext) != NextCard.None
+
 /**
  * PLAY-18: whether moving on to the next item completes the one being left. Only a move from the next card's window
- * ([triggerMs], the same moment the card appears) or after the physical end ([ended]) does; a Next pressed earlier is
+ * ([triggerMs]) or after the physical end ([ended]) does; a Next pressed earlier is
  * an ordinary stop at the real position, and the server's own resume rules decide whether that counts as played (as the
  * official Jellyfin clients do). A null trigger (no known runtime) completes only at the end.
  */

@@ -33,10 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,7 +64,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -78,13 +74,21 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.music.MusicListState
 import app.pictureshow.core.music.albumArtistLine
+import app.pictureshow.core.music.musicCarriesOn
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.trackIsAvailable
+import app.pictureshow.core.playback.Ticks
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.OutlinedTextField
 
 internal fun musicFacts(state: MusicDetailState): String = listOfNotNull(
     state.item.productionYear?.toString(),
-    state.albums.size.takeIf { it > 0 }?.let { if (it == 1) "1 album" else "$it albums" },
-    state.tracks.size.takeIf { it > 0 && state.tracksComplete }?.let { if (it == 1) "1 song" else "$it songs" },
+    state.albums.size.takeIf { it > 0 }?.let(::albumsCounted),
+    state.tracks.size.takeIf { it > 0 && state.tracksComplete }?.let(::songsCounted),
     state.tracks.takeIf { state.tracksComplete && !state.isArtist }?.let { rows -> musicLength(rows.sumOf { it.runTimeTicks ?: 0 }) }
 ).joinToString(", ")
 
@@ -157,7 +161,7 @@ internal fun TouchMusicDetail(
                 }
                 .drawWithCache {
                     // The clock's and the buttons' shade, then the page's own ground, up past however tall the title stands.
-                    val shade = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent)
+                    val shade = Brush.verticalGradient(0f to PlayerLook.shade.copy(alpha = 0.35f), 0.3f to Color.Transparent)
                     val above = if (sideways) size.height else size.height - titleHeight - 40.dp.toPx()
                     val from = above.coerceIn(0f, size.height * 0.5f) / size.height.coerceAtLeast(1f)
                     val solid = from + (1f - from) * 0.5f
@@ -186,7 +190,7 @@ internal fun TouchMusicDetail(
                         state,
                         Modifier.padding(horizontal = edge).widthIn(max = 560.dp),
                         playing = here && ui.sounding,
-                        paused = here && !ui.sounding,
+                        paused = here && !ui.sounding && musicCarriesOn(ui.queue, host.positionMs() * Ticks.PER_MILLISECOND),
                         canPlay = canPlay,
                         download = download,
                         onPlay = { if (here) host.toggle() else ready(false) },
@@ -199,7 +203,7 @@ internal fun TouchMusicDetail(
                                     mix,
                                     null,
                                     "mix:${state.item.id}",
-                                    "Instant mix of ${state.item.name}"
+                                    tr("Instant mix of {name}", "name" to state.item.name)
                                 )?.let(host::request)
                             }
                         }
@@ -208,7 +212,7 @@ internal fun TouchMusicDetail(
                 }
             }
             if (state.albums.isNotEmpty()) {
-                item(key = "albums") { MusicShelfHeading("Albums") }
+                item(key = "albums") { MusicShelfHeading(tr("Albums")) }
                 state.albums.chunked(columns).forEach { row ->
                     item(key = "row:${row.first().id}", contentType = "albums") {
                         Row(
@@ -221,14 +225,14 @@ internal fun TouchMusicDetail(
                     }
                 }
             }
-            if (state.isArtist && state.tracks.isNotEmpty()) item(key = "songs") { MusicShelfHeading("Songs") }
+            if (state.isArtist && state.tracks.isNotEmpty()) item(key = "songs") { MusicShelfHeading(tr("Songs")) }
             val discs = state.discs.takeIf { state.isAlbum && it.size > 1 }
             if (discs != null) {
                 val byId = state.tracks.associateBy(MediaItem::id)
                 discs.forEach { disc ->
                     item(key = "disc:${disc.disc}") {
                         Text(
-                            "Disc ${disc.disc}",
+                            tr("Disc {n}", "n" to disc.disc),
                             Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp).semantics { heading() },
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -266,7 +270,7 @@ internal fun TouchMusicDetail(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MusicDiscButton("back", "Back", Modifier.testTag("touch:back"), fade = { 1f - bar }, onClick = onBack)
+            MusicDiscButton("back", tr("Back"), Modifier.testTag("touch:back"), fade = { 1f - bar }, onClick = onBack)
             Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 if (covered) {
                     Text(
@@ -279,9 +283,9 @@ internal fun TouchMusicDetail(
                 }
             }
             if (state.isPlaylist && state.canEdit && editing) {
-                TextButton({ editing = false }, Modifier.heightIn(min = 48.dp).testTag("music:edit")) { Text("Done") }
+                TextButton({ editing = false }, Modifier.heightIn(min = 48.dp).testTag("music:edit")) { Text(tr("Done")) }
             }
-            MusicMenuButton("More", Modifier.testTag("music:more"), disc = true, fade = { 1f - bar }) {
+            MusicMenuButton(tr("More"), Modifier.testTag("music:more"), disc = true, fade = { 1f - bar }) {
                 musicPageActions(
                     state,
                     canPlay,
@@ -290,16 +294,17 @@ internal fun TouchMusicDetail(
                     addToPlaylist = { picking = true },
                     instantMix = {
                         vm.instantMix(state.item.id) { mix ->
-                            account.musicPlay(mix, null, "mix:${state.item.id}", "Instant mix of ${state.item.name}")?.let(host::request)
+                            val name = tr("Instant mix of {name}", "name" to state.item.name)
+                            account.musicPlay(mix, null, "mix:${state.item.id}", name)?.let(host::request)
                         }
                     },
                     rename = { renaming = true },
                     download = download?.actions(state).orEmpty()
                 ) + listOfNotNull(
-                    MusicPageAction(if (editing) "Done editing" else "Edit songs", "music:edit-songs", true) { editing = !editing }
+                    MusicPageAction(if (editing) tr("Done editing") else tr("Edit songs"), "music:edit-songs", true) { editing = !editing }
                         .takeIf { state.isPlaylist && state.canEdit && state.tracks.isNotEmpty() },
                     state.item.albumArtists.firstOrNull()?.takeIf { state.isAlbum && it.id.isNotBlank() }?.let { artist ->
-                        MusicPageAction("Go to artist", "music:go-artist", true) {
+                        MusicPageAction(tr("Go to artist"), "music:go-artist", true) {
                             onOpen(MediaItem(id = artist.id, name = artist.name, type = "MusicArtist"), ArtistRole.ALBUM_ARTIST)
                         }
                     }
@@ -311,7 +316,7 @@ internal fun TouchMusicDetail(
         var name by rememberSaveable { mutableStateOf(state.item.name) }
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("Rename playlist") },
+            title = { Text(tr("Rename playlist")) },
             text = {
                 OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("music:rename-field"))
             },
@@ -319,9 +324,9 @@ internal fun TouchMusicDetail(
                 TextButton(onClick = {
                     vm.rename(name)
                     renaming = false
-                }, enabled = name.isNotBlank()) { Text("Save") }
+                }, enabled = name.isNotBlank()) { Text(tr("Save")) }
             },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text(tr("Cancel")) } }
         )
     }
     if (picking) TouchPlaylistPicker(account, state.tracks.filter(::trackIsAvailable).map(MediaItem::id)) { picking = false }
@@ -349,9 +354,9 @@ private fun LazyListScope.songs(
         val entry = row.playlistItemId
         val edits = if (editing && entry != null) {
             listOf(
-                MusicRowEdit("Move up", "chevron-up", at > 0) { vm.moveEntry(entry, at - 1) },
-                MusicRowEdit("Move down", "chevron-down", at < rows.lastIndex) { vm.moveEntry(entry, at + 1) },
-                MusicRowEdit("Remove from playlist", "close", true) { vm.removeEntry(entry) }
+                MusicRowEdit("up", tr("Move up"), "chevron-up", at > 0) { vm.moveEntry(entry, at - 1) },
+                MusicRowEdit("down", tr("Move down"), "chevron-down", at < rows.lastIndex) { vm.moveEntry(entry, at + 1) },
+                MusicRowEdit("remove", tr("Remove from playlist"), "close", true) { vm.removeEntry(entry) }
             )
         } else {
             emptyList()
@@ -406,19 +411,18 @@ private fun MusicDetailTitle(
                 Modifier.testTag("music:detail:title").semantics { heading() },
                 fontSize = size,
                 lineHeight = size * 1.15f,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = DarkLook.text
             )
             val artist = albumArtistLine(state.item)
             if (artist.isNotBlank() && !state.isArtist) {
                 val link = state.item.albumArtists.firstOrNull()?.takeIf { it.id.isNotBlank() }
                 Text(
                     artist,
-                    Modifier.padding(top = 4.dp).clip(MaterialTheme.shapes.extraSmall).clickable(link != null, "Go to artist") {
+                    Modifier.padding(top = 4.dp).clip(MaterialTheme.shapes.extraSmall).clickable(link != null, tr("Go to artist")) {
                         link?.let { onOpen(MediaItem(id = it.id, name = it.name, type = "MusicArtist"), ArtistRole.ALBUM_ARTIST) }
                     },
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = DarkLook.text,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -429,7 +433,7 @@ private fun MusicDetailTitle(
                 Modifier.padding(top = 2.dp).testTag("music:facts"),
                 minLines = 1,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.85f)
+                color = DarkLook.second
             )
         }
     }
@@ -459,38 +463,38 @@ private fun MusicDetailActions(
             Text(
                 // This album's song is paused: the button carries on from there, as on TV (MUS-13).
                 when {
-                    playing -> "Pause"
-                    paused -> "Continue"
-                    else -> "Play"
+                    playing -> tr("Pause")
+                    paused -> tr("Continue")
+                    else -> tr("Play")
                 },
                 Modifier.padding(start = 10.dp),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleMedium
             )
         }
         val status = download?.status
         val saved = when {
-            status == null -> "Download"
-            status.ready -> "Downloaded"
-            else -> "Stop"
+            status == null -> tr("Download")
+            status.ready -> tr("Downloaded")
+            // For translators: under an icon that stops a download that is still running.
+            else -> tr("Stop")
         }
-        val captions = listOf("Shuffle", "Favorite", "Play on TV") + if (download != null) listOf("Downloaded") else emptyList()
+        val captions = listOfNotNull(tr("Shuffle"), tr("Favorite"), tr("Play on TV"), if (download != null) tr("Downloaded") else null)
         Box(Modifier.padding(top = 4.dp, bottom = 6.dp)) {
             TouchHeroIconRow(captions, cells = 4) {
-                MusicDetailIcon("shuffle", "Shuffle", "Shuffle", canPlay, "music:shuffle", onClick = onShuffle)
+                MusicDetailIcon("shuffle", tr("Shuffle"), tr("Shuffle"), canPlay, "music:shuffle", onClick = onShuffle)
                 if (!state.isGenre) {
                     val favorite = state.item.userData.isFavorite
                     MusicDetailIcon(
                         if (favorite) "heart" else "heart-outline",
-                        "Favorite",
-                        if (favorite) "Remove from favorites" else "Add to favorites",
+                        tr("Favorite"),
+                        if (favorite) tr("Remove from favorites") else tr("Add to favorites"),
                         true,
                         "music:favorite",
                         on = favorite,
                         onClick = onFavorite
                     )
                 }
-                MusicDetailIcon("cast", "Play on TV", "Play on TV", canPlay, "music:elsewhere", onClick = onElsewhere)
+                MusicDetailIcon("cast", tr("Play on TV"), tr("Play on TV"), canPlay, "music:elsewhere", onClick = onElsewhere)
                 if (download != null) {
                     MusicDetailIcon(
                         when {
@@ -500,16 +504,17 @@ private fun MusicDetailActions(
                         },
                         saved,
                         when {
-                            status == null -> "Download"
-                            status.ready -> "Downloaded. Remove download"
-                            else -> "Stop download"
+                            status == null -> tr("Download")
+                            status.ready -> tr("Downloaded. Remove download")
+                            else -> tr("Stop download")
                         },
                         status != null || canPlay && state.tracksComplete,
                         "music:download-icon",
                         on = status?.ready == true
                     ) { if (status == null) download.controller.request(state) else download.controller.askRemove(state, status.ready) }
                 } else {
-                    MusicDetailIcon("note", "Mix", "Instant mix", !state.busy, "music:mix-icon", onClick = onMix)
+                    // For translators: short for "Instant mix", songs like this one that the server picks. Under an icon.
+                    MusicDetailIcon("note", tr("Mix"), tr("Instant mix"), !state.busy, "music:mix-icon", onClick = onMix)
                 }
             }
         }
@@ -525,7 +530,7 @@ private fun RowScope.MusicDetailIcon(
     tag: String,
     on: Boolean = false,
     onClick: () -> Unit
-) = TouchHeroIcon(remember(icon) { musicIcon(icon) }, caption, spoken, enabled, Modifier.weight(1f).testTag(tag), on, onClick)
+) = TouchHeroIcon(remember(icon) { musicIcon(icon) }, caption, spoken, enabled, Modifier.weight(1f).testTag(tag), on, onClick = onClick)
 
 /** What isn't there every time: how a download is going, the album's own words, and what went wrong. */
 @Composable
@@ -546,7 +551,7 @@ private fun MusicDetailNotes(state: MusicDetailState, download: MusicDownload?, 
             var open by rememberSaveable { mutableStateOf(false) }
             Text(
                 words,
-                Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClickLabel = if (open) "Show less" else "Show more") {
+                Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClickLabel = if (open) tr("Show less") else tr("Show more")) {
                     open =
                         !open
                 }
@@ -558,13 +563,13 @@ private fun MusicDetailNotes(state: MusicDetailState, download: MusicDownload?, 
             )
         }
         if (state.isPlaylist && state.edit.phase == "unknown") {
-            OutlinedButton(onClick = { vm.reload() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Check the playlist") }
+            OutlinedButton(onClick = { vm.reload() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Check the playlist")) }
         }
-        if (state.loading) TouchCatalogLoading("Loading…")
+        if (state.loading) TouchCatalogLoading(tr("Loading…"))
         when (musicListState(state.loading, state.tracks.size + state.albums.size, state.error)) {
-            MusicListState.INACCESSIBLE -> Text("This account can't open this music.")
-            MusicListState.EXPIRED -> Text("Your session has expired. Sign in again.")
-            MusicListState.FAILED -> TouchCatalogError(state.error?.message ?: "Couldn't load this.", vm::reload)
+            MusicListState.INACCESSIBLE -> Text(tr("This account can't open this music."))
+            MusicListState.EXPIRED -> Text(tr("Your session has expired. Sign in again."))
+            MusicListState.FAILED -> TouchCatalogError(state.error?.message ?: tr("Couldn't load this."), vm::reload)
             MusicListState.EMPTY -> if (!state.isGenre) Text(musicEmptyDetail(state.isAlbum))
             else -> if (state.error != null) TouchCatalogError(state.error?.message, vm::reload)
         }

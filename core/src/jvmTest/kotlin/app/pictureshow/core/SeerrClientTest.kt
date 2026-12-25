@@ -20,12 +20,15 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
 /** Seerr v3.5.2's answers as observed on a running server, replayed against the client (spec/features/seerr.md). */
@@ -61,6 +64,53 @@ class SeerrClientTest {
         }
 
     private fun path(request: HttpRequestData) = request.url.encodedPathAndQuery.removePrefix("/api/v1/")
+
+    /** In another network somebody else's machine can have the address: neither cookie, key nor saved password may reach it. */
+    @Test fun withoutEncryptionASignInGoesOnlyToTheSeerrItBelongsTo() = runBlocking {
+        val seen = mutableListOf<Seen>()
+        val sent = mutableListOf<String>()
+        var network = "home"
+        var answers = "BHome"
+        val http = client(seen) { request ->
+            sent += "${path(request)} ${(request.body as? TextContent)?.text.orEmpty()}"
+            when (path(request)) {
+                "settings/public" -> respond("""{"vapidPublic":"$answers"}""", HttpStatusCode.OK, json)
+                "auth/jellyfin" -> respond(pilot, HttpStatusCode.OK, headersOf(HttpHeaders.SetCookie, "connect.sid=new; Path=/"))
+                else -> respond(pilot, HttpStatusCode.OK, json)
+            }
+        }
+        val address = "http://192.0.2.7:5055"
+        val who = WhoAnswers(CoroutineScope(Dispatchers.Default), { network }) { SeerrClient.serverKey(http, it) }
+        val key = SeerrClient.serverKey(http, address)
+        assertEquals("connect.sid=new", SeerrClient.login(http, address, "pilot", "secret", who, key).second.cookie)
+        val saved = SeerrConfig(address, SeerrMode.JELLYFIN, SeerrUser(2), key)
+        val secret = SeerrSecret(cookie = "connect.sid=new", username = "pilot", password = "secret")
+        val seerr = SeerrClient(http, saved, secret, who)
+        seerr.me()
+        assertEquals(1, seen.count { it.cookie != null })
+        network = "friend"
+        answers = "BFriend"
+        sent.clear()
+        assertEquals(SeerrError.ANOTHER, assertFailsWith<SeerrFailure> { seerr.me() }.reason)
+        val byKey = SeerrClient(http, saved.copy(mode = SeerrMode.API_KEY), SeerrSecret(apiKey = "key"), who)
+        assertEquals(SeerrError.ANOTHER, assertFailsWith<SeerrFailure> { byKey.me() }.reason)
+        assertEquals(
+            SeerrError.ANOTHER,
+            assertFailsWith<SeerrFailure> { SeerrClient.login(http, address, "pilot", "secret", who, key) }.reason
+        )
+        // Saved before Seerr was asked who it is.
+        val old = SeerrClient(http, saved.copy(serverKey = ""), secret, who)
+        assertEquals(SeerrError.CONNECT_AGAIN, assertFailsWith<SeerrFailure> { old.me() }.reason)
+        answers = ""
+        assertEquals(SeerrError.NEEDS_HTTPS, assertFailsWith<SeerrFailure> { seerr.me() }.reason)
+        assertEquals(SeerrError.NEEDS_HTTPS, assertFailsWith<SeerrFailure> { SeerrClient.serverKey(http, address) }.reason)
+        assertEquals(setOf("settings/public "), sent.toSet())
+        assertTrue(seen.filter { it.path == "settings/public" }.all { it.cookie == null && it.key == null && it.user == null })
+        network = "home"
+        answers = "BHome"
+        seerr.me()
+        assertEquals(2, seen.count { it.cookie != null })
+    }
 
     @Test fun anEndedSessionIsRenewedOnceWithTheSavedPasswordAndSaved() = runBlocking {
         val seen = mutableListOf<Seen>()

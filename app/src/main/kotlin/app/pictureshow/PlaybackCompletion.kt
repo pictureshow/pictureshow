@@ -6,6 +6,9 @@ package app.pictureshow
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 
+/** When the viewer marks something watched, for the server to date it by; marking unwatched sends none. */
+internal fun markedNow(): String = kotlin.time.Instant.fromEpochMilliseconds(System.currentTimeMillis()).toString()
+
 /** Called after Stopped: that report may already have marked played and incremented the count. */
 internal suspend fun CatalogSession.completePlayback(account: Account, itemId: String, report: Any? = null): ClientResult<Unit> {
     val choiceRevision = completionChoiceRevision(itemId, report)

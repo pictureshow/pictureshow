@@ -775,7 +775,7 @@ class CatalogModelsTest {
             episodeCalls += seriesId to seasonId
             return episodeBlock(seriesId, seasonId)
         }
-        override suspend fun played(account: Account, id: String, value: Boolean): ClientResult<ItemUserData> {
+        override suspend fun played(account: Account, id: String, value: Boolean, at: String?): ClientResult<ItemUserData> {
             actions += Triple("played", id, value)
             return actionBlock?.invoke() ?: actionResult
         }

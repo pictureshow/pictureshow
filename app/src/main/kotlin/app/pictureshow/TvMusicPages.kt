@@ -5,7 +5,6 @@ package app.pictureshow
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,8 +46,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -59,20 +56,29 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.counted
 import app.pictureshow.core.imageUrl
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.music.MusicListState
+import app.pictureshow.core.music.MusicSection
 import app.pictureshow.core.music.albumArtistLine
+import app.pictureshow.core.music.musicCarriesOn
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.trackArtistLine
 import app.pictureshow.core.music.trackIsAvailable
+import app.pictureshow.core.playback.Ticks
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.Surface
+import app.pictureshow.tv.pictureFocus
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.delay
 
 /** "54m", or "1h 37m" for a long one, as film lengths are written, to the nearest minute; null when the server gives no lengths. */
@@ -80,20 +86,46 @@ internal fun musicLength(ticks: Long): String? {
     val minutes = ((ticks + 300_000_000L) / 600_000_000L).toInt()
     return when {
         ticks <= 0 -> null
-        minutes < 1 -> "1m"
-        minutes < 60 -> "${minutes}m"
-        minutes % 60 == 0 -> "${minutes / 60}h"
-        else -> "${minutes / 60}h ${minutes % 60}m"
+        // For translators: how long an album plays, kept short: "54m", "1h 37m". h is hours, m is minutes.
+        minutes < 60 -> tr("{m}m", "m" to minutes.coerceAtLeast(1))
+        minutes % 60 == 0 -> tr("{h}h", "h" to minutes / 60)
+        else -> tr("{h}h {m}m", "h" to minutes / 60, "m" to minutes % 60)
     }
 }
 
-internal fun musicCount(count: Int, one: String, many: String = one + "s"): String = "%,d %s".format(count, if (count == 1) one else many)
+internal fun albumsCounted(count: Int): String = trn(count, "{n} album", "{n} albums", "n" to counted(count))
+
+internal fun songsCounted(count: Int): String = trn(count, "{n} song", "{n} songs", "n" to counted(count))
+
+/** What a list holds, in words: "3,863 albums". */
+internal fun musicCounted(section: MusicSection, count: Int): String {
+    val n = "n" to counted(count)
+    return when (section) {
+        MusicSection.ALBUMS -> albumsCounted(count)
+        MusicSection.ALBUM_ARTISTS -> trn(count, "{n} album artist", "{n} album artists", n)
+        MusicSection.ARTISTS -> trn(count, "{n} artist", "{n} artists", n)
+        MusicSection.SONGS -> songsCounted(count)
+        MusicSection.GENRES -> trn(count, "{n} genre", "{n} genres", n)
+        MusicSection.PLAYLISTS -> trn(count, "{n} playlist", "{n} playlists", n)
+        MusicSection.FAVORITES -> trn(count, "{n} favorite", "{n} favorites", n)
+    }
+}
+
+internal fun musicNoneYet(section: MusicSection): String = when (section) {
+    MusicSection.ALBUMS -> tr("No albums here yet.")
+    MusicSection.ALBUM_ARTISTS -> tr("No album artists here yet.")
+    MusicSection.ARTISTS -> tr("No artists here yet.")
+    MusicSection.SONGS -> tr("No songs here yet.")
+    MusicSection.GENRES -> tr("No genres here yet.")
+    MusicSection.PLAYLISTS -> tr("No playlists here yet.")
+    MusicSection.FAVORITES -> tr("No favorites here yet.")
+}
 
 /** The line under a page's name: its year, how much is on it and how long that plays. */
 internal fun musicPageFacts(state: MusicDetailState): String = listOfNotNull(
     state.item.productionYear?.toString()?.takeIf { state.isAlbum },
-    state.albums.size.takeIf { it > 0 }?.let { musicCount(it, "album") },
-    state.tracks.size.takeIf { it > 0 && state.tracksComplete }?.let { musicCount(it, "song") },
+    state.albums.size.takeIf { it > 0 }?.let(::albumsCounted),
+    state.tracks.size.takeIf { it > 0 && state.tracksComplete }?.let(::songsCounted),
     state.tracks.sumOf { it.runTimeTicks ?: 0L }.takeIf { state.tracksComplete && !state.isArtist }?.let(::musicLength)
 ).joinToString(", ")
 
@@ -173,7 +205,10 @@ internal fun TvMusicDetail(
                     Spacer(Modifier.height(STAGE_TOP))
                     TvTabBar(
                         tabs = remember(state.albums.size) {
-                            listOf(TvTabItem("albums", "Albums", "music:page:albums"), TvTabItem("songs", "Songs", "music:page:songs"))
+                            listOf(
+                                TvTabItem("albums", tr("Albums"), "music:page:albums"),
+                                TvTabItem("songs", tr("Songs"), "music:page:songs")
+                            )
                         },
                         selected = tab,
                         onSelect = { tab = it },
@@ -205,7 +240,7 @@ internal fun TvMusicDetail(
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (state.isPlaylist || state.isGenre) {
                     if (state.isPlaylist) {
-                        Box(Modifier.size(112.dp).clip(RoundedCornerShape(10.dp))) {
+                        Box(Modifier.size(112.dp).clip(RoundedCornerShape(TvLook.pictureRadius))) {
                             CatalogArtwork(item, account, false, Modifier.fillMaxSize())
                         }
                     }
@@ -219,7 +254,7 @@ internal fun TvMusicDetail(
                         item.name,
                         Modifier.testTag("music:title").semantics { heading() },
                         style = MusicType.title(item.name),
-                        color = Color.White,
+                        color = DarkLook.text,
                         maxLines = if (item.name.length > 52) 7 else 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -229,7 +264,7 @@ internal fun TvMusicDetail(
                         else -> ""
                     }
                     if (artist.isNotBlank()) {
-                        Text(artist, style = MusicType.line, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(artist, style = MusicType.line, color = DarkLook.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val facts = musicPageFacts(state)
                     if (facts.isNotBlank()) Text(facts, style = MusicType.facts, color = MusicSoft)
@@ -251,17 +286,18 @@ internal fun TvMusicDetail(
                 horizontalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 if (editing) {
-                    MusicMainButton("Done", { editing = false }, Modifier.focusRequester(play).testTag("music:edit")) {
+                    MusicMainButton(tr("Done"), { editing = false }, Modifier.focusRequester(play).testTag("music:edit")) {
                         Icon(tvIcon("check"), null, Modifier.size(22.dp))
                     }
                 } else {
                     MusicMainButton(
                         if (sounding) {
-                            "Now playing"
-                        } else if (here) {
-                            "Continue"
+                            tr("Now playing")
+                        } else if (here && musicCarriesOn(ui.queue, host.positionMs() * Ticks.PER_MILLISECOND)) {
+                            // For translators: the button that plays this album on from where it was paused.
+                            tr("Continue")
                         } else {
-                            "Play"
+                            tr("Play")
                         },
                         onClick = {
                             when {
@@ -279,12 +315,12 @@ internal fun TvMusicDetail(
                         if (sounding) MusicBars(true, LocalContentColor.current) else Icon(tvIcon("play"), null, Modifier.size(22.dp))
                     }
                 }
-                MusicIconButton(tvIcon("shuffle"), "Shuffle", "music:shuffle", { start(true) }, enabled = canPlay && !state.busy)
+                MusicIconButton(tvIcon("shuffle"), tr("Shuffle"), "music:shuffle", { start(true) }, enabled = canPlay && !state.busy)
                 if (!state.isGenre) {
                     val loved = item.userData.isFavorite
                     MusicIconButton(
                         tvIcon(if (loved) "heart" else "heart-outline"),
-                        if (loved) "Remove from favorites" else "Add to favorites",
+                        if (loved) tr("Remove from favorites") else tr("Add to favorites"),
                         "music:favorite",
                         { vm.favorite() },
                         on = false
@@ -295,11 +331,11 @@ internal fun TvMusicDetail(
                     MusicIconButton(
                         tvIcon(if (status?.ready == true) "check" else "download"),
                         if (status == null) {
-                            "Download"
+                            tr("Download")
                         } else if (status.ready) {
-                            "Downloaded"
+                            tr("Downloaded")
                         } else {
-                            "Downloading"
+                            tr("Downloading")
                         },
                         "music:page:download",
                         {
@@ -307,7 +343,7 @@ internal fun TvMusicDetail(
                         }
                     )
                 }
-                MusicIconButton(tvIcon("more"), "More", "music:more", { more = true })
+                MusicIconButton(tvIcon("more"), tr("More"), "music:more", { more = true })
             }
         }
     }
@@ -327,27 +363,28 @@ internal fun TvMusicDetail(
             addToPlaylist = { picking = true },
             instantMix = {
                 vm.instantMix(item.id) { mix ->
-                    account.musicPlay(mix, null, "mix:${item.id}", "Instant mix of ${item.name}")?.let(host::request)
+                    account.musicPlay(mix, null, "mix:${item.id}", tr("Instant mix of {name}", "name" to item.name))?.let(host::request)
                 }
             },
             rename = { renaming = true }
         ) + buildList {
             if (state.isPlaylist && state.canEdit) {
-                add(MusicPageAction("Move or remove songs", "music:edit", state.tracks.isNotEmpty()) { editing = true })
+                add(MusicPageAction(tr("Move or remove songs"), "music:edit", state.tracks.isNotEmpty()) { editing = true })
             }
             if (state.isPlaylist &&
                 state.edit.phase == "unknown"
             ) {
-                add(MusicPageAction("Check the playlist", "music:check", true, vm::reload))
+                add(MusicPageAction(tr("Check the playlist"), "music:check", true, vm::reload))
             }
             item.albumArtists.firstOrNull()?.id?.takeIf { state.isAlbum }?.let { id ->
                 add(
-                    MusicPageAction("Go to artist", "music:artist-page", true) {
+                    MusicPageAction(tr("Go to artist"), "music:artist-page", true) {
                         onOpen(MediaItem(id = id, name = albumArtistLine(item), type = "MusicArtist"), ArtistRole.ALBUM_ARTIST)
                     }
                 )
             }
-            if (!item.overview.isNullOrBlank()) add(MusicPageAction("About", "music:about", true) { about = true })
+            // For translators: opens the album's or artist's own text.
+            if (!item.overview.isNullOrBlank()) add(MusicPageAction(tr("About"), "music:about", true) { about = true })
         }
         TvMusicMenu(item.name, actions) { more = false }
     }
@@ -356,7 +393,7 @@ internal fun TvMusicDetail(
         TvDialog(item.name, { about = false }) {
             val ok = remember { FocusRequester() }
             Text(item.overview.orEmpty(), style = MusicType.facts, maxLines = 14, overflow = TextOverflow.Ellipsis)
-            androidx.tv.material3.Button({ about = false }, Modifier.focusRequester(ok)) { Text("OK") }
+            app.pictureshow.tv.Button({ about = false }, Modifier.focusRequester(ok)) { Text(tr("OK")) }
             LaunchedEffect(Unit) { ok.requestIfAttached() }
         }
     }
@@ -372,7 +409,7 @@ internal fun TvMusicDetail(
     download?.controller?.let { TvMusicDownloadAsk(it) }
 }
 
-internal val MusicWarm = Color(0xFFFFCCB8)
+internal val MusicWarm = DarkLook.error
 
 /** What holding OK on a song offers, wherever the song is listed. [page] is the page it's on, which needs no link to itself. */
 internal fun musicRowActions(
@@ -385,16 +422,16 @@ internal fun musicRowActions(
     page: MediaItem? = null
 ): List<MusicPageAction> = buildList {
     val track = account.musicTrack(song)
-    add(MusicPageAction("Play next", "music:song:next", true) { host.playNext(account, listOf(track)) })
-    add(MusicPageAction("Add to queue", "music:song:queue", true) { host.append(account, listOf(track)) })
-    add(MusicPageAction("Add to playlist", "music:song:playlist", true, onPlaylist))
+    add(MusicPageAction(tr("Play next"), "music:song:next", true) { host.playNext(account, listOf(track)) })
+    add(MusicPageAction(tr("Add to queue"), "music:song:queue", true) { host.append(account, listOf(track)) })
+    add(MusicPageAction(tr("Add to playlist"), "music:song:playlist", true, onPlaylist))
     onFavorite?.let {
-        val label = if (song.userData.isFavorite) "Remove from favorites" else "Add to favorites"
+        val label = if (song.userData.isFavorite) tr("Remove from favorites") else tr("Add to favorites")
         add(MusicPageAction(label, "music:song:favorite", true, it))
     }
     song.albumId?.takeIf { it != page?.id }?.let { album ->
         add(
-            MusicPageAction("Go to album", "music:song:album", true) {
+            MusicPageAction(tr("Go to album"), "music:song:album", true) {
                 onOpen(
                     MediaItem(
                         id = album,
@@ -410,7 +447,7 @@ internal fun musicRowActions(
     }
     song.artistItems.firstOrNull()?.takeIf { it.id != page?.id }?.let { artist ->
         add(
-            MusicPageAction("Go to ${artist.name}", "music:song:artist", true) {
+            MusicPageAction(tr("Go to {artist}", "artist" to artist.name), "music:song:artist", true) {
                 onOpen(MediaItem(id = artist.id, name = artist.name, type = "MusicArtist"), ArtistRole.ARTIST)
             }
         )
@@ -420,10 +457,10 @@ internal fun musicRowActions(
 @Composable
 private fun MusicPageState(state: MusicDetailState, vm: MusicDetailViewModel) {
     val words = when (musicListState(state.loading, state.tracks.size + state.albums.size, state.error)) {
-        MusicListState.LOADING -> "Loading…"
-        MusicListState.INACCESSIBLE -> "This account can't open this music."
-        MusicListState.EXPIRED -> "Your session has expired. Sign in again."
-        MusicListState.FAILED -> state.error?.message ?: "Couldn't load this."
+        MusicListState.LOADING -> tr("Loading…")
+        MusicListState.INACCESSIBLE -> tr("This account can't open this music.")
+        MusicListState.EXPIRED -> tr("Your session has expired. Sign in again.")
+        MusicListState.FAILED -> state.error?.message ?: tr("Couldn't load this.")
         MusicListState.EMPTY -> musicEmptyDetail(state.isAlbum)
         MusicListState.READY -> state.error?.message
     } ?: return
@@ -435,7 +472,9 @@ private fun MusicPageState(state: MusicDetailState, vm: MusicDetailViewModel) {
             Text(words, style = MusicType.song, color = if (failed) MusicWarm else MusicSoft)
         }
         if (failed) {
-            MusicMainButton("Try again", vm::reload, Modifier.focusRequester(retry)) { Icon(tvIcon("restart"), null, Modifier.size(22.dp)) }
+            MusicMainButton(tr("Try again"), vm::reload, Modifier.focusRequester(retry)) {
+                Icon(tvIcon("restart"), null, Modifier.size(22.dp))
+            }
             LaunchedEffect(Unit) { if (state.tracks.isEmpty()) retry.requestIfAttached() }
         }
     }
@@ -497,7 +536,7 @@ private fun MusicSongList(
                 onMove = { to ->
                     hold()
                     lift = lift?.copy(index = to)
-                    spoken = "${to + 1} of ${tracks.size}"
+                    spoken = placeOf(to, tracks.size)
                 },
                 onDrop = {
                     lift?.let { moved ->
@@ -533,7 +572,7 @@ private fun MusicSongList(
         ) { index, line ->
             when (line) {
                 is SongLine.Disc -> Text(
-                    "Disc ${line.number ?: 1}",
+                    tr("Disc {n}", "n" to (line.number ?: 1)),
                     Modifier.padding(start = 14.dp, top = if (index == 0) 4.dp else 18.dp, bottom = 6.dp).semantics { heading() },
                     style = MusicType.facts,
                     color = MusicSoft
@@ -554,7 +593,7 @@ private fun MusicSongList(
                     MusicSongRow(
                         title = song.name,
                         tag = "music:track:${entry ?: song.id}",
-                        beside = if (open) trackArtistLine(song, credit) else "Not available",
+                        beside = if (open) trackArtistLine(song, credit) else tr("Not available"),
                         time = song.runTimeTicks?.takeIf { it > 0 }?.let { formatMusicTime(it / 10_000) },
                         playing = lit,
                         sounding = sounding,
@@ -567,23 +606,31 @@ private fun MusicSongList(
                             .onFocusChanged { if (it.hasFocus) last = index },
                         actions = if (entry != null && editing) {
                             listOf(
-                                MusicRowAction(tvIcon("move"), "Move ${song.name}", "music:edit:move:$entry") {
+                                MusicRowAction(tvIcon("move"), tr("Move {name}", "name" to song.name), "music:edit:move:$entry") {
                                     lift = MusicLift(entry, line.index)
                                 },
-                                MusicRowAction(touchActionIcon("close"), "Remove ${song.name}", "music:edit:remove:$entry") {
+                                MusicRowAction(
+                                    touchActionIcon("close"),
+                                    tr("Remove {name}", "name" to song.name),
+                                    "music:edit:remove:$entry"
+                                ) {
                                     focus[index + 1]?.requestIfAttached() ?: focus[index - 1]?.requestIfAttached()
                                     onRemove(entry)
                                 }
                             )
                         } else {
                             listOf(
-                                MusicRowAction(tvIcon("more"), "More for ${song.name}", "music:more:${entry ?: song.id}") {
+                                MusicRowAction(
+                                    tvIcon("more"),
+                                    tr("More for {name}", "name" to song.name),
+                                    "music:more:${entry ?: song.id}"
+                                ) {
                                     onMenu(song)
                                 }
                             )
                         },
                         readerActions = listOf(
-                            CustomAccessibilityAction("More") {
+                            CustomAccessibilityAction(tr("More")) {
                                 onMenu(song)
                                 true
                             }
@@ -604,6 +651,9 @@ private fun MusicSongList(
     }
     Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }.semantics { if (spoken.isNotEmpty()) contentDescription = spoken })
 }
+
+// For translators: a song's place in a list: "3 of 12".
+internal fun placeOf(index: Int, count: Int): String = tr("{n} of {total}", "n" to index + 1, "total" to count)
 
 /** Albums at three across, the page's right side. */
 @Composable
@@ -642,38 +692,28 @@ internal fun MusicCard(
     onHold: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
+    val focused = remember { mutableStateOf(false) }
     val round = item?.type == "MusicArtist"
     val shape = if (round) CircleShape else CardArtShape
     Surface(
         onClick = onClick,
         onLongClick = onHold,
-        shape = ClickableSurfaceDefaults.shape(RectangleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = CARD_FOCUS_SCALE),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = CardTitle,
-            focusedContainerColor = Color.Transparent,
-            focusedContentColor = Color.White,
-            pressedContainerColor = Color.Transparent,
-            pressedContentColor = Color.White
-        ),
-        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused.value = it.isFocused }
             .testTag(if (round) "music:artist:${item?.id}" else "music:card:${item?.id}")
-            .semantics { contentDescription = listOf(item?.name ?: "Loading", line).filter(String::isNotBlank).joinToString(", ") }
+            .semantics { contentDescription = listOf(item?.name ?: tr("Loading"), line).filter(String::isNotBlank).joinToString(", ") },
+        rest = Rest.Bare
     ) {
         Column(horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start) {
             Box(
-                Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
-                    .background(Color.White.copy(alpha = .06f))
-                    .then(if (focused) Modifier.border(CardRingWidth, Color.White, shape) else Modifier)
+                Modifier.fillMaxWidth().aspectRatio(1f).pictureFocus(focused, round).clip(shape)
+                    .background(DarkLook.quietButton)
             ) { item?.let { CatalogArtwork(it, account, false, Modifier.fillMaxSize()) } }
-            Spacer(Modifier.height(8.dp))
-            MusicMarquee(item?.name.orEmpty(), focused, MusicType.songDetail, Modifier.padding(horizontal = 2.dp), strong = true)
+            Spacer(Modifier.height(TvLook.captionGap))
+            MusicMarquee(item?.name.orEmpty(), focused.value, MusicType.songDetail, Modifier, strong = true)
             if (line.isNotBlank() || item == null) {
                 Text(
                     line,
-                    Modifier.padding(horizontal = 2.dp),
+                    Modifier,
                     style = MusicType.caption,
                     color = MusicSoft,
                     maxLines = 1,
@@ -687,14 +727,14 @@ internal fun MusicCard(
 @Composable
 private fun TvRenamePlaylist(before: String, onSave: (String) -> Unit, onClose: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(before) }
-    TvDialog("Rename playlist", onClose) {
-        TvTextEntry(name, "Name", { name = it }, "music:rename-field")
+    TvDialog(tr("Rename playlist"), onClose) {
+        TvTextEntry(name, tr("Name"), { name = it }, "music:rename-field")
         Row(Modifier.widthIn(max = 400.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.tv.material3.Button({
+            app.pictureshow.tv.Button({
                 onSave(name)
                 onClose()
-            }, enabled = name.isNotBlank()) { Text("Save") }
-            androidx.tv.material3.Button(onClose) { Text("Cancel") }
+            }, enabled = name.isNotBlank()) { Text(tr("Save")) }
+            app.pictureshow.tv.Button(onClose) { Text(tr("Cancel")) }
         }
     }
 }
