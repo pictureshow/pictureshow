@@ -333,7 +333,7 @@ class PlayerExtrasTest {
         compose.setContent { MaterialTheme { ChapterPanel(account, "item", chapters, 0) {} } }
         compose.onNodeWithTag("chapter:0")
             .assertHeightIsEqualTo(TV_SHEET_ROW_HEIGHT)
-            .assertWidthIsEqualTo(TV_SHEET_WIDTH - 40.dp)
+            .assertWidthIsEqualTo(TV_SHEET_WIDTH - 24.dp)
         compose.onNodeWithTag("chapter:thumb:0", useUnmergedTree = true).assertDoesNotExist()
     }
 
@@ -343,7 +343,7 @@ class PlayerExtrasTest {
         compose.setContent { MaterialTheme { ChapterPanel(account, "item", chapters, 0) {} } }
         compose.onNodeWithTag("chapter:0")
             .assertHeightIsEqualTo(TV_CHAPTER_ROW_HEIGHT)
-            .assertWidthIsEqualTo(TV_CHAPTER_SHEET_WIDTH - 40.dp)
+            .assertWidthIsEqualTo(TV_CHAPTER_SHEET_WIDTH - 24.dp)
         compose.onNodeWithTag("chapter:thumb:0", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("chapter:thumb:1", useUnmergedTree = true).assertExists()
     }

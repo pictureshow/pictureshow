@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalView
+import app.pictureshow.core.tr
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal val LocalRestoringConfirmationFocus = staticCompositionLocalOf { false }
@@ -52,9 +53,10 @@ internal fun ConfirmationFocus(target: String?, onRestored: () -> Unit = {}, con
             if (BuildConfig.DEBUG) {
                 Log.d(
                     "ConfirmationFocus",
-                    "phase=" + (if (target == "Cancel") "arrival" else "return") +
+                    "phase=" + (if (target == tr("Cancel")) "arrival" else "return") +
                         " handoff=" + (if (confirmed == true) "acknowledged" else "timeout") +
                         " elapsedMs=" + (SystemClock.uptimeMillis() - started) +
+                        // Not shown: for the log.
                         " visible=$visible clickable=$clickable inputFocused=$inputFocused labelMatch=$labelMatches"
                 )
             }

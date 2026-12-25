@@ -334,8 +334,10 @@ class ProfileLockStore(private val persistence: TextPersistence, private val has
     /** Only the unlocked viewer can set, change or turn off its own PIN. */
     suspend fun set(key: String, pin: String, askOnStart: Boolean) = mutex.withLock {
         loadLocked()
+        // Not shown: a mistake in the code.
         check(unlockedKey.value == key || mutable.value[key] == null) { "Unlock this viewer first." }
         checkChangeAllowed(key)
+        // Not shown: a mistake in the code.
         require(validProfilePin(pin)) { "A PIN is 4 to 8 digits." }
         // Open before the new PIN is published, so nothing that sees the saved PIN (the app-wide check, a relock in
         // between) finds its own viewer locked. Safe if the save fails: this viewer was open or had no PIN.
@@ -345,6 +347,7 @@ class ProfileLockStore(private val persistence: TextPersistence, private val has
 
     suspend fun setAskOnStart(key: String, askOnStart: Boolean) = mutex.withLock {
         loadLocked()
+        // Not shown: a mistake in the code.
         check(unlockedKey.value == key) { "Unlock this viewer first." }
         val old = mutable.value[key] ?: return@withLock
         checkChangeAllowed(key)
@@ -353,6 +356,7 @@ class ProfileLockStore(private val persistence: TextPersistence, private val has
 
     suspend fun remove(key: String) = mutex.withLock {
         loadLocked()
+        // Not shown: a mistake in the code.
         check(unlockedKey.value == key) { "Unlock this viewer first." }
         checkChangeAllowed(key)
         saveLocked(mutable.value - key)
@@ -374,6 +378,7 @@ class ProfileLockStore(private val persistence: TextPersistence, private val has
 
     /** A change uses up whatever allowed it: the PIN typed for it, or the password proof. */
     private fun checkChangeAllowed(key: String) {
+        // Not shown: a mistake in the code.
         check(profilePinChangeAllowed(mutable.value[key], changeGrant == key, passwordKey == key)) { "Type the current PIN first." }
         if (changeGrant == key) changeGrant = null
         if (passwordKey == key) proofEvent(ProfilePinProofEvent.CHANGE_MADE)

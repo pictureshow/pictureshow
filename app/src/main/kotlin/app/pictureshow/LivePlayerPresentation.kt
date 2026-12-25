@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.playback.ObservedLiveWindow
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
 
 /** The track ends at the measured decoder default, not the potentially later window-duration tail. */
 internal fun liveTrackPositionFraction(window: ObservedLiveWindow?, positionMs: Long, expired: Boolean = false): Float? {
@@ -47,7 +49,7 @@ internal fun LivePlayerTrack(
     Canvas(modifier.fillMaxWidth().height(12.dp).testTag("player:live-track").clearAndSetSemantics {}) {
         val y = size.height / 2
         val stroke = 4.dp.toPx()
-        drawLine(Color.White.copy(alpha = .28f), Offset(0f, y), Offset(size.width, y), stroke, StrokeCap.Round)
+        drawLine(DarkLook.track, Offset(0f, y), Offset(size.width, y), stroke, StrokeCap.Round)
         fraction?.let {
             drawLine(accent, Offset(0f, y), Offset(size.width * it, y), stroke, StrokeCap.Round)
             drawLine(Color.White, Offset(size.width, 0f), Offset(size.width, size.height), 2.dp.toPx())
@@ -55,12 +57,17 @@ internal fun LivePlayerTrack(
     }
 }
 
-internal fun behindLiveClock(behindMs: Long?): String = behindMs?.let { "−${playerTime(it)}" } ?: "Live"
+/** How far behind the broadcast, or that it is the broadcast. */
+internal fun behindLiveClock(behindMs: Long?): String = behindMs?.let { "−${playerTime(it)}" } ?: tr("Live")
 
 internal fun liveBehindDescription(behindMs: Long): String {
     val seconds = behindMs.coerceAtLeast(0) / 1_000
     val minutes = seconds / 60
-    return if (minutes > 0) "$minutes min ${seconds % 60} sec behind live" else "$seconds sec behind live"
+    return if (minutes > 0) {
+        tr("{min} min {sec} sec behind live", "min" to minutes, "sec" to seconds % 60)
+    } else {
+        tr("{sec} sec behind live", "sec" to seconds)
+    }
 }
 
 /** Reserve room for both live action labels, including the viewer's font scaling. */
@@ -77,11 +84,11 @@ internal fun liveTimelineReadout(
     expired: Boolean,
     canTimeShift: Boolean
 ): LiveTimelineReadout = when {
-    expired -> LiveTimelineReadout("Paused · Buffer expired", "")
-    !canTimeShift -> LiveTimelineReadout("Time shift unavailable", "")
-    window?.behindLiveMs(positionMs) == null -> LiveTimelineReadout("Live position unavailable", "")
-    window.atLiveEdge(positionMs, expired) -> LiveTimelineReadout(if (paused) "Paused · At live edge" else "Live", "")
-    else -> LiveTimelineReadout(if (paused) "Paused" else "", behindLiveClock(window.behindLiveMs(positionMs)))
+    expired -> LiveTimelineReadout(tr("Paused · Buffer expired"), "")
+    !canTimeShift -> LiveTimelineReadout(tr("Time shift unavailable"), "")
+    window?.behindLiveMs(positionMs) == null -> LiveTimelineReadout(tr("Live position unavailable"), "")
+    window.atLiveEdge(positionMs, expired) -> LiveTimelineReadout(if (paused) tr("Paused · At live edge") else tr("Live"), "")
+    else -> LiveTimelineReadout(if (paused) tr("Paused") else "", behindLiveClock(window.behindLiveMs(positionMs)))
 }
 
 internal fun liveForwardSeekAllowed(isLive: Boolean, window: ObservedLiveWindow?, positionMs: Long, expired: Boolean): Boolean =
@@ -92,15 +99,15 @@ internal fun liveForwardSeekAllowed(isLive: Boolean, window: ObservedLiveWindow?
 @Composable
 internal fun LiveEdgeBadge(tv: Boolean, modifier: Modifier = Modifier) {
     Row(
-        modifier.semantics(mergeDescendants = true) { contentDescription = "Live" },
+        modifier.semantics(mergeDescendants = true) { contentDescription = tr("Live") },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
-        Canvas(Modifier.size(6.dp).clearAndSetSemantics {}) { drawCircle(Color(0xFFFF6B6B)) }
+        Canvas(Modifier.size(6.dp).clearAndSetSemantics {}) { drawCircle(DarkLook.error) }
         if (tv) {
-            androidx.tv.material3.Text("Live", color = Color.White, modifier = Modifier.clearAndSetSemantics {})
+            androidx.tv.material3.Text(tr("Live"), color = DarkLook.text, modifier = Modifier.clearAndSetSemantics {})
         } else {
-            androidx.compose.material3.Text("Live", color = Color.White, modifier = Modifier.clearAndSetSemantics {})
+            androidx.compose.material3.Text(tr("Live"), color = DarkLook.text, modifier = Modifier.clearAndSetSemantics {})
         }
     }
 }
@@ -119,12 +126,11 @@ internal fun PlayerLiveEdgeChip(window: ObservedLiveWindow?, positionMs: Long, e
                 liveStyle = true,
                 fillContentWidth = true,
                 enabled = window?.goLivePosition() != null,
-                scale = playerButtonScale(),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("player:go-live")
             ) {
-                Canvas(Modifier.size(6.dp).clearAndSetSemantics {}) { drawCircle(Color(0xFFFF6B6B)) }
+                Canvas(Modifier.size(6.dp).clearAndSetSemantics {}) { drawCircle(DarkLook.error) }
                 androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
-                androidx.tv.material3.Text("Go live")
+                androidx.tv.material3.Text(tr("Go live"))
             }
         }
     }

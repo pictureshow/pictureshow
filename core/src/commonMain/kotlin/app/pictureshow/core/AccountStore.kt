@@ -38,6 +38,9 @@ data class AccountSnapshot(
      * owns none of that; a session the server ended (AUTH-12) still does.
      */
     val privateStateOwners: List<Account> get() = accounts.filterNot(Account::signedOut)
+
+    /** The server used last: of whoever is signed in, else the one last signed out of ([lastServer] is only written then). */
+    val serverAtHand: Server? get() = currentAccount?.server ?: lastServer
     val rememberedServers: List<Server> get() = (listOfNotNull(lastServer) + accounts.map { it.server }).distinctBy { it.id to it.url }
 }
 
@@ -108,6 +111,23 @@ fun shortServerHost(url: String): String {
     return host.substringBefore('.').ifEmpty { host }
 }
 
+/** What the server page offers, in order: [used] before [found]. [start] counts through both; -1 is "Type an address". */
+data class ServerChoices(val used: List<Server>, val found: List<DiscoveredServer>, val start: Int)
+
+/**
+ * AUTH-01: a server this device already knows stands once, under its own name and at the address it was used at: an answer
+ * from the network can carry any id. The last server comes first to hand, else the first one used, else the first one found.
+ */
+fun serverChoices(remembered: List<Server>, last: Server?, discovered: List<DiscoveredServer>): ServerChoices {
+    val found = discovered.filter { server -> remembered.none { it.id == server.id } }.distinctBy { it.id }
+    val start = when {
+        remembered.isNotEmpty() -> remembered.indexOfFirst { it.id == last?.id && it.url == last.url }.coerceAtLeast(0)
+        found.isNotEmpty() -> 0
+        else -> -1
+    }
+    return ServerChoices(remembered, found, start)
+}
+
 /**
  * AUTH-22: how a server found on the network is listed: its name and address, or its address alone, without the scheme and
  * port, when nobody named it (HOME-26). Two unnamed servers at one host keep their ports, so they can be told apart.
@@ -165,6 +185,28 @@ class AccountStore(private val persistence: TextPersistence) {
         true
     }
 
+    /** Notes since when each of [asked] has been owed, and lets the ones older than [longest] go without the server's answer. */
+    suspend fun ageRetirements(asked: List<Account>, now: Long, longest: Long) {
+        val theirs = asked.map { it.key to it.accessToken }.toSet()
+        fun Account.asked() = (key to accessToken) in theirs
+
+        // A date still to come was noted while the clock was wrong.
+        fun Account.since() = owedSince?.coerceAtMost(now) ?: now
+        if (snapshots.value.retiredDeviceAccounts.none { it.asked() && (it.owedSince != it.since() || now - it.since() > longest) }) return
+        update { snapshot ->
+            snapshot.copy(
+                retiredDeviceAccounts = snapshot.retiredDeviceAccounts.mapNotNull {
+                    val since = it.since()
+                    when {
+                        !it.asked() -> it
+                        now - since > longest -> null
+                        else -> it.copy(owedSince = since)
+                    }
+                }
+            )
+        }
+    }
+
     suspend fun completeDeviceRetirement(account: Account) = update { snapshot ->
         snapshot.copy(
             retiredDeviceAccounts = snapshot.retiredDeviceAccounts.filterNot {
@@ -203,6 +245,7 @@ class AccountStore(private val persistence: TextPersistence) {
     }
 
     suspend fun select(key: String?) = update { snapshot ->
+        // Not shown: a mistake in the code.
         require(key == null || snapshot.accounts.any { it.key == key }) { "That account is not saved." }
         snapshot.copy(currentKey = key)
     }
@@ -223,9 +266,10 @@ class AccountStore(private val persistence: TextPersistence) {
 
     /**
      * AUTH-10: end a session without forgetting its account card. Local private state is discarded before logout;
-     * network revocation uses the caller's captured credential and cannot restore this token on failure.
+     * network revocation uses the caller's captured credential and cannot restore this token on failure. With [owed] the
+     * credential waits in [AccountSnapshot.retiredDeviceAccounts] until the server has cancelled it.
      */
-    suspend fun signOutKeepingAccount(key: String) = update { snapshot ->
+    suspend fun signOutKeepingAccount(key: String, owed: Boolean = false) = update { snapshot ->
         snapshot.copy(
             accounts = snapshot.accounts.map {
                 if (it.key == key) it.copy(accessToken = "", expired = true, signedOut = true) else it
@@ -235,13 +279,13 @@ class AccountStore(private val persistence: TextPersistence) {
             homePreferences = snapshot.homePreferences - key,
             pendingHomePreferences = snapshot.pendingHomePreferences - key,
             showWatched = snapshot.showWatched - key,
-            retiredDeviceAccounts = snapshot.retiredDeviceAccounts.filterNot { it.key == key },
+            retiredDeviceAccounts = snapshot.retired(owed) { it.key == key },
             lastServer = snapshot.accounts.firstOrNull { it.key == key }?.server ?: snapshot.lastServer
         )
     }
 
     /** Forget one viewer, retaining the public server for another sign-in. */
-    suspend fun removeAccount(key: String) = update { snapshot ->
+    suspend fun removeAccount(key: String, owed: Boolean = false) = update { snapshot ->
         snapshot.copy(
             accounts = snapshot.accounts.filterNot { it.key == key },
             currentKey = snapshot.currentKey.takeUnless { it == key },
@@ -249,14 +293,14 @@ class AccountStore(private val persistence: TextPersistence) {
             homePreferences = snapshot.homePreferences - key,
             pendingHomePreferences = snapshot.pendingHomePreferences - key,
             showWatched = snapshot.showWatched - key,
-            retiredDeviceAccounts = snapshot.retiredDeviceAccounts.filterNot { it.key == key },
+            retiredDeviceAccounts = snapshot.retired(owed) { it.key == key },
             // Retain only the public server record, never the signed-out user's identity or token.
             lastServer = snapshot.accounts.firstOrNull { it.key == key }?.server ?: snapshot.lastServer
         )
     }
 
     /** A server entry is an exact identity/address pair; other addresses stay independent. */
-    suspend fun removeServer(server: Server) = update { snapshot ->
+    suspend fun removeServer(server: Server, owed: Boolean = false) = update { snapshot ->
         val removed = snapshot.accounts.filter { it.server.id == server.id && it.server.url == server.url }.map { it.key }.toSet()
         snapshot.copy(
             accounts = snapshot.accounts.filterNot { it.key in removed },
@@ -265,7 +309,7 @@ class AccountStore(private val persistence: TextPersistence) {
             homePreferences = snapshot.homePreferences - removed,
             pendingHomePreferences = snapshot.pendingHomePreferences - removed,
             showWatched = snapshot.showWatched - removed,
-            retiredDeviceAccounts = snapshot.retiredDeviceAccounts.filterNot { it.server.id == server.id && it.server.url == server.url },
+            retiredDeviceAccounts = snapshot.retired(owed) { it.server.id == server.id && it.server.url == server.url },
             deviceUpgradeRetryAfter = snapshot.deviceUpgradeRetryAfter - server.id,
             lastServer = snapshot.lastServer?.takeUnless { it.id == server.id && it.url == server.url }
         )
@@ -282,6 +326,7 @@ class AccountStore(private val persistence: TextPersistence) {
     }
 
     suspend fun saveHomePreferences(key: String, preferences: HomePreferences, pending: Boolean) = update { snapshot ->
+        // Not shown: a mistake in the code.
         require(snapshot.accounts.any { it.key == key }) { "That account is not saved." }
         snapshot.copy(
             homePreferences = snapshot.homePreferences + (key to preferences),
@@ -299,6 +344,15 @@ class AccountStore(private val persistence: TextPersistence) {
     }
 
     suspend fun clearSearches(key: String) = update { it.copy(recentSearches = it.recentSearches - key) }
+
+    /** The credentials still to be cancelled after [leaving] go: theirs too when that is [owed], without the viewer's name. */
+    private fun AccountSnapshot.retired(owed: Boolean, leaving: (Account) -> Boolean): List<Account> {
+        if (!owed) return retiredDeviceAccounts.filterNot(leaving)
+        val theirs = accounts.filter {
+            leaving(it) && it.accessToken.isNotBlank()
+        }.map { Account(it.server, User(it.user.id, ""), it.accessToken, deviceId = it.deviceId) }
+        return (retiredDeviceAccounts + theirs).distinctBy { it.key to it.accessToken }
+    }
 
     private suspend fun loadLocked(): AccountSnapshot {
         if (!loaded) {

@@ -22,7 +22,7 @@ class DesktopLiveTvRoutingTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { e ->
             queries.add(e.requestURI.path + "?" + e.requestURI.rawQuery.orEmpty())
-            val body = if (e.requestURI.path == "/Users/Me") """{"Id":"viewer","Name":"Viewer"}""" else """{"Items":[],"TotalRecordCount":0}"""
+            val body = if (e.requestURI.path == "/System/Info/Public") """{"Id":"server"}""" else if (e.requestURI.path == "/Users/Me") """{"Id":"viewer","Name":"Viewer"}""" else """{"Items":[],"TotalRecordCount":0}"""
             val bytes = body.toByteArray(); e.responseHeaders.set("Content-Type", "application/json")
             e.sendResponseHeaders(200, bytes.size.toLong()); e.responseBody.write(bytes); e.close()
         }

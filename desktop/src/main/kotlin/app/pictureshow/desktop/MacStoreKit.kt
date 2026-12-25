@@ -142,6 +142,8 @@ internal class MacStoreStorage private constructor(private val native: StoreStor
     fun applicationData(): File = requireNotNull(path(native.ps_store_container_data()))
     val downloadFolder: File? by lazy { path(native.ps_store_download_data()) }
     fun hasBookmark(): Boolean = native.ps_store_download_has_bookmark() != 0
+    /** The viewer chose a folder, and it can't be reached: a disk that isn't connected. */
+    val folderAway: Boolean get() = downloadFolder == null && hasBookmark()
     fun useContainer() = native.ps_store_download_use_container()
     fun chooseFolder(): Int = native.ps_store_download_choose()
 

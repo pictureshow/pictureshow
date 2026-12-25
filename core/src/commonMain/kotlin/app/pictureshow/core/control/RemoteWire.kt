@@ -5,6 +5,8 @@
 
 package app.pictureshow.core.control
 
+import app.pictureshow.core.counted
+import app.pictureshow.core.tr
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -72,9 +74,9 @@ data class RemoteCap(val sent: Int, val total: Int)
 data class RemoteWire(val request: RemoteRequest? = null, val rejection: String? = null, val capped: RemoteCap? = null)
 
 /** What the controller says when a list was cut to fit one request. */
-fun remoteCapNote(cap: RemoteCap): String = "Sending ${groupedCount(cap.sent)} of ${groupedCount(cap.total)} to the TV…"
-
-private fun groupedCount(value: Int): String = value.toString().reversed().chunked(3).joinToString(",").reversed()
+fun remoteCapNote(cap: RemoteCap): String =
+    // For translators: how many titles of a long list go to the TV: "Sending 200 of 1,000 to the TV…"
+    tr("Sending {sent} of {total} to the TV…", "sent" to counted(cap.sent), "total" to counted(cap.total))
 
 private val PlayCommands = mapOf("play-now" to "PlayNow", "play-next" to "PlayNext", "add-to-queue" to "PlayLast")
 private val PlaystateCommands = mapOf(

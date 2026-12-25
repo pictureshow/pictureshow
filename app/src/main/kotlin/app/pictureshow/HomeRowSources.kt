@@ -10,6 +10,7 @@ import app.pictureshow.core.HomePinKind
 import app.pictureshow.core.HomePreferences
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.tr
 import kotlinx.coroutines.Deferred
 
 /**
@@ -53,7 +54,7 @@ internal fun pinRowSource(pin: HomePin) = HomeRowSource(pin.key) {
             listOf(
                 HomeRow(
                     pin.key,
-                    container?.name ?: if (pin.kind == HomePinKind.FAVORITES) "Favorites" else pin.value,
+                    container?.name ?: if (pin.kind == HomePinKind.FAVORITES) tr("Favorites") else pin.value,
                     result.value.items
                 )
             )

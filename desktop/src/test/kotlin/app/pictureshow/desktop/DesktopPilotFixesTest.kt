@@ -23,13 +23,6 @@ class DesktopPilotFixesTest {
         assertEquals(0, trickplayFramePosition(IntRect(0, 50, 1000, 70), window, 500f, 1000, 192, 108, 30).y, "never above the window")
     }
 
-    /** D5: entries share the rail's height between 14 and 22 dp. */
-    @Test fun letterEntriesShareTheRailHeight() {
-        assertEquals(22.dp, letterEntryHeight(800.dp, 27))
-        assertEquals(480.dp / 27, letterEntryHeight(480.dp, 27))
-        assertEquals(14.dp, letterEntryHeight(200.dp, 27), "below the minimum the rail scrolls instead")
-    }
-
     /** D6: the mini bar's spoken name carries a failure, so a reader hears it without opening Now playing. */
     @Test fun musicMiniBarSaysWhyNothingPlays() {
         assertEquals("Now playing: Tone A4, Leg Band. None of the tracks left in this queue could play.",

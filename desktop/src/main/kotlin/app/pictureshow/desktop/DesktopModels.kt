@@ -6,7 +6,7 @@ package app.pictureshow.desktop
 import app.pictureshow.core.*
 import app.pictureshow.core.playback.*
 
-enum class DesktopRoute { Loading, Servers, Accounts, SignIn, QuickConnect, Home, Search, Person, Library, Detail, Player, Settings, LiveTv, HomeEditor, Photo,
+enum class DesktopRoute { Loading, Servers, Accounts, SignIn, Home, Search, Person, Library, Detail, Player, Settings, LiveTv, HomeEditor, Photo,
     /** Stream B: MUS-01..03. */
     MusicLibrary, MusicItem, MusicNow,
     /** Stream C2: SEERR-03..06 and INFO-01..08. */
@@ -14,7 +14,9 @@ enum class DesktopRoute { Loading, Servers, Accounts, SignIn, QuickConnect, Home
     /** Stream D: OFF-01..12. */
     Downloads,
     /** Stream E: SYN-01..11 and REM-01..09. */
-    WatchTogether, Remote }
+    WatchTogether, Remote,
+    /** CAST-07/08: what a Cast device plays. */
+    Cast }
 
 /** SET-28: how Pictureshow looks on this computer. */
 enum class DesktopThemeChoice { Dark, Light, System }
@@ -46,7 +48,11 @@ data class DesktopSettings(
     val look: DesktopLook = DesktopLook(),
     val libraryOpens: DesktopLibraryOpens = DesktopLibraryOpens.Recommended,
     /** SET-32: null goes by the computer's own name. */
-    val deviceName: String? = null
+    val deviceName: String? = null,
+    /** Null plays wherever the computer sends its sound. */
+    val soundOutput: DesktopSoundOutput? = null,
+    /** Null speaks the computer's language. */
+    val language: String? = null
 ) {
     fun preferences() = playback.copy(bitrateMbps = PlaybackPreferences.decode(bitrateMbps = bitrateMbps).bitrateMbps, conversionNotice = conversionNotice)
 }
@@ -62,6 +68,8 @@ data class DesktopPlaybackState(
     val paused: Boolean = false,
     val positionSeconds: Double = 0.0,
     val durationSeconds: Double = 0.0,
+    /** How far the film has arrived. */
+    val loadedSeconds: Double = 0.0,
     val ready: Boolean = false,
     /** The picture stands still until more of the title has arrived. */
     val buffering: Boolean = false,
@@ -94,7 +102,7 @@ data class DesktopPlayerNote(val text: String, val at: Long = System.nanoTime())
 data class DesktopEndCard(val next: MediaItem?, val secondsLeft: Int? = null, /** PLAY-30: ask before the next episode. */ val stillWatching: Boolean = false)
 
 /** PLAY-17: the return to a title after it played to its end, for that title's page only. */
-data class DesktopFinished(val itemId: String, val line: String)
+data class DesktopFinished(val itemId: String, val line: String, val playedOut: Boolean = true)
 
 /**
  * The Finished card's Back to title carries the line; Stop mid-viewing, an Up next card and live TV don't. Desktop has no SyncPlay,
@@ -106,8 +114,8 @@ internal fun desktopFinished(p: DesktopPlaybackState?): DesktopFinished? = p
 
 /** The title page's primary action: "Play again" from the start on the return from its end; otherwise Resume or Play. */
 internal fun desktopDetailPlay(item: MediaItem, finished: DesktopFinished?): Pair<String, Boolean> {
-    val again = detailPlaysAgain(item, finished?.itemId == item.id)
-    return detailPlayLabel(item, item, again) to again
+    val again = detailPlaysAgain(item, finished?.itemId == item.id && finished.playedOut)
+    return detailPrimaryLabel(item, item, again) to again
 }
 
 data class DesktopState(
@@ -116,6 +124,8 @@ data class DesktopState(
     val accounts: List<Account> = emptyList(),
     val server: Server? = null,
     val serverAddress: String? = null,
+    /** AUTH-29: only this address answered, without encryption. Nobody goes on there before the viewer says so. */
+    val unencrypted: String? = null,
     val rememberedServers: List<Server> = emptyList(),
     val discovered: List<DiscoveredServer> = emptyList(),
     val discovering: Boolean = false,
@@ -123,9 +133,17 @@ data class DesktopState(
     /** Saved-card reauthentication supplies only the username; passwords stay local to SignInForm. */
     val signInUsername: String? = null,
     val quickCode: String? = null,
+    /** The sign-in's server, when another one answers at its address: it may have been set up again. */
+    val strangerAt: Server? = null,
     /** Automatic quality is asking for a smaller stream: the picture is gone, so the wait says why. */
     /** What the player says until the next picture is there, when it is more than opening a video. */
     val opening: String? = null,
+    /** Where the viewer has jumped to while the title is still opening. */
+    val openingAt: Double? = null,
+    /** PLAY-02: the viewer has waited through a try already, so what is said and the ways out stay. */
+    val openingWaited: Boolean = false,
+    /** What Play was pressed on, so its picture and name stand there until the film does. */
+    val openingItem: MediaItem? = null,
     val busy: Boolean = false,
     val error: String? = null,
     val errorKind: ErrorKind? = null,
@@ -164,8 +182,12 @@ data class DesktopState(
     val musicRole: String? = null
 )
 
-/** What a title's page is about: a season's is about one of its episodes (CAT-06b). */
-internal val DesktopState.shownTitle: MediaItem? get() = detail?.let { if (it.type == "Season") seasonEpisode ?: it else it }
+/** A show and its seasons are one page: tabs, episodes, and words that follow the episode the viewer rests on. */
+internal val DesktopState.isShowPage: Boolean get() = detail?.type == "Series" || detail?.type == "Season"
+/** What a title's page is about: on a show's page one of its episodes, or the show itself before anything of it was watched (CAT-06b). */
+internal val DesktopState.shownTitle: MediaItem? get() = detail?.let { if (isShowPage) seasonEpisode ?: it else it }
+/** Whether the viewer has started this show, going by the episode its Play names. */
+internal fun begun(show: MediaItem, next: MediaItem?): Boolean = show.isWatched || next != null && (next.isResumable || next.isWatched || (next.indexNumber ?: 1) > 1 || (next.parentIndexNumber ?: 1) > 1)
 
 internal const val DESKTOP_ROOT_HOME = "home"
 internal const val DESKTOP_ROOT_SEARCH = "search"
@@ -182,6 +204,6 @@ internal fun desktopRootFor(route: DesktopRoute, previous: String?): String? = w
     DesktopRoute.Requests -> DESKTOP_ROOT_REQUESTS
     DesktopRoute.Downloads -> DESKTOP_ROOT_DOWNLOADS
     DesktopRoute.WatchTogether -> DESKTOP_ROOT_TOGETHER
-    DesktopRoute.Remote -> DESKTOP_ROOT_REMOTE
+    DesktopRoute.Remote, DesktopRoute.Cast -> DESKTOP_ROOT_REMOTE
     else -> previous
 }

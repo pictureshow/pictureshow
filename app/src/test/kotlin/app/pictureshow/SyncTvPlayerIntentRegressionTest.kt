@@ -263,7 +263,7 @@ class SyncTvPlayerIntentRegressionTest {
         output = Media3PlaybackOutput(compose.activity, account.server, upstream = DataSource.Factory { WaitingSource() })
         compose.setContent {
             PictureshowTheme {
-                PlayerItemScreen(account, MediaItem("film", "A film", "Movie"), 0, catalog, {}, {}, providedOutput = output)
+                PlayerItemScreen(account, MediaItem("film", "A film", "Movie"), 0, catalog, {}, {}, providedOutput = output, opened = true)
             }
         }
         compose.waitUntil(10_000) {

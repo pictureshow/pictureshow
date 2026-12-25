@@ -7,18 +7,25 @@ import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.VideoRangeType
+import app.pictureshow.core.playback.trackLabelPolicy
 import app.pictureshow.core.playback.trackLabelsPolicy
 
 /**
  * CAT-05a: one track summary on Detail. [label] is the player menu's label for that track without its Default badge
  * (spec/features/track-labels.md), so the page and the player never disagree; [others] counts the remaining tracks of
  * the same kind; [text] is what the chip shows ("English · AC-3 5.1 (+2)"). A file with subtitles but none chosen by
- * default has [label] "Off".
+ * default is [off], and its [label] says so.
  */
-data class TrackSummary(val label: String, val others: Int, val text: String)
+data class TrackSummary(val label: String, val others: Int, val text: String, val off: Boolean = false)
 
 /** CAT-05a: the file facts for the version Play would use: video badges in order, then audio and subtitle summaries. */
-data class DetailMediaFacts(val badges: List<String>, val audio: TrackSummary?, val subtitle: TrackSummary?) {
+data class DetailMediaFacts(
+    val badges: List<String>,
+    val audio: TrackSummary?,
+    val subtitle: TrackSummary?,
+    /** What the page's facts line adds about the picture: its resolution, and its range unless that is the ordinary one. */
+    val picture: List<String> = emptyList()
+) {
     val isEmpty: Boolean get() = badges.isEmpty() && audio == null && subtitle == null
 }
 
@@ -80,13 +87,15 @@ private fun spatialAudioName(stream: MediaStream): String? {
         format.equals("DolbyAtmos", ignoreCase = true) -> "Atmos"
         format.equals("DTSX", ignoreCase = true) -> "DTS:X"
         format != null -> null
+        // Not shown: how the server names it.
         profile.contains("Dolby Atmos", ignoreCase = true) -> "Atmos"
         profile.contains("DTS:X", ignoreCase = true) -> "DTS:X"
         else -> null
     }
 }
 
-private fun summary(label: String, others: Int) = TrackSummary(label, others, if (others > 0) "$label (+$others)" else label)
+private fun summary(label: String, others: Int, off: Boolean = false) =
+    TrackSummary(label, others, if (others > 0) label + " (+$others)" else label, off)
 
 /**
  * The Detail chip has one line, so a part of the track label that an earlier part already says goes: a track titled
@@ -97,11 +106,13 @@ private fun summary(label: String, others: Int) = TrackSummary(label, others, if
 internal fun compactTrackLabel(label: String): String {
     val parts = label.split(" · ")
     val kept = mutableListOf<String>()
-    parts.forEach { part -> if (part in keptBadges || part.startsWith("Track ") || kept.none { saysWhole(it, part) }) kept += part }
+    // As the label policy writes them (TrackLabelPolicy.kt).
+    val badges = setOf(tr("Forced"), tr("SDH"), tr("External"))
+    val (before, after) = tr("Track {n}", "n" to "\n").split("\n")
+    fun numbered(part: String) = part.startsWith(before) && part.endsWith(after)
+    parts.forEach { part -> if (part in badges || numbered(part) || kept.none { saysWhole(it, part) }) kept += part }
     return kept.joinToString(" · ")
 }
-
-private val keptBadges = setOf("Forced", "SDH", "External")
 
 /** Whether [part], without case or punctuation, is a run of whole words of [earlier]. */
 private fun saysWhole(earlier: String, part: String): Boolean {
@@ -144,9 +155,9 @@ private fun menuLabel(
     val label = trackLabelsPolicy(tracks, languageName, names)[position]
     val badged = tracks[position].isDefault && tracks.count { it.isDefault } == 1 && tracks.size > 1
     if (!badged) return label
-    val parts = label.split(" · ").toMutableList()
-    parts.remove("Default")
-    return parts.joinToString(" · ")
+    // The badge is found by writing the label both ways, not by its word. What follows it is the number a duplicate gets.
+    fun written(default: Boolean) = trackLabelPolicy(tracks[position], position + 1, default, languageName, names)
+    return if (label.startsWith(written(true))) written(false) + label.removePrefix(written(true)) else label
 }
 
 /**
@@ -181,30 +192,32 @@ fun detailMediaFactsPolicy(
     val subtitlePosition = subtitles.indexOfFirst { it.index == subtitleIndex }
     val subtitleSummary = when {
         subtitles.isEmpty() -> null
-        subtitlePosition < 0 -> summary("Off", subtitles.size)
+        subtitlePosition < 0 -> summary(trIn("subtitles", "Off"), subtitles.size, off = true)
         else -> summary(compactTrackLabel(menuLabel(subtitles, subtitlePosition, languageName, names)), subtitles.size - 1)
     }
-    return DetailMediaFacts(badges, audioSummary, subtitleSummary)
+    val picture = video?.let {
+        val range = dynamicRangeName(it.videoRangeType, it.colorTransfer)
+        listOfNotNull(resolutionClass(it.width, it.height), range.takeIf { range != "SDR" })
+    }.orEmpty()
+    return DetailMediaFacts(badges, audioSummary, subtitleSummary, picture)
 }
 
 /** CAT-05a: what a reader hears for the facts row, one sentence per group. */
 fun detailMediaFactsSpoken(facts: DetailMediaFacts): String = buildList {
     if (facts.badges.isNotEmpty()) add(facts.badges.joinToString(", "))
-    facts.audio?.let { add("Audio: ${it.label.replace(" · ", ", ")}" + spokenOthers(it.others, "audio track")) }
+    facts.audio?.let {
+        val track = tr("Audio: {track}", "track" to it.label.replace(" · ", ", "))
+        add(if (it.others == 0) track else "$track, " + trn(it.others, "{n} more audio track", "{n} more audio tracks"))
+    }
     facts.subtitle?.let {
-        if (it.label == "Off") {
-            add("Subtitles: off, ${it.others} available")
+        if (it.off) {
+            add(trn(it.others, "Subtitles: off, {n} available", "Subtitles: off, {n} available"))
         } else {
-            add("Subtitles: ${it.label.replace(" · ", ", ")}" + spokenOthers(it.others, "subtitle"))
+            val track = tr("Subtitles: {track}", "track" to it.label.replace(" · ", ", "))
+            add(if (it.others == 0) track else "$track, " + trn(it.others, "{n} more subtitle", "{n} more subtitles"))
         }
     }
 }.joinToString(". ")
-
-private fun spokenOthers(count: Int, noun: String) = when (count) {
-    0 -> ""
-    1 -> ", 1 more $noun"
-    else -> ", $count more ${noun}s"
-}
 
 /**
  * CAT-05a: the credits line. Directors then writers, each in server order with repeats dropped, two names at most and
@@ -220,16 +233,23 @@ fun detailCreditsChoices(people: List<MediaPerson>): List<String> {
     fun names(type: String) = people.filter { it.type.equals(type, ignoreCase = true) }
         .map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
     fun list(all: List<String>): String = when {
-        all.size <= 2 -> all.joinToString(" and ")
-        else -> "${all[0]}, ${all[1]} and ${all.size - 2} more"
+        all.size <= 2 -> listed(all)
+        else -> trn(
+            all.size - 2,
+            "{first}, {second} and {n} more",
+            "{first}, {second} and {n} more",
+            "first" to all[0],
+            "second" to all[1]
+        )
     }
     val directors = names("Director")
     val writers = names("Writer")
-    val directed = directors.takeIf { it.isNotEmpty() }?.let { "Directed by ${list(it)}" }
+    val directed = directors.takeIf { it.isNotEmpty() }?.let { tr("Directed by {names}", "names" to list(it)) }
+    val written = writers.takeIf { it.isNotEmpty() }?.let { tr("Written by {names}", "names" to list(it)) }
     val full = when {
         directors.isEmpty() && writers.isEmpty() -> null
-        directors.isNotEmpty() && directors.toSet() == writers.toSet() -> "Written and directed by ${list(directors)}"
-        else -> listOfNotNull(directed, writers.takeIf { it.isNotEmpty() }?.let { "Written by ${list(it)}" }).joinToString(" · ")
+        directors.isNotEmpty() && directors.toSet() == writers.toSet() -> tr("Written and directed by {names}", "names" to list(directors))
+        else -> listOfNotNull(directed, written).joinToString(" · ")
     }
     return listOfNotNull(full, directed).distinct()
 }
@@ -248,6 +268,6 @@ fun resumeProgress(item: MediaItem): ResumeProgress? {
     if (position <= 0 || item.isMissing) return null
     val ticks = item.runTimeTicks?.takeIf { it in 1..864_000_000_000L }
     val left = ticks?.let { (it - position.coerceAtMost(it)).coerceAtLeast(0) }
-    val remaining = left?.let(::runtimeLabel)?.takeIf(String::isNotBlank)?.let { "$it left" }
+    val remaining = left?.let(::runtimeLabel)?.takeIf(String::isNotBlank)?.let { tr("{time} left", "time" to it) }
     return ResumeProgress(progress(item), remaining)
 }

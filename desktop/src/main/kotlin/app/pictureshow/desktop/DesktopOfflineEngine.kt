@@ -14,9 +14,12 @@ import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflineJobEvent
 import app.pictureshow.core.offline.OfflineManifest
 import app.pictureshow.core.offline.OfflinePhase
+import app.pictureshow.core.offline.OfflineProgressStore
 import app.pictureshow.core.offline.OfflineResource
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.OfflineVerifyInput
+import app.pictureshow.core.offline.OfflineViewingSettler
 import app.pictureshow.core.offline.collectionRemoval
 import app.pictureshow.core.offline.commit
 import app.pictureshow.core.offline.commitReady
@@ -38,6 +41,7 @@ import app.pictureshow.core.offline.reconcile
 import app.pictureshow.core.offline.reduceOfflineJob
 import app.pictureshow.core.offline.release
 import app.pictureshow.core.offline.reserve
+import app.pictureshow.core.offline.sendKeptStop
 import app.pictureshow.core.offline.setCap
 import app.pictureshow.core.offline.withCollection
 import java.io.File
@@ -107,6 +111,7 @@ private const val OFFLINE_STORAGE_MARGIN = 16L * 1024 * 1024
 
 /** Long enough for a server on the LAN or a VPN to read, write and read back; short enough that its notice still belongs to the exit. */
 private const val OFFLINE_SETTLE_MILLIS = 10_000L
+private const val CLEANUP_MS = 3_000L
 
 internal class DesktopOfflineEngine(
     base: File,
@@ -136,6 +141,7 @@ internal class DesktopOfflineEngine(
     private var lastOnlineViewingRead: Job? = null
     private val scope = scope + CoroutineExceptionHandler { _, error ->
         if (error is Error) throw error
+        // Not shown: log line.
         log("offline work-ended kind=${error.javaClass.simpleName}")
     }
     internal val files = OfflineFiles(storageBase)
@@ -154,7 +160,8 @@ internal class DesktopOfflineEngine(
 
     /** Partials this process has already picked up. Any other came through a restart, and so maybe a power cut. */
     private val durableParts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    internal val sessions by lazy { DesktopOfflineSessions(files.sessions(), api()) { identity.deviceId } }
+    internal val sessions by lazy { DesktopOfflineSessions(files.sessions(), api(), DesktopTokenCipher(base, key = "downloads.key"),
+        addressOf = { id -> accounts.snapshots.value.let { s -> (listOfNotNull(s.currentAccount) + s.privateStateOwners).map { it.server } + s.rememberedServers }.firstOrNull { it.id == id }?.url }, online = { networkState() != OfflineNetwork.none }) { identity.deviceId } }
     private var lastAccountKeys = emptySet<String>()
     private val unreachable = mutableMapOf<String, OfflineUnreachable>()
     private val freeAtDenial = mutableMapOf<String, Long>()
@@ -201,6 +208,9 @@ internal class DesktopOfflineEngine(
             scope.launch { observeAccounts() }
             watchNetwork()
             syncSoon()
+            // A place kept before the app was closed goes as soon as the server is there, whatever page or window is in front.
+            // Beside the start and never in it: Play waits for the start.
+            scope.launch { sendKeptStop { if (networkState() != OfflineNetwork.none && syncProgress()) OfflineSettleResult.Settled else OfflineSettleResult.Failed } }
         }
     }
 
@@ -255,6 +265,7 @@ internal class DesktopOfflineEngine(
         val dir = files.accountDir(key)
         if (!files.moveToTrash(dir)) {
             dir.deleteRecursively()
+            // Not shown: log line.
             log("offline purge-rename-refused deleted-in-place")
         }
         mutableLibraries.update { it - key }
@@ -316,6 +327,7 @@ internal class DesktopOfflineEngine(
     }
 
     private fun manifestNotSavedLocked(key: String, error: Exception) {
+        // Not shown: log line.
         log("offline manifest-not-saved kind=${error.javaClass.simpleName}")
         unsaved += key
         if (unsavedWatch?.isActive == true) return
@@ -340,6 +352,7 @@ internal class DesktopOfflineEngine(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        // Not shown: log line.
         log("offline action-ended kind=${e.javaClass.simpleName}")
         otherwise
     }
@@ -356,11 +369,13 @@ internal class DesktopOfflineEngine(
 
     fun progressStore(account: Account): OfflineProgressStore = synchronized(progressStores) {
         if (account.key in signedOut) {
-            OfflineProgressStore(files.progress(account.key), account).apply { retire() }
+            OfflineProgressStore(files.progress(account.key), account, write = File::writeAtomically).apply { retire() }
         } else {
             // The app's current record beats the caller's copy, which a screen may have held since before a re-sign-in.
             val newest = account(account.key) ?: account
-            progressStores.getOrPut(account.key) { OfflineProgressStore(files.progress(account.key), newest, log) }.also { it.account = newest }
+            progressStores.getOrPut(account.key) {
+                OfflineProgressStore(files.progress(account.key), newest, log, File::writeAtomically)
+            }.also { it.account = newest }
         }
     }
 
@@ -707,13 +722,19 @@ internal class DesktopOfflineEngine(
         scope.launch { if (networkState() != OfflineNetwork.none) syncProgress() }
     }
 
-    /** Dirty progress only, with the viewer's own session. */
-    private suspend fun syncProgress() {
+    /** Dirty progress only, with the viewer's own session. True when nothing is left to send. */
+    private suspend fun syncProgress(): Boolean {
         val remote = OfflineApiProgressRemote(api())
         val viewers = mutex.withLock { lastAccountKeys.mapNotNull(::account).filterNot(Account::expired) }
-        viewers.forEach { current ->
-            runCatching { progressStore(current).sync(remote) }
-        }
+        return viewers.map { current ->
+            runCatching {
+                val store = progressStore(current)
+                val clean = store.sync(remote)
+                // Another device has gone further since. Only a download has a place to say so.
+                store.conflicts.value.keys.filterNot { downloaded(current, it) }.forEach { store.dismissConflict(it) }
+                clean
+            }.getOrDefault(false)
+        }.all { it }
     }
 
     /**
@@ -732,6 +753,7 @@ internal class DesktopOfflineEngine(
                     } catch (e: IOException) {
                         // A refused atomic replacement can leave the previous active record in place.
                         mutex.withLock { endedDownloadOwners += ended }
+                        // Not shown: log line.
                         log("offline revocation-not-saved kind=${e.javaClass.simpleName}")
                         true
                     }
@@ -773,7 +795,6 @@ internal class DesktopOfflineEngine(
                     return
                 }
             }
-            cleanup = { api.cleanup(current.server.url, offlineCleanupRequest(set.deviceId, session), set.deviceId, set.token) }
             val facts = runCatching {
                 api.item(current, entryOrNull(key, entryId)?.itemId ?: return) to api.policy(current)
             }.getOrElse { error ->
@@ -800,6 +821,7 @@ internal class DesktopOfflineEngine(
                 }
             }
             if (!mutex.withLock { eventLocked(key, entryId, OfflineJobEvent("prepared", attempt = attempt)) }) return
+            cleanup = { api.cleanup(current.server.url, offlineCleanupRequest(set.deviceId, session), set.deviceId, set.token) }
             val headers = mapOf("Authorization" to api.authorization(set.deviceId, set.token))
             val serverUrl = current.server.url
             (entryOrNull(key, entryId) ?: return).resources.forEach { resource ->
@@ -815,11 +837,13 @@ internal class DesktopOfflineEngine(
             networkLost(key, entryId, attempt)
         } catch (e: Exception) {
             // Whatever it was ends this one attempt where the viewer can see it and press Retry.
+            // Not shown: log line.
             log("offline attempt-ended kind=${e.javaClass.simpleName}")
             fail(key, entryId, attempt, "internal")
         } finally {
             withContext(kotlinx.coroutines.NonCancellable) {
-                cleanup?.invoke()
+                // A newer attempt waits for this one, so a server that says nothing may not hold it up.
+                withTimeoutOrNull(CLEANUP_MS) { cleanup?.invoke() }
                 mutex.withLock {
                     // A newer attempt may be waiting on this one to end: it's in charge now, and has reserved nothing yet.
                     if (runners[runnerKey(key, entryId)] === self) runners.remove(runnerKey(key, entryId))
@@ -979,6 +1003,7 @@ internal class DesktopOfflineEngine(
                         return false
                     }
                     // The name comes first: from here a kill costs a hash, not a conversion the server may have taken hours over.
+                    // Not shown: internal error, caught and treated as network loss.
                     if (!part.renameTo(final)) throw IOException("Could not commit ${resource.id}")
                     val sha = final.sha256Hex()
                     val bytes = final.length()
@@ -1159,11 +1184,81 @@ internal class DesktopOfflineEngine(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
+                    // Not shown: log line.
                     log("offline online-read-failed kind=${e.javaClass.simpleName}")
                 }
             }.also { lastOnlineViewingRead = it }
         }
 
+    private val keptStops = mutableMapOf<String, Job>()
+
+    internal suspend fun downloaded(account: Account, itemId: String): Boolean =
+        ready()[account.key]?.manifest?.entries?.any { it.itemId == itemId } == true
+
+    private suspend fun settleStop(account: Account, itemId: String, withinMs: Long): OfflineSettleResult {
+        if (networkState() == OfflineNetwork.none) return OfflineSettleResult.Failed
+        val result = withTimeoutOrNull(withinMs) { progressStore(account).settle(itemId, OfflineApiProgressRemote(api())) }
+            ?: OfflineSettleResult.Failed
+        if (result == OfflineSettleResult.Conflict) {
+            // Another device has gone further since. Only a download has a place to say so.
+            if (!downloaded(account, itemId)) progressStore(account).dismissConflict(itemId)
+        }
+        return result
+    }
+
+    /** PLAY-62: offers a stop the server didn't take again until it does. [onSettled] once the server's answer is the one to trust. */
+    fun sendStop(account: Account, itemId: String, onSettled: suspend () -> Unit) {
+        synchronized(keptStops) {
+            val key = "${account.key}|$itemId"
+            keptStops.remove(key)?.cancel()
+            keptStops[key] = scope.launch {
+                val result = sendKeptStop { settleStop(account, itemId, OFFLINE_SETTLE_MILLIS) }
+                if (result != OfflineSettleResult.Failed) onSettled()
+            }
+        }
+    }
+
+    /**
+     * Where a title with a kept stop starts: the server hears of it first. Null when there is none, or when the server has something
+     * newer, which the page just read then shows.
+     */
+    suspend fun keptStart(account: Account, itemId: String, withinMs: Long): Long? {
+        val ticks = progressStore(account).unsentTicks(itemId) ?: return null
+        return ticks.takeIf { settleStop(account, itemId, withinMs) != OfflineSettleResult.Conflict }
+    }
+
+    /** The server has something newer about this title from this device: a later stop, or the viewer's own choice. */
+    suspend fun stopLanded(account: Account, itemId: String, viewing: Long? = null) {
+        if (!progressStore(account).forget(itemId, viewing)) return
+        synchronized(keptStops) { keptStops.remove("${account.key}|$itemId") }?.cancel()
+    }
+
+    private val viewingCount = java.util.concurrent.atomic.AtomicLong()
+
+    /** Counts viewings online, so the late answer of one doesn't touch what a later one keeps. */
+    fun nextViewing(): Long = viewingCount.incrementAndGet()
+
+    /** OFF-08: the server took a start from here. Its date is read once, so it isn't taken for another device's later. */
+    fun ownStart(account: Account, itemId: String, adopt: (OfflineUserData) -> Unit) {
+        scope.launch {
+            try {
+                val remote = OfflineApiProgressRemote(api())
+                if (!remote.sameViewer(account)) return@launch
+                val data = remote.read(account, itemId)
+                adopt(data)
+                progressStore(account).started(itemId, data)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                // Not shown: log line.
+                log("offline start-date-not-read kind=${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun placeReplaced(account: Account, itemId: String) {
+        scope.launch { stopLanded(account, itemId) }
+    }
 }
 
 private fun File.existingParent(): File {

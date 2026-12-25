@@ -75,6 +75,21 @@ try {
             --work "$temporary/direct-smoke" --evidence "$evidence/direct-smoke" --timeout 420
     } catch { $validationErrors.Add("Direct MSI smoke: $_") }
 
+    # Removed silently while it is open, as a script or an IT department does it: the app closes first and Windows isn't restarted.
+    try {
+        $port = "$env:APPDATA/Pictureshow/window.port"
+        if (Test-Path $port) { Remove-Item -LiteralPath $port }
+        Start-Process $launcher
+        for ($i = 0; $i -lt 90 -and !(Test-Path $port); $i++) { Start-Sleep 1 }
+        if (!(Test-Path $port)) { throw 'The installed app did not open' }
+        Start-Sleep 5
+        $process = Start-Process msiexec.exe -ArgumentList @('/x', ('"' + $msi.FullName + '"'), '/qn', '/l*v', "`"$evidence/msi-removal.log`"") -Wait -PassThru
+        $msiInstalled = $false
+        if ($process.ExitCode -ne 0) { throw "msiexec returned $($process.ExitCode)" }
+        if (Get-Process Pictureshow -ErrorAction SilentlyContinue) { throw 'the app is still running' }
+        if ((Test-Path $launcher) -or (Test-Path $shortcut.FullName)) { throw 'the program or its shortcut is still there' }
+    } catch { $validationErrors.Add("Removal while open: $_") }
+
     try {
         $appcert = "${env:ProgramFiles(x86)}/Windows Kits/10/App Certification Kit/appcert.exe"
         if (!(Test-Path $appcert)) { throw 'Windows App Certification Kit is missing from the hosted SDK' }

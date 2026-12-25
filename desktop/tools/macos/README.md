@@ -71,6 +71,8 @@ PICTURESHOW_MAC_NOTARY_SECRET='<broker entry for the App Store Connect API key>'
 desktop/tools/package-macos.sh --output desktop/build/macos-dist
 ```
 
+To sign on one Mac what another one built, run `--unsigned` there without prebuilt inputs from a clean checkout. It prints the three variables for the signed run: the list with the commit and checksums, the player libraries and the JARs. The signed run stops if the commit, a checksum or the number of files differs.
+
 The button in the license viewer opens source archives inside the app. Publish the matching Temurin source archive beside the download. The DMG is signed and submitted to Apple's notary service, stapled and assessed before it is copied to the output directory. Keep the signing and notarization reports from the working directory. `--unsigned` builds a local ad-hoc app image for packaging checks. Set `PICTURESHOW_MAC_JDK_ARCHIVE` to reuse an already downloaded pinned JDK. Set `PICTURESHOW_MAC_NATIVE_BUILD` to reuse the release builder's native output for the same architecture and revision. A signed build that reuses `PICTURESHOW_MAC_NATIVE_BUILD` or `PICTURESHOW_MAC_RUNTIME` also needs `PICTURESHOW_MAC_INPUTS_RUN`, the id of the Desktop app run that built them. The script accepts only a successful push run of this repository at the checkout's exact commit, and pull request runs never upload these artifacts. Normal release runs build these libraries from pinned source in a new directory.
 
 The release gate uses Apple's `spctl -t open --context context:primary-signature` assessment for disk images. The evidence also records the `-t install` assessment and its exit status. [Apple Technical Note TN2206](https://developer.apple.com/library/archive/technotes/tn2206/)

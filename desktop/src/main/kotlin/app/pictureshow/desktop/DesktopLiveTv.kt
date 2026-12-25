@@ -132,28 +132,28 @@ class DesktopLiveTv internal constructor(
             catch (e: LiveDesktopReadFailure) {
                 if (generation == version) update(a) {
                     if (e.status in listOf(401, 403)) DesktopLiveState(loading = false, policy = LivePolicy(), start = start)
-                    else it.copy(loading = false, offline = true, error = "Couldn’t reach the server. Retry to update Live TV.")
+                    else it.copy(loading = false, offline = true, error = tr("Couldn’t reach the server. Retry to update Live TV."))
                 }
             } catch (_: Exception) {
-                if (generation == version) update(a) { it.copy(loading = false, offline = true, error = "Couldn’t load Live TV. Retry to update it.") }
+                if (generation == version) update(a) { it.copy(loading = false, offline = true, error = tr("Couldn’t load Live TV. Retry to update it.")) }
             }
         }
     }
     fun defaults(program: LiveProgram, series: Boolean) = mutate { a ->
         val policy = api.policy(a).required()
-        require(policy.access && policy.manage) { "Recording management is disabled for this viewer." }
-        require(mutable.value.actionsAvailable(now())) { "Refresh the guide before scheduling." }
+        require(policy.access && policy.manage) { tr("Recording management is disabled for this viewer.") }
+        require(mutable.value.actionsAvailable(now())) { tr("Refresh the guide before scheduling.") }
         val fresh = api.program(a, program.id).required()
-        require(liveInstant(fresh.endDate)?.let { it > now() } == true) { "This airing has ended. Refresh the guide." }
+        require(liveInstant(fresh.endDate)?.let { it > now() } == true) { tr("This airing has ended. Refresh the guide.") }
         val existingId = if (series) fresh.seriesTimerId else fresh.timerId
         if (!existingId.isNullOrBlank()) {
             val existing = api.timers(a, series).required().singleOrNull { it.id == existingId }
-                ?: error("This schedule changed. Refresh Live TV before editing.")
+                ?: error(tr("This schedule changed. Refresh Live TV before editing."))
             update(a) { it.copy(draft = existing, draftSeries = series, draftExisting = true) }
         } else {
             val defaults = api.defaults(a, program.id).required()
             val draft = timerDraft(defaults, fresh, series)
-                ?: error("This program no longer has valid schedule dates. Refresh Live TV.")
+                ?: error(tr("This program no longer has valid schedule dates. Refresh Live TV."))
             update(a) { it.copy(draft = draft, draftSeries = series, draftExisting = false) }
         }
     }
@@ -168,12 +168,12 @@ class DesktopLiveTv internal constructor(
         refresh()
     }
     private fun write(operation: suspend (Account) -> LiveWrite) = mutate { a ->
-        require(mutable.value.actionsAvailable(now())) { "Refresh Live TV before making changes." }
+        require(mutable.value.actionsAvailable(now())) { tr("Refresh Live TV before making changes.") }
         val answer = operation(a)
         update(a) { it.copy(notice = answer.message?.replace(Regex("\\s*\\(\\d{3}\\)"), "") ?: when (answer.outcome) {
-            "ok" -> "Recording change saved."
-            "unknown" -> "The result is uncertain. Refresh to reconcile before trying again."
-            else -> "The recording change was not saved. Refresh and review it."
+            "ok" -> tr("Recording change saved.")
+            "unknown" -> tr("The result is uncertain. Refresh to reconcile before trying again.")
+            else -> tr("The recording change was not saved. Refresh and review it.")
         }, draft = if (answer.outcome == "ok") null else it.draft) }
         refresh()
     }
@@ -184,7 +184,7 @@ class DesktopLiveTv internal constructor(
         mutation = scope.launch {
             try { operation(a) }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { update(a) { it.copy(error = if (e is LiveDesktopReadFailure) "The server could not complete this change. Refresh and review it." else e.message ?: "The change could not be saved.") } }
+            catch (e: Exception) { update(a) { it.copy(error = if (e is LiveDesktopReadFailure) tr("The server could not complete this change. Refresh and review it.") else e.message ?: tr("The change could not be saved.")) } }
             finally { update(a) { it.copy(writing = false) } }
         }
     }
@@ -205,5 +205,6 @@ internal class DesktopLivePendingWrites(private val directory: File) : LivePendi
     private fun file(key: String) = File(directory, MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) })
     override suspend fun contains(key: String): Boolean = file(key).exists()
     override suspend fun add(key: String) { atomicPrivateWrite(file(key), byteArrayOf(1)) }
+    // Not shown: it stops the write.
     override suspend fun remove(key: String) { val f = file(key); check(!f.exists() || f.delete()) { "Could not clear recording reconciliation state." } }
 }

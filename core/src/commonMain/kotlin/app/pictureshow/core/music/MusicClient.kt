@@ -11,6 +11,7 @@ import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.ItemPage
+import app.pictureshow.core.tr
 import io.ktor.client.HttpClient
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -86,21 +87,25 @@ internal class MusicClient(private val client: HttpClient, private val identity:
     override suspend fun music(account: Account, request: MusicRequest): ClientResult<ItemPage> = try {
         val answer = send(account, request.path, request.parameters)
         when {
-            answer == null -> failure(ErrorKind.NETWORK, "The server took too long to respond. Try again.")
+            answer == null -> failure(ErrorKind.NETWORK, tr("The server took too long to respond. Try again."))
             answer.first in 200..299 -> ClientResult.Success(json.decodeFromString<ItemPage>(answer.second))
-            answer.first == 401 -> failure(ErrorKind.EXPIRED, "Your session has expired. Sign in again.", 401)
+            answer.first == 401 -> failure(ErrorKind.EXPIRED, tr("Your session has expired. Sign in again."), 401)
             answer.first == 403 || answer.first == 404 ->
-                failure(ErrorKind.SERVER, "This account can't open this music.", answer.first)
-            else -> failure(ErrorKind.SERVER, "The server could not complete the request (${answer.first}).", answer.first)
+                failure(ErrorKind.SERVER, tr("This account can't open this music."), answer.first)
+            else -> failure(
+                ErrorKind.SERVER,
+                tr("The server could not complete the request ({status}).", "status" to answer.first),
+                answer.first
+            )
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: SerializationException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned an unreadable response.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an unreadable response."))
     } catch (_: IllegalArgumentException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned an incomplete response.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an incomplete response."))
     } catch (_: Exception) {
-        failure(ErrorKind.NETWORK, "Could not reach the server. Check your connection and try again.")
+        failure(ErrorKind.NETWORK, tr("Could not reach the server. Check your connection and try again."))
     }
 
     override suspend fun instantMix(account: Account, item: String): ClientResult<ItemPage> =
@@ -110,21 +115,25 @@ internal class MusicClient(private val client: HttpClient, private val identity:
     override suspend fun lyrics(account: Account, song: String): ClientResult<Lyrics?> = try {
         val answer = send(account, "Audio/${song.encodeURLPathPart()}/Lyrics", emptyMap())
         when {
-            answer == null -> failure(ErrorKind.NETWORK, "The server took too long to respond. Try again.")
+            answer == null -> failure(ErrorKind.NETWORK, tr("The server took too long to respond. Try again."))
             answer.first == 404 -> ClientResult.Success(null)
             answer.first in 200..299 -> ClientResult.Success(parseLyrics(json.decodeFromString<LyricsResponse>(answer.second)))
-            answer.first == 401 -> failure(ErrorKind.EXPIRED, "Your session has expired. Sign in again.", 401)
-            answer.first == 403 -> failure(ErrorKind.SERVER, "This account can't open this music.", 403)
-            else -> failure(ErrorKind.SERVER, "The server could not complete the request (${answer.first}).", answer.first)
+            answer.first == 401 -> failure(ErrorKind.EXPIRED, tr("Your session has expired. Sign in again."), 401)
+            answer.first == 403 -> failure(ErrorKind.SERVER, tr("This account can't open this music."), 403)
+            else -> failure(
+                ErrorKind.SERVER,
+                tr("The server could not complete the request ({status}).", "status" to answer.first),
+                answer.first
+            )
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: SerializationException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned an unreadable response.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an unreadable response."))
     } catch (_: IllegalArgumentException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned an incomplete response.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an incomplete response."))
     } catch (_: Exception) {
-        failure(ErrorKind.NETWORK, "Could not reach the server. Check your connection and try again.")
+        failure(ErrorKind.NETWORK, tr("Could not reach the server. Check your connection and try again."))
     }
 
     /** A playlist the server doesn't name this user on (or any failure) is read-only: edits are refused here, not after. */

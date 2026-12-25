@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +34,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.music.trackIsAvailable
+import app.pictureshow.core.tr
+import app.pictureshow.ui.look.OutlinedTextField
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -52,25 +53,27 @@ internal fun TouchMusicPrompts(host: MusicHost, onDestination: (MusicPlay) -> Un
     if (ui.canRetrySave) {
         AlertDialog(
             onDismissRequest = host::dismissMessage,
-            title = { Text("Queue not saved") },
-            text = { Text(ui.message ?: "Couldn't save the queue on this device.") },
-            confirmButton = { TextButton(onClick = host::retrySave) { Text("Try again") } },
-            dismissButton = { TextButton(onClick = host::dismissMessage) { Text("Not now") } }
+            title = { Text(tr("Queue not saved")) },
+            text = { Text(ui.message ?: tr("Couldn't save the queue on this device.")) },
+            confirmButton = { TextButton(onClick = host::retrySave) { Text(tr("Try again")) } },
+            dismissButton = { TextButton(onClick = host::dismissMessage) { Text(tr("Not now")) } }
         )
     }
     val prompt = ui.prompt ?: return
     when (prompt.kind) {
         "replace" -> AlertDialog(
             onDismissRequest = host::dismissPrompt,
-            title = { Text("Replace the queue?") },
-            text = { Text("Playing ${prompt.play.contextName ?: "this"} clears your current queue.") },
-            confirmButton = { TextButton(onClick = host::confirm, modifier = Modifier.testTag("music:replace")) { Text("Replace queue") } },
-            dismissButton = { TextButton(onClick = host::dismissPrompt) { Text("Keep queue") } }
+            title = { Text(tr("Replace the queue?")) },
+            text = { Text(replaceQueueText(prompt.play.contextName)) },
+            confirmButton = {
+                TextButton(onClick = host::confirm, modifier = Modifier.testTag("music:replace")) { Text(tr("Replace queue")) }
+            },
+            dismissButton = { TextButton(onClick = host::dismissPrompt) { Text(tr("Keep queue")) } }
         )
         else -> AlertDialog(
             onDismissRequest = host::dismissPrompt,
-            title = { Text("Play where?") },
-            text = { Text("You're connected to ${prompt.destination ?: "another device"}.") },
+            title = { Text(tr("Play where?")) },
+            text = { Text(connectedText(prompt.destination)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -78,12 +81,12 @@ internal fun TouchMusicPrompts(host: MusicHost, onDestination: (MusicPlay) -> Un
                         onDestination(prompt.play)
                     },
                     modifier = Modifier.testTag("music:destination")
-                ) { Text("Play on ${prompt.destination ?: "that device"}") }
+                ) { Text(playThereText(prompt.destination)) }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = host::dismissPrompt) { Text("Cancel") }
-                    TextButton(onClick = host::confirm, modifier = Modifier.testTag("music:here")) { Text("Play here") }
+                    TextButton(onClick = host::dismissPrompt) { Text(tr("Cancel")) }
+                    TextButton(onClick = host::confirm, modifier = Modifier.testTag("music:here")) { Text(tr("Play here")) }
                 }
             }
         )
@@ -106,21 +109,21 @@ internal fun TouchPlaylistPicker(account: Account, items: List<String>, onClose:
     }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Add to playlist") },
+        title = { Text(tr("Add to playlist")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.message?.let {
                     Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
                 }
-                if (state.loading) TouchCatalogLoading("Loading playlists…")
+                if (state.loading) TouchCatalogLoading(tr("Loading playlists…"))
                 TouchCatalogError(state.error, vm::load)
                 if (creating) {
                     OutlinedTextField(name, {
                         name = it
                     }, label = {
-                        Text("New playlist name")
+                        Text(tr("New playlist name"))
                     }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("music:playlist-name"))
-                    Text("Only you can see a new playlist.", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("Only you can see a new playlist."), style = MaterialTheme.typography.bodySmall)
                 } else {
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         itemsIndexed(state.playlists, key = { _, it -> it.id }) { _, playlist ->
@@ -138,12 +141,12 @@ internal fun TouchPlaylistPicker(account: Account, items: List<String>, onClose:
             if (creating) {
                 TextButton(onClick = {
                     vm.create(name)
-                }, enabled = !state.busy && name.isNotBlank(), modifier = Modifier.testTag("music:playlist-create")) { Text("Create") }
+                }, enabled = !state.busy && name.isNotBlank(), modifier = Modifier.testTag("music:playlist-create")) { Text(tr("Create")) }
             } else {
-                TextButton(onClick = { creating = true }, modifier = Modifier.testTag("music:playlist-new")) { Text("New playlist") }
+                TextButton(onClick = { creating = true }, modifier = Modifier.testTag("music:playlist-new")) { Text(tr("New playlist")) }
             }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel")) } }
     )
 }
 
@@ -156,27 +159,27 @@ internal fun TouchMusicDownloadAsk(controller: MusicDownloadController) {
     when (val ask = controller.ask ?: return) {
         MusicDownloadAsk.Checking -> AlertDialog(
             onDismissRequest = controller::dismiss,
-            title = { Text("Download") },
-            text = { Text("Checking the tracks…") },
+            title = { Text(tr("Download")) },
+            text = { Text(tr("Checking the tracks…")) },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = controller::dismiss) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = controller::dismiss) { Text(tr("Cancel")) } }
         )
         is MusicDownloadAsk.Confirm -> AlertDialog(
             onDismissRequest = controller::dismiss,
-            title = { Text("Download") },
+            title = { Text(tr("Download")) },
             text = { Text(ask.text, Modifier.testTag("music:download-question")) },
             confirmButton = {
                 TextButton(onClick = {
                     controller.start(ask.items)
-                }, modifier = Modifier.testTag("music:download-confirm")) { Text("Download") }
+                }, modifier = Modifier.testTag("music:download-confirm")) { Text(tr("Download")) }
             },
-            dismissButton = { TextButton(onClick = controller::dismiss) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = controller::dismiss) { Text(tr("Cancel")) } }
         )
         is MusicDownloadAsk.Notice -> AlertDialog(
             onDismissRequest = controller::dismiss,
-            title = { Text("Download") },
+            title = { Text(tr("Download")) },
             text = { Text(ask.text, Modifier.testTag("music:download-notice")) },
-            confirmButton = { TextButton(onClick = controller::dismiss) { Text("OK") } }
+            confirmButton = { TextButton(onClick = controller::dismiss) { Text(tr("OK")) } }
         )
         is MusicDownloadAsk.Remove -> AlertDialog(
             onDismissRequest = controller::dismiss,
@@ -185,7 +188,7 @@ internal fun TouchMusicDownloadAsk(controller: MusicDownloadController) {
             confirmButton = {
                 TextButton(onClick = controller::remove, modifier = Modifier.testTag("music:download-remove-confirm")) { Text(ask.confirm) }
             },
-            dismissButton = { TextButton(onClick = controller::dismiss) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = controller::dismiss) { Text(tr("Cancel")) } }
         )
     }
 }
