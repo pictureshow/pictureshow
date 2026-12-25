@@ -23,6 +23,7 @@ class JvmServerDiscovery(
         DatagramSocket().use { socket ->
             socket.broadcast = true
             socket.soTimeout = 200
+            // Not shown: the question servers answer.
             val payload = "Who is JellyfinServer?".toByteArray(Charsets.US_ASCII)
             val addresses = targets?.invoke() ?: buildSet {
                 add(InetAddress.getByName("255.255.255.255"))

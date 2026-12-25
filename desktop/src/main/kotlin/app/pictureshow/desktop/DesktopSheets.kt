@@ -3,7 +3,15 @@
  */
 package app.pictureshow.desktop
 
-import androidx.compose.foundation.BorderStroke
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.RadioButton
+import androidx.compose.animation.*
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import app.pictureshow.ui.LocalLook
+import app.pictureshow.ui.Motion
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.clickable
@@ -40,9 +48,10 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import app.pictureshow.playerActionIcon
 import app.pictureshow.touchActionIcon
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal val SheetColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = if (LocalDesktopLight.current) Color.White else Color(0xFF1C1B22)
+internal val SheetColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalLook.current.panel
 
 /** A question or a short form in the middle of the window, in the sheets' colour and shape. Escape is for it and not for the page behind it. */
 @Composable
@@ -59,15 +68,16 @@ internal fun DesktopDialog(
         hold()
         onDispose { menus?.remove(key) }
     }
-    AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, title = title, text = text, shape = RoundedCornerShape(24.dp), containerColor = SheetColor, tonalElevation = 0.dp)
+    AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, title = title, text = text, shape = RoundedCornerShape(16.dp), containerColor = SheetColor, tonalElevation = 0.dp)
 }
 
 /** The row a sheet opens on for people on the keyboard. */
 private val LocalSheetEntry = compositionLocalOf<FocusRequester?> { null }
 
 /**
- * A panel of rows that opens beside the button it belongs to: above it when the button is low in the window, below it
- * otherwise, always whole inside the window. Escape or a click outside closes it and gives the button focus again.
+ * A panel of rows. A short choice opens beside the button it belongs to: above it when the button is low in the window,
+ * below it otherwise, always whole inside the window. With [side] it slides in from the right at the window's full height
+ * and the page behind it darkens. Escape or a click outside closes either and gives the button focus again.
  *
  * It stays in the composition while closed. Put it in the button's own [Box], so it knows where the button is. [page]
  * changes when the same sheet shows another list, and [onBack] then leads to the list before it.
@@ -81,6 +91,7 @@ internal fun BoxScope.DesktopSheet(
     width: Dp = 400.dp,
     tag: String = "sheet",
     page: Any? = title,
+    side: Boolean = false,
     onBack: (() -> Unit)? = null,
     action: (@Composable RowScope.() -> Unit)? = null,
     footer: (@Composable RowScope.() -> Unit)? = null,
@@ -89,7 +100,12 @@ internal fun BoxScope.DesktopSheet(
     var anchor by remember { mutableStateOf(IntRect.Zero) }
     Spacer(Modifier.matchParentSize().onGloballyPositioned { at -> anchor = at.boundsInWindow().let { IntRect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } })
     val keys = DesktopMenuRegistration(open, opener, onClose)
-    if (!open) return
+    // A side panel leaves the way it came, so it is there for a moment after it closed.
+    val shown = remember { MutableTransitionState(false) }
+    shown.targetState = open && side
+    var left by remember { mutableStateOf(true) }
+    if (side) LaunchedEffect(open) { if (open) left = false else { delay(Motion.sheetOut + 80L); left = true } }
+    if (!open && (!side || left || !shown.currentState && shown.isIdle)) return
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize
     val gap = with(density) { 10.dp.roundToPx() }
@@ -98,8 +114,8 @@ internal fun BoxScope.DesktopSheet(
     val room = with(density) { (if (above) anchor.top - gap - edge else window.height - anchor.bottom - gap - edge).coerceAtLeast(200.dp.roundToPx()).toDp().coerceAtMost(620.dp) }
     // Larger lettering gets a wider sheet, as far as the window goes.
     val across = with(density) { minOf(width * fontScale.coerceIn(1f, 1.6f), (window.width - 2 * edge).coerceAtLeast(1).toDp()) }
-    val position = remember(gap, edge) { BesideButton(gap, edge) }
-    Popup(popupPositionProvider = position, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
+    val position = remember(gap, edge, side) { if (side) WholeWindow else BesideButton(gap, edge) }
+    Popup(popupPositionProvider = position, onDismissRequest = onClose, properties = PopupProperties(focusable = open)) {
         val entry = remember(page) { FocusRequester() }
         val closing = remember { FocusRequester() }
         val focus = LocalFocusManager.current
@@ -110,13 +126,14 @@ internal fun BoxScope.DesktopSheet(
             if (runCatching { entry.requestFocus() }.getOrDefault(false) != true) runCatching { closing.requestFocus() }
         }
         CompositionLocalProvider(LocalSheetEntry provides entry, LocalModalOpen provides false) {
+            val rows = if (side) 12.dp else 8.dp
+            val panel: @Composable () -> Unit = {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = SheetColor.copy(alpha = .98f),
+                shape = if (side) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(12.dp),
+                color = SheetColor,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = 12.dp,
-                border = BorderStroke(1.dp, veil(.08f)),
-                modifier = Modifier.width(across).heightIn(max = room).onPreviewKeyEvent(keys).onKeyEvent { e ->
+                shadowElevation = if (side) 0.dp else 12.dp,
+                modifier = Modifier.width(across).then(if (side) Modifier.fillMaxHeight() else Modifier.heightIn(max = room)).onPreviewKeyEvent(keys).onKeyEvent { e ->
                     val direction = when (e.key) {
                         Key.DirectionDown -> FocusDirection.Down
                         Key.DirectionUp -> FocusDirection.Up
@@ -131,18 +148,18 @@ internal fun BoxScope.DesktopSheet(
                     true
                 }.probe(tag)
             ) {
-                Column(Modifier.padding(vertical = 8.dp)) {
+                Column(Modifier.padding(top = if (side) 20.dp else 8.dp, bottom = if (side) 16.dp else 8.dp)) {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = if (onBack != null) 8.dp else 20.dp, end = 8.dp).heightIn(min = 48.dp),
+                        Modifier.fillMaxWidth().padding(start = if (onBack != null) 12.dp else rows + 12.dp, end = 12.dp).heightIn(min = 48.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (onBack != null) IconButton(onBack, Modifier.controlFocus(CircleShape).probe("$tag:back")) { Icon(touchActionIcon("back"), "Back", Modifier.size(20.dp)) }
-                        Text(title, Modifier.weight(1f).padding(start = if (onBack != null) 4.dp else 0.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp))
+                        Text(title, Modifier.weight(1f).padding(start = if (onBack != null) 4.dp else 0.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         action?.invoke(this)
                         IconButton(onClose, Modifier.focusRequester(closing).controlFocus(CircleShape).probe("$tag:close")) { Icon(touchActionIcon("close"), "Close", Modifier.size(20.dp)) }
                     }
                     Box(Modifier.weight(1f, fill = false)) {
-                        Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 8.dp)) { content() }
+                        Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = rows)) { content() }
                         if (scroll.maxValue in 1 until Int.MAX_VALUE) VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 2.dp))
                     }
                     if (footer != null) {
@@ -151,8 +168,24 @@ internal fun BoxScope.DesktopSheet(
                     }
                 }
             }
+            }
+            if (!side) panel() else Box(Modifier.fillMaxSize()) {
+                val less = LocalLessMotion.current
+                // One transition moves both; two that share its state can each wait for the other and never leave.
+                val moves = androidx.compose.animation.core.rememberTransition(shown, label = "Side panel")
+                moves.AnimatedVisibility({ it }, enter = fadeIn(moving(Motion.sheetIn)), exit = fadeOut(moving(Motion.sheetOut))) {
+                    Box(Modifier.fillMaxSize().background(LocalLook.current.sheetDim).then(if (open) Modifier.pointerInput(Unit) { detectTapGestures { onClose() } } else Modifier))
+                }
+                moves.AnimatedVisibility({ it }, Modifier.align(Alignment.CenterEnd),
+                    enter = if (less) fadeIn(moving(Motion.hover)) else slideInHorizontally(moving(Motion.sheetIn)) { it },
+                    exit = if (less) fadeOut(moving(Motion.hover)) else slideOutHorizontally(moving(Motion.sheetOut)) { it }) { panel() }
+            }
         }
     }
+}
+
+private object WholeWindow : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) = IntOffset.Zero
 }
 
 /** Starts where the button starts, [gap] from it, and never closer than [edge] to the window's sides. */
@@ -190,7 +223,7 @@ internal fun SheetRow(
         icon?.let { Icon(it, null, Modifier.size(22.dp), tint = tint) }
         // The name keeps its room; a long value gives way first.
         Column(if (value == null || note != null) Modifier.weight(1.4f) else Modifier) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = tint)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = tint)
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet) }
         }
         value?.let {
@@ -210,7 +243,7 @@ internal fun SheetChoice(title: String, selected: Boolean, tag: String? = null, 
     ) {
         RadioButton(selected, null, Modifier.size(22.dp), enabled = enabled)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = LocalContentColor.current.copy(alpha = if (enabled) 1f else .5f))
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = LocalContentColor.current.copy(alpha = if (enabled) 1f else .5f))
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         trailing?.let { Text(it, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -224,7 +257,7 @@ internal fun SheetSwitch(title: String, checked: Boolean, tag: String? = null, n
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp))
+            Text(title, style = MaterialTheme.typography.bodyLarge)
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Switch(checked, null)
@@ -240,7 +273,7 @@ internal fun SheetStepper(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp))
+        Text(title, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (moved) TextButton({ step(0) }, Modifier.controlFocus(allowInModal = true).probe("$tag-reset")) { Text("Reset") }
             IconButton({ step(-1) }, Modifier.controlFocus(CircleShape, allowInModal = true, insetRing = true).probe("$tag-earlier"), enabled = canLess) { Icon(DesktopGlyph.Minus, less, Modifier.size(20.dp)) }
@@ -254,7 +287,7 @@ internal fun SheetStepper(
 @Composable
 internal fun SheetHeading(text: String) = Text(
     text, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
-    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary
+    style = MaterialTheme.typography.titleSmall, color = LocalLook.current.quiet
 )
 
 @Composable

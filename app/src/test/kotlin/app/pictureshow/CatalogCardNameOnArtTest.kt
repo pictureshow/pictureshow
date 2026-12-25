@@ -56,10 +56,10 @@ class CatalogCardNameOnArtTest {
         }
         compose.waitForIdle()
         fun height(id: String) = compose.onNodeWithTag("card:$id").getUnclippedBoundsInRoot().let { it.bottom - it.top }.value
-        // A 144 dp poster's art is 216 dp tall; a genre card is the art and nothing under it.
-        assertEquals(216f, height("drama"), 1f)
+        // A 124 dp poster's art is 186 dp tall; a genre card is the art and nothing under it.
+        assertEquals(186f, height("drama"), 1f)
         // A BoxSet without art shows an icon placeholder and its name once under the art (no year line).
-        assertTrue(height("set") > 230f, "A collection keeps its title under the art: ${height("set")}")
-        assertTrue(height("film") > 240f, "A film keeps its title and year under the art: ${height("film")}")
+        assertTrue(height("set") > 200f, "A collection keeps its title under the art: ${height("set")}")
+        assertTrue(height("film") > 210f, "A film keeps its title and year under the art: ${height("film")}")
     }
 }

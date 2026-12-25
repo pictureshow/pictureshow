@@ -21,9 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Tab
@@ -39,8 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -63,6 +58,12 @@ import app.pictureshow.core.seerr.seerrMovieRequestable
 import app.pictureshow.core.seerr.seerrRequestDisplay
 import app.pictureshow.core.seerr.seerrSelectableSeasons
 import app.pictureshow.core.seerr.seerrTakenSeasons
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.PrimaryTabRow
+import app.pictureshow.ui.look.SegmentedButton
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -112,7 +113,7 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
     val keyboard = LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxSize().testTag("touch:seerr")) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TouchCatalogHeading(stringResource(R.string.seerr_nav))
+            TouchCatalogHeading(tr("Requests"))
         }
         PrimaryTabRow(SeerrTouchTabs.indexOf(tab)) {
             SeerrTouchTabs.forEach { next ->
@@ -122,13 +123,11 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                     modifier = Modifier.heightIn(min = 48.dp).testTag("touch:seerr:tab:$next")
                 ) {
                     Text(
-                        stringResource(
-                            when (next) {
-                                "discover" -> R.string.seerr_tab_discover
-                                "search" -> R.string.seerr_tab_search
-                                else -> R.string.seerr_tab_mine
-                            }
-                        ),
+                        when (next) {
+                            "discover" -> tr("Trending")
+                            "search" -> tr("Search")
+                            else -> tr("My requests")
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge
@@ -145,25 +144,25 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
             when (tab) {
                 "discover" -> {
                     item(key = "status") {
-                        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = touchMargin()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (state.trendingLoading &&
                                 state.trending.isEmpty()
                             ) {
-                                TouchCatalogLoading(stringResource(R.string.seerr_loading))
+                                TouchCatalogLoading(tr("Loading…"))
                             }
                             TouchCatalogError(
                                 state.trendingError?.let {
-                                    stringResource(seerrErrorText(it))
+                                    seerrErrorText(it)
                                 }
                             ) { vm.loadTrending(force = true) }
                         }
                     }
-                    listOf("movie" to R.string.seerr_trending_movies, "tv" to R.string.seerr_trending_series).forEach { (type, label) ->
+                    listOf("movie" to tr("Trending movies"), "tv" to tr("Trending series")).forEach { (type, label) ->
                         val titles = state.trending.filter { it.mediaType == type }
                         if (titles.isNotEmpty()) {
                             item(key = type) {
                                 val lines = titles.associate { (it.mediaType to it.id) to seerrTouchLine(it) }
-                                SeerrTouchShelf(stringResource(label), titles.map(::seerrCardItem), account, seerrArtwork(titles), {
+                                SeerrTouchShelf(label, titles.map(::seerrCardItem), account, seerrArtwork(titles), {
                                     lines[seerrKey(it)]
                                 }) { item -> seerrKey(item)?.let { (t, id) -> onOpen(t, id) } }
                             }
@@ -172,12 +171,12 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                 }
                 "search" -> {
                     item(key = "query") {
-                        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = touchMargin()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = state.query,
                                 onValueChange = { vm.search(it) },
-                                label = { Text(stringResource(R.string.seerr_search_label)) },
-                                placeholder = { Text(stringResource(R.string.seerr_search_hint)) },
+                                label = { Text(tr("Search Seerr")) },
+                                placeholder = { Text(tr("Movies and series, in your library or not")) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = {
@@ -189,13 +188,14 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                             val term = normalizeSearch(state.query)
                             val searchError = state.searchError
                             when {
-                                state.searching -> TouchCatalogLoading(stringResource(R.string.seerr_loading))
-                                searchError != null -> TouchMessage(stringResource(seerrErrorText(searchError)))
+                                state.searching -> TouchCatalogLoading(tr("Loading…"))
+                                searchError != null -> TouchMessage(seerrErrorText(searchError))
                                 term.length < 2 -> Text(
-                                    stringResource(R.string.seerr_search_short),
+                                    tr("Enter at least 2 characters."),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                state.searched == term && state.results.isEmpty() -> Text(stringResource(R.string.seerr_search_none, term))
+                                state.searched == term && state.results.isEmpty() ->
+                                    Text(tr("Seerr found nothing for “{words}”.", "words" to term))
                             }
                         }
                     }
@@ -203,9 +203,7 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                         item(key = "results") {
                             val lines = state.results.associate { (it.mediaType to it.id) to seerrTouchLine(it) }
                             SeerrTouchShelf(
-                                stringResource(
-                                    R.string.seerr_search_label
-                                ),
+                                tr("Search Seerr"),
                                 state.results.map(::seerrCardItem),
                                 account,
                                 seerrArtwork(state.results),
@@ -221,15 +219,15 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                 }
                 else -> {
                     item(key = "status") {
-                        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = touchMargin()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (state.requestsLoading &&
                                 state.requests.isEmpty()
                             ) {
-                                TouchCatalogLoading(stringResource(R.string.seerr_loading))
+                                TouchCatalogLoading(tr("Loading…"))
                             }
-                            TouchCatalogError(state.requestsError?.let { stringResource(seerrErrorText(it)) }, vm::loadRequests)
+                            TouchCatalogError(state.requestsError?.let { seerrErrorText(it) }, vm::loadRequests)
                             if (!state.requestsLoading && state.requestsError == null && state.requests.isEmpty()) {
-                                Text(stringResource(R.string.seerr_mine_none))
+                                Text(tr("You haven't requested anything yet."))
                             }
                         }
                     }
@@ -240,13 +238,11 @@ private fun TouchSeerrHub(vm: SeerrViewModel, account: Account, onOpen: (String,
                                 val title = row.title
                                 (row.request.type to row.request.media.tmdbId) to listOf(
                                     title?.year.orEmpty(),
-                                    stringResource(seerrStatusText(seerrRequestDisplay(row.request)))
+                                    seerrStatusText(seerrRequestDisplay(row.request))
                                 ).filter(String::isNotBlank).joinToString(" · ")
                             }
                             SeerrTouchShelf(
-                                stringResource(
-                                    R.string.seerr_tab_mine
-                                ),
+                                tr("My requests"),
                                 titles.map(::seerrCardItem),
                                 account,
                                 seerrArtwork(titles),
@@ -276,10 +272,11 @@ private fun seerrArtwork(titles: List<SeerrTitle>): (MediaItem) -> String? {
 
 @Composable
 private fun seerrTouchLine(title: SeerrTitle): String {
-    val kind = stringResource(if (title.mediaType == "tv") R.string.seerr_series else R.string.seerr_movie)
+    // For translators: what one title is: a single show, not a list of them.
+    val kind = if (title.mediaType == "tv") trIn("one title", "Series") else tr("Movie")
     val status = when (title.status) {
         SeerrStatus.UNKNOWN, SeerrStatus.DELETED -> null
-        else -> stringResource(seerrStatusText(title.status))
+        else -> seerrStatusText(title.status)
     }
     return listOfNotNull(title.year.takeIf(String::isNotBlank), kind, status).joinToString(" · ")
 }
@@ -296,10 +293,10 @@ internal fun SeerrTouchShelf(
 ) {
     val shortWindow = isShortTouchWindow()
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
-        TouchCatalogHeading(title, Modifier.padding(horizontal = 20.dp), section = true)
+        TouchCatalogHeading(title, Modifier.padding(horizontal = touchMargin()), section = true)
         LazyRow(
             state = rememberLazyListState(),
-            contentPadding = PaddingValues(horizontal = 20.dp),
+            contentPadding = PaddingValues(horizontal = touchMargin()),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(items, key = MediaItem::id) { item ->
@@ -326,9 +323,9 @@ private fun TouchSeerrTitle(vm: SeerrViewModel, account: Account, onBack: () -> 
     val state by vm.state.collectAsStateWithLifecycle()
     val title = state.title
     if (title == null) {
-        TouchPage(stringResource(R.string.seerr_nav), onBack) {
-            if (state.titleLoading) TouchCatalogLoading(stringResource(R.string.seerr_loading))
-            TouchMessage(state.titleError?.let { stringResource(seerrErrorText(it)) })
+        TouchPage(tr("Requests"), onBack) {
+            if (state.titleLoading) TouchCatalogLoading(tr("Loading…"))
+            TouchMessage(state.titleError?.let { seerrErrorText(it) })
         }
         return
     }
@@ -350,24 +347,24 @@ private fun TouchSeerrTitle(vm: SeerrViewModel, account: Account, onBack: () -> 
         }
         title.overview?.takeIf(String::isNotBlank)?.let { Text(it) }
         when {
-            !canRequest -> Text(stringResource(R.string.seerr_no_permission_type))
+            !canRequest -> Text(tr("Your Seerr account can't request this kind of title."))
             title.mediaType == "movie" -> if (seerrMovieRequestable(title)) {
                 TouchAction(
-                    stringResource(if (state.sending) R.string.seerr_requesting else R.string.seerr_request),
+                    if (state.sending) tr("Requesting…") else tr("Request"),
                     Modifier.testTag("touch:seerr:request"),
                     enabled = !state.sending,
                     onClick = vm::request
                 )
             } else if (!state.sent) {
-                Text(stringResource(R.string.seerr_already_have))
+                Text(tr("This is already requested or available."))
             }
             // Right after our own request the confirmation below says it; "already requested" would repeat it.
-            selectable.isEmpty() -> if (!state.sent) Text(stringResource(R.string.seerr_nothing_left))
+            selectable.isEmpty() -> if (!state.sent) Text(tr("Every season is already requested or available."))
             else -> {
                 val count = state.chosen.count { it in selectable }
-                Text(stringResource(R.string.seerr_choose_seasons), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Choose the seasons to request."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TouchSwitchRow(
-                    stringResource(R.string.seerr_all_seasons),
+                    tr("All seasons"),
                     null,
                     selectable.all { it in state.chosen },
                     "touch:seerr:season:all",
@@ -376,9 +373,9 @@ private fun TouchSeerrTitle(vm: SeerrViewModel, account: Account, onBack: () -> 
                 title.seasons.filter { it.seasonNumber > 0 && it.episodeCount > 0 }.sortedBy { it.seasonNumber }.forEach { season ->
                     val reason = taken[season.seasonNumber]
                     TouchSwitchRow(
-                        stringResource(R.string.seerr_season, season.seasonNumber),
-                        reason?.let { stringResource(seerrStatusText(it)) }
-                            ?: pluralStringResource(R.plurals.seerr_season_episodes, season.episodeCount, season.episodeCount),
+                        tr("Season {number}", "number" to season.seasonNumber),
+                        reason?.let(::seerrStatusText)
+                            ?: trn(season.episodeCount, "{n} episode", "{n} episodes"),
                         season.seasonNumber in state.chosen && reason == null,
                         "touch:seerr:season:${season.seasonNumber}",
                         enabled = reason == null && !state.sending
@@ -386,11 +383,9 @@ private fun TouchSeerrTitle(vm: SeerrViewModel, account: Account, onBack: () -> 
                 }
                 TouchAction(
                     if (state.sending) {
-                        stringResource(
-                            R.string.seerr_requesting
-                        )
+                        tr("Requesting…")
                     } else {
-                        pluralStringResource(R.plurals.seerr_request_seasons, count, count)
+                        trn(count, "Request {n} season", "Request {n} seasons")
                     },
                     Modifier.testTag("touch:seerr:request"),
                     enabled = !state.sending && count > 0,
@@ -398,8 +393,8 @@ private fun TouchSeerrTitle(vm: SeerrViewModel, account: Account, onBack: () -> 
                 )
             }
         }
-        if (state.sent) Text(stringResource(R.string.seerr_requested_done))
-        TouchMessage(state.sendError?.let { stringResource(seerrErrorText(it)) })
+        if (state.sent) Text(tr("Requested. You'll find it in My requests."))
+        TouchMessage(state.sendError?.let { seerrErrorText(it) })
     }
 }
 
@@ -408,18 +403,25 @@ private fun TouchSeerrConnect(vm: SeerrViewModel, account: Account, onRequests: 
     val state by vm.state.collectAsStateWithLifecycle()
     val config = state.config
     val keyboard = LocalSoftwareKeyboardController.current
-    TouchPage(stringResource(R.string.seerr_connect_title), onBack) {
+    TouchPage(tr("Connect to Seerr"), onBack) {
         if (!state.ready) {
-            TouchCatalogLoading(stringResource(R.string.seerr_loading))
+            TouchCatalogLoading(tr("Loading…"))
             return@TouchPage
         }
         if (config != null) {
-            Text(stringResource(R.string.seerr_connected_as, config.url.substringAfter("://"), config.user.name))
+            Text(tr("Connected to {address} as {user}.", "address" to config.url.substringAfter("://"), "user" to config.user.name))
             val requester = seerrCanRequest(config.user.permissions, "movie") || seerrCanRequest(config.user.permissions, "tv")
-            if (!requester) TouchMessage(stringResource(R.string.seerr_connected_cannot_request))
-            TouchAction(stringResource(R.string.seerr_open_requests), Modifier.testTag("touch:seerr:open"), onClick = onRequests)
-            TouchRemoveAction(stringResource(R.string.seerr_disconnect), onClick = vm::disconnect)
-            Text(stringResource(R.string.seerr_disconnect_note, account.user.name), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!requester) {
+                TouchMessage(
+                    tr("This Seerr account can't make requests. Ask whoever runs Seerr to give it the Request permission.")
+                )
+            }
+            TouchAction(tr("Open Requests"), Modifier.testTag("touch:seerr:open"), onClick = onRequests)
+            TouchRemoveAction(tr("Disconnect"), onClick = vm::disconnect)
+            Text(
+                tr("Removes the Seerr sign-in from this device for {user}. Your requests stay on Seerr.", "user" to account.user.name),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             return@TouchPage
         }
         var address by rememberSaveable { mutableStateOf("") }
@@ -434,19 +436,23 @@ private fun TouchSeerrConnect(vm: SeerrViewModel, account: Account, onRequests: 
             keyboard?.hide()
             if (ready) vm.connect(address, key.takeIf { useKey }, username, password)
         }
-        Text(stringResource(R.string.seerr_connect_intro))
+        Text(
+            tr(
+                "Jellyseerr and Overseerr let you ask for movies and series your server doesn't have yet. Enter the address you use to open it in a browser."
+            )
+        )
         OutlinedTextField(
             value = address,
             onValueChange = { address = it },
-            label = { Text(stringResource(R.string.seerr_connect_address)) },
-            supportingText = { Text(stringResource(R.string.seerr_connect_address_hint)) },
+            label = { Text(tr("Seerr address")) },
+            supportingText = { Text(tr("For example, requests.example.com or seerr.home.example:5055")) },
             singleLine = true,
             enabled = !state.connecting,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth().testTag("touch:seerr:address")
         )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf(false to R.string.seerr_connect_method_jellyfin, true to R.string.seerr_connect_method_key).forEachIndexed {
+            listOf(false to tr("Sign in with Jellyfin"), true to tr("Use an API key")).forEachIndexed {
                     index,
                     (key, label)
                 ->
@@ -456,19 +462,27 @@ private fun TouchSeerrConnect(vm: SeerrViewModel, account: Account, onRequests: 
                     shape = SegmentedButtonDefaults.itemShape(index, 2),
                     enabled = !state.connecting,
                     modifier = Modifier.heightIn(min = 48.dp).testTag(if (key) "touch:seerr:method:key" else "touch:seerr:method:jellyfin")
-                ) { Text(stringResource(label), maxLines = 2) }
+                ) { Text(label, maxLines = 2) }
             }
         }
         val secretTransform = if (reveal) VisualTransformation.None else PasswordVisualTransformation()
         val revealButton: @Composable () -> Unit = {
-            TextButton(onClick = { reveal = !reveal }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (reveal) "Hide" else "Show") }
+            TextButton(onClick = {
+                reveal = !reveal
+            }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (reveal) tr("Hide") else tr("Show")) }
         }
         if (useKey) {
             OutlinedTextField(
                 value = key,
                 onValueChange = { key = it },
-                label = { Text(stringResource(R.string.seerr_connect_key)) },
-                supportingText = { Text(stringResource(R.string.seerr_connect_key_note)) },
+                label = { Text(tr("API key")) },
+                supportingText = {
+                    Text(
+                        tr(
+                            "In Seerr: Settings, General, API Key. Requests are still made as you: your Jellyfin account must be imported into Seerr."
+                        )
+                    )
+                },
                 singleLine = true,
                 enabled = !state.connecting,
                 visualTransformation = secretTransform,
@@ -485,7 +499,7 @@ private fun TouchSeerrConnect(vm: SeerrViewModel, account: Account, onRequests: 
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it },
-                label = { Text(stringResource(R.string.seerr_connect_username)) },
+                label = { Text(tr("Jellyfin username")) },
                 singleLine = true,
                 enabled = !state.connecting,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
@@ -494,8 +508,8 @@ private fun TouchSeerrConnect(vm: SeerrViewModel, account: Account, onRequests: 
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text(stringResource(R.string.seerr_connect_password)) },
-                supportingText = { Text(stringResource(R.string.seerr_connect_password_note)) },
+                label = { Text(tr("Jellyfin password")) },
+                supportingText = { Text(tr("Saved encrypted on this device so Pictureshow can renew the Seerr sign-in when it lapses.")) },
                 singleLine = true,
                 enabled = !state.connecting,
                 visualTransformation = secretTransform,
@@ -510,11 +524,11 @@ private fun TouchSeerrConnect(vm: SeerrViewModel, account: Account, onRequests: 
             )
         }
         TouchAction(
-            stringResource(if (state.connecting) R.string.seerr_connect_busy else R.string.seerr_connect_action),
+            if (state.connecting) tr("Connecting…") else tr("Connect"),
             Modifier.testTag("touch:seerr:connect"),
             enabled = !state.connecting && ready,
             onClick = ::connect
         )
-        TouchMessage(state.connectError?.let { stringResource(seerrErrorText(it)) })
+        TouchMessage(state.connectError?.let { seerrErrorText(it) })
     }
 }

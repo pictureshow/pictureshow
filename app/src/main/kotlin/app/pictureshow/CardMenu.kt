@@ -21,15 +21,17 @@ import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.isResumable
 import app.pictureshow.core.isWatched
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-internal const val REMOVE_FROM_WATCHING = "Remove from Continue watching"
-internal const val PUT_BACK_IN_WATCHING = "Put back in Continue watching"
+internal val REMOVE_FROM_WATCHING get() = tr("Remove from Continue watching")
+internal val PUT_BACK_IN_WATCHING get() = tr("Put back in Continue watching")
 
 /** An episode takes its show with it, so the note says when the show is back. */
-internal fun removedNote(item: MediaItem): String = "Removed from Continue watching." +
-    item.seriesName?.takeIf { item.type == "Episode" && it.isNotBlank() }?.let { " $it comes back when you watch it again." }.orEmpty()
+internal fun removedNote(item: MediaItem): String = item.seriesName?.takeIf { item.type == "Episode" && it.isNotBlank() }
+    ?.let { tr("Removed from Continue watching. {show} comes back when you watch it again.", "show" to it) }
+    ?: tr("Removed from Continue watching.")
 
 private val CARD_MENU_TYPES = setOf("Movie", "Episode", "Video", "Series", "Season")
 
@@ -45,18 +47,37 @@ internal class CardMenuState(
     private val onOpen: (MediaItem) -> Unit,
     private val onClosed: () -> Unit
 ) : TitleMenuHost {
-    private var item by mutableStateOf(title)
+    private var item by mutableStateOf(session.newest(title))
     private var note by mutableStateOf<String?>(null)
     private var takenOut by mutableStateOf(false)
     private var busy = false
     private var changed = false
+
+    /** One of the changes was the watched mark, which replaces the place. */
+    private var marked = false
     private var moved = false
     override var isOpen by mutableStateOf(true)
         private set
-    override val inside = false
-    override val page get() = TitleMenuPage(app.pictureshow.core.episodeTitle(item), rows(), note)
+    private var asking by mutableStateOf(false)
+    override val inside get() = asking
+    override val page
+        get() = if (asking) {
+            wholeShowPage(item, cancel = ::back) {
+                asking = false
+                markWatched()
+            }
+        } else {
+            TitleMenuPage(app.pictureshow.core.episodeTitle(item), rows(), note, key = "menu")
+        }
 
-    override fun back() = close()
+    override fun back() {
+        if (asking) asking = false else close()
+    }
+
+    private fun markWatched() {
+        session.playedChoice(item.id)
+        change(mark = true) { played(account, item.id, !item.userData.played, markedNow()) }
+    }
 
     /** The page behind hears of the changes once the menu is gone, so its card never leaves from under an open menu. */
     override fun close() {
@@ -65,31 +86,31 @@ internal class CardMenuState(
         if (moved) {
             session.watchingChanged(item, out = takenOut)
         } else if (changed) {
-            session.changed(item)
+            session.changed(item, placeStands = !marked)
         }
         onClosed()
     }
 
     private fun rows(): List<TitleMenuRow> = buildList {
         if (item.type != "Season" && !item.isMissing && !item.isEmptyContainer) {
-            add(TitleMenuRow("play", if (item.isResumable) "Resume" else "Play", onClick = ::play))
+            add(TitleMenuRow("play", if (item.isResumable) tr("Resume") else tr("Play"), onClick = ::play))
         }
         add(
-            TitleMenuRow("open", "Open") {
+            // For translators: a button: open the page of this title.
+            TitleMenuRow("open", tr("Open")) {
                 close()
                 onOpen(item)
             }
         )
         if (!item.isMissing && !item.isEmptyContainer) {
             add(
-                TitleMenuRow("watched", if (item.isWatched) "Mark unwatched" else "Mark watched") {
-                    session.playedChoice(item.id)
-                    change { played(account, item.id, !item.userData.played) }
+                TitleMenuRow("watched", if (item.isWatched) tr("Mark unwatched") else tr("Mark watched")) {
+                    if (item.type == "Series") asking = true else markWatched()
                 }
             )
         }
         add(
-            TitleMenuRow("favorite", if (item.userData.isFavorite) "Remove from favorites" else "Add to favorites") {
+            TitleMenuRow("favorite", if (item.userData.isFavorite) tr("Remove from favorites") else tr("Add to favorites")) {
                 change { favorite(account, item.id, !item.userData.isFavorite) }
             }
         )
@@ -123,12 +144,14 @@ internal class CardMenuState(
             val next = session.call(account) { nextUp(account, item.id) }
             val first = (next as? ClientResult.Success)?.value?.items?.firstOrNull()
             val answer = if (first != null) ClientResult.Success(first) else firstEpisode()
+            // The viewer has closed the menu and gone on.
+            if (!isOpen) return@task
             when (answer) {
                 is ClientResult.Failure -> note = answer.error.message
                 is ClientResult.Success -> answer.value?.let {
                     close()
                     onPlay(it)
-                } ?: run { note = "There are no episodes to play." }
+                } ?: run { note = tr("There are no episodes to play.") }
             }
         }
     }
@@ -145,11 +168,15 @@ internal class CardMenuState(
         }
     }
 
-    private fun change(send: suspend app.pictureshow.core.CatalogService.() -> ClientResult<app.pictureshow.core.ItemUserData>) = task {
+    private fun change(
+        mark: Boolean = false,
+        send: suspend app.pictureshow.core.CatalogService.() -> ClientResult<app.pictureshow.core.ItemUserData>
+    ) = task {
         when (val answer = session.call(account, send)) {
             is ClientResult.Failure -> note = answer.error.message
             is ClientResult.Success -> {
-                item = item.copy(userData = answer.value)
+                if (mark) marked = true
+                item = item.copy(userData = answer.value).let { if (marked) it else session.newest(it) }
                 changed = true
                 note = null
             }
@@ -200,7 +227,7 @@ internal fun CardMenuHost(account: Account?, session: CatalogSession, nav: NavHo
                         viewer,
                         current,
                         scope,
-                        onPlay = { nav.navigate(playerRoute(it, resumesOnPress(it))) },
+                        onPlay = { current.newest(it).let { now -> nav.navigate(playerRoute(now, resumesOnPress(now))) } },
                         onOpen = { nav.navigate(itemRoute(it)) },
                         onClosed = { open = null }
                     )

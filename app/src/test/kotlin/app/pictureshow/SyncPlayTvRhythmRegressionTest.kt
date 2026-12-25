@@ -140,7 +140,7 @@ class SyncPlayTvRhythmRegressionTest {
             window
         )
         compose.onNodeWithTag("sync:ignore-wait").assertIsFocused()
-        assertEquals(c.number("fontScale"), layout(text(R.string.sync_repeat)).layoutInput.density.fontScale, .01f)
+        assertEquals(c.number("fontScale"), layout(text("Repeat")).layoutInput.density.fontScale, .01f)
     }
 
     private fun settle() {
@@ -162,7 +162,7 @@ class SyncPlayTvRhythmRegressionTest {
         assertTrue(scroll.value() > 0f, "Use actual scrolled focus entry, with the pinned header boundary visible")
     }
 
-    private fun text(resource: Int) = compose.onNodeWithText(compose.activity.getString(resource), useUnmergedTree = true)
+    private fun text(words: String) = compose.onNodeWithText(words, useUnmergedTree = true)
     private fun rect(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot
     private fun layout(node: SemanticsNodeInteraction): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
@@ -191,7 +191,7 @@ class SyncPlayTvRhythmRegressionTest {
         val c = case("pinned-preview-rule-separation-native-156dpi")
         mount(c)
         focusShuffle(c)
-        val scope = compose.activity.getString(R.string.sync_scope, c.text("server"), c.text("viewer"))
+        val scope = "${c.text("server")} · ${c.text("viewer")}"
         val preview = rect(compose.onNodeWithText(scope, useUnmergedTree = true))
         val viewport = rect(compose.onNodeWithTag("tv-settings:viewport"))
         val (image, panel) = capture()
@@ -218,7 +218,7 @@ class SyncPlayTvRhythmRegressionTest {
         // Wait is focused, so all Repeat chips are quiet and Shuffle cannot supply foreign focus-plate ink.
         val modes = c.input.getValue("targetModes").jsonArray.map { it.jsonPrimitive.content }
         val before = modes.associateWith { rect(compose.onNodeWithTag("sync:repeat:$it")) }
-        val labelBefore = rect(text(R.string.sync_repeat))
+        val labelBefore = rect(text("Repeat"))
         val (reference, referencePanel) = capture()
         val paintedEdges = modes.associateWith { mode ->
             val box = localBox(before.getValue(mode), referencePanel)
@@ -283,15 +283,19 @@ class SyncPlayTvRhythmRegressionTest {
         assertEquals("onSurface", c.token("settingInk"))
         assertEquals("titleSmall", c.token("sectionTypography"))
         assertEquals("accent", c.token("sectionInk"))
-        val repeat = layout(text(R.string.sync_repeat)).layoutInput.style
-        val row = layout(compose.onNodeWithTag("tv-settings:label:${compose.activity.getString(R.string.sync_shuffle)}", true))
+        val repeat = layout(text("Repeat")).layoutInput.style
+        val row = layout(compose.onNodeWithTag("tv-settings:label:Shuffle", true))
             .layoutInput.style
-        val groupNode = text(R.string.sync_group_playback)
+        val groupNode = text("Group playback")
         val group = layout(groupNode).layoutInput.style
         assertEquals(titleSmall.fontSize, group.fontSize, "Use the actual production section heading as the hierarchy reference")
-        assertEquals(AppAccent.toArgb(), group.color.toArgb(), "The actual section keeps the one TV section-header ink (leg 199)")
+        assertEquals(
+            app.pictureshow.ui.DarkLook.amber.toArgb(),
+            group.color.toArgb(),
+            "The actual section keeps the one TV section-header ink (leg 199)"
+        )
         assertTrue(groupNode.fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
-        assertFalse(text(R.string.sync_repeat).fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
+        assertFalse(text("Repeat").fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
         assertEquals(bodyLarge.fontSize, row.fontSize, "The actual sibling row uses the TV setting-title scale")
         assertEquals(bodyLarge.fontSize, repeat.fontSize, "Repeat is a setting title at the same level as Shuffle")
         assertEquals(bodyLarge.fontWeight, repeat.fontWeight)

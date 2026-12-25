@@ -79,6 +79,10 @@ internal class DesktopCatalogSession(val preferences: HomePreferencesStore) {
     @Volatile var queue: List<MediaItem> = emptyList()
     /** Where the queue stands: a title listed twice is found from here on. */
     @Volatile var queueAt = 0
+    /** Reads the rest of a long list while its first titles play. */
+    @Volatile var queueRest: Job? = null
+    /** The server never gave the rest, so the list ends before its real end; until the viewer has been told. */
+    @Volatile var queueCut = false
     /** The playlist or collection it came from; null for a queue that is a show's own episodes. */
     @Volatile var queueName: String? = null
     /** Stop returns to the page that started the viewing (queues, trailers, extras). */
@@ -538,12 +542,12 @@ fun DesktopController.playCollection(shuffle: Boolean) {
             val playable = queued.filter { it.type in QUEUE_PLAYABLE && it.locationType != "Virtual" && !it.isFolder }.distinctBy { it.id }.take(QUEUE_LIMIT)
             if (generation.get() != g) return@launch
             if (playable.isEmpty()) {
-                updateState { it.copy(catalog = it.catalog.copy(queueMessage = "Nothing here can be played.")) }
+                updateState { it.copy(catalog = it.catalog.copy(queueMessage = listNothing())) }
                 return@launch
             }
             events.log("queue start shuffle=$shuffle size=${playable.size}")
             updateState { it.copy(catalog = it.catalog.copy(queueBusy = false)) }
-            play(playable.first(), fromStart = true, queue = playable, returnToOpener = true)
+            play(playable.first(), fromStart = shuffle, queue = playable, returnToOpener = true)
         } finally {
             updateState { it.copy(catalog = it.catalog.copy(queueBusy = false)) }
         }

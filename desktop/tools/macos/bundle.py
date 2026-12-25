@@ -240,17 +240,25 @@ def main():
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--identity", required=True)
     parser.add_argument("--entitlements", required=True, type=Path)
+    parser.add_argument("--version", required=True)
     parser.add_argument("--build", required=True)
     parser.add_argument("--store-bridge", type=Path)
     args = parser.parse_args()
     contents = args.app / "Contents"
     plist = contents / "Info.plist"
     info = plistlib.loads(plist.read_bytes())
+    # jpackage takes no version that begins with 0, so it was given 1.0 and the real one is written here.
+    config = contents / "app" / "Pictureshow.cfg"
+    text = config.read_text()
+    if text.count("-Djpackage.app-version=1.0\n") != 1:
+        raise ValueError("Expected jpackage's version once in the launcher configuration")
+    config.write_text(text.replace("-Djpackage.app-version=1.0\n", f"-Djpackage.app-version={args.version}\n"))
     info.update(
+        CFBundleShortVersionString=args.version,
         CFBundleVersion=args.build,
         LSApplicationCategoryType="public.app-category.entertainment",
         LSMinimumSystemVersion="15.0",
-        NSLocalNetworkUsageDescription="Pictureshow uses your local network to find and connect to your Jellyfin server.",
+        NSLocalNetworkUsageDescription="Pictureshow uses your local network to find your Jellyfin server and your other devices with Pictureshow.",
         NSHumanReadableCopyright="Copyright © Legitimate LLC.",
     )
     plist.write_bytes(plistlib.dumps(info))

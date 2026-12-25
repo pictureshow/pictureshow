@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.util.Util
 import app.pictureshow.core.sync.syncPlayerPrimaryAction
+import app.pictureshow.ui.PlayerLook
 
 /** The edge reveals the picture; the title and native controls have a dark backing at every height. */
 internal fun Modifier.touchPlayerScrim(): Modifier = drawWithCache {
@@ -22,9 +23,9 @@ internal fun Modifier.touchPlayerScrim(): Modifier = drawWithCache {
     val brush = Brush.verticalGradient(
         0f to Color.Transparent,
         (1.dp.toPx() / height).coerceAtMost(title) to Color.Transparent,
-        title to Color.Black.copy(alpha = .8f),
-        actions to Color.Black.copy(alpha = .9f),
-        1f to Color.Black.copy(alpha = .95f),
+        title to PlayerLook.shade.copy(alpha = .8f),
+        actions to PlayerLook.shade.copy(alpha = .9f),
+        1f to PlayerLook.shade.copy(alpha = .95f),
         endY = height
     )
     onDrawBehind { drawRect(brush) }

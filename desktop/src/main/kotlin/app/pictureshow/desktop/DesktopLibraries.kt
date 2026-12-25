@@ -5,6 +5,9 @@
 
 package app.pictureshow.desktop
 
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import app.pictureshow.ui.look.CircularProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -30,7 +33,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.input.pointer.onPointerEvent
 
-private fun <T> ClientResult<T>.success() = (this as? ClientResult.Success)?.value
+internal fun <T> ClientResult<T>.success() = (this as? ClientResult.Success)?.value
 
 @Composable
 internal fun LibraryPage(state: DesktopState, c: DesktopController) {
@@ -65,6 +68,9 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val page = maxWidth
     val inset = LocalPageInset.current
+    // A page with few titles would be mostly empty: one of theirs fills it, darkened.
+    val few = state.items.takeIf { selected == LibraryTab.LIBRARY && !state.busy && state.total in 1..12 }?.firstOrNull { shownBackdrop(it) != null }
+    if (few != null) DesktopPagePicture(account, few, Shade.bottomHome, androidx.compose.ui.geometry.Rect(0f, 0f, 1f, 1f)) { 1f }
     Column(Modifier.fillMaxSize()) {
         PageHeader(library.name) {
             tabs.forEach { tab -> PageTab(if (tab == LibraryTab.LIBRARY) "All" else tab.label, selected == tab, "library-tab:$tab") { selected = tab; c.libraryTabs.remember(account, library.id, tab.name) } }
@@ -97,7 +103,7 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
                 }
                 error?.let { TextButton({ error = null; retry++ }, Modifier.padding(horizontal = inset - 12.dp).controlFocus()) { Text("$it · Try again") } }
                 Box(Modifier.weight(1f)) {
-                    LazyVerticalGrid(GridCells.Adaptive(if (genre) stillWidth(page) else posterWidth(page)), state = grid, modifier = Modifier.fillMaxSize(),
+                    LazyVerticalGrid(GridCells.Adaptive(if (genre) WideLook.wideCardWidth else WideLook.posterWidth), state = grid, modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp, bottom = 32.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         items(shown.items, key = { it.id }) { item ->
@@ -185,13 +191,16 @@ private fun ColumnScope.Recommendations(state: DesktopState, account: Account, l
         if (kept && known.isNotEmpty()) show(known)
     }
     val rows = shelves
-    if (rows == null) { Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return }
-    if (rows.isEmpty()) { TextButton({ show(null); retry++ }, Modifier.padding(horizontal = LocalPageInset.current - 12.dp).controlFocus()) { Text("Nothing to recommend yet · Try again") }; return }
+    if (rows == null) { LoadingShapes(LoadingPage.Rows, Modifier.weight(1f)); return }
+    if (rows.isEmpty()) {
+        EmptyPage(app.pictureshow.tvIcon(app.pictureshow.libraryIconKind(library.collectionType, library.name)), "Nothing here yet", "", Modifier.weight(1f).fillMaxWidth()) { QuietButton({ show(null); retry++ }, Modifier.controlFocus()) { Text("Refresh") } }
+        return
+    }
     val list = rememberLazyListState()
     Box(Modifier.weight(1f)) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
             items(rows, key = { it.key }) { row ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
                     ShelfHeading(row.title)
                     CatalogLane("rec:${row.key}", row.items.first().id) {
                         DesktopLane {
@@ -199,7 +208,7 @@ private fun ColumnScope.Recommendations(state: DesktopState, account: Account, l
                                 val person = item.type == "Person"
                                 val caption = row.captions[item.id]
                                 DesktopCard(item, account, row.wide, { c.open(item) },
-                                    Modifier.width(if (person) 132.dp else if (row.wide) stillWidth(page) else posterWidth(page)).catalogLaneItem(item.id).probe("rec:${row.key}:${item.id}"),
+                                    Modifier.width(if (person) WideLook.personWidth else if (row.wide) WideLook.wideCardWidth else WideLook.posterWidth).catalogLaneItem(item.id).probe("rec:${row.key}:${item.id}"),
                                     announcement = listOfNotNull(catalogAnnouncement(item), caption).joinToString(", "), round = person, subtitle = caption)
                             }
                         }
@@ -231,23 +240,23 @@ internal fun SurpriseButton(state: DesktopState, c: DesktopController) {
     message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 }
 
-/** One of a page's lists, beside its name. */
+/** One of a page's lists, beside its name; an amber line stands under the one that is open. */
 @Composable
-internal fun PageTab(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
-    Box(Modifier.heightIn(min = 40.dp).controlFocus(shape).probe(tag).clip(shape).background(if (selected) veil(.14f) else Color.Transparent)
-        .selectable(selected, role = Role.Tab, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+internal fun PageTab(label: String, selected: Boolean, tag: String, modifier: Modifier = Modifier, overPicture: Boolean = false, onClick: () -> Unit) {
+    val look = LocalLook.current
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(modifier.height(WideLook.tabHeight).controlFocus(ArtShape).probe(tag).clip(ArtShape).selectable(selected, interaction, null, role = Role.Tab, onClick = onClick).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.titleMedium, color = if (selected || hovered || overPicture) look.text else look.second, maxLines = 1)
+        if (selected) Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) { Box(Modifier.fillMaxWidth().height(WideLook.chosenBar).background(look.amber, androidx.compose.foundation.shape.CircleShape)) }
     }
 }
 
 /** A tool with its word: what it is set to, or what it does. */
 @Composable
 internal fun ToolButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, modifier: Modifier = Modifier, on: Boolean = false, opens: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick, modifier.controlFocus().heightIn(min = 40.dp).probe(tag), enabled = enabled, contentPadding = PaddingValues(start = 14.dp, end = if (opens) 10.dp else 16.dp),
-        border = BorderStroke(1.dp, if (on) Color.Transparent else veil(.18f)),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (on) MaterialTheme.colorScheme.primary.copy(alpha = .22f) else Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface)) {
-        Icon(icon, null, Modifier.size(18.dp))
+    QuietButton(onClick, modifier.controlFocus().height(40.dp).probe(tag), enabled = enabled, contentPadding = PaddingValues(start = 14.dp, end = if (opens) 10.dp else 16.dp)) {
+        Icon(icon, null, Modifier.size(18.dp), tint = if (on) LocalLook.current.amber else LocalContentColor.current)
         Text(label, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (opens) Icon(app.pictureshow.touchActionIcon("chevron-down"), null, Modifier.padding(start = 4.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -256,7 +265,9 @@ internal fun ToolButton(label: String, icon: androidx.compose.ui.graphics.vector
 @Composable
 internal fun ToolIcon(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     DesktopTooltip(label) {
-        OutlinedIconButton(onClick, modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe(tag), enabled = enabled, border = BorderStroke(1.dp, veil(.18f))) { Icon(icon, label, Modifier.size(18.dp)) }
+        Box(modifier.size(40.dp).controlFocus(androidx.compose.foundation.shape.CircleShape).probe(tag).clip(androidx.compose.foundation.shape.CircleShape).background(LocalLook.current.quietButton).clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(18.dp), tint = LocalLook.current.text.copy(alpha = if (enabled) 1f else .4f))
+        }
     }
 }
 

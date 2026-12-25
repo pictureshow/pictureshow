@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -223,7 +222,7 @@ class CatalogFocusTest {
 
     @Test
     fun seriesInitiallyFocusesHeaderBeforeItsSeasonsAndNextUp() {
-        val seasons = listOf(MediaItem("season-1", "Season 1", "Season"))
+        val seasons = (1..2).map { MediaItem("season-$it", "Season $it", "Season") }
         val next = MediaItem("next-episode", "An Invented Episode", "Episode")
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -247,12 +246,12 @@ class CatalogFocusTest {
         }
         compose.onNodeWithTag("detail:play").assertIsFocused().assertIsDisplayed()
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:seasons:season-1").assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithTag("detail:season-tab:season-1").assertIsFocused().assertIsDisplayed()
         compose.onNodeWithTag("detail:refresh").assertDoesNotExist()
     }
 
     @Test
-    fun seriesFocusRestSelectsSeasonAfterDelayAndEpisodeBackRestoresFocus() {
+    fun okOnASeriesTabSelectsItsSeasonAndEpisodeBackRestoresFocus() {
         val seasons = (1..3).map { MediaItem("season-$it", "Season $it", "Season") }
         fun episode(season: String) = MediaItem("episode-$season", "An Invented Episode", "Episode")
         var state by mutableStateOf(
@@ -289,19 +288,15 @@ class CatalogFocusTest {
         }
         compose.onNodeWithTag("detail:play").assertIsFocused()
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:seasons:season-2").assertIsFocused().assertIsSelected()
-            .assertContentDescriptionEquals("Season 2")
-        compose.onNodeWithText("Season 2 ✓").assertDoesNotExist()
-        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("detail:season-tab:season-2").assertIsFocused().assertIsSelected()
         key(Key.DirectionRight)
-        compose.onNodeWithTag("detail:seasons:season-3").assertIsFocused()
-        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithTag("detail:season-tab:season-3").assertIsFocused()
+        // CAT-06b: moving over the tabs changes nothing; OK does.
+        compose.mainClock.advanceTimeBy(1_000)
         compose.runOnIdle { assertEquals("season-2", state.selectedSeasonId) }
-        compose.mainClock.advanceTimeBy(100)
-        compose.mainClock.autoAdvance = true
-        compose.waitForIdle()
+        key(Key.DirectionCenter)
         compose.runOnIdle { assertEquals("season-3", state.selectedSeasonId) }
-        compose.onNodeWithTag("detail:seasons:season-3").assertIsFocused().assertIsSelected()
+        compose.onNodeWithTag("detail:season-tab:season-3").assertIsFocused().assertIsSelected()
         key(Key.DirectionDown)
         compose.onNodeWithTag("detail:episodes:episode-season-3").assertIsFocused()
         // CAT-06b: OK on a series' episode plays it; Info opens its page, and Back from there lands on it again.
@@ -312,6 +307,54 @@ class CatalogFocusTest {
         compose.onNodeWithTag("detail:play").assertIsFocused()
         key(Key.Back)
         compose.onNodeWithTag("detail:episodes:episode-season-3").assertIsFocused().assertIsDisplayed()
+    }
+
+    // Two presses closer together than one move: the second counted from the row still being left, and was lost.
+    @Test
+    fun twoQuickPressesMoveTwoShelvesAndKeepTheChosenSeason() {
+        val seasons = (1..7).map { MediaItem("season-$it", "Season $it", "Season") }
+        val selected = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CatalogDetail(
+                    CatalogDetailState(
+                        account,
+                        MediaItem(
+                            "series",
+                            "An Invented Series",
+                            "Series",
+                            people = listOf(app.pictureshow.core.MediaPerson("actor", "An Actor", "Actor", "Someone"))
+                        ),
+                        loading = false,
+                        seasons = seasons,
+                        selectedSeasonId = "season-3",
+                        episodes = listOf(MediaItem("episode", "An Invented Episode", "Episode"))
+                    ),
+                    {},
+                    { selected += it.id },
+                    {},
+                    {},
+                    {}
+                )
+            }
+        }
+        fun twice(press: Key) {
+            compose.mainClock.autoAdvance = false
+            key(press)
+            key(press)
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+        }
+        compose.onNodeWithTag("detail:play").assertIsFocused()
+        twice(Key.DirectionDown)
+        compose.onNodeWithTag("detail:episodes:episode").assertIsFocused()
+        key(Key.DirectionUp)
+        compose.onNodeWithTag("detail:season-tab:season-3").assertIsFocused()
+        twice(Key.DirectionDown)
+        compose.onNodeWithTag("detail:people:actor").assertIsFocused()
+        twice(Key.DirectionUp)
+        compose.onNodeWithTag("detail:season-tab:season-3").assertIsFocused()
+        compose.runOnIdle { assertEquals(emptyList<String>(), selected.filter { it != "season-3" }) }
     }
 
     @Test

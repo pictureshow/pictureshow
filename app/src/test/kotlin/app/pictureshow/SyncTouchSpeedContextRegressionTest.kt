@@ -227,7 +227,7 @@ class SyncTouchSpeedContextRegressionTest {
         assertEquals(false, expected.getValue("selectionAllowed").jsonPrimitive.boolean)
         assertEquals(true, expected.getValue("explanationRequired").jsonPrimitive.boolean)
         compose.onNodeWithTag("touch:speed:150").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithText(compose.activity.getString(R.string.sync_speed)).assertIsDisplayed()
+        compose.onNodeWithText("Speed is fixed at 1× while watching together.").assertIsDisplayed()
         compose.runOnIdle {
             scheduler.runCurrent()
             assertTrue(sent.isEmpty())

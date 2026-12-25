@@ -410,6 +410,56 @@ class StartPositionRecoveryTest {
         runCurrent()
     }
 
+    /** Seen on a TV with a disk that had been asleep: the index took eight seconds, and a film that could play was converted. */
+    @Test
+    fun anIndexThatArrivesSlowlyIsNotTheFilesFault() = runTest {
+        val gateway = Gateway()
+        val output = Output().apply {
+            arrived = 14_780
+            open = false
+            wantsMore = true
+        }
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.buffering(true)
+        repeat(14) {
+            output.arrived = requireNotNull(output.arrived) + 300_000
+            advanceTimeBy(1_000)
+        }
+        runCurrent()
+        assertEquals(1, gateway.requests.size, "The index was still on its way")
+        assertTrue(session.state.value.bufferingSlow)
+        assertFalse(session.state.value.serverSilent)
+        output.open = true
+        advanceTimeBy(9_000)
+        runCurrent()
+        assertEquals(1, gateway.requests.size)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(2, gateway.requests.size, "Ten seconds with the file open and still no picture: converted")
+        assertEquals(160_000, gateway.requests.last().startPosition.inWholeMilliseconds)
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aDecoderThatHangsFromTheVeryBeginningEndsInTheConversionToo() = runTest {
+        val gateway = Gateway()
+        val session = PlaybackSession(gateway, Output().apply { arrived = 60_000_000 }, backgroundScope, "en")
+        session.start(0)
+        runCurrent()
+        session.buffering(true)
+        advanceTimeBy(11_000)
+        runCurrent()
+        assertNull(session.state.value.error)
+        assertEquals(2, gateway.requests.size)
+        assertFalse(gateway.requests.last().enableDirectPlay)
+        assertEquals(ConvertedAfter.SlowStart, session.state.value.converted)
+        session.close()
+        runCurrent()
+    }
+
     /** A disk that needs most of a minute for the first byte may need a few seconds more for the next request. */
     @Test
     fun silenceIsCountedInARow() = runTest {
@@ -547,6 +597,10 @@ class StartPositionRecoveryTest {
         override fun received() = arrived
         var asking = false
         override fun unanswered() = asking
+        var open = true
+        override fun opened() = open
+        var wantsMore = false
+        override fun taking() = wantsMore
         override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
             snapshot = PlaybackPosition(positionMs, paused)
         }
