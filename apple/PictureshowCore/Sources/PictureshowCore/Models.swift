@@ -145,7 +145,7 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         case episodeTitle = "EpisodeTitle", startDate = "StartDate", endDate = "EndDate", completion = "CompletionPercentage"
         case isInProgress = "IsInProgress", status = "Status", canDelete = "CanDelete", channelId = "ChannelId"
     }
-    public init(id: String, name: String = "Untitled", type: String = "", userData: ItemUserData = ItemUserData(), runTimeTicks: Int64? = nil) {
+    public init(id: String, name: String = tr("Untitled"), type: String = "", userData: ItemUserData = ItemUserData(), runTimeTicks: Int64? = nil) {
         self.id = id; self.name = name; self.type = type; self.userData = userData; self.runTimeTicks = runTimeTicks
         isFolder = false; genres = []; imageTags = [:]; backdropImageTags = []; parentBackdropImageTags = []; mediaSources = []; people = []; chapters = []; trickplay = [:]
     }
@@ -160,7 +160,7 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? "Untitled"
+        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? tr("Untitled")
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
         locationType = try c.decodeIfPresent(String.self, forKey: .locationType)
         premiereDate = try c.decodeIfPresent(String.self, forKey: .premiereDate)
@@ -229,7 +229,12 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         guard let ticks = runTimeTicks, ticks > 0 else { return 0 }
         return min(1, max(0, Double(userData.playbackPositionTicks) / Double(ticks)))
     }
-    public var episodeLabel: String { episodeCode ?? "Episode" }
+    /// A title the server sent no name for.
+    internal static func isUntitled(_ name: String) -> Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name == "Untitled" || name == tr("Untitled")
+    }
+    // For translators: stands for an episode with no number.
+    public var episodeLabel: String { episodeCode ?? tr("Episode") }
 
 }
 
@@ -293,18 +298,19 @@ public struct HomeContent: Equatable, Sendable {
 public enum Catalog {
     public static func assembleHome(views: [MediaItem], resume: [MediaItem], nextUp: [MediaItem], latest: [String:[MediaItem]]) -> [HomeRow] {
         var rows: [HomeRow] = []
-        if !resume.isEmpty { rows.append(HomeRow(id: "resume", title: "Continue watching", items: resume, wide: true)) }
-        if !nextUp.isEmpty { rows.append(HomeRow(id: "nextup", title: "Next up", items: nextUp, wide: true)) }
+        if !resume.isEmpty { rows.append(HomeRow(id: "resume", title: tr("Continue watching"), items: resume, wide: true)) }
+        if !nextUp.isEmpty { rows.append(HomeRow(id: "nextup", title: tr("Next up"), items: nextUp, wide: true)) }
         for view in views where ["movies", "tvshows"].contains(view.collectionType ?? "") {
-            if let items = latest[view.id], !items.isEmpty { rows.append(HomeRow(id: "latest:\(view.id)", title: "Latest in \(view.name)", items: items)) }
+            if let items = latest[view.id], !items.isEmpty { rows.append(HomeRow(id: "latest:\(view.id)", title: tr("Latest in {library}", ["library": view.name]), items: items)) }
         }
         // HOME-27: Latest rows come before Libraries.
-        if !views.isEmpty { rows.append(HomeRow(id: "libraries", title: "Libraries", items: views, library: true)) }
+        if !views.isEmpty { rows.append(HomeRow(id: "libraries", title: tr("Libraries"), items: views, library: true)) }
         return rows
     }
     public static func resumeLabel(_ ticks: Int64) -> String {
         let s = max(0, ticks) / Ticks.perSecond
-        return "Resume from " + (s >= 3600 ? String(format: "%lld:%02lld:%02lld", s / 3600, (s % 3600) / 60, s % 60) : String(format: "%lld:%02lld", s / 60, s % 60))
+        let time = s >= 3600 ? String(format: "%lld:%02lld:%02lld", s / 3600, (s % 3600) / 60, s % 60) : String(format: "%lld:%02lld", s / 60, s % 60)
+        return tr("Resume from {time}", ["time": time])
     }
     public static func runtimeLabel(_ ticks: Int64?) -> String {
         CatalogRules.runtimeLabel(ticks)

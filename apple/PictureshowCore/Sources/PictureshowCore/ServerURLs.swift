@@ -6,19 +6,19 @@ public enum ClientError: Error, LocalizedError, Equatable {
     case invalidAddress, notJellyfin, unsupportedVersion, invalidCredentials, network, invalidResponse, server(Int), serverRefused, noCompatibleSource, sourceNotFound, unsafeStreamURL, quickConnectDisabled, accessRefusedAtSignIn
     public var errorDescription: String? {
         switch self {
-        case .invalidAddress: return "Enter an HTTP or HTTPS server address without credentials, a query or fragment."
-        case .notJellyfin: return "This address is not a Jellyfin server."
-        case .unsupportedVersion: return "Jellyfin 10.10.0 or newer is required."
-        case .invalidCredentials: return "The server did not accept this sign-in. Sign in again."
-        case .network: return "Could not reach the server. Check your connection and try again."
-        case .invalidResponse: return "The server returned an unreadable response."
+        case .invalidAddress: return tr("Enter an HTTP or HTTPS server address without credentials, a query or fragment.")
+        case .notJellyfin: return tr("This address is not a Jellyfin server.")
+        case .unsupportedVersion: return tr("Jellyfin 10.10.0 or newer is required.")
+        case .invalidCredentials: return tr("The server did not accept this sign-in. Sign in again.")
+        case .network: return tr("Could not reach the server. Check your connection and try again.")
+        case .invalidResponse: return tr("The server returned an unreadable response.")
         case .server(403): return Self.accessRefusal(signIn: false)
-        case .server(let status): return "The server could not complete the request (\(status))."
-        case .serverRefused: return "The server refused playback."
-        case .noCompatibleSource: return "This video cannot be played on this device."
-        case .sourceNotFound: return "The server did not return the chosen version."
-        case .unsafeStreamURL: return "The server returned a stream outside its origin."
-        case .quickConnectDisabled: return "Quick Connect is disabled on this server. Use your username and password."
+        case .server(let status): return tr("The server could not complete the request ({status}).", ["status": status])
+        case .serverRefused: return tr("The server refused playback.")
+        case .noCompatibleSource: return tr("This video cannot be played on this device.")
+        case .sourceNotFound: return tr("The server did not return the chosen version.")
+        case .unsafeStreamURL: return tr("The server returned a stream outside its origin.")
+        case .quickConnectDisabled: return tr("Quick Connect is disabled on this server. Use your username and password.")
         case .accessRefusedAtSignIn: return Self.accessRefusal(signIn: true)
         }
     }
@@ -26,8 +26,8 @@ public enum ClientError: Error, LocalizedError, Equatable {
     /// disabled account and one outside its viewing hours with the same 403, so the copy names both.
     public static func accessRefusal(signIn: Bool) -> String {
         signIn
-            ? "The server turned this account away. It may be outside its allowed viewing hours, or turned off. Ask your server administrator."
-            : "The server didn't allow this for your account. If it has viewing hours, this may be outside them. Ask your server administrator."
+            ? tr("The server turned this account away. It may be outside its allowed viewing hours, or turned off. Ask your server administrator.")
+            : tr("The server didn't allow this for your account. If it has viewing hours, this may be outside them. Ask your server administrator.")
     }
 }
 
@@ -98,9 +98,13 @@ public enum ServerURLs {
 extension Array { var nilIfEmpty: Self? { isEmpty ? nil : self } }
 
 public enum AuthorizationHeader {
+    // Not shown: Jellyfin Authorization header scheme and parameter names.
     public static func build(deviceID: String, deviceName: String = "Apple", version: String = "0.1.0", token: String? = nil) -> String {
+        // Not shown: Jellyfin Authorization header parameter names.
         var values = [("Client", "Pictureshow"), ("Device", deviceName), ("DeviceId", deviceID), ("Version", version)]
+        // Not shown: Jellyfin Authorization header parameter name.
         if let token { values.append(("Token", token)) }
+        // Not shown: Jellyfin Authorization header scheme.
         return "MediaBrowser " + values.map { "\($0.0)=\"\(ServerURLs.encode($0.1))\"" }.joined(separator: ", ")
     }
 }

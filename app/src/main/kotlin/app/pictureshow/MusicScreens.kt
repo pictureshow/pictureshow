@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.ContentScale
@@ -52,21 +51,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.imageUrl
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-private val MusicBackground = Color(0xFF10131C)
-private val MusicMuted = Color(0xFFC3C9D8)
+private val MusicBackground = DarkLook.page
+private val MusicMuted = DarkLook.second
 
-private val MusicError = Color(0xFFFFCCB8)
+private val MusicError = DarkLook.error
 
 @Composable
 private fun TvHeading(title: String, modifier: Modifier = Modifier, large: Boolean = false) {
@@ -120,7 +121,7 @@ internal fun TvMusicBar(host: MusicHost, onOpen: () -> Unit) {
 internal fun TvDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(Color(0xFF1B2130), MaterialTheme.shapes.medium).padding(24.dp).widthIn(max = 560.dp),
+            Modifier.background(DarkLook.panel, MaterialTheme.shapes.medium).padding(24.dp).widthIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             TvHeading(title)
@@ -155,7 +156,7 @@ internal fun TvMusicMessage(message: String?, onShown: () -> Unit, modifier: Mod
         text,
         modifier
             .widthIn(max = 720.dp)
-            .background(Color(0xFF262D3D), MaterialTheme.shapes.medium)
+            .background(DarkLook.raised, MaterialTheme.shapes.medium)
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag("music:message"),
@@ -264,7 +265,7 @@ internal fun MusicTrackArt(item: MediaItem, account: Account, size: Dp) {
     val pixels = with(LocalDensity.current) { size.roundToPx() }
     MusicArtwork(
         imageUrl(account.server, item, pixels),
-        Modifier.size(size).clip(RoundedCornerShape(4.dp)).background(Color(0xFF262D3D)).testTag("music:art:${item.id}")
+        Modifier.size(size).clip(RoundedCornerShape(TvLook.pictureRadius)).background(DarkLook.raised).testTag("music:art:${item.id}")
     )
 }
 
@@ -280,7 +281,7 @@ internal fun MusicArtwork(url: String?, modifier: Modifier = Modifier) {
             androidx.compose.material3.Icon(
                 app.pictureshow.ui.CatalogGlyphs.Music,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.58f),
+                tint = DarkLook.quiet,
                 modifier = Modifier.size((maxWidth * 0.4f).coerceAtMost(72.dp)).testTag("music:no-art")
             )
         }
@@ -305,9 +306,9 @@ internal fun TvTextEntry(value: String, label: String, onValue: (String) -> Unit
             value,
             onValue,
             singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = MaterialTheme.typography.bodyLarge.fontSize),
-            cursorBrush = SolidColor(Color.White),
-            modifier = Modifier.fillMaxWidth().background(Color(0xFF262D3D), MaterialTheme.shapes.small).padding(12.dp).testTag(tag)
+            textStyle = TextStyle(color = DarkLook.text, fontSize = MaterialTheme.typography.bodyLarge.fontSize),
+            cursorBrush = SolidColor(DarkLook.amber),
+            modifier = Modifier.fillMaxWidth().background(DarkLook.raised, MaterialTheme.shapes.small).padding(12.dp).testTag(tag)
         )
     }
 }

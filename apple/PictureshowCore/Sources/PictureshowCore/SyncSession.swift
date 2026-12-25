@@ -282,7 +282,7 @@ public final class SyncSessionEngine {
         clockEpoch += 1; calibrating = false; anchor = nil
         if membership.groupId != nil && membership.active {
             holdOutput()
-            membership = membership.recovering(notice: "Lost connection to the server. Reconnecting…")
+            membership = membership.recovering(notice: tr("Lost connection to the server. Reconnecting…"))
             resnapshotRequested = false
         }
         host?.syncChanged()
@@ -343,7 +343,7 @@ public final class SyncSessionEngine {
     private func registrationTimedOut(_ generation: Int64) {
         guard generation == membership.generation, intent != nil else { return }
         intent = nil
-        membership = membership.recovering(notice: "The server didn't accept this device's connection in time. Try again.")
+        membership = membership.recovering(notice: tr("The server didn't accept this device's connection in time. Try again."))
         host?.syncChanged()
     }
 
@@ -452,7 +452,7 @@ public final class SyncSessionEngine {
                 holdOutput(); cancelTimeline()
                 following = false; openedEntryId = nil
                 membership = before.leaving()
-                membership.notice = reason.hasSuffix("Denied") ? "This viewer is not allowed to create or join this group." : nil
+                membership.notice = reason.hasSuffix("Denied") ? tr("This viewer is not allowed to create or join this group.") : nil
                 lastNotice = membership.notice
                 departure = reason.hasSuffix("Denied") ? nil : .MEMBERSHIP_LOST
                 _ = name
@@ -797,7 +797,7 @@ public final class SyncSessionEngine {
         lastCalibrationFinished = clock.monotonicMillis
         anchor = window.anchor(wallMillis: clock.wallMillis, monotonicMillis: clock.monotonicMillis)
         if let best = window.best { send(try? SyncRequest.ping(roundTripMs: best.networkRttMillis)) }
-        if anchor == nil { lastNotice = "Can't measure the server's clock. Playback stays paused." }
+        if anchor == nil { lastNotice = tr("Can't measure the server's clock. Playback stays paused.") }
         if pending != nil { schedule() }
         evaluateReadiness()
         host?.syncChanged()
@@ -817,7 +817,7 @@ public final class SyncSessionEngine {
                 // A definite refusal created no membership.
                 if prior != .confirmed { self.server = .none }
                 self.membership.phase = "Error"
-                self.membership.notice = outcome == .http(403) ? "This viewer is not allowed to create or join this group." : "The server refused the group request."
+                self.membership.notice = outcome == .http(403) ? tr("This viewer is not allowed to create or join this group.") : tr("The server refused the group request.")
                 self.lastNotice = self.membership.notice
                 self.host?.syncChanged()
             }

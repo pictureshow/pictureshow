@@ -72,8 +72,8 @@ public enum TrackMenuNotice {
     public static func empty(type: String, tracks: Int) -> String? {
         guard tracks <= 0 else { return nil }
         switch type.lowercased() {
-        case "subtitle": return "This video has no subtitles."
-        case "audio": return "This video has no audio tracks."
+        case "subtitle": return tr("This video has no subtitles.")
+        case "audio": return tr("This video has no audio tracks.")
         default: return nil
         }
     }

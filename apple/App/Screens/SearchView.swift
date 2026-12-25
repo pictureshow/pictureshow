@@ -3,6 +3,15 @@
 import SwiftUI
 import PictureshowCore
 
+/// Only a search that takes a while shows the shapes of what is coming; between two letters nothing flashes.
+private struct SearchWait: View {
+    @State private var late = false
+    var body: some View {
+        Group { if late { LoadingShapes(page: .shelves) } else { Color.clear } }.frame(height: Theme.posterWidth * 4)
+            .task { try? await Task.sleep(for: .milliseconds(450)); late = !Task.isCancelled }
+    }
+}
+
 /// Search across the viewer's libraries, grouped by kind, as they type.
 struct SearchView: View {
     @EnvironmentObject private var app: AppModel
@@ -20,9 +29,11 @@ struct SearchView: View {
     private struct Request: Equatable {
         let query: String
         let viewer: String?
+        var turn = 0
     }
+    @State private var turn = 0
 
-    private var request: Request { Request(query: query, viewer: app.account?.key) }
+    private var request: Request { Request(query: query, viewer: app.account?.key, turn: turn) }
     private var current: CatalogSearchResult? { answered == request ? result : nil }
 
     #if os(iOS)
@@ -46,18 +57,19 @@ struct SearchView: View {
                     if !recent.isEmpty { recents(recent) }
                     ForEach(offers) { row in Shelf(title: row.title, items: row.items, wide: row.wide) }
                     if recent.isEmpty, offers.isEmpty {
-                        MessageView(symbol: "magnifyingglass", title: "Search your library", message: "Find movies, shows, episodes, collections, people and music.")
+                        MessageView(symbol: "magnifyingglass", title: tr("Search your library"), message: tr("Find movies, shows, episodes, collections, people and music."))
                             .padding(.top, 60)
                     }
                 } else if let failed = current?.failed {
-                    MessageView(symbol: "wifi.exclamationmark", title: "Search didn't work", message: failed)
+                    MessageView(symbol: "wifi.exclamationmark", title: tr("Search didn't work"), message: failed, actionTitle: tr("Try again")) { turn += 1 }
+                        .padding(.top, 60)
                 } else if let current {
                     if current.isEmpty {
-                        MessageView(symbol: "magnifyingglass", title: "No results", message: "Nothing matches “\(query)”.")
+                        MessageView(symbol: "magnifyingglass", title: tr("No results for “{term}”", ["term": query]), message: tr("Check the spelling, or try an actor's name."))
                             .padding(.top, 60)
                     } else {
                         if let meant = current.showingFor {
-                            Text("No results for “\(query)”. Showing “\(meant)”.")
+                            Text(tr("No results for “{typed}”. Showing “{meant}”.", ["typed": query, "meant": meant]))
                                 .padding(.horizontal, Theme.gutter)
                         }
                         types(SearchType.among(current.order))
@@ -66,8 +78,8 @@ struct SearchView: View {
                                 if kind == .people {
                                     CastShelf(people: items.map { PersonCredit(id: $0.id, name: $0.name) }).environmentObject(app)
                                 } else {
-                                    // MUS-01: music groups use square covers and open the music screens.
-                                    Shelf(title: kind.title, items: items, wide: kind == .episodes, square: kind.isMusic)
+                                    // MUS-01: music groups and playlists use square covers.
+                                    Shelf(title: Self.title(for: kind), items: items, wide: kind == .episodes, square: kind.isMusic || kind == .playlists)
                                 }
                             }
                         }
@@ -76,13 +88,15 @@ struct SearchView: View {
                     if !SearchType.among(current.order).contains(type) || type == .all {
                         SeerrOffersShelf(query: current.recentQuery, library: (current.rows[.movies] ?? []) + (current.rows[.shows] ?? []))
                     }
-                }
+                } else if CatalogRules.normalizedSearch(query).count >= 2 { SearchWait() }
             }
             .padding(.vertical, 20)
         }
         .pageBackground()
-        .navigationTitle("Search")
-        .searchable(text: $query, placement: placement, prompt: "Movies, shows, people, music")
+        #if os(iOS)
+        .navigationTitle(tr("Search")) // On a TV the tab above says it, and the title would take a fifth of the page.
+        #endif
+        .searchable(text: $query, placement: placement, prompt: tr("Films, shows, people, music"))
         .onSubmit(of: .search) {
             if let current { remember(current) } else { submitted = request }
         }
@@ -98,11 +112,13 @@ struct SearchView: View {
         let clear: () -> Void = { if let key = request.viewer { app.clearRecentSearches(for: key) } }
         VStack(alignment: .leading, spacing: 6) {
             #if os(tvOS)
-            SectionHeader(title: "Recent searches").padding(.horizontal, Theme.gutter)
+            SectionHeader(title: tr("Recent searches")).padding(.horizontal, Theme.gutter)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 20) {
                     ForEach(words, id: \.self) { word in Button(word) { query = word } }
-                    Button("Clear") { clear() }.accessibilityLabel("Clear recent searches")
+                    // For translators: a button after the recent searches: forget them all.
+                    Button(tr("Clear")) { clear() }
+                        .accessibilityLabel(tr("Clear recent searches"))
                 }
                 .buttonStyle(TVChipStyle())
                 .padding(.horizontal, Theme.gutter).padding(.vertical, 16)
@@ -111,9 +127,11 @@ struct SearchView: View {
             .focusSection()
             #else
             HStack {
-                SectionHeader(title: "Recent searches")
+                SectionHeader(title: tr("Recent searches"))
                 Spacer()
-                Button("Clear") { clear() }.font(.subheadline.weight(.semibold)).tint(Theme.accent).accessibilityLabel("Clear recent searches")
+                // For translators: a button after the recent searches: forget them all.
+                Button(tr("Clear")) { clear() }
+                    .look(.cardTitle).tint(Theme.text).accessibilityLabel(tr("Clear recent searches"))
             }
             ForEach(words, id: \.self) { word in
                 Button { query = word } label: {
@@ -137,13 +155,13 @@ struct SearchView: View {
         if !types.isEmpty {
             let open = types.contains(type) ? type : .all
             #if os(tvOS)
-            TVTabs(tabs: types.map { ($0, $0.rawValue) }, open: open) { type = $0 }
+            TVTabs(tabs: types.map { ($0, Self.label(for: $0)) }, open: open) { type = $0 }
                 .padding(.horizontal, Theme.gutter)
             #else
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(types, id: \.self) { kind in
-                        Button { type = kind } label: { LibraryChip(text: kind.rawValue, symbol: nil, on: kind == open) }
+                        Button { type = kind } label: { LibraryChip(text: Self.label(for: kind), symbol: nil, on: kind == open) }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(kind == open ? .isSelected : [])
                     }
@@ -151,6 +169,35 @@ struct SearchView: View {
                 .padding(.horizontal, Theme.gutter)
             }
             #endif
+        }
+    }
+
+    private static func label(for type: SearchType) -> String {
+        switch type {
+        // For translators: search results of every kind.
+        case .all: return trIn("titles", "All")
+        case .movies: return tr("Movies")
+        // For translators: series on television, a heading over them.
+        case .shows: return tr("Shows")
+        case .episodes: return tr("Episodes")
+        case .people: return tr("People")
+        case .playlists: return tr("Playlists")
+        case .music: return tr("Music")
+        }
+    }
+
+    private static func title(for kind: SearchKind) -> String {
+        switch kind {
+        case .movies: return tr("Movies")
+        // For translators: series on television, a heading over them.
+        case .shows: return tr("Shows")
+        case .episodes: return tr("Episodes")
+        case .people: return tr("People")
+        case .collections: return tr("Collections")
+        case .playlists: return tr("Playlists")
+        case .albums: return tr("Albums")
+        case .artists: return tr("Artists")
+        case .songs: return tr("Songs")
         }
     }
 

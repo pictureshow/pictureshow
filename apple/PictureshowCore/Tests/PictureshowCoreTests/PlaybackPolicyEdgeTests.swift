@@ -70,6 +70,10 @@ final class PlaybackPolicyEdgeTests: XCTestCase {
 
     /// PLAY-26: a conversion's rate is what arrived over the film it brought. Film that was skipped never arrived.
     func testAConversionsRateStartsOverAfterASkip() {
+        // Six seconds of film in fourteen is lowered before the first picture; the same film from a line that carries it isn't.
+        XCTAssertEqual(BandwidthGuard.slowStart(cap: 20_000_000, estimate: 800_000, stream: nil, bytes: 1_300_000, readyMs: 6_000, tookMs: 14_000)?.estimate, 800_000)
+        XCTAssertNil(BandwidthGuard.slowStart(cap: 20_000_000, estimate: 9_000_000, stream: nil, bytes: 1_300_000, readyMs: 6_000, tookMs: 14_000))
+        XCTAssertNil(BandwidthGuard.slowStart(cap: 20_000_000, estimate: 800_000, stream: nil, bytes: 1_300_000, readyMs: 6_000, tookMs: 5_000))
         var rate = ConvertedStreamRate()
         func piece(_ second: Int, at position: Int, end: Int, stream: Int = 1) -> Int? {
             rate.sample(stream: stream, bytes: 10_800_000, bufferedMs: end * 1_000, positionMs: position * 1_000, nowMs: second * 1_000)

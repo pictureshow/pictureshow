@@ -11,7 +11,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,12 +23,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.PosterSize
+import app.pictureshow.core.tr
+import app.pictureshow.ui.look.AssistChip
 
 /** BROWSE-11: the shapes a library can be drawn in. */
 private enum class LibraryLook(val label: String, val tag: String) {
@@ -59,9 +61,12 @@ internal val PosterSize.scale: Float get() = when (this) {
 internal fun TouchLibraryViewMenu(view: LibraryView, change: (LibraryView) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }, Modifier.testTag("touch:display")) {
-            Icon(touchActionIcon(if (view.list) "list" else "grid"), "View: ${view.spoken}")
-        }
+        AssistChip(
+            onClick = { open = true },
+            label = { Text(tr("View")) },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("touch:display").semantics { contentDescription = "View: ${view.spoken}" },
+            leadingIcon = { Icon(touchActionIcon(if (view.list) "list" else "grid"), null, Modifier.size(18.dp)) }
+        )
         DropdownMenu(open, { open = false }) {
             LibraryLook.entries.forEach { look ->
                 ViewOption(look.label, look == view.look, "touch:view:${look.tag}") { change(view.drawn(look)) }

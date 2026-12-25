@@ -100,6 +100,13 @@ private let log = Logger(subsystem: "app.pictureshow", category: "PictureInPictu
         return true
     }
 
+    /// The viewer opened the app again while its window was up: the film goes back to the page it left.
+    func comeBack() {
+        guard active, let system else { return }
+        restoring = true
+        system.stopPictureInPicture()
+    }
+
     private func apply() {
         guard let system else { return }
         // Leaving for Home shrinks the player only while there is something to keep watching.

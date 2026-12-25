@@ -18,7 +18,7 @@ public final class OriginRedirects: NSObject, URLSessionTaskDelegate, @unchecked
 public struct RemotePlaybackTarget: Identifiable, @unchecked Sendable {
     public let reducerValue: [String: Any]
     public var id: String { reducerValue["session"] as? String ?? "" }
-    public var name: String { reducerValue["name"] as? String ?? "Unnamed device" }
+    public var name: String { reducerValue["name"] as? String ?? tr("Unnamed device") }
     public var client: String { reducerValue["client"] as? String ?? "" }
     public var sameViewer: Bool { reducerValue["sameViewer"] as? Bool ?? false }
     public var duplicateName: Bool { reducerValue["duplicateName"] as? Bool ?? false }
@@ -84,7 +84,8 @@ public final class JellyfinClient: @unchecked Sendable {
     public let deviceID: String
     let searchTitleCache = SearchTitleCache()
     let homeShowDates = HomeShowDateCache()
-    private let session: URLSession
+    /// Also for what the player is about to ask of the same server.
+    public let session: URLSession
     private var decoder: JSONDecoder { JSONDecoder() }
     private let headers: [String: [CustomHeader]]
 
@@ -103,6 +104,7 @@ public final class JellyfinClient: @unchecked Sendable {
     private let version: String
     private let fields = "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
     /// Injected sessions are intended for tests. Production defaults pin redirects to each request's origin.
+    // Not shown: default device name sent in the Authorization header.
     public init(deviceID: String, session: URLSession? = nil, supportsHEVC: Bool = false, deviceName: String = "Apple", version: String = "0.1.0", headers: [String: [CustomHeader]] = [:], hevcTranscodeCapabilities: (@Sendable () async -> DeviceCapabilities?)? = nil) {
         self.deviceID = deviceID; self.supportsHEVC = supportsHEVC; self.deviceName = deviceName; self.version = version
         self.headers = headers
@@ -112,12 +114,12 @@ public final class JellyfinClient: @unchecked Sendable {
         self.session = session ?? URLSession(configuration: configuration, delegate: OriginRedirects(), delegateQueue: nil)
     }
 
-    public func discover(address: String) async throws -> Server {
+    public func discover(address: String, timeout: TimeInterval? = nil) async throws -> Server {
         let candidates = try ServerURLs.candidates(address)
         var lastError: Error = ClientError.network
         for url in candidates {
             do {
-                let data = try await request(server: Server(url: url), path: "System/Info/Public", timeout: candidates.count == 1 ? 60 : 3)
+                let data = try await request(server: Server(url: url), path: "System/Info/Public", timeout: timeout ?? (candidates.count == 1 ? 60 : 3))
                 struct Info: Decodable { let ProductName: String; let Version: String; let Id: String; let ServerName: String }
                 let info = try decoder.decode(Info.self, from: data)
                 guard info.ProductName == "Jellyfin Server" else { throw ClientError.notJellyfin }
@@ -285,8 +287,6 @@ public final class JellyfinClient: @unchecked Sendable {
         default:
             let searchFields = kind == .songs ? cardFields + ",SortName,ParentId" : kind == .collections ? cardFields + ",Settings" : cardFields
             parameters += [URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "includeItemTypes", value: kind.rawValue), URLQueryItem(name: "enableTotalRecordCount", value: "true"), URLQueryItem(name: "fields", value: searchFields)]
-            // Only music playlists: a video playlist isn't a music result.
-            if kind == .playlists { parameters.append(URLQueryItem(name: "mediaTypes", value: "Audio")) }
         }
         let path = switch kind { case .people: "Persons"; case .artists: "Artists"; default: "Items" }
         return try decoder.decode(ItemPage.self, from: await request(account: account, path: path, query: parameters))
@@ -294,7 +294,12 @@ public final class JellyfinClient: @unchecked Sendable {
     public func personItems(account: Account, personID: String, startIndex: Int = 0, limit: Int = 60) async throws -> ItemPage {
         try decoder.decode(ItemPage.self, from: await request(account: account, path: "Items", query: [URLQueryItem(name: "personIds", value: personID), URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "includeItemTypes", value: "Movie,Series,Episode"), URLQueryItem(name: "sortBy", value: "ProductionYear,SortName"), URLQueryItem(name: "sortOrder", value: "Descending"), URLQueryItem(name: "startIndex", value: String(max(0,startIndex))), URLQueryItem(name: "limit", value: String(min(200,max(1,limit)))), URLQueryItem(name: "enableTotalRecordCount", value: "true"), URLQueryItem(name: "fields", value: "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount")]))
     }
-    public func played(account: Account, itemID: String, value: Bool) async throws -> ItemUserData { try decoder.decode(ItemUserData.self, from: await request(account: account, path: "UserPlayedItems/\(ServerURLs.encode(itemID))", method: value ? "POST" : "DELETE")) }
+    /// A mark by hand carries its time: without one the server keeps the date of an older viewing, and a place kept on another
+    /// device wins over it. The end of a viewing doesn't: the server would count it twice.
+    public func played(account: Account, itemID: String, value: Bool, at: Date? = nil) async throws -> ItemUserData {
+        let now = value ? at.map { [URLQueryItem(name: "datePlayed", value: $0.formatted(.iso8601))] } ?? [] : []
+        return try decoder.decode(ItemUserData.self, from: await request(account: account, path: "UserPlayedItems/\(ServerURLs.encode(itemID))", method: value ? "POST" : "DELETE", query: now))
+    }
     public func favorite(account: Account, itemID: String, value: Bool) async throws -> ItemUserData { try decoder.decode(ItemUserData.self, from: await request(account: account, path: "UserFavoriteItems/\(ServerURLs.encode(itemID))", method: value ? "POST" : "DELETE")) }
     /// HOME-32: moves the resume point and nothing else: played, the play count and the dates stay as they are.
     public func resumePoint(account: Account, itemID: String, positionTicks: Int64) async throws {
@@ -366,7 +371,8 @@ public final class JellyfinClient: @unchecked Sendable {
         var request = URLRequest(url: ServerURLs.strippingCredentials(url), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.setValue(AuthorizationHeader.build(deviceID: account.deviceID, deviceName: deviceName, version: version, token: account.accessToken), forHTTPHeaderField: "Authorization")
         request.setValue("image/*", forHTTPHeaderField: "Accept")
-        return try await responseData(for: request, server: account.server)
+        let asked = request
+        return try await PictureData.ask { try await responseData(for: asked, server: account.server) }
     }
     public func prepare(account: Account, itemID: String, startTicks: Int64 = 0, audioIndex: Int? = nil, subtitleIndex: Int? = nil, forceTranscode: Bool = false, mediaSourceID: String? = nil, preferences: PlaybackPreferences = PlaybackPreferences(), conversion: ConversionChoices = .init(), maxAudioChannels: Int? = nil, forceHLS: Bool = false, externalTextSubtitle: Bool = false, forceAVCTranscode: Bool = false) async throws -> PlayDecision {
         let videoSubtitle = externalTextSubtitle ? -1 : subtitleIndex
@@ -552,12 +558,12 @@ public final class JellyfinClient: @unchecked Sendable {
         guard decision.method == .transcode, let id = decision.playSessionId else { return }
         _ = try await request(account: account, path: "Sessions/Playing/Ping", method: "POST", query: [URLQueryItem(name: "playSessionId", value: id)], includeUserID: false)
     }
-    public func stopEncoding(account: Account, decision: PlayDecision) async throws { guard decision.method == .transcode, let id = decision.playSessionId else { return }; try await stopEncoding(account: account, playSessionID: id) }
-    public func stopEncoding(account: Account, playSessionID: String) async throws {
-        _ = try await request(account: account, path: "Videos/ActiveEncodings", method: "DELETE", query: [URLQueryItem(name: "deviceId", value: account.deviceID), URLQueryItem(name: "playSessionId", value: playSessionID)], includeUserID: false)
+    public func stopEncoding(account: Account, decision: PlayDecision, timeout: TimeInterval = 60) async throws { guard decision.method == .transcode, let id = decision.playSessionId else { return }; try await stopEncoding(account: account, playSessionID: id, timeout: timeout) }
+    public func stopEncoding(account: Account, playSessionID: String, timeout: TimeInterval = 60) async throws {
+        _ = try await request(account: account, path: "Videos/ActiveEncodings", method: "DELETE", query: [URLQueryItem(name: "deviceId", value: account.deviceID), URLQueryItem(name: "playSessionId", value: playSessionID)], includeUserID: false, timeout: timeout)
     }
-    func request(account: Account, path: String, method: String = "GET", query: [URLQueryItem] = [], body: [String:Any]? = nil, includeUserID: Bool = true, receipt: ((PlaybackHTTPOutcome) -> Void)? = nil) async throws -> Data {
-        try await request(server: account.server, path: path, method: method, query: query + (includeUserID ? [URLQueryItem(name: "userId", value: account.userId)] : []), body: body, token: account.accessToken, identity: account.deviceID, receipt: receipt)
+    func request(account: Account, path: String, method: String = "GET", query: [URLQueryItem] = [], body: [String:Any]? = nil, includeUserID: Bool = true, timeout: TimeInterval = 60, receipt: ((PlaybackHTTPOutcome) -> Void)? = nil) async throws -> Data {
+        try await request(server: account.server, path: path, method: method, query: query + (includeUserID ? [URLQueryItem(name: "userId", value: account.userId)] : []), body: body, token: account.accessToken, identity: account.deviceID, timeout: timeout, receipt: receipt)
     }
     func request(server: Server, path: String, method: String = "GET", query: [URLQueryItem] = [], body: [String:Any]? = nil, token: String? = nil, identity: String? = nil, timeout: TimeInterval = 60, receipt: ((PlaybackHTTPOutcome) -> Void)? = nil) async throws -> Data {
         let url = try ServerURLs.endpoint(server, path: path, query: query)

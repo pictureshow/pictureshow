@@ -39,6 +39,10 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.screensaverArt
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
 import coil3.compose.AsyncImage
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.delay
@@ -84,19 +88,19 @@ internal class ScreensaverSettings(context: Context) {
 @Composable
 internal fun TvScreensaverSettingsRows() {
     val settings = ScreensaverSettings.of(LocalContext.current)
-    TvSettingsSectionHeader("Screensaver")
+    TvSettingsSectionHeader(tr("Screensaver"))
     TvSettingsChoiceRow(
-        "Screensaver",
+        tr("Screensaver"),
         settings.minutes,
         ScreensaverSettings.MINUTES,
-        { if (it == 0) "Off" else "After $it minutes" },
+        { if (it == 0) tr("Off") else trn(it, "After {n} minute", "After {n} minutes") },
         Modifier.testTag("settings:screensaver")
     ) { settings.minutes(it) }
     TvSettingsChoiceRow(
-        "Screensaver ratings",
+        tr("Screensaver ratings"),
         settings.maxAge,
         listOf<Int?>(null) + ScreensaverSettings.AGES,
-        { if (it == null) "Any rating" else "Ages $it and under" },
+        { if (it == null) tr("Any rating") else tr("Ages {n} and under", "n" to it) },
         Modifier.testTag("settings:screensaver-ratings"),
         enabled = settings.minutes != 0
     ) { settings.maxAge(it) }
@@ -157,19 +161,19 @@ private fun ScreensaverContent(account: Account, session: CatalogSession, maxAge
             delay(1_000)
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black).semantics { hideFromAccessibility() }.testTag("screensaver")) {
+    Box(Modifier.fillMaxSize().background(PlayerLook.shade).semantics { hideFromAccessibility() }.testTag("screensaver")) {
         Crossfade(art.getOrNull(index), animationSpec = tween(2000), label = "screensaver") { item ->
             if (item != null) {
                 Box(Modifier.fillMaxSize()) {
                     AsyncImage(backdropUrl(account, item), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xCC000000))
+                            Brush.verticalGradient(0.55f to Color.Transparent, 1f to PlayerLook.shade.copy(alpha = .80f))
                         )
                     )
                     Text(
                         item.name,
-                        color = Color(0xFFE6E6E6),
+                        color = DarkLook.text,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 58.dp, vertical = 40.dp)
                     )
@@ -179,12 +183,12 @@ private fun ScreensaverContent(account: Account, session: CatalogSession, maxAge
         Column(Modifier.align(Alignment.BottomEnd).padding(horizontal = 58.dp, vertical = 32.dp), horizontalAlignment = Alignment.End) {
             Text(
                 DateFormat.getTimeFormat(context).format(now),
-                color = Color.White,
+                color = DarkLook.text,
                 style = MaterialTheme.typography.displaySmall
             )
             Text(
                 DateFormat.format("EEEE, MMMM d", now).toString(),
-                color = Color(0xFFDDDDDD),
+                color = DarkLook.second,
                 style = MaterialTheme.typography.bodyLarge
             )
         }

@@ -777,8 +777,10 @@ public struct OfflineOutboxEntry: Codable, Equatable, Sendable {
     public var conflict: OfflineConflict?
     public var writing: OfflineUserDataWrite?
     public var watchedAt: String?
-    public init(server: String, viewer: String, itemId: String, base: OfflineUserData, sequence: Int64 = 0, positionTicks: Int64? = nil, played: Bool? = nil, phase: String = "dirty", conflict: OfflineConflict? = nil, writing: OfflineUserDataWrite? = nil, watchedAt: String? = nil) {
+    public var sent: [Int64]
+    public init(server: String, viewer: String, itemId: String, base: OfflineUserData, sequence: Int64 = 0, positionTicks: Int64? = nil, played: Bool? = nil, phase: String = "dirty", conflict: OfflineConflict? = nil, writing: OfflineUserDataWrite? = nil, watchedAt: String? = nil, sent: [Int64] = []) {
         self.watchedAt = watchedAt
+        self.sent = sent
         self.server = server
         self.viewer = viewer
         self.itemId = itemId
@@ -790,10 +792,11 @@ public struct OfflineOutboxEntry: Codable, Equatable, Sendable {
         self.conflict = conflict
         self.writing = writing
     }
-    private enum CodingKeys: String, CodingKey { case server, viewer, itemId, base, sequence, positionTicks, played, phase, conflict, writing, watchedAt }
+    private enum CodingKeys: String, CodingKey { case server, viewer, itemId, base, sequence, positionTicks, played, phase, conflict, writing, watchedAt, sent }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         watchedAt = try c.decodeIfPresent(String.self, forKey: .watchedAt)
+        sent = c.contains(.sent) ? try c.offlineDecimalArray(.sent) : []
         server = try c.decode(String.self, forKey: .server)
         viewer = try c.decode(String.self, forKey: .viewer)
         itemId = try c.decode(String.self, forKey: .itemId)
@@ -808,6 +811,7 @@ public struct OfflineOutboxEntry: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(watchedAt, forKey: .watchedAt)
+        try c.encode(sent.map(String.init), forKey: .sent)
         try c.encode(server, forKey: .server)
         try c.encode(viewer, forKey: .viewer)
         try c.encode(itemId, forKey: .itemId)
@@ -1265,6 +1269,14 @@ extension KeyedDecodingContainer {
             throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Expected canonical decimal Int64 string")
         }
         return value
+    }
+    func offlineDecimalArray(_ key: Key) throws -> [Int64] {
+        try decode([String].self, forKey: key).map { text in
+            guard let value = Int64(text), String(value) == text else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Expected canonical decimal Int64 string")
+            }
+            return value
+        }
     }
 }
 

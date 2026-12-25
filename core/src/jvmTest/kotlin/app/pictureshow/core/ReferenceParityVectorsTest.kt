@@ -116,13 +116,18 @@ class ReferenceParityVectorsTest {
                         // PictureBandVectorsTest executes PLAY-63 zoom to a wide picture inside a tall frame.
                         "picture-band",
                         "playback-engine",
+                        // Hdr10BaseVectorsTest executes PLAY-68.
+                        "hdr10-base",
                         "playback-start",
                         // SeerrVectorsTest executes the Seerr request rules.
                         "seerr",
+                        // JoinExchangeVectorsTest executes JOIN-04.
+                        "join-exchange",
                         // HomeHeroVectorsTest executes HOME-20..23.
                         "home-hero",
                         // HeroSwitchVectorsTest executes HOME-29, a TV hero that changes as one unit.
                         "hero-switch",
+                        "whole-picture",
                         // ShellVectorsTest executes SHELL-01 server display names.
                         "shell",
                         // DetailActionsVectorsTest executes CAT-05/06 TV detail action order.
@@ -474,7 +479,12 @@ class ReferenceParityVectorsTest {
                         } ?: LibraryFilters()
                     )
                 )
-                "catalog.played" -> catalog.played(account, input.text("itemId"), input.bool("value"))
+                "catalog.played" -> catalog.played(
+                    account,
+                    input.text("itemId"),
+                    input.bool("value"),
+                    input["at"]?.jsonPrimitive?.contentOrNull
+                )
                 "catalog.favorite" -> catalog.favorite(account, input.text("itemId"), input.bool("value"))
                 "catalog.localTrailers" -> catalog.localTrailers(account, input.text("itemId"))
                 "catalog.specialFeatures" -> catalog.specialFeatures(account, input.text("itemId"))

@@ -95,10 +95,10 @@ public enum Discovery {
     public static func trailerChoices(local: [MediaItem], remote: [RemoteTrailer]) -> [TrailerChoice] {
         var choices: [TrailerChoice] = []
         var untitled = 0
-        func fallback() -> String { untitled += 1; return untitled == 1 ? "Trailer" : "Trailer \(untitled)" }
+        func fallback() -> String { untitled += 1; return untitled == 1 ? tr("Trailer") : tr("Trailer {n}", ["n": untitled]) }
         var localIDs = Set<String>()
         for item in local where !item.isMissing && localIDs.insert(item.id).inserted {
-            let title = item.name.trimmingCharacters(in: .whitespaces).isEmpty || item.name == "Untitled" ? fallback() : item.name
+            let title = MediaItem.isUntitled(item.name) ? fallback() : item.name
             choices.append(TrailerChoice(key: "local:\(item.id)", title: title, item: item, url: nil, youTubeID: nil))
         }
         var seen = Set<String>()
@@ -118,14 +118,20 @@ public enum Discovery {
     /// What the Extras row says under a special feature (CAT-31); nil for types that are not extras to watch.
     public static func extraLabel(_ extraType: String?) -> String? {
         switch extraType ?? "Unknown" {
-        case "BehindTheScenes": "Behind the scenes"
-        case "Featurette": "Featurette"
-        case "Interview": "Interview"
-        case "DeletedScene": "Deleted scene"
-        case "Scene": "Scene"
-        case "Short": "Short"
-        case "Clip": "Clip"
-        case "Unknown": "Extra"
+        // For translators: a kind of bonus video, on its card.
+        case "BehindTheScenes": tr("Behind the scenes")
+        // For translators: a short film about the film, on its card.
+        case "Featurette": tr("Featurette")
+        case "Interview": tr("Interview")
+        case "DeletedScene": tr("Deleted scene")
+        // For translators: a kind of bonus video, on its card.
+        case "Scene": tr("Scene")
+        // For translators: a short film.
+        case "Short": tr("Short")
+        // For translators: a piece of video.
+        case "Clip": tr("Clip")
+        // For translators: a bonus video of no particular kind.
+        case "Unknown": tr("Extra")
         default: nil
         }
     }

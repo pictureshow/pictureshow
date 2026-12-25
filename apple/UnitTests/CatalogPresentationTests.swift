@@ -31,7 +31,7 @@ final class CatalogPresentationTests: XCTestCase {
         unfinished.parentIndexNumber = 2; unfinished.indexNumber = 3
         let target = try XCTUnwrap(Catalog.detailPlayItem(item: season, nextUp: [], episodes: [missing, watched, unfinished]))
         XCTAssertEqual(target.id, "e3")
-        XCTAssertEqual(CatalogPresentation.playLabel(container: season, target: target), "Resume S2 E3 · Episode 3")
+        XCTAssertEqual(CatalogPresentation.playLabel(container: season, target: target), "Resume")
         XCTAssertNil(Catalog.detailPlayItem(item: season, nextUp: [], episodes: [missing]))
     }
 
@@ -147,7 +147,7 @@ extension CatalogPresentationTests {
 
         let first = stops.shown(before).item
         XCTAssertEqual(first.userData.playbackPositionTicks, 10 * minute, "The first frame shows the reported stop, not the pre-playback read")
-        XCTAssertEqual(CatalogPresentation.playLabel(container: first, target: first), "Resume from 10:00")
+        XCTAssertEqual(CatalogPresentation.playLabel(container: first, target: first), "Resume · 10m left")
         XCTAssertTrue(CatalogPresentation.offersRestart(first))
         XCTAssertTrue(first.userData.isFavorite, "Only the stop is presented; the rest is the server's")
         // A read made while the report is on its way predates it.

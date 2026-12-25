@@ -74,10 +74,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -87,6 +85,8 @@ import app.pictureshow.core.music.LyricLine
 import app.pictureshow.core.music.Lyrics
 import app.pictureshow.core.music.MusicService
 import app.pictureshow.core.music.lyricLineAt
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TouchType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -275,7 +275,7 @@ private fun LyricsLines(
             Box(
                 Modifier.fillMaxWidth().testTag("music:lyrics:$index").then(if (synced) press(index) else Modifier)
                     .semantics(mergeDescendants = true) { if (synced) selected = lit }
-                    .drawBehind { if (mark) drawRoundRect(Color.White.copy(alpha = .24f), cornerRadius = CornerRadius(12.dp.toPx())) }
+                    .drawBehind { if (mark) drawRoundRect(DarkLook.track, cornerRadius = CornerRadius(12.dp.toPx())) }
                     .heightIn(min = lineHeight).padding(linePadding),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -391,7 +391,7 @@ internal fun TvLyrics(
                 text,
                 Modifier.offset(y = open * .42f).padding(horizontal = 14.dp).testTag("music:lyrics:notice")
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                style = MusicType.line.copy(color = Color.White)
+                style = MusicType.line.copy(color = DarkLook.text)
             )
         }) { follow ->
             val density = LocalDensity.current
@@ -453,7 +453,7 @@ internal fun TvLyrics(
                     LyricsLines(
                         follow,
                         list,
-                        MusicType.lyric.copy(color = Color.White),
+                        MusicType.lyric.copy(color = DarkLook.text),
                         rest,
                         height,
                         room,
@@ -485,7 +485,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawScroll(list: La
     val run = (bottom - top * 2).coerceAtLeast(0f)
     val wide = 4.dp.toPx()
     val round = CornerRadius(wide / 2)
-    drawRoundRect(Color.White.copy(alpha = .24f), Offset(size.width - wide, top), Size(wide, run), round)
+    drawRoundRect(DarkLook.track, Offset(size.width - wide, top), Size(wide, run), round)
     val at = if (!list.canScrollForward) 1f - seen else from.coerceAtMost(1f - seen)
     drawRoundRect(Color.White, Offset(size.width - wide, top + run * at), Size(wide, run * seen), round)
 }
@@ -504,7 +504,7 @@ internal fun TouchLyrics(host: MusicHost, account: Account?, song: String, modif
                 BasicText(
                     text,
                     Modifier.testTag("music:lyrics:notice").semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.titleMedium.copy(color = Color.White)
+                    style = MaterialTheme.typography.titleMedium.copy(color = DarkLook.text)
                 )
                 if (retry != null) {
                     TextButton(
@@ -553,4 +553,4 @@ internal fun TouchLyrics(host: MusicHost, account: Account?, song: String, modif
     }
 }
 
-private val TouchLyric = TextStyle(color = Color.White, fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.Medium)
+private val TouchLyric = TouchType.rowHeading.copy(color = DarkLook.text)

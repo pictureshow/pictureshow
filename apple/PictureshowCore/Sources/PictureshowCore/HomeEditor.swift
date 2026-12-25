@@ -5,23 +5,23 @@ import Foundation
 public enum HomeEditor {
     public static func canOpen(preferencesReady: Bool) -> Bool { preferencesReady }
     public static func hasSelection(_ selected: Bool?) -> Bool { selected != nil }
-    public static func sortDirection(descending: Bool) -> String { descending ? "Descending" : "Ascending" }
-    public static func nextUpHint(shown: Bool) -> String { shown ? "Shown in Next up" : "Removed from Next up" }
+    public static func sortDirection(descending: Bool) -> String { descending ? tr("Descending") : tr("Ascending") }
+    public static func nextUpHint(shown: Bool) -> String { shown ? tr("Shown in Next up") : tr("Removed from Next up") }
 
     public static func rowHint(shown: Bool, moving: Bool, tv: Bool) -> String? {
         var parts: [String] = []
-        if !shown { parts.append("Hidden") }
-        if moving { parts.append(tv ? "Moving · Up/Down · OK to drop" : "Moving · Release to drop") }
+        if !shown { parts.append(tr("Hidden")) }
+        if moving { parts.append(tv ? tr("Moving · Up/Down · OK to drop") : tr("Moving · Release to drop")) }
         return parts.joined(separator: " · ").nilIfEmpty
     }
 
     public static func pinSupport(pinned: Bool, count: Int?) -> String? {
-        [pinned ? "On your home" : nil, count.map { titleCount($0) }].compactMap { $0 }
+        [pinned ? tr("On your home") : nil, count.map { titleCount($0) }].compactMap { $0 }
             .joined(separator: " · ").nilIfEmpty
     }
 
     public static func titleCount(_ count: Int, exact: Bool = true) -> String {
-        count == 1 && exact ? "1 title" : "\(count)\(exact ? "" : "+") titles"
+        exact ? trn(count, "{n} title", "{n} titles") : trn(count, "{n}+ titles", "{n}+ titles")
     }
 
     public static func choices(current: [MediaItem], page: [MediaItem], term: String, offset: Int) -> [MediaItem] {
@@ -66,11 +66,12 @@ extension HomePin {
 extension LibraryFilters.Resolution {
     public var summary: String {
         switch self {
-        case .any: return "Any"
+        // For translators: any picture resolution.
+        case .any: return trIn("resolution", "Any")
         case .sd: return "SD"
         case .hd: return "HD"
-        case .fullHD: return "Full HD"
-        case .uhd: return "4K and above"
+        case .fullHD: return tr("Full HD")
+        case .uhd: return tr("4K and above")
         }
     }
 }
@@ -129,32 +130,39 @@ extension LibraryFilters {
 
     public func constraintLabel(_ key: String) -> String {
         switch key {
-        case "genre": return genre ?? "Genre"
-        case "year": return year.map(String.init) ?? "Year"
-        case "rating": return officialRating.map { "Rated \($0)" } ?? "Rating"
-        case "unwatched": return "Unwatched"
-        case "favorite": return "Favorites"
+        case "genre": return genre ?? tr("Genre")
+        case "year": return year.map(String.init) ?? tr("Year")
+        case "rating": return officialRating.map { tr("Rated {rating}", ["rating": $0]) } ?? tr("Rating")
+        // For translators: a filter: titles not watched yet.
+        case "unwatched": return tr("Unwatched")
+        case "favorite": return tr("Favorites")
         case "resolution": return (resolution ?? .any).summary
         case "person":
             if populated(personId), let personName, populated(personName) { return personName }
-            return "Selected person"
-        case "studio": return studio ?? "Studio"
-        case "in-progress": return "In progress"
-        case "watched": return "Watched"
-        case "tag": return tag ?? "Tag"
-        case "audio": return "\(audio?.name ?? "") audio"
-        case "subtitles": return "\(subtitles?.name ?? "") subtitles"
-        case "has-subtitles": return "Has subtitles"
-        case "has-trailer": return "Has a trailer"
-        case "has-extras": return "Has extras"
-        case "status": return status == .ended ? "Ended" : "Still running"
-        default: return "Filter"
+            return tr("Selected person")
+        case "studio": return studio ?? tr("Studio")
+        case "in-progress": return tr("In progress")
+        case "watched": return tr("Watched")
+        case "tag": return tag ?? tr("Tag")
+        case "audio": return tr("{language} audio", ["language": audio?.name ?? ""])
+        case "subtitles": return tr("{language} subtitles", ["language": subtitles?.name ?? ""])
+        case "has-subtitles": return tr("Has subtitles")
+        case "has-trailer": return tr("Has a trailer")
+        case "has-extras": return tr("Has extras")
+        // For translators: whether a show is over or new episodes still come.
+        case "status": return status == .ended ? tr("Ended") : tr("Still running")
+        // For translators: the name of a filter on a library.
+        default: return tr("Filter")
         }
     }
 
     public static func emptyLabel(collectionType: String?) -> String {
-        let kind = ["movies": "movies", "tvshows": "shows", "music": "music"][collectionType ?? ""] ?? "titles"
-        return "No \(kind) match these filters"
+        switch collectionType {
+        case "movies": return tr("No movies match these filters")
+        case "tvshows": return tr("No shows match these filters")
+        case "music": return tr("No music matches these filters")
+        default: return tr("No titles match these filters")
+        }
     }
 
     public var parameters: [String: String] { parameters(shows: false) }

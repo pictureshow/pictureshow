@@ -12,6 +12,8 @@ struct ShelfCache: Codable {
     }
     let expires: Date
     let entries: [Entry]
+    /// The row's name in the language Pictureshow speaks. The extension has no words of its own.
+    var heading: String?
 
     static var directory: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.app.pictureshow.shelf")?

@@ -13,11 +13,13 @@ import androidx.lifecycle.viewModelScope
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.Server
 import app.pictureshow.core.TrailerChoice
 import app.pictureshow.core.detailDiscoveryReads
 import app.pictureshow.core.extraLabel
 import app.pictureshow.core.moreLikeThis
 import app.pictureshow.core.runtimeLabel
+import app.pictureshow.core.secondBackdropUrl
 import app.pictureshow.core.specialFeatureExtras
 import app.pictureshow.core.trailerChoices
 import app.pictureshow.core.trailerThumbnailUrl
@@ -75,7 +77,7 @@ data class DiscoveryEntry(
     val subtitle: String?,
     val trailer: TrailerChoice? = null,
     val play: MediaItem? = null,
-    /** Art from outside the server: an online trailer's own thumbnail, or "" for none (the card's named tint, CAT-30a). */
+    /** Art that isn't the card's own: for an online trailer the title's second backdrop, or "" for its named tint (CAT-30a). */
     val artworkUrl: String? = null
 )
 
@@ -84,6 +86,8 @@ data class DiscoveryRow(val key: String, val title: String, val wide: Boolean, v
 internal val DISCOVERY_SECTIONS = setOf("season", "trailers", "extras", "similar")
 
 private const val FOLLOWING_EPISODES = 20
+
+private const val TRAILER_PICTURE_WIDTH = 640
 
 /**
  * CAT-36: an episode's page leads on to its show and to the episodes after it. The show's card comes first and needs no
@@ -122,7 +126,7 @@ private fun trailerSource(choice: TrailerChoice): String = when {
     else -> choice.url?.let { runCatching { it.toUri().host?.removePrefix("www.") }.getOrNull() } ?: "Online"
 }
 
-fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState): List<DiscoveryRow> {
+fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState, server: Server): List<DiscoveryRow> {
     if (title == null) return emptyList()
     val reads = detailDiscoveryReads(title.type)
     return buildList {
@@ -136,10 +140,14 @@ fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState): List<Discover
                         if (choices.size == 1) "Trailer" else "Trailers",
                         true,
                         choices.map { choice ->
-                            // CAT-30a: a trailer shows its own picture (a YouTube trailer's thumbnail), never the title's
-                            // backdrop, which made every trailer card look like the page behind it; with none, its named tint.
+                            // CAT-30a: a trailer on the server shows its own picture. An online one asks nobody else for one: it
+                            // shows the title's second backdrop, never the first, which is behind the page, or its named tint.
                             val card = choice.item ?: MediaItem(id = choice.key, name = choice.title, type = "Trailer")
-                            val art = if (choice.item != null) null else choice.url?.let(::trailerThumbnailUrl).orEmpty()
+                            val art = if (choice.item != null) {
+                                null
+                            } else {
+                                choice.url?.let(::trailerThumbnailUrl) ?: secondBackdropUrl(server, title, TRAILER_PICTURE_WIDTH).orEmpty()
+                            }
                             DiscoveryEntry(card, trailerSource(choice), trailer = choice, play = choice.item, artworkUrl = art)
                         }
                     )

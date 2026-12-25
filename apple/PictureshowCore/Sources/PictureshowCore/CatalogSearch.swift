@@ -7,7 +7,8 @@ public struct CatalogSearchResult: Sendable {
     public fileprivate(set) var rows: [SearchKind: [MediaItem]] = [:]
     public fileprivate(set) var showingFor: String?
     fileprivate var lastError: String?
-    public var failed: String? { rows.isEmpty ? lastError : nil }
+    /// Nothing was found and part of it was never answered: that isn't "No results".
+    public var failed: String? { isEmpty ? lastError : nil }
     public var isEmpty: Bool { rows.values.allSatisfy(\.isEmpty) }
     public var recentQuery: String { showingFor ?? query }
     /// The kinds that found something, in the order their rows show (CAT-14b).
@@ -112,7 +113,12 @@ extension JellyfinClient {
             for kind in SearchKind.allCases {
                 group.addTask {
                     do { return (kind, .success(try await self.search(account: account, query: query, kind: kind).items)) }
-                    catch { return (kind, .failure(error)) }
+                    catch where !Task.isCancelled {
+                        // A connection that broke meanwhile, as after a film: a second try opens a new one.
+                        try? await Task.sleep(for: .milliseconds(400))
+                        do { return (kind, .success(try await self.search(account: account, query: query, kind: kind).items)) }
+                        catch { return (kind, .failure(error)) }
+                    } catch { return (kind, .failure(error)) }
                 }
             }
             var found = CatalogSearchResult(query: query)

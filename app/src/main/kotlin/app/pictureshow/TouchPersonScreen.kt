@@ -22,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -43,6 +42,8 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.filmographyRows
 import app.pictureshow.core.personFacts
 import app.pictureshow.core.summaryWithoutLinks
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.TopAppBar
 
 /** From this width the biography sits beside the headshot; narrower, it runs the page's full width under it. */
 private val PERSON_BESIDE = 600.dp
@@ -91,17 +92,14 @@ internal fun TouchPersonScreen(
         ) {
             item(key = "head") { TouchPersonHead(state) }
             if (failure != null) {
-                item(key = "failure") { Column(Modifier.padding(horizontal = 20.dp)) { TouchCatalogError(failure, onRetry) } }
+                item(key = "failure") { Column(Modifier.padding(horizontal = touchMargin())) { TouchCatalogError(failure, onRetry) } }
             } else if (rows.isEmpty()) {
                 item(key = "status") {
-                    Column(Modifier.padding(horizontal = 20.dp)) {
+                    Column(Modifier.padding(horizontal = touchMargin())) {
                         if (state.grid.loading) {
-                            TouchCatalogLoading("Loading titles…")
+                            TouchCatalogLoading("Loading titles…", Arriving.Posters)
                         } else {
-                            Text(
-                                "Nothing in your library features ${person.name}.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            EmptyPage(tvIcon("person"), "Nothing in your library features ${person.name}.", tv = false)
                         }
                     }
                 }
@@ -127,7 +125,7 @@ private fun TouchPersonHead(state: PersonState) {
     val biography = person.overview?.let(::summaryWithoutLinks)?.takeIf(String::isNotBlank)
     // Held here: turning the phone moves the biography beside the photo, and it stays open there.
     val opened = rememberSaveable { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = touchMargin())) {
         val beside = maxWidth >= PERSON_BESIDE
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(
@@ -138,7 +136,7 @@ private fun TouchPersonHead(state: PersonState) {
                     person,
                     state.grid.account,
                     false,
-                    Modifier.width(if (beside) 176.dp else 124.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp))
+                    Modifier.width(if (beside) 176.dp else 124.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(TouchLook.panelRadius))
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -155,10 +153,10 @@ private fun TouchPersonHead(state: PersonState) {
                             modifier = Modifier.testTag("touch:person:facts")
                         )
                     }
-                    if (beside && biography != null) TouchDetailSummary(biography, opened)
+                    if (beside && biography != null) TouchDetailSummary(biography, opened = opened)
                 }
             }
-            if (!beside && biography != null) TouchDetailSummary(biography, opened)
+            if (!beside && biography != null) TouchDetailSummary(biography, opened = opened)
         }
     }
 }

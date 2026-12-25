@@ -12,10 +12,10 @@ struct WatchTogetherButton: View {
     @State private var showing = false
 
     var body: some View {
-        Button { showing = true } label: { Label("Watch together", systemImage: "person.2") }
+        Button { showing = true } label: { Label(tr("Watch together"), systemImage: "person.2") }
             .secondaryAction(captioned: captioned)
             .accessibilityIdentifier("watch-together")
-            .sheet(isPresented: $showing) { WatchTogetherSheet(sync: app.syncPlay, item: item).environmentObject(app) }
+            .lookSheet(isPresented: $showing) { WatchTogetherSheet(sync: app.syncPlay, item: item).environmentObject(app) }
     }
 }
 
@@ -29,22 +29,11 @@ struct WatchTogetherSheet: View {
     @State private var name = ""
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if sync.participating { current } else { chooser }
-                Section {
-                    Text("Groups live on your server. Other people on this server who can use Watch together can see a group's name and who is in it.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Watch together")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            #endif
+        LookSheet(tr("Watch together"), close: tr("Done")) {
+            if sync.participating { current } else { chooser }
         }
         .task {
-            if name.isEmpty, let user = app.account?.username { name = "\(user)'s group" }
+            if name.isEmpty, let user = app.account?.username { name = tr("{user}'s group", ["user": user]) }
             if !sync.participating { await sync.refresh() }
         }
     }
@@ -52,113 +41,112 @@ struct WatchTogetherSheet: View {
     // MARK: In a group
 
     @ViewBuilder private var current: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(sync.groupName ?? "Group").font(.headline)
-                Text(SyncLabels.phase(sync.phase)).font(.subheadline).foregroundStyle(.secondary)
-                if let quality = SyncLabels.quality(sync.quality) {
-                    Text(quality).font(.footnote).foregroundStyle(.secondary)
-                }
+        SettingsBlock {
+            SettingsFact(sync.groupName ?? tr("Group"), [SyncLabels.phase(sync.phase), SyncLabels.quality(sync.quality)].compactMap { $0 }.joined(separator: "\n"))
+            if let notice = sync.notice { SettingsNote(notice, warning: true) }
+            if let reminder = sync.stayReminder, reminder.rejoin {
+                // For translators: a button: go back to watching with the group.
+                SettingsButton(tr("Watch")) { sync.watch(); dismiss() }
             }
-            .accessibilityElement(children: .combine)
-            if let notice = sync.notice { Text(notice).font(.footnote) }
         }
         let transport = sync.transport
         if transport.visible {
-            Section {
+            SettingsBlock(tr("For everyone")) {
+                #if os(tvOS)
+                if let primary = transport.primary {
+                    SettingsButton(primary == "pause" ? tr("Pause") : tr("Play")) { sync.requestPlayPause() }.disabled(!transport.playEnabled)
+                }
+                if transport.nextEnabled || transport.previousEnabled {
+                    SettingsButton(trIn("the next title", "Next")) { sync.requestNext() }.disabled(!transport.nextEnabled)
+                    SettingsButton(tr("Previous")) { sync.requestPrevious() }.disabled(!transport.previousEnabled)
+                }
+                #else
                 HStack(spacing: 12) {
-                    transportButton("Previous", systemImage: "backward.end.fill", enabled: transport.previousEnabled, id: "sync-previous") { sync.requestPrevious() }
+                    transportButton(tr("Previous"), systemImage: "backward.end.fill", enabled: transport.previousEnabled, id: "sync-previous") { sync.requestPrevious() }
                     if let primary = transport.primary {
-                        transportButton(primary == "pause" ? "Pause" : "Play", systemImage: primary == "pause" ? "pause.fill" : "play.fill",
+                        transportButton(primary == "pause" ? tr("Pause") : tr("Play"), systemImage: primary == "pause" ? "pause.fill" : "play.fill",
                                         enabled: transport.playEnabled, id: "sync-play") { sync.requestPlayPause() }
                     }
-                    transportButton("Next", systemImage: "forward.end.fill", enabled: transport.nextEnabled, id: "sync-next") { sync.requestNext() }
+                    transportButton(trIn("the next title", "Next"), systemImage: "forward.end.fill", enabled: transport.nextEnabled, id: "sync-next") { sync.requestNext() }
                 }
                 .frame(maxWidth: .infinity)
-            } header: {
-                Text("Group playback")
-            } footer: {
-                Text("Changes here apply to everyone.")
+                #endif
             }
         }
         let people = SyncPresentation.people(sync.participants)
-        Section(SyncPresentation.watchingCount(sync.participants.count)) {
-            ForEach(people.names, id: \.self) { Text($0) }
-            if people.remaining > 0 { Text("and \(people.remaining) more").foregroundStyle(.secondary) }
+        // For translators: follows a list of names of people watching together.
+        let more = people.remaining > 0 ? [trn(people.remaining, "and {n} more", "and {n} more", ["n": counted(people.remaining)])] : []
+        SettingsBlock(SyncPresentation.watchingCount(sync.participants.count)) {
+            SettingsNote((people.names + more).joined(separator: "\n"))
         }
-        Section {
-            Toggle(isOn: Binding(get: { sync.waitForMe }, set: { sync.setWaitForMe($0) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Wait for me")
-                    Text("When off, the group doesn't wait while this device loads. Nobody else is affected.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            if let reminder = sync.stayReminder, reminder.rejoin {
-                Button("Watch") { sync.watch(); dismiss() }
-            }
-            Button("Leave group", role: .destructive) { sync.leave(); dismiss() }
+        SettingsBlock {
+            SettingsToggle(
+                tr("Wait for me"),
+                // For translators: {device} is a product name such as iPhone, iPad or Apple TV.
+                note: tr("When off, the group plays on while this {device} loads.", ["device": DeviceIdentity.name]),
+                isOn: Binding(get: { sync.waitForMe }, set: { sync.setWaitForMe($0) })
+            )
+            SettingsButton(tr("Leave group"), role: .destructive) { sync.leave(); dismiss() }
                 .accessibilityIdentifier("leave-group")
-        } footer: {
-            Text("Play, pause and seeking move everyone in the group. To use AirPlay, leave the group first.")
         }
     }
 
+    #if os(iOS)
     private func transportButton(_ title: String, systemImage: String, enabled: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage).labelStyle(.iconOnly).font(.title3).frame(minWidth: 56, minHeight: 48)
+            Label(title, systemImage: systemImage).labelStyle(.iconOnly).look(.rowHeading).frame(minWidth: 56, minHeight: 48)
         }
         .buttonStyle(.bordered)
         .disabled(!enabled)
         .accessibilityLabel(title)
         .accessibilityIdentifier(id)
     }
+    #endif
 
     // MARK: Choosing a group
 
     @ViewBuilder private var chooser: some View {
         let access = sync.access
-        if let message = SyncLabels.access(access.notice) {
-            Section { Text(message).font(.subheadline) }
+        if SyncLabels.access(access.notice) != nil || sync.notice != nil {
+            SettingsBlock {
+                if let message = SyncLabels.access(access.notice) { SettingsNote(message) }
+                if let notice = sync.notice { SettingsNote(notice, warning: true) }
+            }
         }
-        if let notice = sync.notice { Section { Text(notice).font(.footnote) } }
         if access.canJoin {
-            Section("Groups on this server") {
-                if sync.groups.isEmpty {
-                    Text(sync.listFailed ? "Couldn't load the groups." : "No groups right now.").foregroundStyle(.secondary)
-                }
+            SettingsBlock(tr("Groups on this server")) {
                 ForEach(sync.groups, id: \.id) { group in
-                    Button {
+                    SettingsButton(group.name.isEmpty ? tr("Unnamed group") : group.name, value: SyncLabels.members(group.participants.count)) {
                         sync.join(group)
                         dismiss()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(group.name.isEmpty ? "Unnamed group" : group.name)
-                            Text(SyncLabels.members(group.participants.count)).font(.footnote).foregroundStyle(.secondary)
-                        }
                     }
-                    .accessibilityLabel("Join \(group.name), \(SyncLabels.members(group.participants.count))")
+                    .accessibilityLabel(commas([tr("Join {group}", ["group": group.name]), SyncLabels.members(group.participants.count)]))
                 }
+                if sync.groups.isEmpty { SettingsNote(sync.listFailed ? tr("Couldn't load the groups.") : tr("No groups right now.")) }
+                refresh
             }
         }
         if access.canCreate {
-            Section("New group") {
-                TextField("Group name", text: $name)
+            SettingsBlock(tr("New group")) {
+                SettingsField(tr("Group name"), text: $name)
                     #if os(iOS)
                     .textInputAutocapitalization(.sentences)
                     #endif
-                Button(item == nil ? "Create group" : "Create group and watch this") {
+                SettingsButton(item == nil ? tr("Create group") : tr("Create group and watch this")) {
                     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    sync.create(name: trimmed.isEmpty ? "Watch together" : trimmed, item: item, startTicks: item?.userData.playbackPositionTicks ?? 0)
+                    sync.create(name: trimmed.isEmpty ? tr("Watch together") : trimmed, item: item, startTicks: item?.userData.playbackPositionTicks ?? 0)
                     dismiss()
                 }
                 .accessibilityIdentifier("create-group")
+                SettingsNote(tr("Everyone on your server can see the group and who is in it."))
             }
         }
-        Section {
-            Button(sync.listing ? "Checking…" : "Refresh") { Task { await sync.refresh() } }
-                .disabled(!access.canRefresh)
-        }
+        if !access.canJoin { SettingsBlock { refresh } }
+    }
+
+    private var refresh: some View {
+        SettingsButton(sync.listing ? tr("Checking…") : tr("Refresh")) { Task { await sync.refresh() } }
+            .disabled(!sync.access.canRefresh)
     }
 }
 
@@ -196,18 +184,21 @@ struct SyncStayBanner: View {
 private extension SyncStayBanner {
     func label(_ reminder: SyncStayReminder) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "person.2.fill").foregroundStyle(Theme.accent).accessibilityHidden(true)
-            Text(reminder.leaveUnconfirmed ? "Leaving \(reminder.groupName ?? "the group")…" : "Still in \(reminder.groupName ?? "a group")")
-                .font(.subheadline.weight(.semibold))
+            Image(systemName: "person.2.fill").foregroundStyle(Theme.amber).accessibilityHidden(true)
+            Text(reminder.leaveUnconfirmed
+                 ? (reminder.groupName.map { tr("Leaving {group}…", ["group": $0]) } ?? tr("Leaving the group…"))
+                 : (reminder.groupName.map { tr("Still in {group}", ["group": $0]) } ?? tr("Still in a group")))
+                .look(.cardTitle)
                 .lineLimit(2)
         }
     }
 
     @ViewBuilder func buttons(_ reminder: SyncStayReminder) -> some View {
         if reminder.rejoin {
-            Button("Watch") { sync.watch() }.primaryAction().fixedSize().accessibilityIdentifier("stay-watch")
+            // For translators: a button: go back to watching with the group.
+            Button(tr("Watch")) { sync.watch() }.primaryAction().fixedSize().accessibilityIdentifier("stay-watch")
         }
-        Button(reminder.leaveUnconfirmed ? "Try again" : "Leave") { sync.leave() }
+        Button(reminder.leaveUnconfirmed ? tr("Try again") : tr("Leave")) { sync.leave() }
             .secondaryAction().fixedSize().accessibilityIdentifier("stay-leave")
     }
 }
@@ -221,21 +212,21 @@ struct SyncAirPlayButton: View {
     var body: some View {
         let consent = sync.airPlayConsent
         Button { sync.askToLeaveForAirPlay(route) } label: {
-            Image(systemName: "airplayvideo").font(.title3).frame(width: 44, height: 44)
+            Image(systemName: "airplayvideo").look(.rowHeading).frame(width: 44, height: 44)
         }
         .accessibilityLabel("AirPlay")
         .accessibilityIdentifier("sync-airplay")
-        .confirmationDialog("Leave \(sync.groupName ?? "the group") to use AirPlay?", isPresented: Binding(
+        .confirmationDialog(sync.groupName.map { tr("Leave {group} to use AirPlay?", ["group": $0]) } ?? tr("Leave the group to use AirPlay?"), isPresented: Binding(
             get: { consent != nil },
             set: { if !$0, let consent, sync.airPlayConsent == consent { sync.cancelAirPlay(consent) } }
         ), titleVisibility: .visible) {
             // Each answer carries the consent this dialog showed; an older dialog can't answer a newer question.
             if let consent {
-                Button("Leave group and use AirPlay", role: .destructive) { sync.leaveForAirPlay(consent) }
-                Button("Cancel", role: .cancel) { sync.cancelAirPlay(consent) }
+                Button(tr("Leave group and use AirPlay"), role: .destructive) { sync.leaveForAirPlay(consent) }
+                Button(tr("Cancel"), role: .cancel) { sync.cancelAirPlay(consent) }
             }
         } message: {
-            Text("AirPlay can't stay in step with the group. Everyone else keeps watching together.")
+            Text(tr("AirPlay can't stay in step with the group. Everyone else keeps watching together."))
         }
     }
 }
@@ -246,6 +237,11 @@ struct SyncGroupChip: View {
     @ObservedObject var sync: SyncPlaySession
     let action: () -> Void
 
+    private var accessibilityText: String {
+        let heading = sync.groupName.map { tr("Watch together: {group}", ["group": $0]) } ?? tr("Watch together: group")
+        return commas([heading, SyncLabels.phase(sync.phase), SyncLabels.quality(sync.quality)].compactMap { $0 })
+    }
+
     var body: some View {
         Button(action: action) {
             // The whole status where it fits, else the group's name, else the icon (the sheet has the rest), so the
@@ -253,23 +249,23 @@ struct SyncGroupChip: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
                     Image(systemName: "person.2.fill")
-                    Text(sync.groupName ?? "Group").lineLimit(1).fixedSize()
+                    Text(sync.groupName ?? tr("Group")).lineLimit(1).fixedSize()
                     Text("·").opacity(0.6)
                     Text(SyncLabels.phase(sync.phase)).lineLimit(1).fixedSize()
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "person.2.fill")
-                    Text(sync.groupName ?? "Group").lineLimit(1).fixedSize()
+                    Text(sync.groupName ?? tr("Group")).lineLimit(1).fixedSize()
                 }
                 Image(systemName: "person.2.fill")
             }
-            .font(.caption.weight(.semibold))
+            .look(.small, .semibold)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Capsule().fill(.black.opacity(0.55)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Watch together: \(sync.groupName ?? "group"), \(SyncLabels.phase(sync.phase))\(SyncLabels.quality(sync.quality).map { ", \($0)" } ?? "")")
+        .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("sync-chip")
     }
 }
@@ -277,14 +273,14 @@ struct SyncGroupChip: View {
 enum SyncLabels {
     static func phase(_ phase: SyncPhase) -> String {
         switch phase {
-        case .EMPTY: return "Nothing playing yet"
-        case .JOINING: return "Joining…"
-        case .WAITING, .WAITING_BUFFER, .WAITING_SEEK: return "Waiting for everyone"
-        case .PLAYING: return "Playing together"
-        case .PAUSED: return "Paused"
-        case .RECONNECTING: return "Reconnecting…"
-        case .LEAVING: return "Leaving…"
-        case .ERROR: return "Needs attention"
+        case .EMPTY: return tr("Nothing playing yet")
+        case .JOINING: return tr("Joining…")
+        case .WAITING, .WAITING_BUFFER, .WAITING_SEEK: return tr("Waiting for everyone")
+        case .PLAYING: return tr("Playing together")
+        case .PAUSED: return tr("Paused")
+        case .RECONNECTING: return tr("Reconnecting…")
+        case .LEAVING: return tr("Leaving…")
+        case .ERROR: return tr("Needs attention")
         }
     }
 
@@ -292,21 +288,21 @@ enum SyncLabels {
     static func quality(_ quality: SyncQuality) -> String? {
         switch quality {
         case .UNKNOWN: return nil
-        case .IN_SYNC: return "This device: in sync"
-        case .CATCHING_UP: return "This device: catching up"
-        case .OUT_OF_SYNC: return "This device: out of sync"
+        case .IN_SYNC: return tr("This device: in sync")
+        case .CATCHING_UP: return tr("This device: catching up")
+        case .OUT_OF_SYNC: return tr("This device: out of sync")
         }
     }
 
     static func access(_ notice: SyncAccessNotice) -> String? {
         switch notice {
         case .UNKNOWN: return nil
-        case .CHECKING: return "Checking whether this viewer can use Watch together…"
-        case .UNAVAILABLE: return "Couldn't check Watch together on this server. Try Refresh."
-        case .DENIED: return "This server's administrator hasn't allowed this viewer to use Watch together."
+        case .CHECKING: return tr("Checking whether this viewer can use Watch together…")
+        case .UNAVAILABLE: return tr("Couldn't check Watch together on this server. Try Refresh.")
+        case .DENIED: return tr("This server's administrator hasn't allowed this viewer to use Watch together.")
         case .ALLOWED: return nil
         }
     }
 
-    static func members(_ count: Int) -> String { count == 1 ? "1 person" : "\(count) people" }
+    static func members(_ count: Int) -> String { trn(count, "{n} person", "{n} people", ["n": counted(count)]) }
 }

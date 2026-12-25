@@ -189,7 +189,7 @@ public struct PersonCredit: Codable, Equatable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
-        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? "Unknown person"
+        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? tr("Unknown person")
         type = try c.decodeIfPresent(String.self, forKey: .type)
         role = try c.decodeIfPresent(String.self, forKey: .role).map(ServerText.clean)
         primaryImageTag = try c.decodeIfPresent(String.self, forKey: .primaryImageTag)
@@ -200,9 +200,23 @@ public struct PublicUser: Codable, Sendable, Identifiable { public var id: Strin
 /// CAT-14: the search groups in their fixed order. Music groups (MUS-01) come after every video group; CAT-14b (`SearchGroupOrder`) reorders within each half by what was typed.
 public enum SearchKind: String, CaseIterable, Sendable {
     case movies = "Movie", shows = "Series", episodes = "Episode", people = "Person", collections = "BoxSet"
-    case albums = "MusicAlbum", artists = "MusicArtist", songs = "Audio", playlists = "Playlist"
-    public var title: String { switch self { case .movies:return "Movies";case .shows:return "Shows";case .episodes:return "Episodes";case .collections:return "Collections";case .people:return "People";case .albums:return "Albums";case .artists:return "Artists";case .songs:return "Songs";case .playlists:return "Playlists" } }
-    public var isMusic: Bool { [.albums, .artists, .songs, .playlists].contains(self) }
+    /// Of video or of music.
+    case playlists = "Playlist"
+    case albums = "MusicAlbum", artists = "MusicArtist", songs = "Audio"
+    public var title: String {
+        switch self {
+        case .movies: return tr("Movies")
+        case .shows: return tr("Shows")
+        case .episodes: return tr("Episodes")
+        case .collections: return tr("Collections")
+        case .people: return tr("People")
+        case .albums: return tr("Albums")
+        case .artists: return tr("Artists")
+        case .songs: return tr("Songs")
+        case .playlists: return tr("Playlists")
+        }
+    }
+    public var isMusic: Bool { [.albums, .artists, .songs].contains(self) }
 }
 public struct TrickplayInfo: Codable, Equatable, Sendable {
     public var width: Int; public var height: Int; public var tileWidth: Int; public var tileHeight: Int; public var thumbnailCount: Int; public var interval: Int

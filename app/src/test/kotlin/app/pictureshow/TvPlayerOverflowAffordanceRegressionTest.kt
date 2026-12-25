@@ -294,7 +294,7 @@ class TvPlayerOverflowAffordanceRegressionTest {
         compose.setContent {
             TvEnvironment {
                 PlayerItemScreen(account, MediaItem("film", c.text("title"), "Movie"), 0, catalog, {
-                }, { exitCalls++ }, providedOutput = output)
+                }, { exitCalls++ }, providedOutput = output, opened = true)
             }
         }
         compose.waitUntil(10_000) {

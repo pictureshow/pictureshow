@@ -34,8 +34,9 @@ extension RemoteReducers {
         case "targets-path": try fields(event, ["viewer"], required: ["viewer"]); return ["path": "Sessions?controllableByUserId=\(try string(event["viewer"]))"]
         case "cap-note":
             try fields(event, ["sent", "total"], required: ["sent", "total"])
-            func grouped(_ n: Int) -> String { let t = String(n); return String(t.reversed().enumerated().map { $0.offset > 0 && $0.offset % 3 == 0 ? ",\($0.element)" : String($0.element) }.joined().reversed()) }
-            return ["text": "Sending \(grouped(try integer(event["sent"]))) of \(grouped(try integer(event["total"]))) to the TV…"]
+            // For translators: how many titles of a long list go to the TV: "Sending 200 of 1,000 to the TV…"
+            return ["text": tr("Sending {sent} of {total} to the TV…", ["sent": counted(try integer(event["sent"])), "total": counted(try integer(event["total"]))])]
+        // Not shown: internal vector harness error.
         default: throw failure("unknown remote-wire operation \(operation)")
         }
     }
@@ -81,6 +82,7 @@ extension RemoteReducers {
         let chars = Array(text); var pos = 0
         func whitespace() { while pos < chars.count, [" ", "\t", "\r", "\n"].contains(chars[pos]) { pos += 1 } }
         func quotedString() throws -> String {
+            // Not shown: internal JSON parser errors, caught below as malformed("not-json").
             guard pos < chars.count, chars[pos] == "\"" else { throw failure("expected JSON string") }
             let start = pos; pos += 1; var escaped = false
             while pos < chars.count {
@@ -89,14 +91,18 @@ extension RemoteReducers {
                 if ch == "\\" { escaped = true; continue }
                 if ch == "\"" {
                     let literal = String(chars[start..<pos])
+                    // Not shown: internal JSON parser error.
                     guard let data = literal.data(using: .utf8), let value = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as? String else { throw failure("invalid JSON string") }
                     return value
                 }
             }
+            // Not shown: internal JSON parser error.
             throw failure("unterminated JSON string")
         }
         func value(_ depth: Int) throws -> Any {
+            // Not shown: internal JSON parser error.
             guard depth < 512 else { throw failure("JSON nesting too deep") }; whitespace()
+            // Not shown: internal JSON parser error.
             guard pos < chars.count else { throw failure("missing JSON value") }
             let ch = chars[pos]
             if ch == "\"" { return try quotedString() }
@@ -105,10 +111,13 @@ extension RemoteReducers {
                 if pos < chars.count, chars[pos] == "}" { pos += 1; return object }
                 while true {
                     whitespace(); let key = try quotedString(); whitespace()
+                    // Not shown: internal JSON parser error.
                     guard pos < chars.count, chars[pos] == ":" else { throw failure("missing JSON colon") }; pos += 1
                     object[key] = try value(depth + 1); whitespace()
+                    // Not shown: internal JSON parser error.
                     guard pos < chars.count else { throw failure("unterminated JSON object") }
                     if chars[pos] == "}" { pos += 1; return object }
+                    // Not shown: internal JSON parser error.
                     guard chars[pos] == "," else { throw failure("missing JSON comma") }; pos += 1
                 }
             }
@@ -117,8 +126,10 @@ extension RemoteReducers {
                 if pos < chars.count, chars[pos] == "]" { pos += 1; return array }
                 while true {
                     array.append(try value(depth + 1)); whitespace()
+                    // Not shown: internal JSON parser error.
                     guard pos < chars.count else { throw failure("unterminated JSON array") }
                     if chars[pos] == "]" { pos += 1; return array }
+                    // Not shown: internal JSON parser error.
                     guard chars[pos] == "," else { throw failure("missing JSON comma") }; pos += 1
                 }
             }
@@ -126,6 +137,7 @@ extension RemoteReducers {
                 let start = pos; pos += 1
                 while pos < chars.count, "0123456789eE+.-".contains(chars[pos]) { pos += 1 }
                 let token = String(chars[start..<pos])
+                // Not shown: internal JSON parser error.
                 guard token.range(of: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$", options: .regularExpression) != nil else { throw failure("invalid JSON number") }
                 return marker + token
             }
@@ -133,9 +145,11 @@ extension RemoteReducers {
                 let token = Array(literal)
                 if pos + token.count <= chars.count, Array(chars[pos..<(pos + token.count)]) == token { pos += token.count; return result }
             }
+            // Not shown: internal JSON parser error.
             throw failure("invalid JSON value")
         }
         let decoded: Any
+        // Not shown: internal JSON parser error.
         do { decoded = try value(0); whitespace(); guard pos == chars.count else { throw failure("trailing JSON content") } }
         catch { return try malformed("not-json") }
         guard let root = decoded as? [String: Any] else { return try malformed("not-an-object") }
@@ -190,12 +204,20 @@ extension RemoteReducers {
             if let id = normalizedID(text(item["Id"])) {
                 let tracks: [[String: Any]] = same ? (item["MediaStreams"] as? [Any] ?? []).compactMap { raw in
                     guard let stream = raw as? [String: Any], let type = text(stream["Type"]), ["Audio", "Subtitle"].contains(type), let index = try? integer(stream["Index"]) else { return nil }
-                    return ["type": type, "index": index, "label": text(stream["DisplayTitle"]) ?? text(stream["Language"]) ?? "\(type) \(index)"]
+                    let fallback: String
+                    if type == "Audio" {
+                        // For translators: a sound track nobody named, with its number.
+                        fallback = tr("Audio {n}", ["n": index])
+                    } else {
+                        // For translators: a subtitle track nobody named, with its number.
+                        fallback = tr("Subtitle {n}", ["n": index])
+                    }
+                    return ["type": type, "index": index, "label": text(stream["DisplayTitle"]) ?? text(stream["Language"]) ?? fallback]
                 } : []
                 now = ["item": id, "title": same ? (text(item["Name"]) as Any? ?? null) : null, "durationTicks": tick(item["RunTimeTicks"]), "positionTicks": tick(play["PositionTicks"]), "paused": flag(play["IsPaused"]), "canSeek": flag(play["CanSeek"]), "audio": small(play["AudioStreamIndex"]), "subtitle": small(play["SubtitleStreamIndex"]), "volume": small(play["VolumeLevel"]), "muted": flag(play["IsMuted"]), "tracks": tracks]
             }
             var seen = Set<String>()
-            rows.append(["session": session, "device": device, "name": text(row["DeviceName"]) ?? "Unnamed device", "client": text(row["Client"]) ?? "", "viewer": user as Any? ?? null, "viewerName": user == nil ? null : (text(row["UserName"]) as Any? ?? null), "sameViewer": same, "duplicateName": false, "commands": texts(row["SupportedCommands"]).filter { seen.insert($0).inserted }, "now": now])
+            rows.append(["session": session, "device": device, "name": text(row["DeviceName"]) ?? tr("Unnamed device"), "client": text(row["Client"]) ?? "", "viewer": user as Any? ?? null, "viewerName": user == nil ? null : (text(row["UserName"]) as Any? ?? null), "sameViewer": same, "duplicateName": false, "commands": texts(row["SupportedCommands"]).filter { seen.insert($0).inserted }, "now": now])
         }
         let counts = Dictionary(grouping: rows, by: { s($0, "name")! }).mapValues(\.count)
         return rows.map { row in var row = row; row["duplicateName"] = (counts[s(row, "name")!] ?? 0) > 1; return row }.sorted {

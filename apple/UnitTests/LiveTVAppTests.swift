@@ -161,7 +161,7 @@ final class LiveTVModelTests: XCTestCase {
         service.channelAnswers = [(400, ["Old"]), (0, ["New"])]
         let live = model(service)
         live.refresh()
-        try await Task.sleep(nanoseconds: 50_000_000)
+        for _ in 1...200 where service.channelCalls == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
         live.refresh()
         await live.waitForLoad()
         try await Task.sleep(nanoseconds: 600_000_000)

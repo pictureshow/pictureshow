@@ -34,7 +34,7 @@ import UIKit
                 entries.append(.init(token: token, itemID: title.id, title: title.seriesName ?? title.name, progress: title.progress))
             }
             guard !Task.isCancelled, app.account == account, !app.pins.hasPin(account.key) else { return }
-            let cache = ShelfCache(expires: Date().addingTimeInterval(86400), entries: entries)
+            let cache = ShelfCache(expires: Date().addingTimeInterval(86400), entries: entries, heading: tr("Continue watching"))
             do {
                 try JSONEncoder().encode(cache).write(to: directory.appendingPathComponent("index.json"), options: .atomic)
                 let keep = Set(entries.map { $0.token.uuidString + ".jpg" })

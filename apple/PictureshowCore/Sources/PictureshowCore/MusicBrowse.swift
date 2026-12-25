@@ -7,12 +7,15 @@ public enum MusicSort: String, Sendable {
 
     public var label: String {
         switch self {
-        case .title: return "A to Z"
-        case .artist: return "Artist"
-        case .released: return "Newest release"
-        case .added: return "Recently added"
-        case .played: return "Recently played"
-        case .mostPlayed: return "Most played"
+        // For translators: an order for a list, by name.
+        case .title: return tr("A to Z")
+        // For translators: an order for a list, by the artist's name.
+        case .artist: return tr("Artist")
+        // For translators: an order for a list of albums, newest first.
+        case .released: return tr("Newest release")
+        case .added: return tr("Recently added")
+        case .played: return tr("Recently played")
+        case .mostPlayed: return tr("Most played")
         }
     }
 
