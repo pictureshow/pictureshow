@@ -1,12 +1,17 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { flacFrom } from "./flac-cut";
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import {
     authenticatedMediaRequest,
     ClientError,
+    counted,
     encode,
-    fetchMedia,
+    fetchPicture,
+    localAddressSpace,
     mediaUrl,
     ticks,
+    tr,
+    trn,
     type Account,
     type Decision,
     type Jellyfin,
@@ -25,6 +30,7 @@ import {
     musicEntries,
     musicPermutation,
     musicPlayDecision,
+    musicByHandWaiting,
     musicUpcoming,
     musicWindow,
     musicOutputRepeats,
@@ -48,7 +54,22 @@ import {
     reduceMusicSession,
 } from "../core/src/music-session";
 import { accountKey } from "./accounts";
+import {
+    PAUSES_MS,
+    readSong,
+    sendsParts,
+    SILENCE_MS,
+    soundUntil,
+} from "./song-file";
 
+/** Seconds of sound held decoded at once: about 140 MB. */
+const LONGEST_DECODED = 6 * 60,
+    MOST_BYTES = 64 * 1024 * 1024,
+    /** Of a song that plays from the server, read beside it for an exact jump: a phone has to hold it. */
+    MOST_READ = 256 * 1024 * 1024;
+/** Seconds of a song that have to be there before it starts while the rest comes in, and by how many it grows at least. */
+const FIRST_PART = 6,
+    MORE = 4;
 type Queue = MusicQueueState & {
     server: string;
     viewer: string;
@@ -60,6 +81,8 @@ type Queue = MusicQueueState & {
     paused: boolean;
     shuffled: boolean;
     visited: string[];
+    automatic: string[];
+    byHand: string[];
 };
 type State = {
     track?: MusicItem;
@@ -94,8 +117,11 @@ const probes: [MusicAudioCodec, string][] = [
     ["AAC", 'audio/mp4; codecs="mp4a.40.2"'],
     ["MP3", "audio/mpeg"],
     ["ALAC", 'audio/mp4; codecs="alac"'],
+    // Not shown: MIME type probe.
     ["OPUS", 'audio/ogg; codecs="opus"'],
+    // Not shown: MIME type probe.
     ["VORBIS", 'audio/ogg; codecs="vorbis"'],
+    // Not shown: MIME type probe.
     ["PCM", 'audio/wav; codecs="1"'],
 ];
 
@@ -142,6 +168,7 @@ export async function openSong(
         );
     const source = direct || info.MediaSources?.find((s) => s.TranscodingUrl);
     if (!source || Object.keys(source.RequiredHttpHeaders ?? {}).length)
+        // Not shown: internal error replaced by callers.
         throw new Error("No playable audio source.");
     const path = direct
         ? "Audio/" +
@@ -174,11 +201,22 @@ export async function openSong(
     return { decision, output, quality };
 }
 type Opened = Awaited<ReturnType<typeof openSong>>;
+const isFlac = ({ decision: { source } }: Opened) =>
+    source.Container === "flac" ||
+    !!source.MediaStreams?.some(
+        (s) => s.Type === "Audio" && s.Codec === "flac",
+    );
 type Scheduled = Opened & {
+    /** The second of the song its buffer begins with. */
+    base: number;
     entry: string;
     node: AudioBufferSourceNode;
     start: number;
     end: number;
+    /** Its buffer is only the beginning of the song, up to here; the rest is still coming in. */
+    until?: number;
+    /** It played to there, and waits at this place for more. */
+    dry?: number;
 };
 
 export function orderedSongs(
@@ -221,7 +259,35 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
     let current: Scheduled | undefined, next: Scheduled | undefined;
     let preload: AbortController | undefined,
         opening: AbortController | undefined;
+    // A song too long to be decoded whole plays from its file; near its end a jump decodes what is left of it.
+    let long:
+            | {
+                  /** All of it. From the server it is only read for an exact jump. */
+                  file?: Blob | Promise<unknown>;
+                  url: string;
+                  opened: Opened;
+                  jumped?: boolean;
+              }
+            | undefined,
+        /** The server was lost while such a song played: how often it has been asked again, and from which place. */
+        lost = { tries: 0, at: 0 },
+        /** Its file is being opened again, and tells of its beginning until it stands at the song's place. */
+        unplaced = false,
+        /** The songs no browser can jump in on their way from this server. */
+        readWhole = new Set<string>(),
+        /** The song stands still since then for want of the server. */
+        dryAt = 0,
+        stood = "",
+        askTimer: ReturnType<typeof setTimeout> | undefined,
+        jumps = 0,
+        /** The file's clock stands at its end since then, and the browser doesn't say that it ended. */
+        stoodSince = 0,
+        /** The rest of a long song is being cut after a jump: the place or end its file tells of meanwhile is a guess. */
+        cutting = false,
+        brokeOff: string | null | undefined;
     let decision: Decision | undefined, disposeStream: (() => void) | undefined;
+    /** Makes sound of what came in since, when the part that plays runs out. */
+    let topUp: (() => void) | undefined;
     let session = defaultMusicSessionState(),
         reports = defaultMusicReportState();
     let reportChain = Promise.resolve();
@@ -241,7 +307,9 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             return true;
         } catch {
             update({
-                error: "Could not save this queue on this device. Try again.",
+                error: tr(
+                    "Could not save this queue on this device. Try again.",
+                ),
             });
             return false;
         }
@@ -326,7 +394,9 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 .catch((err) => {
                     if (!failure(err) && active)
                         update({
-                            error: "The server could not save your listening progress.",
+                            error: tr(
+                                "The server could not save your listening progress.",
+                            ),
                         });
                 });
         }
@@ -345,6 +415,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         opening?.abort();
         opening = undefined;
         cancelNext();
+        topUp = undefined;
         if (current) {
             current.node.onended = null;
             current.node.stop();
@@ -358,6 +429,14 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         audio.pause();
         disposeStream?.();
         disposeStream = undefined;
+        long = undefined;
+        clearTimeout(askTimer);
+        askTimer = undefined;
+        lost = { tries: 0, at: 0 };
+        unplaced = false;
+        dryAt = 0;
+        cutting = false;
+        jumps++;
         audio.srcObject = null;
         audio.removeAttribute("src");
         audio.load();
@@ -368,13 +447,40 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
     }
     function clock() {
         if (!decision || q.paused || !state.playing) return;
+        topUp?.();
+        if ((cutting && !current) || current?.dry !== undefined) return;
         const at = current
             ? Math.min(context!.currentTime, current.end) - current.start
             : audio.currentTime;
         if (!Number.isFinite(at)) return;
-        const position = Math.max(0, at);
+        const position = unplaced ? state.position : Math.max(0, at);
+        if (!current && long && streams(long)) {
+            if (askTimer) return;
+            if (position > lost.at + 5) lost.tries = 0;
+            // Safari says it has enough of a file whose server is gone: only what moves counts.
+            const loaded = audio.buffered.length
+                    ? audio.buffered.end(audio.buffered.length - 1)
+                    : 0,
+                stands = `${audio.currentTime} ${loaded}`;
+            if (stands !== stood || !dryAt) {
+                stood = stands;
+                dryAt = Date.now();
+            } else if (Date.now() - dryAt > SILENCE_MS) return askAgain();
+        }
         q.positionTicks = String(ticks(position));
         update({ position });
+        if (!current && state.duration) {
+            const left = state.duration - position;
+            // After a jump that was only a guess, the last minute is played exactly.
+            if (long?.jumped && left < 60) void playRest(position, true);
+            // Safari leaves such a file standing at its end for good.
+            if (left > 0.3 || audio.ended) stoodSince = 0;
+            else if (!stoodSince) stoodSince = Date.now();
+            else if (Date.now() - stoodSince > 1500) {
+                stoodSince = 0;
+                return change("end");
+            }
+        }
         if (Date.now() - lastProgress >= 10000) {
             report("progress");
             store(q);
@@ -416,14 +522,32 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
     function run() {
         if (!enabled() || q.paused) return;
         const token = opening;
-        void audio.play().catch((err) => {
+        const started = () => {
+            // Safari's engine doesn't always say "playing" after a file that broke off.
+            if (token === opening && !q.paused && !state.playing)
+                audio.onplaying?.(new Event("playing"));
+        };
+        void audio.play().then(started, (err) => {
             if (token !== opening || q.paused || err?.name === "AbortError")
                 return;
             if (err?.name === "NotAllowedError") {
                 pause();
-                update({ error: "Tap Play to start the song." });
-            } else failed(err);
+                update({ error: tr("Tap Play to start the song.") });
+            } else refused(err);
         });
+    }
+    /** Safari plays nothing at all from a server that can't send a part of a file. */
+    function refused(error: unknown) {
+        const song = long;
+        if (!song || !streams(song) || !unplaced || lost.tries)
+            return failed(error);
+        void sendsParts(account!, song.url, AbortSignal.timeout(10000)).then(
+            (parts) => {
+                if (long !== song) return;
+                if (parts) failed(error);
+                else wholeInstead();
+            },
+        );
     }
     function resume() {
         if (!enabled() || !state.track) return;
@@ -433,26 +557,77 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         if (!q.paused) return;
         session = reduceMusicSession(session, { op: "viewer-play" });
         q = edit("play").queue;
+        // The server was lost while it stood still.
+        if (long && !current && audio.error) {
+            unplaced = true;
+            audio.src = long.url;
+        }
         if (decision && (audio.srcObject || audio.src)) run();
         else if (!opening) void open();
+    }
+    const streams = (song: { file?: unknown; url: string }) =>
+        !song.url.startsWith("blob:");
+    /** A server, or a proxy before it, that only sends a file from its beginning: the browser can't go to a place in it. */
+    function outOfReach(position: number) {
+        if (current || !long || !streams(long) || !audio.readyState)
+            return false;
+        const { seekable } = audio;
+        for (let i = 0; i < seekable.length; i++)
+            if (
+                seekable.start(i) <= position + 1 &&
+                seekable.end(i) >= position - 1
+            )
+                return false;
+        return position > 1;
+    }
+    /** Read as a whole first, then, and played from there. */
+    function wholeInstead() {
+        readWhole.add(decision!.itemId);
+        release();
+        update({ playing: false });
+        void open();
+    }
+    /** A song that plays from the server is asked for again where it stands, a few times. */
+    function askAgain() {
+        const song = long;
+        if (askTimer || !song) return;
+        dryAt = 0;
+        if (lost.tries >= PAUSES_MS.length)
+            // Not shown: internal error replaced by failed().
+            return failed(new ClientError("NETWORK", "The server is gone."));
+        lost.at = state.position;
+        askTimer = setTimeout(() => {
+            askTimer = undefined;
+            if (long !== song || current || q.paused) return;
+            unplaced = true;
+            audio.src = song.url;
+            run();
+        }, PAUSES_MS[lost.tries++]);
     }
     function failed(error: unknown) {
         if (!enabled() || failure(error)) return;
         if (error instanceof ClientError && error.kind === "NETWORK") {
             stop();
             update({
-                error: "Couldn’t reach the server. Press Play to retry.",
+                error: tr("Couldn’t reach the server. Press Play to retry."),
             });
             return;
         }
-        if (decision?.method === "DirectPlay" && !state.playing) {
+        // A long file that broke off goes on where it stood, converted, before the next song is taken; once.
+        const again = !!long && brokeOff !== q.current;
+        if (long) brokeOff = q.current;
+        if (decision?.method === "DirectPlay" && (again || !state.playing)) {
             release(false, true);
             void open(true);
             return;
         }
         const name = state.track?.Name;
         change("error", { music: true });
-        update({ error: "Couldn’t play " + (name || "this song") + "." });
+        update({
+            error: name
+                ? tr("Couldn’t play {song}.", { song: name })
+                : tr("Couldn’t play this song."),
+        });
     }
 
     // Two decoded buffers maximum. Both sources run on the same sample clock
@@ -462,7 +637,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             context &&
             destination &&
             item.RunTimeTicks &&
-            item.RunTimeTicks <= 6 * 60 * 1e7
+            item.RunTimeTicks <= LONGEST_DECODED * 1e7
         );
     }
     function schedule(
@@ -471,25 +646,107 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         buffer: AudioBuffer,
         when: number,
         offset = 0,
+        /** The second of the song the buffer begins with. */
+        base = 0,
+        until?: number,
     ): Scheduled {
         const node = context!.createBufferSource();
         node.buffer = buffer;
         node.connect(destination!);
         const start = when - offset;
-        const slot = {
+        const slot: Scheduled = {
             decision: opened.decision,
             output: opened.output,
             quality: opened.quality,
             entry,
             node,
             start,
-            end: start + buffer.duration,
+            base,
+            end: start + (until ?? base + buffer.duration),
+            until,
         };
         node.onended = () => {
-            if (current === slot) change("end");
+            if (current !== slot) return;
+            if (until === undefined) change("end");
+            else slot.dry ??= until;
         };
-        node.start(when, offset);
+        node.start(when, Math.max(0, offset - base));
+        if (until !== undefined) node.stop(slot.end);
         return slot;
+    }
+    /** Puts more of the playing song in place of what there was of it, on the same clock and between two samples. */
+    function sound(opened: Opened, buffer: AudioBuffer, until?: number) {
+        const was = current,
+            running = was && was.dry === undefined,
+            rate = context!.sampleRate,
+            when =
+                Math.ceil(
+                    (context!.currentTime + (running ? 0.05 : 0)) * rate,
+                ) / rate,
+            at = running ? when - was.start : (was?.dry ?? state.position);
+        // One that waits needs more than a blink of sound to go on with.
+        if (until !== undefined && at > until - (running ? 0 : MORE / 2))
+            return;
+        if (was) {
+            was.node.onended = null;
+            was.node.stop(when);
+        }
+        current = schedule(q.current!, opened, buffer, when, at, 0, until);
+        if (was) return;
+        audio.srcObject = destination!.stream;
+        run();
+    }
+    /** For a song that takes its time to come in: sounds what is there. */
+    function early(item: MusicItem, opened: Opened, signal: AbortSignal) {
+        const began = performance.now(),
+            seconds = (item.RunTimeTicks ?? 0) / 1e7;
+        let decoded = 0,
+            busy = false;
+        const grow = (pieces: BlobPart[], bytes: number, of: number) => {
+            if (busy || !of || of > MOST_BYTES || !eligible(item)) return;
+            // Nearly there: all of it, then, and nothing decoded twice.
+            const took = performance.now() - began;
+            if (!current && ((of - bytes) * took) / bytes < 1000) return;
+            const second = of / seconds,
+                left = !current
+                    ? 0
+                    : current.dry !== undefined
+                      ? 0
+                      : current.end - context!.currentTime;
+            if (
+                bytes <
+                (decoded
+                    ? Math.min(
+                          decoded * 2,
+                          left < 1.5
+                              ? decoded + second
+                              : left < 3
+                                ? decoded + MORE * second
+                                : Infinity,
+                      )
+                    : (state.position + FIRST_PART) * second)
+            )
+                return;
+            busy = true;
+            decoded = bytes;
+            void new Blob(pieces)
+                .arrayBuffer()
+                .then((data) => context!.decodeAudioData(data))
+                .then((buffer) => {
+                    if (signal.aborted || (!current && q.paused)) return;
+                    // All of it was quicker.
+                    if (current && current.until === undefined) return;
+                    sound(opened, buffer, soundUntil(buffer));
+                })
+                // A file that can't be read from its beginning alone sounds once it is all there.
+                .catch(() => {})
+                .finally(() => (busy = false));
+        };
+        return (pieces: BlobPart[], bytes: number, of: number) => {
+            // Also when no more comes: a line that broke leaves sound that wasn't needed before.
+            topUp = () => grow(pieces, bytes, of);
+            topUp();
+        };
     }
     function following() {
         return musicOutputRepeats(q)
@@ -500,11 +757,13 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         cancelNext();
         const previous = current,
             entry = following();
-        if (!previous || !entry || !enabled()) return;
+        if (!previous || previous.until !== undefined) return;
+        if (!entry || !enabled()) return;
         const item = state.items[q.order.indexOf(entry)];
         if (!item || !eligible(item)) return;
         if (
             previous.entry === entry &&
+            !previous.base &&
             previous.node.buffer &&
             previous.quality === state.quality
         ) {
@@ -522,19 +781,16 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             const opened = await openSong(client, item, audio, state.quality);
             if (signal.aborted || opened.decision.method !== "DirectPlay")
                 return;
-            const response = await fetchMedia(account!, opened.decision.url, {
+            const file = await readSong(
+                account!,
+                opened.decision.url,
                 signal,
-            });
-            if (
-                signal.aborted ||
-                Number(response.headers.get("content-length")) >
-                    64 * 1024 * 1024
-            ) {
-                controller.abort();
-                return;
-            }
+                undefined,
+                MOST_BYTES,
+            );
+            if (!file || signal.aborted) return;
             const buffer = await context!.decodeAudioData(
-                await response.arrayBuffer(),
+                await file.arrayBuffer(),
             );
             if (
                 signal.aborted ||
@@ -546,6 +802,101 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         } catch (err) {
             // A failed lookahead can still use normal negotiation at the boundary.
             if (!signal.aborted) failure(err);
+        }
+    }
+    /** The browser jumps by itself at once; what is left is played exactly when all of the file is here. */
+    function readForJump(song: NonNullable<typeof long>) {
+        if (song.file || !opening || !isFlac(song.opened)) return;
+        const { signal } = opening;
+        // What sounds now comes first.
+        const heard = new Promise((done) => {
+            audio.addEventListener("canplaythrough", done, { once: true });
+            setTimeout(done, 10_000);
+        });
+        song.file = heard
+            .then(() =>
+                signal.aborted
+                    ? undefined
+                    : readSong(
+                          account!,
+                          song.url,
+                          signal,
+                          undefined,
+                          MOST_READ,
+                          () => long === song && !q.paused,
+                      ),
+            )
+            .then((file) => {
+                if (long !== song || !file) return;
+                song.file = file;
+                if (!song.jumped && !current)
+                    void playRest(
+                        q.paused ? state.position : audio.currentTime,
+                        !q.paused,
+                    );
+            })
+            .catch(() => {});
+    }
+    /**
+     * What is left of a long FLAC from a jump on, on the same exact clock as a short song: the browser's own jump in
+     * such a file is a guess, and the song would end early or late. It plays on from its file until this is ready.
+     */
+    async function playRest(position: number, playing = false) {
+        const song = long,
+            jump = ++jumps;
+        cutting = false;
+        if (song) {
+            song.jumped = state.duration - position > LONGEST_DECODED;
+            readForJump(song);
+        }
+        if (
+            !song ||
+            !context ||
+            !destination ||
+            !q.current ||
+            !state.duration ||
+            state.duration - position > LONGEST_DECODED
+        )
+            return;
+        const stale = () => jump !== jumps || long !== song;
+        const file = song.file;
+        if (!(file instanceof Blob)) return;
+        const asked = performance.now();
+        cutting = true;
+        try {
+            const cut = await flacFrom(file, position);
+            if (!cut || cut.file.size > MOST_BYTES || stale()) return;
+            const buffer = await context.decodeAudioData(
+                await cut.file.arrayBuffer(),
+            );
+            if (stale() || !q.current) return;
+            // What sounded meanwhile isn't heard twice; a jump begins where the finger let go.
+            const at =
+                playing && !q.paused
+                    ? position + (performance.now() - asked) / 1000
+                    : position;
+            if (at >= cut.from + buffer.duration) return;
+            // A paused song waits where it is.
+            if (q.paused) void context.suspend();
+            current = schedule(
+                q.current,
+                song.opened,
+                buffer,
+                context.currentTime,
+                at,
+                cut.from,
+            );
+            audio.srcObject = destination.stream;
+            if (!q.paused) run();
+            void prepareNext();
+        } catch {
+            // It plays on from its file.
+        } finally {
+            if (!stale()) {
+                cutting = false;
+                if (!current && audio.error) failed(audio.error);
+                else if (!current && audio.ended) change("end");
+            }
         }
     }
     async function open(convert = false) {
@@ -574,50 +925,88 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 if (audio.paused && !audio.ended && state.playing) pause();
             };
             audio.onerror = () => {
-                if (!signal.aborted) failed(audio.error);
+                // A server that is gone looks like a file nobody can play once it is asked again.
+                if (
+                    !signal.aborted &&
+                    !cutting &&
+                    long &&
+                    streams(long) &&
+                    (audio.error?.code === MediaError.MEDIA_ERR_NETWORK ||
+                        lost.tries)
+                )
+                    return askAgain();
+                if (signal.aborted || cutting) return;
+                const { error } = audio;
+                // Safari may give up on a long file it was made to jump in; what is left of it is on its way.
+                refused(error);
             };
             audio.onended = () => {
-                if (!signal.aborted && !current && audio.ended) change("end");
+                if (!signal.aborted && !current && !cutting && audio.ended)
+                    change("end");
             };
             audio.onloadedmetadata = () => {
+                if (outOfReach(state.position)) return wholeInstead();
                 if (!current && Number.isFinite(audio.duration)) {
                     update({ duration: audio.duration });
                     if (state.position) audio.currentTime = state.position;
                 }
+                unplaced = false;
             };
-            if (decision.method === "DirectPlay") {
-                const response = await fetchMedia(account!, decision.url, {
+            if (
+                decision.method === "DirectPlay" &&
+                // Too much of it to be held decoded: the browser takes what it needs from the server, as with a film.
+                (!eligible(item) || (decision.source.Size ?? 0) > MOST_BYTES) &&
+                // A secure page may read from a server at home, and not play from it.
+                !(
+                    location.protocol === "https:" &&
+                    localAddressSpace(decision.url)
+                ) &&
+                !readWhole.has(decision.itemId)
+            ) {
+                long = { url: decision.url, opened };
+                unplaced = true;
+                audio.src = decision.url;
+                if (state.position) void playRest(state.position);
+            } else if (decision.method === "DirectPlay") {
+                const blob = (await readSong(
+                    account!,
+                    decision.url,
                     signal,
-                });
-                const blob = await response.blob();
+                    early(item, opened, signal),
+                    Infinity,
+                    () =>
+                        !q.paused &&
+                        current?.until !== undefined &&
+                        current.dry === undefined,
+                ))!;
                 if (signal.aborted) return;
-                if (eligible(item) && blob.size <= 64 * 1024 * 1024) {
+                topUp = undefined;
+                if (eligible(item) && blob.size <= MOST_BYTES) {
                     const buffer = await context!
                         .decodeAudioData(await blob.arrayBuffer())
                         .catch(() => null);
                     if (signal.aborted) return;
-                    if (buffer && !q.paused) {
-                        audio.srcObject = destination!.stream;
+                    if (buffer && (current || !q.paused)) {
                         update({ duration: buffer.duration });
-                        current = schedule(
-                            q.current,
-                            opened,
-                            buffer,
-                            context!.currentTime,
-                            state.position,
-                        );
+                        sound(opened, buffer);
                         void prepareNext();
+                        return;
                     }
+                    // Not shown: internal error replaced by failed().
+                    if (current) throw new Error("Unreadable song.");
                 }
                 if (!current) {
                     const url = URL.createObjectURL(blob);
                     disposeStream = () => URL.revokeObjectURL(url);
+                    long = { file: blob, url, opened };
                     audio.src = url;
+                    if (state.position) void playRest(state.position);
                 }
             } else {
                 const { default: Hls, FetchLoader } = await import("hls.js");
                 if (signal.aborted) return;
                 if (!Hls.isSupported())
+                    // Not shown: internal error replaced by failed().
                     throw new Error("Audio conversion unavailable.");
                 const hls = new Hls({
                     loader: FetchLoader,
@@ -630,7 +1019,10 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                     if (!signal.aborted && data.fatal)
                         failed(
                             data.response?.code === 401
-                                ? new ClientError("EXPIRED", "Sign in again.")
+                                ? new ClientError(
+                                      "EXPIRED",
+                                      tr("Sign in again."),
+                                  )
                                 : data.error,
                         );
                 });
@@ -652,7 +1044,6 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         const { queue, outcome } = edit(op, parameters);
         if (outcome === "unchanged") return;
         const transition = q.completion !== queue.completion;
-        if (outcome === "stopped" && op === "end") queue.positionTicks = "0";
         if (!store(queue) && op !== "clear-all") {
             if (transition) {
                 release(op === "end");
@@ -675,6 +1066,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             report("ended");
             current = next;
             next = undefined;
+            long = undefined;
             decision = current.decision;
             publish(queue, true);
             update({
@@ -706,12 +1098,12 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             op === "play-now" &&
             (!items[index] || !trackIsAvailable(items[index]))
         ) {
-            update({ error: "This song is unavailable." });
+            update({ error: tr("This song is unavailable.") });
             return;
         }
         const tracks = items.filter(trackIsAvailable);
         if (!tracks.length) {
-            update({ error: "No playable songs." });
+            update({ error: tr("No playable songs.") });
             return;
         }
         const chosen = items.slice(0, index).filter(trackIsAvailable).length;
@@ -721,6 +1113,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 context: JSON.stringify(ids),
                 queueEntries: q.entries.length,
                 queueContext: JSON.stringify(q.entries.map((e) => e.media)),
+                byHandWaiting: musicByHandWaiting(q),
             });
             if (
                 action === "jump" &&
@@ -741,8 +1134,12 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             MUSIC_QUEUE_LIMIT
         ) {
             update({
-                error:
-                    "The queue can hold up to " + MUSIC_QUEUE_LIMIT + " songs.",
+                error: trn(
+                    MUSIC_QUEUE_LIMIT,
+                    "The queue can hold up to {n} song.",
+                    "The queue can hold up to {n} songs.",
+                    { n: counted(MUSIC_QUEUE_LIMIT) },
+                ),
             });
             return;
         }
@@ -777,7 +1174,33 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         const position = Math.min(state.duration, Math.max(0, seconds));
         q.positionTicks = String(ticks(position));
         update({ position });
-        if (current) {
+        if (current && position < current.base && long) {
+            current.node.onended = null;
+            current.node.stop();
+            current = undefined;
+            cancelNext();
+            audio.srcObject = null;
+            unplaced = true;
+            audio.src = long.url;
+            if (!q.paused) run();
+            void playRest(position);
+        } else if (current && current.until !== undefined) {
+            const { until, decision, output, quality, node } = current,
+                there = position < until - 1;
+            node.onended = null;
+            node.stop();
+            current = schedule(
+                current.entry,
+                { decision, output, quality },
+                node.buffer!,
+                context!.currentTime,
+                there ? position : until,
+                0,
+                until,
+            );
+            // Not come in yet: it goes on there once it has.
+            if (!there) current.dry = position;
+        } else if (current) {
             current.node.onended = null;
             current.node.stop();
             const buffered = next;
@@ -787,6 +1210,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 current.node.buffer!,
                 context!.currentTime,
                 position,
+                current.base,
             );
             if (buffered) {
                 cancelNext();
@@ -797,7 +1221,13 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                     current.end,
                 );
             }
-        } else if (audio.readyState) audio.currentTime = position;
+        } else if (outOfReach(position)) {
+            store(q);
+            return wholeInstead();
+        } else if (audio.readyState) {
+            audio.currentTime = position;
+            void playRest(position);
+        }
         report("progress");
         store(q);
     }
@@ -821,6 +1251,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 ) ||
                 (saved.current !== null && !saved.order.includes(saved.current))
             )
+                // Not shown: internal error replaced by restore().
                 throw new Error("Invalid queue.");
             const initial = q;
             const records = new Map<string, MusicItem>();
@@ -843,7 +1274,9 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 )
             ) {
                 update({
-                    error: "Some songs are unavailable. The saved queue could not be restored.",
+                    error: tr(
+                        "Some songs are unavailable. The saved queue could not be restored.",
+                    ),
                 });
                 return;
             }
@@ -854,7 +1287,9 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             publish(saved, true);
         } catch (err) {
             if (!signal.aborted && !failure(err))
-                update({ error: "The saved queue could not be restored." });
+                update({
+                    error: tr("The saved queue could not be restored."),
+                });
         }
     }
     const actions = {
@@ -867,20 +1302,62 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         step: (direction: number) =>
             change(direction < 0 ? "previous" : "next"),
         seek,
-        clear: () => change("clear-all"),
+        /** Takes out what is still to come; what it gives back puts it all where it was. */
+        clearUpcoming: () => {
+            const before = q,
+                coming = musicUpcoming(q),
+                // The queue forgets the songs it no longer holds.
+                known = new Map(titles);
+            change("clear-upcoming");
+            const gone = before.entries.filter(
+                    (e) => !q.entries.some((kept) => kept.id === e.id),
+                ),
+                cleared = coming.filter((id) => gone.some((e) => e.id === id));
+            if (!cleared.length) return;
+            return {
+                count: cleared.length,
+                undo: () => {
+                    for (const { id } of gone) titles.set(id, known.get(id)!);
+                    const chosen = (e: MusicQueueEntry) =>
+                        !before.automatic.includes(e.id);
+                    change("put-back-upcoming", {
+                        entries: gone.filter(chosen),
+                        automatic: gone.filter((e) => !chosen(e)),
+                        entry: before.current,
+                        permutation: before.order,
+                        list: before.entries.map((e) => e.id),
+                    });
+                },
+            };
+        },
         jump: (index: number) => {
             if (q.order[index]) change("jump", { entry: q.order[index] });
         },
         move: (from: number, to: number) => {
-            if (q.shuffled) {
-                update({ error: "Turn off Shuffle to move songs." });
-                return;
-            }
             if (q.order[from] && q.order[to])
                 change("move", { entry: q.order[from], index: to });
         },
+        /** Takes a song out; what it gives back puts the song where it was. */
         remove: (index: number) => {
-            if (q.order[index]) change("remove", { entry: q.order[index] });
+            const id = q.order[index],
+                at = q.entries.findIndex((e) => e.id === id),
+                song = titles.get(id);
+            if (!id || at < 0 || !song) return;
+            const entry = q.entries[at],
+                back = {
+                    entry: q.entries[at - 1]?.id ?? null,
+                    follows: q.order[index - 1] ?? null,
+                    index,
+                    ...(q.automatic.includes(id)
+                        ? { entries: [], automatic: [entry] }
+                        : { entries: [entry] }),
+                };
+            change("remove", { entry: id });
+            if (q.order.includes(id)) return;
+            return () => {
+                titles.set(id, song);
+                change("put-back", back);
+            };
         },
         toggleShuffle: () =>
             q.shuffled
@@ -915,7 +1392,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 localStorage.setItem(qualityKey, quality);
             } catch {
                 update({
-                    error: "Could not save Music quality on this device.",
+                    error: tr("Could not save Music quality on this device."),
                 });
                 return;
             }
@@ -970,12 +1447,11 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         if (media) {
             metadata();
             const id = track.AlbumId || track.Id;
-            void fetchMedia(
+            void fetchPicture(
                 account!,
                 "Items/" + encode(id) + "/Images/Primary?maxWidth=512",
                 { signal: abort.signal },
             )
-                .then((r) => r.blob())
                 .then((blob) => {
                     if (abort.signal.aborted || !blob.type.startsWith("image/"))
                         return;
@@ -1041,6 +1517,13 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             const timer = setInterval(clock, 250);
             window.addEventListener("pagehide", stop);
             return () => {
+                // A PIN comes before the page: the place and what is up next stay. A sign-out has removed them already.
+                try {
+                    if (account && localStorage.getItem(queueKey(account)))
+                        stop();
+                } catch {
+                    /* No storage: nothing to keep. */
+                }
                 active = false;
                 controller.abort();
                 clearInterval(timer);

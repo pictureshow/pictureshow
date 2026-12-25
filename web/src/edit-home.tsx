@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useState, useEffect } from "react";
-import { Jellyfin } from "@pictureshow/core";
+import { Jellyfin, tr } from "@pictureshow/core";
 import {
     homePinKey,
     homeEditorPinLabel,
@@ -14,7 +14,7 @@ import {
     type HomePinKind,
 } from "../core/src/home-editor";
 import {
-    OPTIONAL_HOME_ROWS,
+    optionalHomeRows,
     isHomeRowVisible,
     toggleHomeRowVisibility,
 } from "../core/src/personal-discovery";
@@ -23,13 +23,41 @@ import { cachedHome, viewerLibraries } from "./home-data";
 import { useHomePreferences } from "./home-store";
 import { Sheet } from "./sheet";
 
-const kinds = {
-    COLLECTION: "Collection",
-    PLAYLIST: "Playlist",
-    FAVORITES: "Favorites",
-    GENRE: "Genre",
-    STUDIO: "Studio",
-};
+const PIN_KINDS: readonly HomePinKind[] = [
+    "COLLECTION",
+    "PLAYLIST",
+    "FAVORITES",
+    "GENRE",
+    "STUDIO",
+];
+function pinKindLabel(kind: HomePinKind): string {
+    switch (kind) {
+        case "COLLECTION":
+            return tr("Collection");
+        case "PLAYLIST":
+            return tr("Playlist");
+        case "FAVORITES":
+            return tr("Favorites");
+        case "GENRE":
+            return tr("Genre");
+        case "STUDIO":
+            return tr("Studio");
+    }
+}
+function pinPickerTitle(kind: HomePinKind): string {
+    switch (kind) {
+        case "COLLECTION":
+            return tr("Pin a collection");
+        case "PLAYLIST":
+            return tr("Pin a playlist");
+        case "FAVORITES":
+            return tr("Pin favorites");
+        case "GENRE":
+            return tr("Pin a genre");
+        case "STUDIO":
+            return tr("Pin a studio");
+    }
+}
 function PinPicker({
     client,
     kind,
@@ -88,8 +116,8 @@ function PinPicker({
     return (
         <>
             <input
-                aria-label="Search"
-                placeholder="Search"
+                aria-label={tr("Search")}
+                placeholder={tr("Search")}
                 value={term}
                 onChange={(e) => {
                     set(undefined);
@@ -98,7 +126,7 @@ function PinPicker({
                 }}
             />
             {choices === undefined ? (
-                <p role="status">Searching…</p>
+                <p role="status">{tr("Searching…")}</p>
             ) : choices === null ? (
                 <button
                     onClick={() => {
@@ -106,10 +134,10 @@ function PinPicker({
                         retry(attempt + 1);
                     }}
                 >
-                    Try again
+                    {tr("Try again")}
                 </button>
             ) : !choices.length ? (
-                <p>No matches</p>
+                <p>{tr("No matches")}</p>
             ) : (
                 choices.map((i) => {
                     const pin = { kind, value: named ? i.Name : i.Id },
@@ -126,7 +154,8 @@ function PinPicker({
                             {i.Name}
                             <span>
                                 {homePinPickerSupport(pinned, i.ChildCount) ??
-                                    "Pin"}
+                                    // For translators: a button: pin this row to the Home page.
+                                    tr("Pin")}
                             </span>
                         </button>
                     );
@@ -140,7 +169,7 @@ function PinPicker({
                             page(offset - 30);
                         }}
                     >
-                        Previous
+                        {tr("Previous")}
                     </button>
                 )}
                 {choices?.length === 30 && (
@@ -150,7 +179,7 @@ function PinPicker({
                             page(offset + 30);
                         }}
                     >
-                        Next
+                        {tr("Next")}
                     </button>
                 )}
             </div>
@@ -187,16 +216,16 @@ export function EditHome({
         if (retryHomeSaveOnOpen(ready, retrySave, saving)) retry();
     }, [ready]);
     const titles = new Map<string, string>([
-        ["watching", "Continue watching"],
-        ["resume", "Continue watching"],
-        ["nextup", "Next up"],
+        ["watching", tr("Continue watching")],
+        ["resume", tr("Continue watching")],
+        ["nextup", tr("Next up")],
     ]);
     for (const row of raw)
         if (row.key.startsWith("latest:")) titles.set(row.key, row.title);
-    titles.set("libraries", "Libraries");
+    titles.set("libraries", tr("Libraries"));
     for (const pin of p.pins)
         titles.set(homePinKey(pin), homeEditorPinLabel(pin, raw));
-    for (const [id, name] of OPTIONAL_HOME_ROWS) titles.set(id, name);
+    for (const [id, name] of optionalHomeRows()) titles.set(id, name);
     const keys = editableHomeKeys([...titles.keys()], {
         ...p,
         order: draft ?? p.order,
@@ -219,9 +248,7 @@ export function EditHome({
     };
     return (
         <Sheet
-            title={
-                picker ? "Pin a " + kinds[picker].toLowerCase() : "Edit Home"
-            }
+            title={picker ? pinPickerTitle(picker) : tr("Edit Home")}
             close={() => (picker ? pick(undefined) : moving ? drop() : close())}
         >
             {picker ? (
@@ -232,11 +259,11 @@ export function EditHome({
                         <p role="status">
                             {status}{" "}
                             {retrySave && !saving && (
-                                <button onClick={retry}>Retry</button>
+                                <button onClick={retry}>{tr("Retry")}</button>
                             )}
                         </p>
                     )}
-                    <h3>Rows</h3>
+                    <h3>{tr("Rows")}</h3>
                     {keys.map((id) => {
                         const visible = isHomeRowVisible(id, p),
                             active = moving === id;
@@ -245,6 +272,7 @@ export function EditHome({
                                 moveHomeRow(draft ?? p.order, keys, id, delta),
                             );
                         return (
+                            // Not shown: CSS class names.
                             <div className="ps-line home-row-line" key={id}>
                                 <button
                                     disabled={!!moving}
@@ -257,7 +285,7 @@ export function EditHome({
                                 >
                                     {titles.get(id)}
                                     <small>
-                                        {visible ? "Shown" : "Hidden"}
+                                        {visible ? tr("Shown") : tr("Hidden")}
                                     </small>
                                 </button>
                                 {id.startsWith("pin:") && !moving && (
@@ -278,14 +306,19 @@ export function EditHome({
                                             }))
                                         }
                                     >
-                                        Unpin
+                                        {tr("Unpin")}
                                     </button>
                                 )}
                                 <button
                                     disabled={!!moving && !active}
                                     aria-label={
-                                        (active ? "Drop " : "Move ") +
-                                        titles.get(id)
+                                        active
+                                            ? tr("Drop {title}", {
+                                                  title: titles.get(id) ?? "",
+                                              })
+                                            : tr("Move {title}", {
+                                                  title: titles.get(id) ?? "",
+                                              })
                                     }
                                     onKeyDown={(e) => {
                                         if (
@@ -300,18 +333,22 @@ export function EditHome({
                                     }}
                                     onClick={() => (active ? drop() : move(id))}
                                 >
-                                    {active ? "Drop" : "Move"}
+                                    {active
+                                        ? // For translators: a button: place the Home row being moved here.
+                                          tr("Drop")
+                                        : // For translators: a button: pick up a Home row to change its order.
+                                          tr("Move")}
                                 </button>
                                 {active && (
                                     <>
                                         <button
-                                            aria-label="Move up"
+                                            aria-label={tr("Move up")}
                                             onClick={() => step(-1)}
                                         >
                                             ↑
                                         </button>
                                         <button
-                                            aria-label="Move down"
+                                            aria-label={tr("Move down")}
                                             onClick={() => step(1)}
                                         >
                                             ↓
@@ -321,9 +358,9 @@ export function EditHome({
                             </div>
                         );
                     })}
-                    <h3>Pin a row</h3>
+                    <h3>{tr("Pin a row")}</h3>
                     <div className="ps-options">
-                        {(Object.keys(kinds) as HomePinKind[]).map((kind) => (
+                        {PIN_KINDS.map((kind) => (
                             <button
                                 key={kind}
                                 disabled={
@@ -336,12 +373,12 @@ export function EditHome({
                                         : pick(kind)
                                 }
                             >
-                                {kinds[kind]}
+                                {pinKindLabel(kind)}
                             </button>
                         ))}
                     </div>
                     <label className="ps-line">
-                        Open the app on
+                        {tr("Open the app on")}
                         <select
                             value={p.landing}
                             onChange={(e) => {
@@ -349,8 +386,8 @@ export function EditHome({
                                 change((prev) => ({ ...prev, landing }));
                             }}
                         >
-                            <option value="home">Home</option>
-                            <option value="libraries">Libraries</option>
+                            <option value="home">{tr("Home")}</option>
+                            <option value="libraries">{tr("Libraries")}</option>
                             {libs.map((l) => (
                                 <option key={l.Id} value={"library:" + l.Id}>
                                     {l.Name}
@@ -368,13 +405,13 @@ export function EditHome({
                             }))
                         }
                     >
-                        Combine Continue watching and Next up
+                        {tr("Combine Continue watching and Next up")}
                         <span className="switch-face">
-                            {p.mergeWatching ? "On" : "Off"}
+                            {p.mergeWatching ? tr("On") : tr("Off")}
                         </span>
                     </button>
                     {!!(series.size || p.hiddenSeries.length) && (
-                        <h3>Next up</h3>
+                        <h3>{tr("Next up")}</h3>
                     )}
                     {[...series].map(([id, name]) => (
                         <button
@@ -406,15 +443,16 @@ export function EditHome({
                                 }))
                             }
                         >
-                            Restore all series
+                            {tr("Restore all series")}
                         </button>
                     )}
                     <div className="ps-options">
                         {reset ? (
                             <>
                                 <p>
-                                    Restore the default rows, Next up and start
-                                    page?
+                                    {tr(
+                                        "Restore the default rows, Next up and start page?",
+                                    )}
                                 </p>
                                 <button
                                     onClick={() => {
@@ -424,15 +462,15 @@ export function EditHome({
                                         confirm(false);
                                     }}
                                 >
-                                    Restore defaults
+                                    {tr("Restore defaults")}
                                 </button>
                                 <button onClick={() => confirm(false)}>
-                                    Cancel
+                                    {tr("Cancel")}
                                 </button>
                             </>
                         ) : (
                             <button onClick={() => confirm(true)}>
-                                Reset Home
+                                {tr("Reset Home")}
                             </button>
                         )}
                     </div>

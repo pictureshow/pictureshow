@@ -7,7 +7,15 @@ import React, {
     useRef,
     useState,
 } from "react";
-import { encode, type Jellyfin, type Item } from "@pictureshow/core";
+import {
+    counted,
+    encode,
+    tr,
+    trIn,
+    trn,
+    type Jellyfin,
+    type Item,
+} from "@pictureshow/core";
 import { spokenServerName } from "../core/src/home";
 import { SyncEngine } from "./sync-engine";
 import {
@@ -15,9 +23,52 @@ import {
     syncGroupList,
     type SyncGroup,
 } from "../core/src/sync-protocol";
-import { syncPeople, syncPhase } from "../core/src/sync-presentation";
+import {
+    syncPeople,
+    syncPhase,
+    type SyncPhase,
+    type SyncQuality,
+} from "../core/src/sync-presentation";
 import { Sheet } from "./sheet";
 import { subscribeSocket } from "./socket";
+
+function syncPhaseLabel(phase: SyncPhase): string {
+    switch (phase) {
+        case "EMPTY":
+            return tr("empty");
+        case "JOINING":
+            return tr("joining");
+        case "WAITING":
+            return tr("waiting");
+        case "WAITING_BUFFER":
+            return tr("waiting for everyone");
+        case "WAITING_SEEK":
+            return tr("waiting for everyone");
+        case "PLAYING":
+            return tr("playing");
+        case "PAUSED":
+            return tr("paused");
+        case "RECONNECTING":
+            return tr("reconnecting");
+        case "LEAVING":
+            return tr("leaving");
+        case "ERROR":
+            return tr("error");
+    }
+}
+
+function syncQualityLabel(quality: SyncQuality): string {
+    switch (quality) {
+        case "UNKNOWN":
+            return tr("unknown");
+        case "IN_SYNC":
+            return tr("in sync");
+        case "CATCHING_UP":
+            return tr("catching up");
+        case "OUT_OF_SYNC":
+            return tr("out of sync");
+    }
+}
 
 const context = createContext<{
     engine: SyncEngine;
@@ -57,7 +108,8 @@ export function TogetherHost({
                             )
                                 latest.current(item, seconds);
                         },
-                        () => E("This title is unavailable to your profile."),
+                        () =>
+                            E(tr("This title is unavailable to your profile.")),
                     );
                 },
             ),
@@ -84,24 +136,35 @@ export function TogetherHost({
         <context.Provider value={{ engine, client, revision }}>
             {engine.host.reminder && (
                 <section
+                    // Not shown: CSS class names.
                     className="ps-line stay-reminder"
-                    aria-label="Watch together"
+                    aria-label={tr("Watch together")}
                 >
                     <span>
                         {engine.host.reminder.leaveUnconfirmed
-                            ? "Leaving wasn’t confirmed"
-                            : "Still in " +
-                              (engine.host.reminder.groupName || "the group")}
+                            ? tr("Leaving wasn’t confirmed")
+                            : engine.host.reminder.groupName
+                              ? tr("Still in {group}", {
+                                    group: engine.host.reminder.groupName,
+                                })
+                              : tr("Still in the group")}
                     </span>
                     {engine.host.reminder.rejoin && (
-                        <button onClick={() => engine.watch()}>Watch</button>
+                        <button onClick={() => engine.watch()}>
+                            {
+                                // For translators: a button: go back to watching with the group.
+                                tr("Watch")
+                            }
+                        </button>
                     )}
-                    <button onClick={() => void engine.leave()}>Leave</button>
+                    <button onClick={() => void engine.leave()}>
+                        {tr("Leave")}
+                    </button>
                 </section>
             )}
             {children}
             {error && (
-                <Sheet title="Watch together" close={() => E("")}>
+                <Sheet title={tr("Watch together")} close={() => E("")}>
                     <p>{error}</p>
                 </Sheet>
             )}
@@ -138,6 +201,7 @@ export function Together({
             .then(([user, groups]) => {
                 if (live) {
                     host.policyKnown = !!user.Policy?.SyncPlayAccess;
+                    // Not shown: Jellyfin SyncPlay access level.
                     host.policy = user.Policy?.SyncPlayAccess ?? "None";
                     G(groups.map(parseSyncGroup));
                 }
@@ -145,7 +209,9 @@ export function Together({
             .catch(() => {
                 if (live)
                     E(
-                        "Could not load groups. Check your account’s Watch together access.",
+                        tr(
+                            "Could not load groups. Check your account’s Watch together access.",
+                        ),
                     );
             });
         return () => {
@@ -167,7 +233,9 @@ export function Together({
             await fn();
         } catch {
             E(
-                "Could not update the group. Check the connection and try again.",
+                tr(
+                    "Could not update the group. Check the connection and try again.",
+                ),
             );
         } finally {
             B(false);
@@ -181,17 +249,17 @@ export function Together({
                 data-focus="together"
                 onClick={() => V(true)}
             >
-                Watch together
-                <span>{state.group?.name || "Start or join a group"}</span>
+                {tr("Watch together")}
+                <span>{state.group?.name || tr("Start or join a group")}</span>
             </button>
             {visible && (
-                <Sheet title="Watch together" close={() => V(false)}>
+                <Sheet title={tr("Watch together")} close={() => V(false)}>
                     <p>
                         {client.account?.user.Name} ·{" "}
                         {spokenServerName(client.server.name)}
                     </p>
                     {!engine.connected && (
-                        <p role="status">Connecting to your server…</p>
+                        <p role="status">{tr("Connecting to your server…")}</p>
                     )}
                     {(error || engine.notice || state.notice) && (
                         <p role="status">
@@ -200,15 +268,10 @@ export function Together({
                     )}
                     {host.participating ? (
                         <>
-                            <h3>{state.group?.name ?? "Joining group…"}</h3>
+                            <h3>{state.group?.name ?? tr("Joining group…")}</h3>
                             <p>
-                                {syncPhase(state.phase)
-                                    .toLowerCase()
-                                    .replaceAll("_", " ")}{" "}
-                                ·{" "}
-                                {engine.quality
-                                    .toLowerCase()
-                                    .replaceAll("_", " ")}
+                                {syncPhaseLabel(syncPhase(state.phase))} ·{" "}
+                                {syncQualityLabel(engine.quality)}
                             </p>
                             {host.membership.queue &&
                                 host.membership.queue.entries.length > 1 && (
@@ -222,7 +285,7 @@ export function Together({
                                                 host.requestPrevious()
                                             }
                                         >
-                                            Previous
+                                            {tr("Previous")}
                                         </button>
                                         <button
                                             disabled={
@@ -230,7 +293,7 @@ export function Together({
                                             }
                                             onClick={() => host.requestNext()}
                                         >
-                                            Next
+                                            {trIn("the next title", "Next")}
                                         </button>
                                     </div>
                                 )}
@@ -240,14 +303,21 @@ export function Together({
                                 </div>
                             ))}
                             {people.remaining > 0 && (
-                                <p>And {people.remaining} more</p>
+                                <p>
+                                    {trn(
+                                        people.remaining,
+                                        "And {n} more",
+                                        "And {n} more",
+                                        { n: counted(people.remaining) },
+                                    )}
+                                </p>
                             )}
                             <button
                                 className="ps-choice"
                                 disabled={busy}
                                 onClick={() => act(() => engine.leave())}
                             >
-                                Leave group
+                                {tr("Leave group")}
                             </button>
                         </>
                     ) : (
@@ -264,15 +334,16 @@ export function Together({
                                         );
                                     }}
                                 >
-                                    <h3>Start a group</h3>
+                                    <h3>{tr("Start a group")}</h3>
                                     <p>
-                                        Other viewers on this server can see the
-                                        group name and who joins.
+                                        {tr(
+                                            "Other viewers on this server can see the group name and who joins.",
+                                        )}
                                     </p>
                                     <input
                                         maxLength={200}
-                                        aria-label="Group name"
-                                        placeholder="Group name"
+                                        aria-label={tr("Group name")}
+                                        placeholder={tr("Group name")}
                                         value={name}
                                         onChange={(e) => N(e.target.value)}
                                     />
@@ -284,20 +355,22 @@ export function Together({
                                             !name.trim()
                                         }
                                     >
-                                        Create group
+                                        {tr("Create group")}
                                     </button>
                                 </form>
                             )}
-                            <h3>Join a group</h3>
+                            <h3>{tr("Join a group")}</h3>
                             {list.state === "EMPTY" && (
-                                <p>No groups are watching right now.</p>
+                                <p>{tr("No groups are watching right now.")}</p>
                             )}
                             {list.state === "LOADING" && (
-                                <p>Looking for groups…</p>
+                                <p>{tr("Looking for groups…")}</p>
                             )}
                             {list.state === "HIDDEN" && (
                                 <p>
-                                    Watch together is disabled for this profile.
+                                    {tr(
+                                        "Watch together is disabled for this profile.",
+                                    )}
                                 </p>
                             )}
                             {list.state === "GROUPS" &&
@@ -312,12 +385,13 @@ export function Together({
                                     >
                                         {g.name}
                                         <span>
-                                            Join · {g.participants.length}
+                                            {tr("Join")} ·{" "}
+                                            {counted(g.participants.length)}
                                         </span>
                                     </button>
                                 ))}
                             <button onClick={() => A((a) => a + 1)}>
-                                Refresh
+                                {tr("Refresh")}
                             </button>
                         </>
                     )}

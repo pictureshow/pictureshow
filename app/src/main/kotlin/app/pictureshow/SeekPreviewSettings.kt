@@ -32,6 +32,8 @@ import app.pictureshow.core.previews.SeekPreviewClient
 import app.pictureshow.core.previews.SeekPreviewMode
 import app.pictureshow.core.previews.SeekPreviewPolicy
 import app.pictureshow.core.previews.SeekPreviewServer
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import io.ktor.client.HttpClient
 import java.text.NumberFormat
 import java.util.Calendar
@@ -260,12 +262,18 @@ private val counts: NumberFormat get() = NumberFormat.getIntegerInstance()
 
 /** The Settings row's one-line summary: the mode and how far it has got. */
 internal fun seekPreviewSummary(state: SeekPreviewUi): String {
-    val mode = state.mode ?: return "Checking…"
+    val mode = state.mode ?: return tr("Checking…")
     val progress = state.progress
     return when (mode) {
-        SeekPreviewMode.Off -> "Off"
-        SeekPreviewMode.Keyframes -> "Keyframes" + (percentOf(progress?.made, progress)?.let { " · $it% made" } ?: "")
-        SeekPreviewMode.Exact -> "Exact frames" + (percentOf(progress?.exact, progress)?.let { " · $it%" } ?: "")
+        SeekPreviewMode.Off -> tr("Off")
+        SeekPreviewMode.Keyframes -> listOfNotNull(
+            tr("Keyframes"),
+            percentOf(progress?.made, progress)?.let { tr("{n}% made", "n" to it) }
+        ).joinToString(" · ")
+        SeekPreviewMode.Exact -> listOfNotNull(
+            tr("Exact frames"),
+            percentOf(progress?.exact, progress)?.let { tr("{n}%", "n" to it) }
+        ).joinToString(" · ")
     }
 }
 
@@ -275,39 +283,70 @@ private fun percentOf(done: Int?, progress: PreviewProgress?): Int? =
 /** "42% · 6,401 of 15,324 · about 12 nights left", or the running count. */
 internal fun seekPreviewProgressLine(state: SeekPreviewUi): String? {
     state.counting?.let { (done, total) ->
-        return if (total == 0) "Counting videos…" else "Counting videos… ${counts.format(done)} of ${counts.format(total)}"
+        return if (total ==
+            0
+        ) {
+            tr("Counting videos…")
+        } else {
+            tr(
+                "Counting videos… {done} of {total}",
+                "done" to counts.format(done),
+                "total" to counts.format(total)
+            )
+        }
     }
     val mode = state.mode ?: return null
     val progress = state.progress ?: return null
     if (mode == SeekPreviewMode.Off) return null
     val done = SeekPreviewPolicy.done(progress, mode)
-    val percent = SeekPreviewPolicy.percent(done, progress.eligible) ?: return "No videos to make previews for yet"
+    val percent = SeekPreviewPolicy.percent(done, progress.eligible) ?: return tr("No videos to make previews for yet")
     val left = when {
         done >= progress.eligible -> null
         state.daysLeft == null -> null
-        state.daysLeft <= 1 -> "about a night left"
-        else -> "about ${counts.format(state.daysLeft)} nights left"
+        state.daysLeft <= 1 -> tr("about a night left")
+        else -> trn(state.daysLeft, "about a night left", "about {n} nights left", "n" to counts.format(state.daysLeft))
     }
-    return listOfNotNull("$percent%", "${counts.format(done)} of ${counts.format(progress.eligible)}", left).joinToString(" · ")
+    return listOfNotNull(
+        tr("{n}%", "n" to percent),
+        tr("{done} of {total}", "done" to counts.format(done), "total" to counts.format(progress.eligible)),
+        left
+    ).joinToString(" · ")
 }
 
 /** When the server's own task makes previews: it runs whether or not Pictureshow is open. */
 internal fun seekPreviewScheduleLine(context: Context, state: SeekPreviewUi): String? {
-    val task = state.server?.task ?: return "This server has no preview task."
-    if (task.running) return "Making previews now" + (task.runningPercent?.let { " · ${it.toInt()}% of tonight's pass" } ?: "")
+    val task = state.server?.task ?: return tr("This server has no preview task.")
+    if (task.running) {
+        return listOfNotNull(
+            tr("Making previews now"),
+            task.runningPercent?.let { tr("{n}% of tonight's pass", "n" to it.toInt()) }
+        ).joinToString(" · ")
+    }
     val at = task.dailyAtTicks
-    if (at == null) return if (task.triggerCount == 0) "Not scheduled: no previews will be made." else "Runs on the server's own schedule."
+    if (at ==
+        null
+    ) {
+        return if (task.triggerCount ==
+            0
+        ) {
+            tr("Not scheduled: no previews will be made.")
+        } else {
+            tr("Runs on the server's own schedule.")
+        }
+    }
     val minutes = (at / 600_000_000L).toInt()
     val time = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, minutes / 60)
         set(Calendar.MINUTE, minutes % 60)
     }.time
     val clock = android.text.format.DateFormat.getTimeFormat(context).format(time)
-    val limit = task.maxRuntimeTicks?.takeIf { it > 0 }?.let { ticks ->
-        val hours = ticks / 36_000_000_000L
-        if (hours >= 1) ", up to $hours h" else ", up to ${ticks / 600_000_000L} min"
-    } ?: ""
-    return "Runs every night at $clock$limit, on the server"
+    val limit = task.maxRuntimeTicks?.takeIf { it > 0 } ?: return tr("Runs every night at {time}, on the server", "time" to clock)
+    val hours = limit / 36_000_000_000L
+    return if (hours >= 1) {
+        tr("Runs every night at {time}, up to {n} h, on the server", "time" to clock, "n" to hours)
+    } else {
+        tr("Runs every night at {time}, up to {n} min, on the server", "time" to clock, "n" to limit / 600_000_000L)
+    }
 }
 
 @Composable
@@ -319,7 +358,7 @@ internal fun TvSeekPreviewPanel(model: SeekPreviewModel, onClose: () -> Unit) {
     val server = state.server
     val mode = state.mode
     TvSettingsPanel(
-        title = "Seek previews",
+        title = tr("Seek previews"),
         onClose = onClose,
         firstFocus = first,
         contentFocusKey = mode ?: (state.error != null),
@@ -327,11 +366,11 @@ internal fun TvSeekPreviewPanel(model: SeekPreviewModel, onClose: () -> Unit) {
         contentFocusRequestAllowed = { mode != null || state.error != null }
     ) {
         val status = when {
-            mode == null && state.error != null -> "Couldn't load seek previews"
-            mode == null -> "Checking…"
-            mode == SeekPreviewMode.Off -> "Off"
-            mode == SeekPreviewMode.Keyframes -> "Keyframes"
-            else -> "Exact frames"
+            mode == null && state.error != null -> tr("Couldn't load seek previews")
+            mode == null -> tr("Checking…")
+            mode == SeekPreviewMode.Off -> tr("Off")
+            mode == SeekPreviewMode.Keyframes -> tr("Keyframes")
+            else -> tr("Exact frames")
         }
         TvSettingsSectionHeader(
             status,
@@ -345,43 +384,43 @@ internal fun TvSeekPreviewPanel(model: SeekPreviewModel, onClose: () -> Unit) {
         when (mode) {
             null -> if (state.error == null) TvSettingsRowPlaceholder(Modifier.focusRequester(first))
             SeekPreviewMode.Off -> TvSettingsActionRow(
-                "Turn on",
+                tr("Turn on"),
                 Modifier.focusRequester(first).testTag("previews:turn-on"),
-                supportingText = "Keyframe previews for every video library. Fast: a library takes a night or a few."
+                supportingText = tr("Keyframe previews for every video library. Fast: a library takes a night or a few.")
             ) { model.turnOn() }
             else -> TvSettingsToggleRow(
-                "Exact frames",
+                tr("Exact frames"),
                 mode == SeekPreviewMode.Exact,
                 Modifier.focusRequester(first).testTag("previews:exact"),
                 supportingText = if (mode == SeekPreviewMode.Exact) {
-                    "Every preview is the exact moment. Off makes new previews from keyframes again."
+                    tr("Every preview is the exact moment. Off makes new previews from keyframes again.")
                 } else {
-                    "Redoes previews at the exact frame, a few each night. Slower; current previews stay until each is redone."
+                    tr("Redoes previews at the exact frame, a few each night. Slower; current previews stay until each is redone.")
                 },
                 enabled = server?.options?.keyframeOnly != null
             ) { model.setExact(it) }
         }
         if (server?.task?.triggerCount == 0 && mode != SeekPreviewMode.Off) {
             TvSettingsActionRow(
-                "Run every night",
+                tr("Run every night"),
                 Modifier.testTag("previews:schedule"),
-                supportingText = "Runs the server's preview task at 3:00 each night, as Jellyfin does by default."
+                supportingText = tr("Runs the server's preview task at 3:00 each night, as Jellyfin does by default.")
             ) { model.scheduleNightly() }
         }
         if (server != null && server.videoLibraries.isNotEmpty()) {
-            TvSettingsSectionHeader("Libraries", supportingText = "Previews are made on the server for everyone who uses it.")
+            TvSettingsSectionHeader(tr("Libraries"), supportingText = tr("Previews are made on the server for everyone who uses it."))
             server.videoLibraries.forEach { library ->
                 TvSettingsToggleRow(
-                    library.name.ifBlank { "Library" },
+                    library.name.ifBlank { tr("Library") },
                     library.enabled,
                     Modifier.testTag("previews:library:${library.id}")
                 ) { model.setLibrary(library.id, it) }
             }
         }
-        if (state.saving) Text("Saving…", Modifier.padding(16.dp))
+        if (state.saving) Text(tr("Saving…"), Modifier.padding(16.dp))
         state.error?.let { error ->
             TvSettingsActionRow(
-                "Retry",
+                tr("Retry"),
                 Modifier.then(if (mode == null) Modifier.focusRequester(first) else Modifier).testTag("previews:retry"),
                 supportingText = error
             ) { model.load(count = true) }

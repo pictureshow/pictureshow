@@ -348,7 +348,7 @@ class SyncPhoneRemoteChromeRegressionTest {
         val owner = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange), useUnmergedTree = true)
         assertEquals(
             c.number("fontScale"),
-            layout(compose.onNodeWithText(compose.activity.getString(R.string.sync_repeat), useUnmergedTree = true))
+            layout(compose.onNodeWithText("Repeat", useUnmergedTree = true))
                 .layoutInput.density.fontScale,
             .01f
         )

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
@@ -25,6 +26,9 @@ import app.pictureshow.core.livetv.LiveProgram
 import app.pictureshow.core.livetv.LiveSchedule
 import app.pictureshow.core.livetv.canTune
 import app.pictureshow.core.livetv.recordingStatus
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.ui.TvLook
 
 @Composable
 internal fun LiveProgramDetail(
@@ -50,7 +54,7 @@ internal fun LiveProgramDetail(
         Box(
             modifier.testTag(
                 "live:program-artwork"
-            ).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(LiveAccent.copy(alpha = .1f))
+            ).aspectRatio(16f / 9f).clip(RoundedCornerShape(TvLook.pictureRadius)).background(LiveAccent.copy(alpha = .1f))
         ) {
             if (tv) {
                 CatalogArtwork(item, account, true, Modifier.matchParentSize())
@@ -64,7 +68,10 @@ internal fun LiveProgramDetail(
             LiveText(program.name, tv, heading = true)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 liveProgramMetadataLines(
-                    channel?.let { "Ch ${it.number.orEmpty()} ${it.name}" },
+                    channel?.let {
+                        // For translators: "Ch" is short for a TV channel: "Ch 7 News".
+                        tr("Ch {number} {name}", "number" to it.number.orEmpty(), "name" to it.name)
+                    },
                     liveProgramTimeLabel(time.range(program.startDate, program.endDate), program.startDate, program.endDate, now),
                     liveProgramEpisodeLabel(program),
                     program.episodeTitle,
@@ -89,7 +96,7 @@ internal fun LiveProgramDetail(
                 hasSeries = state.policy?.manage == true && (seriesRule != null || (program.isSeries && creationAvailable)),
                 watch = { modifier, primary ->
                     LiveProgramAction(
-                        "Watch now",
+                        tr("Watch now"),
                         tv,
                         primary,
                         modifier.liveFocus("program:watch", tv),
@@ -100,7 +107,7 @@ internal fun LiveProgramDetail(
                 record = { modifier, primary ->
                     if (timer != null) {
                         LiveProgramAction(
-                            if (timer.status == "InProgress") "● Recording · options" else "Cancel recording…",
+                            if (timer.status == "InProgress") "● " + tr("Recording · options") else tr("Cancel recording…"),
                             tv,
                             primary,
                             modifier.liveFocus("program:record", liveProgramRecordInitialFocus(tv, primary)),
@@ -108,7 +115,7 @@ internal fun LiveProgramDetail(
                         ) { onSchedule(timer, false) }
                     } else {
                         LiveProgramAction(
-                            "Record once…",
+                            tr("Record once…"),
                             tv,
                             primary,
                             modifier.liveFocus("program:record", liveProgramRecordInitialFocus(tv, primary)),
@@ -119,7 +126,7 @@ internal fun LiveProgramDetail(
                 },
                 series = { modifier, primary ->
                     LiveProgramAction(
-                        if (seriesRule != null) "Manage series…" else "Record series…",
+                        if (seriesRule != null) tr("Manage series…") else tr("Record series…"),
                         tv,
                         primary,
                         modifier.liveFocus("program:series", liveProgramRecordInitialFocus(tv, primary)),
@@ -128,7 +135,7 @@ internal fun LiveProgramDetail(
                     )
                 }
             )
-            if (state.policy?.manage != true) LiveText("Recording management requires server permission.", tv, small = true)
+            if (state.policy?.manage != true) LiveText(tr("Recording management requires server permission."), tv, small = true)
         }
     }
     val contentModifier = Modifier.padding(horizontal = liveProgramContentInset(tv).dp)
@@ -151,18 +158,17 @@ internal fun LiveProgramRow(program: LiveProgram, tv: Boolean, modifier: Modifie
     val supporting: @Composable () -> Unit = {
         Column {
             LiveText(time.range(program.startDate, program.endDate), tv, small = true)
-            if (program.hasRecordingTimer()) LiveText("Recording scheduled", tv, small = true)
+            if (program.hasRecordingTimer()) LiveText(tr("Recording scheduled"), tv, small = true)
         }
     }
     if (tv) {
-        androidx.tv.material3.ListItem(
+        app.pictureshow.tv.ListItem(
             false,
             onClick,
             { LiveText(program.name, tv) },
             modifier.fillMaxWidth(),
             supportingContent = supporting,
-            trailingContent = { if (program.hasRecordingTimer()) LiveRecordingDot() },
-            scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f)
+            trailingContent = { if (program.hasRecordingTimer()) LiveRecordingDot() }
         )
     } else {
         androidx.compose.material3.ListItem(
@@ -181,7 +187,7 @@ internal fun liveProgramRecordInitialFocus(tv: Boolean, primary: Boolean): Boole
 internal fun liveProgramContentInset(tv: Boolean): Int = if (tv) 16 else 0
 
 /** Keep an explicit recording fact separate from its action, preserving every non-scheduled server status. */
-internal fun liveProgramRecordingLabel(status: String): String = if (status == "New") "Recording scheduled" else recordingStatus(status)
+internal fun liveProgramRecordingLabel(status: String): String = if (status == "New") tr("Recording scheduled") else recordingStatus(status)
 
 /** Keep touch airing metadata separate from the episode's name and number. */
 internal fun liveProgramMetadataLines(channel: String?, range: String, episode: String?, title: String?, tv: Boolean): List<String> =
@@ -212,9 +218,10 @@ internal fun liveProgramTimeLabel(range: String, startDate: String?, endDate: St
     val start = liveInstant(startDate)
     val end = liveInstant(endDate)
     return when {
-        end != Long.MIN_VALUE && end <= now -> "Ended · $range"
-        start > now && start - now <= 3_600_000 -> "Starts in ${(start - now + 59_999) / 60_000} min · $range"
-        start > now -> "Upcoming · $range"
+        end != Long.MIN_VALUE && end <= now -> trIn("a TV program", "Ended") + " · $range"
+        start > now && start - now <= 3_600_000 ->
+            tr("Starts in {n} min", "n" to (start - now + 59_999) / 60_000) + " · $range"
+        start > now -> tr("Upcoming") + " · $range"
         else -> range
     }
 }

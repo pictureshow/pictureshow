@@ -34,6 +34,7 @@ import {
     type SyncNavigationAuthority,
 } from "./sync-presentation";
 import { seekStepPreview, syncPcmRateSupported } from "./sync-timing";
+import { decimal, tr } from "./words";
 
 // --- Socket session readiness (RemoteTargetHost.kt) ---
 
@@ -89,12 +90,17 @@ export class SyncSocketReadiness {
 
 export const PLAYBACK_SPEED_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
-export const ENCODED_AUDIO_SPEED_MESSAGE =
-    "Speed is limited to 1× while audio passthrough or encoded offload is active. Turn off " +
-    "audio passthrough in Settings and reopen playback to use other speeds.";
+export function encodedAudioSpeedMessage(): string {
+    return tr(
+        "Speed is limited to 1× while audio passthrough or encoded offload is active. Turn off " +
+            "audio passthrough in Settings and reopen playback to use other speeds.",
+    );
+}
+
+export const ENCODED_AUDIO_SPEED_MESSAGE = encodedAudioSpeedMessage();
 
 export function playbackSpeedLabel(speed: number): string {
-    return `${Number.isInteger(speed) ? String(speed) : String(speed)}×`;
+    return tr("{speed}×", { speed: decimal(speed, 8) });
 }
 
 export function playbackSpeedAllowed(speed: number, encodedAudio: boolean): boolean {
@@ -136,14 +142,20 @@ export class ViewingPlaybackSpeed {
         this.state = {
             ...this.state,
             speed,
-            message: this.state.encodedAudio ? ENCODED_AUDIO_SPEED_MESSAGE : null,
+            message: this.state.encodedAudio
+                ? encodedAudioSpeedMessage()
+                : null,
         };
         this.apply(player);
     }
 
     audioOutput(encoded: boolean, player: SpeedPlayerTarget | null): void {
         this.state = encoded
-            ? { speed: 1, encodedAudio: true, message: ENCODED_AUDIO_SPEED_MESSAGE }
+            ? {
+                  speed: 1,
+                  encodedAudio: true,
+                  message: encodedAudioSpeedMessage(),
+              }
             : { ...this.state, encodedAudio: false, message: null };
         this.apply(player);
     }
@@ -154,7 +166,7 @@ export class ViewingPlaybackSpeed {
             this.state = {
                 ...this.state,
                 speed: 1,
-                message: "This player cannot change playback speed.",
+                message: tr("This player cannot change playback speed."),
             };
             return;
         }
@@ -170,7 +182,10 @@ export class ViewingPlaybackSpeed {
             this.state = {
                 ...this.state,
                 speed: observedSpeed,
-                message: `The current audio output adjusted playback speed to ${playbackSpeedLabel(observedSpeed)}.`,
+                message: tr(
+                    "The current audio output adjusted playback speed to {speed}.",
+                    { speed: playbackSpeedLabel(observedSpeed) },
+                ),
             };
         }
     }
@@ -645,7 +660,9 @@ export class SyncPlayHost {
             this.pauseLocal();
             this.membership = recoverSync(
                 this.membership,
-                "Connection lost. Playback is paused; rejoin to synchronize again.",
+                tr(
+                    "Connection lost. Playback is paused; rejoin to synchronize again.",
+                ),
             );
         } else if (value && this.participating) {
             const group = this.membership.groupId;

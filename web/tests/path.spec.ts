@@ -173,8 +173,12 @@ test("Quick Connect and D-pad series → season → episode with focus return", 
         page.getByRole("region", { name: "Playing A Quiet Morning" }),
     ).toBeVisible();
     await expect(page.locator("video")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    // The first Back leaves at once while it opens, and hides the controls once it plays.
+    await expect(async () => {
+        if (await page.locator(".player").count())
+            await page.keyboard.press("Escape");
+        await expect(page.locator(".player")).toHaveCount(0, { timeout: 500 });
+    }).toPass();
     await expect(ep).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(seriesCard).toBeFocused();

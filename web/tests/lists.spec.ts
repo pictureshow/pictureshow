@@ -1,7 +1,14 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 // What a card's menu, a season's page, a list and the player's strip change and play.
 import { expect, test, type Page } from "@playwright/test";
-import { episode, fixture, isHomeLatest, movie, series, signIn } from "./fixtures";
+import {
+    episode,
+    fixture,
+    isHomeLatest,
+    movie,
+    series,
+    signIn,
+} from "./fixtures";
 
 const headers = {
     "access-control-allow-origin": "*",
@@ -39,7 +46,13 @@ async function household(page: Page) {
         ),
         writes: string[] = [],
         opened: string[] = [],
-        list = { Id: "list", Name: "Friday", Type: "Playlist", MediaType: "Video", ChildCount: 3 },
+        list = {
+            Id: "list",
+            Name: "Friday",
+            Type: "Playlist",
+            MediaType: "Video",
+            ChildCount: 3,
+        },
         season = {
             Id: "season",
             Name: "Season 1",
@@ -65,7 +78,10 @@ async function household(page: Page) {
             Items: ids.map((id) => titles.get(id)),
             TotalRecordCount: ids.length,
         });
-        const own = /^\/(?:Items|UserItems|UserPlayedItems)\/(\w+)(\/\w+)?$/.exec(p),
+        const own =
+                /^\/(?:Items|UserItems|UserPlayedItems)\/(\w+)(\/\w+)?$/.exec(
+                    p,
+                ),
             title = own && titles.get(own[1]);
         if (p === "/DisplayPreferences/usersettings") {
             if (req.method() === "GET") return json(prefs);
@@ -81,6 +97,8 @@ async function household(page: Page) {
             if (title) titles.set(own[1], { ...title, UserData });
             return json(UserData);
         }
+        if (title && own[2] === "/UserData" && req.method() === "GET")
+            return json(title.UserData ?? {});
         if (title && own[2] === "/UserData") {
             const { PlaybackPositionTicks } = req.postDataJSON();
             writes.push(`place ${own[1]} ${PlaybackPositionTicks}`);
@@ -102,7 +120,10 @@ async function household(page: Page) {
         if (isHomeLatest(u))
             return json({ Items: [list, season, titles.get("f1")] });
         if (p === "/Shows/series/Seasons") return json({ Items: [season] });
-        if (p === "/Shows/series/Episodes") return json(all(["e1", "e2", "e3"]));
+        if (p === "/Shows/series/Episodes")
+            return json(all(["e1", "e2", "e3"]));
+        if (p === "/Items" && u.searchParams.get("ids")?.includes(","))
+            return json(all(u.searchParams.get("ids")!.split(",")));
         const id = own && !own[2] ? own[1] : u.searchParams.get("ids"),
             one =
                 id === "list"
@@ -194,9 +215,7 @@ test("CAT-06: a season's page is about the episode the viewer is at", async ({
 }) => {
     const home = await household(page);
     await page.locator('[data-focus="latest:library:season"]').click();
-    await expect(
-        page.getByRole("heading", { name: "S1 E2 · Two" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "2. Two" })).toBeVisible();
     await page.locator('[data-focus="watched"]').click();
     await expect.poll(() => home.writes).toEqual(["POST watched e2"]);
     // A second press takes back the same episode's mark, not the next one's.
@@ -255,10 +274,130 @@ test("BROWSE-12 and PLAY-67: a playlist plays on from its row, its strip picks a
         page.getByRole("region", { name: "Playing Gamma" }),
     ).toBeVisible();
     // The one left was stopped before the next began.
-    expect(told("/Stopped")).toEqual(["f2"]);
+    await expect.poll(() => told("/Stopped")).toEqual(["f2"]);
     await expect(page.locator("video")).toBeVisible();
     await page.mouse.move(300, 300);
     await page.mouse.move(320, 320);
     await page.getByRole("button", { name: "Stop and go back" }).click();
     await expect(page.locator('[data-focus="list:2:f3"]')).toBeFocused();
+});
+
+test("BROWSE-06: a list whose show can't be read at first plays on into it, and never starts another title in its place", async ({
+    page,
+}) => {
+    const f = await household(page);
+    let titles: object[] = [film(1), { ...series, Id: "show" }],
+        answers = false;
+    await page.route(
+        (u) =>
+            u.pathname === "/Items" &&
+            ["list", "show"].includes(u.searchParams.get("parentId") ?? ""),
+        (route) => {
+            const own =
+                new URL(route.request().url()).searchParams.get("parentId") ===
+                "list";
+            if (route.request().method() === "OPTIONS") return route.fallback();
+            return own || answers
+                ? route.fulfill({
+                      headers,
+                      json: {
+                          Items: own ? titles : [ep(3, {})],
+                          TotalRecordCount: own ? titles.length : 1,
+                      },
+                  })
+                : route.fulfill({ status: 500, headers });
+        },
+    );
+    await page
+        .locator('[data-focus$=":list"]')
+        .last()
+        .click({
+            position: { x: 12, y: 12 },
+        });
+    await page.locator('[data-focus="queue-play"]').click();
+    await expect.poll(() => f.opened).toEqual(["f1"]);
+    await expect
+        .poll(() =>
+            page
+                .locator("video")
+                .evaluate((v: HTMLVideoElement) => v.readyState),
+        )
+        .toBeGreaterThan(2);
+    answers = true;
+    await page
+        .locator("video")
+        .evaluate((v: HTMLVideoElement) => (v.currentTime = v.duration - 0.5));
+    await expect.poll(() => f.opened, { timeout: 20000 }).toEqual(["f1", "e3"]);
+    // First in the list, and the server can't give it: nothing plays instead.
+    await expect(async () => {
+        if (await page.locator(".player").count())
+            await page.keyboard.press("Escape");
+        await expect(page.locator(".player")).toHaveCount(0, { timeout: 500 });
+    }).toPass();
+    answers = false;
+    titles = [{ ...series, Id: "show" }, film(1)];
+    await page.reload();
+    await page.locator('[data-focus="queue-play"]').click();
+    await expect(
+        page
+            .getByText("Couldn't reach the server to play this. Try again.")
+            .first(),
+    ).toBeVisible();
+    expect(f.opened).toEqual(["f1", "e3"]);
+});
+
+test("a reload in the middle of a list opens the player again at its place, with the list", async ({
+    page,
+}) => {
+    const { opened } = await household(page);
+    await page
+        .locator('[data-focus$=":list"]')
+        .last()
+        .click({ position: { x: 12, y: 12 } });
+    await page.locator('[data-focus="queue-play"]').click();
+    const video = page.locator("video"),
+        clock = () => video.evaluate((v: HTMLVideoElement) => v.currentTime);
+    await expect.poll(clock, { timeout: 20000 }).toBeGreaterThan(0.5);
+    const next = async () => {
+        await page.mouse.move(300, 300);
+        await page.mouse.move(320, 320);
+        await page.locator(".next-button").click();
+    };
+    await next();
+    await expect.poll(() => opened.length).toBe(2);
+    await expect.poll(clock, { timeout: 20000 }).toBeGreaterThan(0.5);
+    await video.evaluate((v: HTMLVideoElement) => (v.currentTime = 20));
+    await expect.poll(clock).toBeGreaterThan(20);
+    await page.reload();
+    await expect.poll(clock, { timeout: 20000 }).toBeGreaterThan(19.5);
+    expect(opened.at(-1)).toBe(opened[1]);
+    await next();
+    await expect.poll(() => opened.length).toBe(4);
+    expect(new Set(opened).size).toBe(3);
+    // Put aside by the browser and brought back, it plays in this page: nothing waits for a later reload.
+    const aside = (type: string) =>
+            page.evaluate(
+                (type) =>
+                    dispatchEvent(
+                        new PageTransitionEvent(type, { persisted: true }),
+                    ),
+                type,
+            ),
+        note = () =>
+            page.evaluate(() => sessionStorage.getItem("pictureshow.playing"));
+    await expect.poll(clock, { timeout: 20000 }).toBeGreaterThan(0.5);
+    await aside("pagehide");
+    expect(await note()).not.toBeNull();
+    await aside("pageshow");
+    expect(await note()).toBeNull();
+    await aside("pagehide");
+    // Left on purpose, it stays closed.
+    await expect(async () => {
+        if (await page.locator(".player").count())
+            await page.keyboard.press("Escape");
+        await expect(page.locator(".player")).toHaveCount(0, { timeout: 500 });
+    }).toPass();
+    await page.reload();
+    await expect(page.locator('[data-focus="queue-play"]')).toBeVisible();
+    await expect(page.locator(".player")).toHaveCount(0);
 });

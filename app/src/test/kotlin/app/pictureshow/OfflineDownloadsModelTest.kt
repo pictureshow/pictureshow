@@ -8,6 +8,7 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.Words
 import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflineJob
 import app.pictureshow.core.offline.OfflineLabels
@@ -268,6 +269,24 @@ class OfflineDownloadsModelTest {
     }
 
     @Test
+    fun `a warning and a nameless track are saved without words and old ones still read`() {
+        val item = OfflineApiItem("a", "A", "Movie", sources = listOf(OfflineApiSource(streams = listOf(OfflineApiStream(3, "Audio")))))
+        val saved = offlineBuildEntry(item, OfflineChoice("a", OfflinePreset.original), 1, OFFLINE_MAY_NOT_PLAY)
+        assertEquals("may-not-play", saved.warning)
+        val old = "This device may not play the original without the server converting it. It might not play once you're offline."
+        assertEquals(old, offlineWarningText(saved.warning))
+        assertEquals(old, offlineWarningText(old))
+        assertNull(offlineWarningText(null))
+        assertEquals("Track 3", saved.tracks.single().label)
+        try {
+            Words.use("de", "msgid \"Track {number}\"\nmsgstr \"Spur {number}\"\n")
+            assertEquals("Spur 3", saved.tracks.single().shownLabel())
+        } finally {
+            Words.use(Words.ENGLISH)
+        }
+    }
+
+    @Test
     fun `the mobile data override appears only on a metered network`() {
         val waiting = job(OfflinePhase.waitingNetwork)
         assertTrue(OfflineAction.AllowCellular in offlineActions(waiting, true, OfflineNetwork.metered))
@@ -331,7 +350,7 @@ class OfflineDownloadsModelTest {
             library(row("a", OfflinePhase.ready), row("b", OfflinePhase.paused), row("c", OfflinePhase.failed, "network")),
             OfflineNetwork.none
         )
-        assertEquals(listOf("Needs attention", "In progress", "Ready to play"), sections.ordered.map { it.first })
+        assertEquals(listOf("Needs attention", "In progress", "Ready to play"), sections.ordered.map { it.first.title })
     }
 
     @Test

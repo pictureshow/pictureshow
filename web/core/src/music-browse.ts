@@ -7,6 +7,7 @@ import {
     type MusicRequest,
     type MusicSection,
 } from "./music-catalog";
+import { tr } from "./words";
 
 export type MusicSort =
     | "TITLE"
@@ -20,25 +21,48 @@ export const MUSIC_SORT_META: Record<
     MusicSort,
     { title: string; by: string; descending: boolean }
 > = {
-    TITLE: { title: "A to Z", by: "SortName", descending: false },
-    ARTIST: { title: "Artist", by: "AlbumArtist,SortName", descending: false },
+    TITLE: {
+        get title() {
+            // For translators: an order for a list, by name.
+            return tr("A to Z");
+        },
+        by: "SortName",
+        descending: false,
+    },
+    ARTIST: {
+        get title() {
+            // For translators: an order for a list, by the artist's name.
+            return tr("Artist");
+        },
+        by: "AlbumArtist,SortName",
+        descending: false,
+    },
     RELEASED: {
-        title: "Newest release",
+        get title() {
+            // For translators: an order for a list of albums, newest first.
+            return tr("Newest release");
+        },
         by: "PremiereDate,ProductionYear,SortName",
         descending: true,
     },
     ADDED: {
-        title: "Recently added",
+        get title() {
+            return tr("Recently added");
+        },
         by: "DateCreated,SortName",
         descending: true,
     },
     PLAYED: {
-        title: "Recently played",
+        get title() {
+            return tr("Recently played");
+        },
         by: "DatePlayed,SortName",
         descending: true,
     },
     MOST_PLAYED: {
-        title: "Most played",
+        get title() {
+            return tr("Most played");
+        },
         by: "PlayCount,SortName",
         descending: true,
     },
@@ -151,6 +175,7 @@ export function musicLetterStarts(
 ): Record<string, number> {
     if (before.length !== JUMP_LETTERS.length - 1) {
         throw new Error(
+            // Not shown: programmer precondition.
             `Expected ${JUMP_LETTERS.length - 1} counts, got ${before.length}`,
         );
     }

@@ -128,16 +128,16 @@ class LiveLayoutReviewTest {
         }
         compose.mainClock.advanceTimeBy(1_100)
         compose.onNodeWithTag("live:c:c").assertIsNotEnabled()
-        compose.onNodeWithText(NO_LIVE_GUIDE).assertDoesNotExist()
+        compose.onNodeWithText(noLiveGuideText).assertDoesNotExist()
         assertTrue(compose.onAllNodesWithText("Guide unavailable", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithTag("live:tab:Guide").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }
-        compose.onNodeWithText(NO_LIVE_GUIDE).assertDoesNotExist()
+        compose.onNodeWithText(noLiveGuideText).assertDoesNotExist()
         compose.onNodeWithText("Couldn't load Live TV").assertIsDisplayed()
         compose.onNodeWithText("Couldn't reach the server. Check your connection and try again.").assertIsDisplayed()
         compose.onNodeWithTag("live:empty-action").assertIsDisplayed()
         compose.onNodeWithTag("live:guide-rows").assertDoesNotExist()
         compose.onNodeWithText("List").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }
-        compose.onNodeWithText(NO_LIVE_GUIDE).assertDoesNotExist()
+        compose.onNodeWithText(noLiveGuideText).assertDoesNotExist()
         compose.onNodeWithText("Couldn't load Live TV").assertIsDisplayed()
         compose.onNodeWithTag("live:empty-action").assertIsDisplayed()
     }
@@ -327,7 +327,7 @@ class LiveLayoutReviewTest {
         val centres = labels.map { (it.top.value + it.bottom.value) / 2 }
         assertTrue(centres.max() - centres.min() <= 1f, "All native navigation labels share one centre: $labels")
         val nav = compose.onNodeWithTag("live:navigation").getUnclippedBoundsInRoot()
-        assertEquals(nav.right - 16.dp, labels.last().right, "Native filter padding ends at the trailing content edge")
+        assertEquals(nav.right - 14.dp, labels.last().right, "Native filter padding ends at the trailing content edge")
         val preview = compose.onNodeWithTag("live:guide-preview").getUnclippedBoundsInRoot()
         assertTrue(nav.top >= preview.bottom + 8.dp, "Preview and controls need a deliberate gap")
     }
@@ -573,7 +573,7 @@ class LiveLayoutReviewTest {
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         val y = ((row.top.value + row.bottom.value) / 2 - viewport.top.value).toInt()
         assertEquals(LiveBackground, pixels[202, y], "Scaled focus must leave a visible inset after the channel boundary")
-        assertTrue(pixels[211, y].red > .5f, "The complete leading focus edge must remain visible")
+        assertTrue(pixels[213, y].red > .5f, "The complete leading focus edge must remain visible")
         assertEquals(LiveBackground, pixels[250, (row.bottom - viewport.top).value.toInt()], "Focus may not spill into the next lane")
     }
 

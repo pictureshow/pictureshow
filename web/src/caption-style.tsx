@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React from "react";
+import { tr, trIn } from "@pictureshow/core";
 import {
     normalizeSubtitleStyle,
     SUBTITLE_COLORS,
@@ -31,13 +32,58 @@ export function captionCSS(value: Partial<CaptionPreferences>) {
         fontWeight: s.bold ? "bold" : undefined,
         fontStyle: s.italic ? "italic" : undefined,
         backgroundColor: box
-            ? "color-mix(in srgb," +
+            ? // Not shown: CSS color value.
+              "color-mix(in srgb," +
               s.backgroundColor +
               " " +
               s.backgroundOpacity +
               "%,transparent)"
             : undefined,
     } as React.CSSProperties;
+}
+function captionOptionLabel(option: string): string {
+    switch (option) {
+        case "System":
+            // For translators: uses the system or browser default for this subtitle style setting.
+            return tr("System");
+        case "Small":
+            return tr("Small");
+        case "Normal":
+            return trIn("text size", "Normal");
+        case "Large":
+            return tr("Large");
+        case "ExtraLarge":
+            return tr("Extra large");
+        case "White":
+            return tr("White");
+        case "Yellow":
+            return tr("Yellow");
+        case "Black":
+            return tr("Black");
+        case "Green":
+            return tr("Green");
+        case "Cyan":
+            return tr("Cyan");
+        case "None":
+            return trIn("subtitle edge or background", "None");
+        case "Outline":
+            return tr("Outline");
+        case "Shadow":
+            return tr("Shadow");
+        case "Box":
+            return tr("Box");
+        case "Authored":
+            // For translators: keeps the subtitle position set by the video file itself.
+            return tr("Authored");
+        case "Bottom":
+            return tr("Bottom");
+        case "Middle":
+            return tr("Middle");
+        case "Top":
+            return tr("Top");
+        default:
+            return option;
+    }
 }
 export function CaptionEditor({
     value,
@@ -64,7 +110,7 @@ export function CaptionEditor({
             <select value={v} onChange={(e) => set(e.target.value)}>
                 {options.map((o) => (
                     <option key={o} value={o}>
-                        {o === "ExtraLarge" ? "Extra large" : o}
+                        {captionOptionLabel(o)}
                     </option>
                 ))}
             </select>
@@ -100,11 +146,11 @@ export function CaptionEditor({
                         ...captionCSS(value),
                     }}
                 >
-                    The night is still young.
+                    {tr("The night is still young.")}
                 </span>
             </div>
             {choices(
-                "Subtitle size",
+                tr("Subtitle size"),
                 value.subtitleSize,
                 ["System", "Small", "Normal", "Large", "ExtraLarge"],
                 (v) =>
@@ -113,24 +159,30 @@ export function CaptionEditor({
                         subtitleSize: v as Preferences["subtitleSize"],
                     }),
             )}
-            {choices("Text colour", style.foreground, SUBTITLE_COLORS, (v) =>
-                field("foreground", v),
+            {choices(
+                tr("Text color"),
+                style.foreground,
+                SUBTITLE_COLORS,
+                (v) => field("foreground", v),
             )}
-            {choices("Edge", style.edge, SUBTITLE_EDGES, (v) =>
+            {choices(tr("Edge"), style.edge, SUBTITLE_EDGES, (v) =>
                 field("edge", v),
             )}
             {["Outline", "Shadow"].includes(style.edge) &&
                 choices(
-                    "Edge colour",
+                    tr("Edge color"),
                     style.edgeColor,
                     SUBTITLE_COLORS.slice(1),
                     (v) => field("edgeColor", v),
                 )}
-            {choices("Position", style.position, SUBTITLE_POSITIONS, (v) =>
-                field("position", v),
+            {choices(
+                tr("Position"),
+                style.position,
+                SUBTITLE_POSITIONS,
+                (v) => field("position", v),
             )}
             {choices(
-                "Subtitle background",
+                tr("Subtitle background"),
                 value.subtitleBackground,
                 ["System", "None", "Shadow", "Box"],
                 (v) =>
@@ -142,27 +194,34 @@ export function CaptionEditor({
             )}
             {value.subtitleBackground === "Box" &&
                 choices(
-                    "Box colour",
+                    tr("Box color"),
                     style.backgroundColor,
                     SUBTITLE_COLORS.slice(1),
                     (v) => field("backgroundColor", v),
                 )}
-            {(["bold", "italic", "overrideEmbedded"] as const).map((k, i) => (
+            {(
+                [
+                    ["bold", tr("Bold")],
+                    ["italic", tr("Italic")],
+                    ["overrideEmbedded", tr("Override embedded styles")],
+                ] as const
+            ).map(([k, label]) => (
                 <button
                     key={k}
                     className="ps-choice"
                     aria-pressed={style[k]}
                     onClick={() => field(k, !style[k])}
                 >
-                    {["Bold", "Italic", "Override embedded styles"][i]}
+                    {label}
                     <span className="switch-face">
-                        {style[k] ? "On" : "Off"}
+                        {style[k] ? tr("On") : tr("Off")}
                     </span>
                 </button>
             ))}
             <p>
-                Applies to text subtitles. Subtitles drawn into the video keep
-                their original appearance.
+                {tr(
+                    "Applies to text subtitles. Subtitles drawn into the video keep their original appearance.",
+                )}
             </p>
         </div>
     );

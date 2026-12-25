@@ -3,11 +3,20 @@
  */
 package app.pictureshow
 
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.view.Display
+import app.pictureshow.core.playback.AudioCodec
 import app.pictureshow.core.playback.DeviceCapabilities
 import app.pictureshow.core.playback.DeviceProfileBuilder
 import app.pictureshow.core.playback.PlaybackJson
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 internal data class ThisTvReport(val summary: String, val profileJson: String) {
@@ -86,4 +95,38 @@ internal fun displayRate(value: Double): String {
     if (!value.isFinite()) return value.toString()
     val rounded = BigDecimal(value).setScale(2, RoundingMode.HALF_UP)
     return if (rounded.signum() == 0) "0" else rounded.stripTrailingZeros().toPlainString()
+}
+
+/** No account, client identity, device name or server information enters this capture. */
+internal suspend fun captureThisTv(context: Context, preferences: PlaybackPreferences): ThisTvReport = withContext(Dispatchers.IO) {
+    val capabilities = DeviceCapabilityProbe(context, preferences.deviceSettings()).use { it.cachedSnapshot() }
+    val outputs = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        .map { device ->
+            when (device.type) {
+                AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI"
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth"
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Headphones"
+                AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB"
+                AudioDeviceInfo.TYPE_LINE_DIGITAL -> "Digital line"
+                else -> "Other output (type ${device.type})"
+            }
+        }.distinct().joinToString(", ").ifEmpty { "Not reported" }
+    val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+    val currentMode =
+        display?.mode?.let { "${it.physicalWidth} × ${it.physicalHeight} at ${displayRate(it.refreshRate.toDouble())} Hz" }
+            ?: "Not reported"
+    val ffmpeg = mapOf(
+        AudioCodec.AAC to "audio/mp4a-latm", AudioCodec.AC3 to "audio/ac3", AudioCodec.EAC3 to "audio/eac3",
+        AudioCodec.TRUEHD to "audio/true-hd", AudioCodec.DTS to "audio/vnd.dts", AudioCodec.FLAC to "audio/flac",
+        AudioCodec.ALAC to "audio/alac", AudioCodec.OPUS to "audio/opus", AudioCodec.VORBIS to "audio/vorbis",
+        AudioCodec.MP3 to "audio/mpeg", AudioCodec.MP2 to "audio/mpeg-L2"
+    ).filterValues(DeviceCapabilityProbe::ffmpegSupports).keys.map { it.name }
+    thisTvReport(
+        capabilities,
+        "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+        "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+        "Media3 default route; connected outputs: $outputs. Active AudioTrack route unavailable outside playback.\nCurrent display: $currentMode",
+        ffmpeg
+    )
 }

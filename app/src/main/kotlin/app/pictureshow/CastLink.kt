@@ -117,6 +117,9 @@ internal interface CastLink {
     /** Whether this session started the receiver app, rather than joining one already running there. */
     fun launchedReceiver(): Boolean
     fun load(request: CastLoadRequest, onResult: (Boolean) -> Unit)
+
+    /** Whether the last load came back with "no" because the connection broke, and not because the device can't play it. */
+    fun loadLostConnection(): Boolean = false
     fun play(onResult: (Boolean) -> Unit)
     fun pause(onResult: (Boolean) -> Unit)
     fun seek(positionMs: Long, onResult: (Boolean) -> Unit)
