@@ -179,6 +179,16 @@ clip (an 81 s clip gets 8.1 s, not 30 s). Malformed/implausible credits never cu
 This operation establishes eligibility timing; UI pause, cancellation, auto-play configuration, countdown, and
 physical playback-end guards are specified in the feature manifest.
 
+## `next-card`
+
+Input: `positionMs`, `durationMs`, `segments`, boolean `earlyNext` as in `next-trigger`, and optional boolean `putAway`
+(the viewer sent the quiet card away). Expected `card`: `counting` from the `next-trigger` moment on; before it `quiet`
+while the position is inside the last plausible Outro (start inclusive, end exclusive; earlier ones belong to the first of
+two episodes in one file) and the card isn't put away; else `none`.
+A quiet card shows the next episode in the corner over the running picture, with no countdown and no number, and its
+second button says "Not now". `completes`: whether going on now completes this episode (PLAY-18), true from the earlier of
+the last credits' start and the `next-trigger` moment, seen or put away. An unknown length gives `none` and false.
+
 ## `next-overview`
 
 Input: `overview`, a string or null. Split it on whitespace and drop every id-like word, judged after trimming the

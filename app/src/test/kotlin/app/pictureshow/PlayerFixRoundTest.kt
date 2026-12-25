@@ -123,7 +123,7 @@ class PlayerFixRoundTest {
     @Test
     fun playbackSettingsWaitsForTheWindowBeforeRestoringTheSubSheetRow() {
         val focused = mutableStateOf(false)
-        showPlaybackSettings(focused, returnFrom = "Dialogue boost")
+        showPlaybackSettings(focused, returnFrom = TvPlayerSheet.Boost)
         compose.onNodeWithTag("player:dialogue-boost").assertIsNotFocused()
         compose.runOnIdle { focused.value = true }
         compose.onNodeWithTag("player:dialogue-boost").assertIsFocused()
@@ -132,7 +132,7 @@ class PlayerFixRoundTest {
     @Test
     fun playbackSettingsReturnYieldsToAnArrowAfterPlacement() {
         val focused = mutableStateOf(false)
-        showPlaybackSettings(focused, returnFrom = "Quality")
+        showPlaybackSettings(focused, returnFrom = TvPlayerSheet.Quality)
         compose.onNodeWithTag("player:quality").assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
 
@@ -146,7 +146,7 @@ class PlayerFixRoundTest {
     @Test
     fun playbackSettingsReturnYieldsWhenFocusLeavesTheDrawer() {
         val focused = mutableStateOf(false)
-        showPlaybackSettings(focused, returnFrom = "Quality", showOtherControl = true)
+        showPlaybackSettings(focused, returnFrom = TvPlayerSheet.Quality, showOtherControl = true)
         compose.onNodeWithTag("player:quality")
             .performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         compose.onNodeWithTag("other-control")
@@ -155,7 +155,7 @@ class PlayerFixRoundTest {
         compose.onNodeWithTag("other-control").assertIsFocused()
     }
 
-    private fun showPlaybackSettings(focused: State<Boolean>, returnFrom: String, showOtherControl: Boolean = false) {
+    private fun showPlaybackSettings(focused: State<Boolean>, returnFrom: TvPlayerSheet, showOtherControl: Boolean = false) {
         compose.setContent {
             val platformWindow = LocalWindowInfo.current
             val window = object : WindowInfo by platformWindow {

@@ -591,6 +591,70 @@
       ]
     },
     {
+      "id": "search-presentation.group-order-playlists-between-collections-and-music",
+      "operation": "search-group-order",
+      "input": {
+        "query": "zzq",
+        "groups": [
+          {
+            "type": "MusicAlbum",
+            "names": [
+              "Album"
+            ]
+          },
+          {
+            "type": "Playlist",
+            "names": [
+              "Playlist"
+            ]
+          },
+          {
+            "type": "BoxSet",
+            "names": [
+              "Collection"
+            ]
+          }
+        ]
+      },
+      "expected": [
+        "BoxSet",
+        "Playlist",
+        "MusicAlbum"
+      ]
+    },
+    {
+      "id": "search-presentation.group-order-exact-playlist-leads",
+      "operation": "search-group-order",
+      "input": {
+        "query": "halloween episodes",
+        "groups": [
+          {
+            "type": "Episode",
+            "names": [
+              "Halloween"
+            ]
+          },
+          {
+            "type": "Movie",
+            "names": [
+              "Halloween"
+            ]
+          },
+          {
+            "type": "Playlist",
+            "names": [
+              "Halloween Episodes"
+            ]
+          }
+        ]
+      },
+      "expected": [
+        "Playlist",
+        "Movie",
+        "Episode"
+      ]
+    },
+    {
       "id": "search-presentation.group-order-episodes-never-bury-films",
       "operation": "search-group-order",
       "input": {

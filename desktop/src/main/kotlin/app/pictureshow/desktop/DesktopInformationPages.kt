@@ -19,6 +19,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import app.pictureshow.core.commas
+import app.pictureshow.core.decimal
+import app.pictureshow.core.tr
 import app.pictureshow.core.videoCodecName
 
 /** Stream C2's pages, for DesktopApp's route `when`, the Back button and entry focus. */
@@ -69,24 +72,24 @@ fun DesktopController.openThisComputer() = openPage(DesktopRoute.ThisComputer) {
 /** Settings → About (INFO-01..08). */
 @Composable
 internal fun InformationSettingsSection(c: DesktopController) {
-    SettingsSection("About") {
-        SettingRow("About Pictureshow", "Version ${c.appVersion}", fact = true) {
-            QuietButton(onClick = { rememberOpener("settings:about"); c.openAbout() }, modifier = Modifier.controlFocus().probe("settings:about")) { Text("About") }
+    SettingsSection(tr("About")) {
+        SettingRow(tr("About Pictureshow"), tr("Version {version}", "version" to c.appVersion), fact = true) {
+            QuietButton(onClick = { rememberOpener("settings:about"); c.openAbout() }, modifier = Modifier.controlFocus().probe("settings:about")) { Text(tr("About")) }
         }
-        SettingRow("This computer", "What this computer can play without the server converting it") {
-            QuietButton(onClick = c::openThisComputer, modifier = Modifier.controlFocus().probe("settings:this-computer")) { Text("Open") }
+        SettingRow(tr("This computer"), tr("What this computer can play without the server converting it")) {
+            QuietButton(onClick = c::openThisComputer, modifier = Modifier.controlFocus().probe("settings:this-computer")) { Text(tr("Open")) }
         }
-        SettingRow("Support Pictureshow", "How monthly supporters help") {
-            QuietButton(onClick = c::openSupporter, modifier = Modifier.controlFocus().probe("settings:supporter")) { Text("Learn more") }
+        SettingRow(tr("Support Pictureshow"), tr("How monthly supporters help")) {
+            QuietButton(onClick = c::openSupporter, modifier = Modifier.controlFocus().probe("settings:supporter")) { Text(tr("Learn more")) }
         }
     }
 }
 
 /** A page on the web: what it is, where it goes, and the button that opens it in the browser. */
 @Composable
-private fun LinkRow(label: String, url: String, tag: String) {
+private fun LinkRow(label: String, openDescription: String, url: String, tag: String) {
     SettingRow(label, url.removePrefix("https://").removeSuffix("/"), fact = true) {
-        QuietButton(onClick = { desktopOpenLink(url) }, modifier = Modifier.controlFocus().probe(tag).semantics { contentDescription = "Open $label" }) { Text("Open") }
+        QuietButton(onClick = { desktopOpenLink(url) }, modifier = Modifier.controlFocus().probe(tag).semantics { contentDescription = openDescription }) { Text(tr("Open")) }
     }
 }
 
@@ -113,12 +116,12 @@ internal fun InformationPage(title: String, about: String, width: Dp = 760.dp, c
 
 /** INFO-03. */
 @Composable
-internal fun DesktopAboutPage(c: DesktopController) = InformationPage("About Pictureshow", "Version ${c.appVersion}. Free and open source under the Mozilla Public License 2.0. Made by Legitimate LLC.") {
-    SettingRow("Open-source licenses", "The libraries Pictureshow is built with") {
-        QuietButton(onClick = c::openLicenses, modifier = Modifier.controlFocus().probe("about:licenses")) { Text("View") }
+internal fun DesktopAboutPage(c: DesktopController) = InformationPage(tr("About Pictureshow"), tr("Version {version}. Free and open source under the Mozilla Public License 2.0. Made by Legitimate LLC.", "version" to c.appVersion)) {
+    SettingRow(tr("Open-source licenses"), tr("The libraries Pictureshow is built with")) {
+        QuietButton(onClick = c::openLicenses, modifier = Modifier.controlFocus().probe("about:licenses")) { Text(tr("View")) }
     }
-    LinkRow("Source code", PICTURESHOW_SOURCE_URL, "about:source")
-    LinkRow("Privacy", PICTURESHOW_PRIVACY_URL, "about:privacy")
+    LinkRow(tr("Source code"), tr("Open Source code"), PICTURESHOW_SOURCE_URL, "about:source")
+    LinkRow(tr("Privacy"), tr("Open Privacy"), PICTURESHOW_PRIVACY_URL, "about:privacy")
 }
 
 /** INFO-04: every library the app runs with, from the generated catalog, plus Pictureshow's own license. */
@@ -128,15 +131,15 @@ internal fun DesktopLicensesPage(c: DesktopController) {
     val list = rememberLazyListState()
     val inset = LocalPageInset.current
     Column(Modifier.fillMaxSize()) {
-        PageHeader("Open-source licenses")
+        PageHeader(tr("Open-source licenses"))
         Box(Modifier.weight(1f)) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize().probe("licenses"), contentPadding = PaddingValues(start = inset, end = inset, top = 12.dp, bottom = 32.dp)) {
-                item { Text("Pictureshow is MPL-2.0. It is built with these libraries; choose one for its full license and notices.", Modifier.widthIn(max = 640.dp).padding(bottom = 12.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { Text(tr("Pictureshow is MPL-2.0. It is built with these libraries; choose one for its full license and notices."), Modifier.widthIn(max = 640.dp).padding(bottom = 12.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 item { LicenseRow("Pictureshow", "${c.appVersion} · MPL-2.0", "licenses:pictureshow") { c.openLicense(PICTURESHOW_LICENSE_ID) } }
                 val rows = s.licenses
                 when {
-                    rows == null -> item { CircularProgressIndicator() }
-                    s.licensesMissing -> item { Text("The license list is missing from this build.", color = MaterialTheme.colorScheme.error) }
+                    rows == null -> item { Text(tr("Loading…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    s.licensesMissing -> item { Text(tr("The license list is missing from this build."), color = MaterialTheme.colorScheme.error) }
                 }
                 items(rows.orEmpty().withIndex().toList(), key = { it.value.id }) { (i, row) -> LicenseRow(row.name, "${row.version} · ${row.license}", "licenses:$i") { c.openLicense(row.id) } }
             }
@@ -165,10 +168,10 @@ internal const val PICTURESHOW_LICENSE_ID = "pictureshow"
 internal fun DesktopLicensePage(c: DesktopController) {
     val s by c.information.state.collectAsState()
     val own = remember { desktopOwnLicense() }
-    val row = s.license ?: DesktopLicense(PICTURESHOW_LICENSE_ID, "Pictureshow", c.appVersion, "MPL-2.0", own ?: "The license text is missing from this build. It is at $PICTURESHOW_SOURCE_URL/blob/main/LICENSE")
+    val row = s.license ?: DesktopLicense(PICTURESHOW_LICENSE_ID, "Pictureshow", c.appVersion, "MPL-2.0", own ?: tr("The license text is missing from this build. It is at {url}", "url" to "$PICTURESHOW_SOURCE_URL/blob/main/LICENSE"))
     InformationPage(row.name, "${row.version} · ${row.license}", width = 900.dp) {
         if (row.id == "mac-playback") desktopPlaybackSources()?.let { sources ->
-            QuietButton(onClick = { java.awt.Desktop.getDesktop().open(sources) }, modifier = Modifier.controlFocus()) { Text("Open playback source files") }
+            QuietButton(onClick = { java.awt.Desktop.getDesktop().open(sources) }, modifier = Modifier.controlFocus()) { Text(tr("Open playback source files")) }
         }
         SelectionContainer {
             Text(row.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
@@ -177,7 +180,7 @@ internal fun DesktopLicensePage(c: DesktopController) {
     }
 }
 
-internal const val DESKTOP_SUPPORTER_NO_PURCHASE = "Subscribing isn't available in Pictureshow for computers. On Android, Pictureshow offers the Supporter subscription through Google Play."
+internal val DESKTOP_SUPPORTER_NO_PURCHASE: String get() = tr("Subscribing isn't available in Pictureshow for computers. On Android, Pictureshow offers the Supporter subscription through Google Play.")
 
 /** INFO-06..08 on a computer, with an offer when the package has a store provider. */
 @Composable
@@ -186,10 +189,10 @@ internal fun DesktopSupporterPage(bridge: StoreKitBridge?) {
         StoreSupporterPage(bridge)
         return
     }
-    InformationPage("Support Pictureshow", SUPPORTER_DESCRIPTION, width = 640.dp) {
+    InformationPage(tr("Support Pictureshow"), SUPPORTER_DESCRIPTION, width = 640.dp) {
         Text(SUPPORTER_NO_GUARANTEE, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(DESKTOP_SUPPORTER_NO_PURCHASE, modifier = Modifier.probe("supporter-unavailable"))
-        Text("Already a supporter? Email info@legitimateapps.com with your request and the supporter code from Pictureshow on Android.")
+        Text(tr("Already a supporter? Email info@legitimateapps.com with your request and the supporter code from Pictureshow on Android."))
     }
 }
 
@@ -197,41 +200,42 @@ internal fun DesktopSupporterPage(bridge: StoreKitBridge?) {
 @Composable
 internal fun DesktopThisComputerPage(c: DesktopController) {
     val s by c.information.state.collectAsState()
-    InformationPage("This computer", "What Pictureshow found when it checked this computer just now.") {
+    InformationPage(tr("This computer"), tr("What Pictureshow found when it checked this computer just now.")) {
         val report = s.report
-        if (report == null || s.reportLoading) { CircularProgressIndicator(); return@InformationPage }
+        if (report == null || s.reportLoading) { Text(tr("Checking this computer…"), color = MaterialTheme.colorScheme.onSurfaceVariant); return@InformationPage }
         Text(desktopComputerVerdict(report), style = MaterialTheme.typography.titleMedium, modifier = Modifier.probe("this-computer:verdict").semantics { liveRegion = LiveRegionMode.Polite })
-        SettingsSection("Formats it plays") {
-            InfoLine("Video", report.videoDecoders.map { videoCodecName(it.codec) ?: it.codec }.distinct().joinToString(", ").ifEmpty { "None reported" })
-            InfoLine("Audio", report.audioDecoders.map { it.codec }.filterNot { it.startsWith("pcm_") || it.startsWith("adpcm_") }.joinToString(", ") { it.replace('_', ' ').uppercase() }.ifEmpty { "None reported" })
+        SettingsSection(tr("Formats it plays")) {
+            InfoLine(tr("Video"), commas(report.videoDecoders.map { videoCodecName(it.codec) ?: it.codec }.distinct()).ifEmpty { tr("None reported") })
+            InfoLine(tr("Audio"), commas(report.audioDecoders.map { it.codec }.filterNot { it.startsWith("pcm_") || it.startsWith("adpcm_") }.map { it.replace('_', ' ').uppercase() }).ifEmpty { tr("None reported") })
         }
-        SettingsSection("Displays") {
-            if (report.displays.isEmpty()) Text("No display was reported.")
+        SettingsSection(tr("Displays")) {
+            if (report.displays.isEmpty()) Text(tr("No display was reported."))
             report.displays.forEachIndexed { i, d ->
-                InfoLine("Display ${i + 1}", listOfNotNull("${d.width} × ${d.height}", d.refreshHz?.let { "$it Hz" }, d.bitDepth?.let { "$it-bit" }, d.scale?.takeIf { it != 1.0 }?.let { "scaled ${"%.2f".format(it)}×" }).joinToString(" · "))
+                InfoLine(tr("Display {n}", "n" to i + 1), listOfNotNull("${d.width} × ${d.height}", d.refreshHz?.let { tr("{n} Hz", "n" to it) }, d.bitDepth?.let { tr("{n}-bit", "n" to it) }, d.scale?.takeIf { it != 1.0 }?.let { tr("scaled {scale}×", "scale" to decimal(it, 2, fixed = true)) }).joinToString(" · "))
             }
-            Text("Whether a film plays in HDR here is under Playback info while it plays.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Whether a film plays in HDR here is under Playback info while it plays."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         var details by remember { mutableStateOf(false) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuietButton(onClick = { details = !details }, modifier = Modifier.controlFocus().probe("this-computer:details")) { Text(if (details) "Hide technical details" else "Technical details") }
-            QuietButton(onClick = { c.information.loadReport() }, modifier = Modifier.controlFocus().probe("this-computer:refresh")) { Text("Check again") }
+            QuietButton(onClick = { details = !details }, modifier = Modifier.controlFocus().probe("this-computer:details")) { Text(if (details) tr("Hide technical details") else tr("Technical details")) }
+            QuietButton(onClick = { c.information.loadReport() }, modifier = Modifier.controlFocus().probe("this-computer:refresh")) { Text(tr("Check again")) }
         }
         if (details) {
-            SettingsSection("Video player") {
-                InfoLine("libmpv", report.mpvVersion ?: "Not loaded")
-                InfoLine("FFmpeg", report.ffmpegVersion ?: "Not reported")
-                InfoLine("License of this libmpv", when (report.mpvLgpl) { true -> "LGPL (built without GPL parts)"; false -> "GPL (built with GPL parts)"; null -> "Not reported by this build" })
-                InfoLine("Hardware decoding", report.hwdec?.let { if (it == "no") "Off" else it } ?: "Not reported")
+            SettingsSection(tr("Video player")) {
+                InfoLine("libmpv", report.mpvVersion ?: tr("Not loaded"))
+                InfoLine("FFmpeg", report.ffmpegVersion ?: tr("Not reported"))
+                InfoLine(tr("License of this libmpv"), when (report.mpvLgpl) { true -> tr("LGPL (built without GPL parts)"); false -> tr("GPL (built with GPL parts)"); null -> tr("Not reported by this build") })
+                InfoLine(tr("Hardware decoding"), report.hwdec?.let { if (it == "no") tr("Off") else it } ?: tr("Not reported"))
             }
-            SettingsSection("System") {
-                InfoLine("Operating system", report.os)
+            SettingsSection(tr("System")) {
+                InfoLine(tr("Operating system"), report.os)
+                // Not shown: product name.
                 InfoLine("Java", report.java)
                 InfoLine("Pictureshow", c.appVersion)
             }
-            SettingsSection("What your server is told") {
-                Text("The device profile Pictureshow sends, so the server knows what to convert:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SelectionContainer { Text(report.profileJson ?: "No profile: libmpv isn't loaded.", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.probe("this-computer:profile")) }
+            SettingsSection(tr("What your server is told")) {
+                Text(tr("The device profile Pictureshow sends, so the server knows what to convert:"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SelectionContainer { Text(report.profileJson ?: tr("No profile: libmpv isn't loaded."), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.probe("this-computer:profile")) }
             }
         }
     }

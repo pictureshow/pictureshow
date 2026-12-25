@@ -58,10 +58,12 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
+import app.pictureshow.core.counted
 import app.pictureshow.core.sync.SyncGroup
 import app.pictureshow.core.sync.SyncRequest
 import app.pictureshow.core.sync.SyncUtcTime
 import app.pictureshow.core.sync.syncUtcTimestamp
+import app.pictureshow.core.trn
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -70,7 +72,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.io.File
 import java.io.InterruptedIOException
-import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
@@ -292,7 +293,7 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
         compose.setContent {
             TvEnvironment {
                 PlayerItemScreen(account, MediaItem("film", c.text("title"), "Movie"), 0, catalog, {
-                }, { exitCalls++ }, providedOutput = output)
+                }, { exitCalls++ }, providedOutput = output, opened = true)
             }
         }
         compose.waitUntil(10_000) {
@@ -436,7 +437,7 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
 
     /** The cases' first action is the gear, which has since been renamed Options. */
     private fun labels(c: Profile) = c.input.getValue("actionLabels").jsonArray.map { it.jsonPrimitive.content }
-        .map { if (it == "Playback settings") TV_PLAYER_OPTIONS else it }
+        .map { if (it == "Playback settings") TvPlayerSheet.Options.title else it }
 
     @Test fun tvRosterCountUpdatesAtNativeFontOneWithoutCommandsOrFocusChange() = roster("tv-roster-lifecycle-font-one")
 
@@ -464,11 +465,7 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
         snapshots.zip(expected).forEachIndexed { index, (people, text) ->
             if (index > 0) compose.runOnIdle { state.value = state.value.copy(participants = people) }
             settle()
-            val localized = compose.activity.resources.getQuantityString(
-                R.plurals.sync_people_watching,
-                people.size,
-                NumberFormat.getIntegerInstance(compose.activity.resources.configuration.locales[0]).format(people.size)
-            )
+            val localized = trn(people.size, "{n} person watching", "{n} people watching", "n" to counted(people.size))
             assertEquals(text, localized)
             val count = compose.onNodeWithTag("sync:people-count").assertIsDisplayed().assertTextContains(text)
             assertFont(c, count)
@@ -537,7 +534,7 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
             "Actual title glyph ink, independently of layout box: $ink expectedLeft=$expectedLeft"
         )
         assertEquals(expectedLeft, nativeBounds(compose.onNodeWithTag("player:position")).left, 1f)
-        // Round 4: the row starts with Options at the safe edge; Play/Pause sits centred.
+        // The row starts with Audio & subtitles at the safe edge and ends with Options; Play/Pause sits centred.
         assertEquals(expectedLeft, nativeBounds(action(labels(c).first())).left, 1f)
         primary().assertIsDisplayed()
         val skip = compose.onNodeWithTag("skip:Intro").assertIsDisplayed()

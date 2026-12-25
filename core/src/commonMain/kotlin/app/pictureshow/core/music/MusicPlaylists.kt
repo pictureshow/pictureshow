@@ -3,6 +3,7 @@
  */
 package app.pictureshow.core.music
 
+import app.pictureshow.core.tr
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -45,22 +46,26 @@ fun reducePlaylistEdit(state: PlaylistEditState, event: PlaylistEditEvent): Play
     return when (event.op) {
         "loaded" -> s.copy(phase = "idle", entries = event.entries, pending = null)
         "submit" -> when (s.phase) {
-            "unknown" -> s.copy(effect = "read-back", message = "Checking whether the last change saved.")
-            "sending", "reading" -> s.copy(message = "Still saving the last change.")
-            "read-only" -> s.copy(message = "You can't edit this playlist.")
+            "unknown" -> s.copy(effect = "read-back", message = tr("Checking whether the last change saved."))
+            "sending", "reading" -> s.copy(message = tr("Still saving the last change."))
+            "read-only" -> s.copy(message = tr("You can't edit this playlist."))
             else -> s.copy(phase = "sending", pending = event.edit, effect = "send")
         }
         "sent" -> if (s.phase == "sending") s.copy(phase = "reading", effect = "read-back") else s
         "denied" -> if (s.phase ==
             "sending"
         ) {
-            s.copy(phase = "idle", pending = null, message = "The server didn't allow that change.")
+            s.copy(phase = "idle", pending = null, message = tr("The server didn't allow that change."))
         } else {
             s
         }
-        "failed" -> if (s.phase == "sending") s.copy(phase = "idle", pending = null, message = "That change didn't save. Try again.") else s
+        "failed" -> if (s.phase == "sending") {
+            s.copy(phase = "idle", pending = null, message = tr("That change didn't save. Try again."))
+        } else {
+            s
+        }
         "ambiguous" -> if (s.phase == "sending") {
-            s.copy(phase = "unknown", effect = "read-back", message = "The server didn't answer, so the change may have saved.")
+            s.copy(phase = "unknown", effect = "read-back", message = tr("The server didn't answer, so the change may have saved."))
         } else {
             s
         }
@@ -71,9 +76,9 @@ fun reducePlaylistEdit(state: PlaylistEditState, event: PlaylistEditEvent): Play
                 entries = event.entries,
                 pending = null,
                 message = when {
-                    s.phase == "unknown" && changed -> "That change saved."
-                    s.phase == "unknown" -> "That change didn't save. Try again."
-                    !changed -> "The server didn't apply that change."
+                    s.phase == "unknown" && changed -> tr("That change saved.")
+                    s.phase == "unknown" -> tr("That change didn't save. Try again.")
+                    !changed -> tr("The server didn't apply that change.")
                     else -> null
                 }
             )
@@ -81,7 +86,7 @@ fun reducePlaylistEdit(state: PlaylistEditState, event: PlaylistEditEvent): Play
             s
         }
         "read-failed" -> if (s.phase == "reading" || s.phase == "unknown") {
-            s.copy(phase = "unknown", message = "Couldn't read the playlist back. Check it before changing it again.")
+            s.copy(phase = "unknown", message = tr("Couldn't read the playlist back. Check it before changing it again."))
         } else {
             s
         }

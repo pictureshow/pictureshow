@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /** Small original navigation marks, kept in code alongside their destinations. */
-fun touchNavIcon(route: String): ImageVector = ImageVector.Builder(
+fun touchNavIcon(route: String): ImageVector = if (route == "settings") tvIcon(route) else ImageVector.Builder(
     name = route,
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,
@@ -135,7 +135,8 @@ fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
     defaultHeight = 24.dp,
     viewportWidth = 24f,
     viewportHeight = 24f,
-    autoMirror = kind == "send"
+    // These point along the line of reading, so they turn around in a right-to-left language.
+    autoMirror = kind in setOf("send", "back", "chevron-left", "chevron-right")
 ).apply {
     path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
         when (kind) {

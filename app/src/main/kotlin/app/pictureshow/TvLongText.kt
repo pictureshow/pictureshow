@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
 import kotlinx.coroutines.launch
 
 /**
@@ -83,19 +85,19 @@ internal fun TvLongText(
             val out = Offset(LongTextOutset.toPx(), LongTextOutset.toPx() * .6f)
             val size = Size(size.width + out.x * 2, size.height + out.y * 2)
             val corner = CornerRadius(10.dp.toPx())
-            drawRoundRect(Color(0x33FFFFFF), -out, size, corner)
+            drawRoundRect(DarkLook.quietButton, -out, size, corner)
             drawRoundRect(Color.White, -out, size, corner, Stroke(2.dp.toPx()))
         }.clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
             enabled = cut,
-            onClickLabel = "Read all of it",
+            onClickLabel = tr("Read all of it"),
             role = Role.Button
         ) { open = true }.testTag("long-text")
     ) {
         Text(
             text,
-            color = if (focused) Color.White else color,
+            color = if (focused) DarkLook.focus else color,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { cut = it.hasVisualOverflow }
@@ -110,7 +112,7 @@ private val LongTextOutset = 12.dp
 /** The whole text. Up and Down move through it a part at a time; Back (or OK, which opened it) closes it. */
 @Composable
 private fun TvLongTextSheet(text: String, title: String, onClose: () -> Unit) {
-    PlayerPanel(title, onClose, scrollable = false) {
+    PlayerPanel(title, onClose, scrollable = false, overPage = true) {
         val scroll = rememberScrollState()
         val scope = rememberCoroutineScope()
         val focus = remember { FocusRequester() }
@@ -140,7 +142,7 @@ private fun TvLongTextSheet(text: String, title: String, onClose: () -> Unit) {
                         scope.launch { scroll.animateScrollBy(step * scroll.viewportSize * LONG_TEXT_STEP) }
                     }
                     true
-                }.clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") { close(onClose) }
+                }.clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = tr("Close")) { close(onClose) }
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
@@ -164,7 +166,7 @@ private fun TvLongTextSheet(text: String, title: String, onClose: () -> Unit) {
                 Text(
                     text,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color(0xFFDDE2EE),
+                    color = DarkLook.second,
                     modifier = Modifier.padding(bottom = 36.dp).testTag("long-text:whole")
                 )
             }

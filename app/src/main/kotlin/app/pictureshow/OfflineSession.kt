@@ -36,15 +36,35 @@ internal sealed interface OfflineSetToken {
 internal class OfflineSessionOwner(
     private val file: File,
     private val api: OfflineApi,
+    private val tokens: TokenCipher = TokenCipher(),
     private val installationDeviceId: suspend () -> String
 ) {
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
+    private var resealed = false
 
     private fun load(): OfflineSessionsFile =
-        runCatching { json.decodeFromString<OfflineSessionsFile>(file.readText()) }.getOrDefault(OfflineSessionsFile())
+        runCatching { json.decodeFromString<OfflineSessionsFile>(file.readText()) }.getOrDefault(OfflineSessionsFile()).let { saved ->
+            // A set whose token can't be opened gets a new one, as one that never had any.
+            val opened = saved.copy(tokens = saved.tokens.mapNotNull { (ref, token) -> tokens.open(ref, token)?.let { ref to it } }.toMap())
+            // Up to rc80 they stood here as they are. The next change to a set can be months away, so not waiting for it.
+            if (!resealed && opened.tokens.size == saved.tokens.size && saved.tokens.values.any { !TokenCipher.isSealed(it) }) {
+                resealed = true
+                runCatching { save(opened) }
+            }
+            opened
+        }
 
-    private fun save(value: OfflineSessionsFile) = file.writeAtomically(json.encodeToString(OfflineSessionsFile.serializer(), value))
+    private fun save(value: OfflineSessionsFile) = file.writeAtomically(
+        json.encodeToString(
+            OfflineSessionsFile.serializer(),
+            value.copy(
+                tokens = value.tokens.mapValues { (ref, token) ->
+                    tokens.seal(ref, token)
+                }
+            )
+        )
+    )
 
     private suspend fun binding(account: Account, generation: Long) = TemporarySession(
         account.server.id,

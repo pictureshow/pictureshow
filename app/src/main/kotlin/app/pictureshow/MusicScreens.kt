@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.ContentScale
@@ -52,21 +51,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.imageUrl
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-private val MusicBackground = Color(0xFF10131C)
-private val MusicMuted = Color(0xFFC3C9D8)
+private val MusicBackground = DarkLook.page
+private val MusicMuted = DarkLook.second
 
-private val MusicError = Color(0xFFFFCCB8)
+private val MusicError = DarkLook.error
 
 @Composable
 private fun TvHeading(title: String, modifier: Modifier = Modifier, large: Boolean = false) {
@@ -97,7 +99,7 @@ internal fun TvMusicBar(host: MusicHost, onOpen: () -> Unit) {
                 tag = "music:bar:open",
                 beside = track.artist?.takeIf(String::isNotBlank),
                 onClick = onOpen,
-                label = "Now playing: ${track.title}",
+                label = tr("Now playing: {title}", "title" to track.title),
                 lead = { color ->
                     MusicCover(track.artUrl, track.album ?: track.title, 36.dp, Modifier.padding(end = 0.dp))
                     MusicBars(sounding, color, Modifier.padding(horizontal = 12.dp))
@@ -106,13 +108,13 @@ internal fun TvMusicBar(host: MusicHost, onOpen: () -> Unit) {
         }
         MusicIconButton(
             syncIcon(if (sounding) "pause" else "play"),
-            if (sounding) "Pause" else "Play",
+            if (sounding) tr("Pause") else tr("Play"),
             "music:bar:toggle",
             host::toggle,
             size = 42.dp,
             caption = false
         )
-        MusicIconButton(syncIcon("next"), "Next", "music:bar:next", host::next, size = 42.dp, caption = false)
+        MusicIconButton(syncIcon("next"), tr("Next"), "music:bar:next", host::next, size = 42.dp, caption = false)
     }
 }
 
@@ -120,7 +122,7 @@ internal fun TvMusicBar(host: MusicHost, onOpen: () -> Unit) {
 internal fun TvDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(Color(0xFF1B2130), MaterialTheme.shapes.medium).padding(24.dp).widthIn(max = 560.dp),
+            Modifier.background(DarkLook.panel, MaterialTheme.shapes.medium).padding(24.dp).widthIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             TvHeading(title)
@@ -155,7 +157,7 @@ internal fun TvMusicMessage(message: String?, onShown: () -> Unit, modifier: Mod
         text,
         modifier
             .widthIn(max = 720.dp)
-            .background(Color(0xFF262D3D), MaterialTheme.shapes.medium)
+            .background(DarkLook.raised, MaterialTheme.shapes.medium)
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag("music:message"),
@@ -209,40 +211,52 @@ internal fun TvMusicDockLayout(
     }
 }
 
+/** The questions before a play replaces something, worded once for the TV and the phone. */
+internal fun replaceQueueText(name: String?): String = name?.let {
+    // For translators: {name} is what is about to play: an album, a playlist, "Shuffle all".
+    tr("Playing {name} clears your current queue.", "name" to it)
+} ?: tr("Playing this clears your current queue.")
+
+internal fun connectedText(device: String?): String = device?.let {
+    tr("You're connected to {device}.", "device" to it)
+} ?: tr("You're connected to another device.")
+
+internal fun playThereText(device: String?): String = device?.let { tr("Play on {device}", "device" to it) } ?: tr("Play on that device")
+
 @Composable
 internal fun TvMusicPrompts(host: MusicHost, onDestination: (MusicPlay) -> Unit) {
     val ui by host.state.collectAsStateWithLifecycle()
     val first = remember { FocusRequester() }
     if (ui.canRetrySave) {
-        TvDialog("Queue not saved", host::dismissMessage) {
-            Text(ui.message ?: "Couldn't save the queue on this device.")
+        TvDialog(tr("Queue not saved"), host::dismissMessage) {
+            Text(ui.message ?: tr("Couldn't save the queue on this device."))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = host::retrySave, modifier = Modifier.focusRequester(first)) { Text("Try again") }
-                Button(onClick = host::dismissMessage) { Text("Not now") }
+                Button(onClick = host::retrySave, modifier = Modifier.focusRequester(first)) { Text(tr("Try again")) }
+                Button(onClick = host::dismissMessage) { Text(tr("Not now")) }
             }
             LaunchedEffect(Unit) { first.requestFocus() }
         }
     }
     val prompt = ui.prompt ?: return
     if (prompt.kind == "replace") {
-        TvDialog("Replace the queue?", host::dismissPrompt) {
-            Text("Playing ${prompt.play.contextName ?: "this"} clears your current queue.")
+        TvDialog(tr("Replace the queue?"), host::dismissPrompt) {
+            Text(replaceQueueText(prompt.play.contextName))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = host::dismissPrompt, modifier = Modifier.focusRequester(first)) { Text("Keep queue") }
-                Button(onClick = host::confirm, modifier = Modifier.testTag("music:replace")) { Text("Replace queue") }
+                Button(onClick = host::dismissPrompt, modifier = Modifier.focusRequester(first)) { Text(tr("Keep queue")) }
+                Button(onClick = host::confirm, modifier = Modifier.testTag("music:replace")) { Text(tr("Replace queue")) }
             }
             LaunchedEffect(Unit) { first.requestFocus() }
         }
     } else {
-        TvDialog("Play where?", host::dismissPrompt) {
-            Text("You're connected to ${prompt.destination ?: "another device"}.")
+        TvDialog(tr("Play where?"), host::dismissPrompt) {
+            Text(connectedText(prompt.destination))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = host::confirm, modifier = Modifier.focusRequester(first).testTag("music:here")) { Text("Play here") }
+                Button(onClick = host::confirm, modifier = Modifier.focusRequester(first).testTag("music:here")) { Text(tr("Play here")) }
                 Button(onClick = {
                     host.dismissPrompt()
                     onDestination(prompt.play)
-                }) { Text("Play on ${prompt.destination ?: "that device"}") }
-                Button(onClick = host::dismissPrompt) { Text("Cancel") }
+                }) { Text(playThereText(prompt.destination)) }
+                Button(onClick = host::dismissPrompt) { Text(tr("Cancel")) }
             }
             LaunchedEffect(Unit) { first.requestFocus() }
         }
@@ -254,7 +268,7 @@ private fun TvRetry(message: String?, onRetry: () -> Unit) {
     if (message == null) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(message, color = MusicError)
-        Button(onClick = onRetry) { Text("Retry") }
+        Button(onClick = onRetry) { Text(tr("Retry")) }
     }
 }
 
@@ -264,7 +278,7 @@ internal fun MusicTrackArt(item: MediaItem, account: Account, size: Dp) {
     val pixels = with(LocalDensity.current) { size.roundToPx() }
     MusicArtwork(
         imageUrl(account.server, item, pixels),
-        Modifier.size(size).clip(RoundedCornerShape(4.dp)).background(Color(0xFF262D3D)).testTag("music:art:${item.id}")
+        Modifier.size(size).clip(RoundedCornerShape(TvLook.pictureRadius)).background(DarkLook.raised).testTag("music:art:${item.id}")
     )
 }
 
@@ -280,7 +294,7 @@ internal fun MusicArtwork(url: String?, modifier: Modifier = Modifier) {
             androidx.compose.material3.Icon(
                 app.pictureshow.ui.CatalogGlyphs.Music,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.58f),
+                tint = DarkLook.quiet,
                 modifier = Modifier.size((maxWidth * 0.4f).coerceAtMost(72.dp)).testTag("music:no-art")
             )
         }
@@ -305,9 +319,9 @@ internal fun TvTextEntry(value: String, label: String, onValue: (String) -> Unit
             value,
             onValue,
             singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = MaterialTheme.typography.bodyLarge.fontSize),
-            cursorBrush = SolidColor(Color.White),
-            modifier = Modifier.fillMaxWidth().background(Color(0xFF262D3D), MaterialTheme.shapes.small).padding(12.dp).testTag(tag)
+            textStyle = TextStyle(color = DarkLook.text, fontSize = MaterialTheme.typography.bodyLarge.fontSize),
+            cursorBrush = SolidColor(DarkLook.amber),
+            modifier = Modifier.fillMaxWidth().background(DarkLook.raised, MaterialTheme.shapes.small).padding(12.dp).testTag(tag)
         )
     }
 }
@@ -320,29 +334,29 @@ internal fun TvPlaylistPicker(account: Account, items: List<String>, onClose: ()
     var creating by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     val first = remember { FocusRequester() }
-    TvDialog("Add to playlist", onClose) {
+    TvDialog(tr("Add to playlist"), onClose) {
         state.message?.let {
             Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = if (state.done) MusicMuted else MusicError)
         }
         if (state.done) {
-            Button(onClick = onClose, modifier = Modifier.focusRequester(first)) { Text("OK") }
+            Button(onClick = onClose, modifier = Modifier.focusRequester(first)) { Text(tr("OK")) }
         } else if (creating) {
-            TvTextEntry(name, "New playlist name", { name = it }, "music:playlist-name")
-            Text("Only you can see a new playlist.", color = MusicMuted, style = MaterialTheme.typography.bodySmall)
+            TvTextEntry(name, tr("New playlist name"), { name = it }, "music:playlist-name")
+            Text(tr("Only you can see a new playlist."), color = MusicMuted, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = {
                     vm.create(name)
-                }, enabled = !state.busy && name.isNotBlank(), modifier = Modifier.testTag("music:playlist-create")) { Text("Create") }
-                Button(onClick = onClose, modifier = Modifier.focusRequester(first)) { Text("Cancel") }
+                }, enabled = !state.busy && name.isNotBlank(), modifier = Modifier.testTag("music:playlist-create")) { Text(tr("Create")) }
+                Button(onClick = onClose, modifier = Modifier.focusRequester(first)) { Text(tr("Cancel")) }
             }
         } else {
-            if (state.loading) Text("Loading playlists…")
+            if (state.loading) Text(tr("Loading playlists…"))
             TvRetry(state.error, vm::load)
             LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Button(onClick = {
                         creating = true
-                    }, modifier = Modifier.focusRequester(first).testTag("music:playlist-new")) { Text("New playlist") }
+                    }, modifier = Modifier.focusRequester(first).testTag("music:playlist-new")) { Text(tr("New playlist")) }
                 }
                 items(state.playlists, key = MediaItem::id) { playlist ->
                     Button(onClick = {
@@ -350,7 +364,7 @@ internal fun TvPlaylistPicker(account: Account, items: List<String>, onClose: ()
                     }, enabled = !state.busy) { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
-            Button(onClick = onClose) { Text("Cancel") }
+            Button(onClick = onClose) { Text(tr("Cancel")) }
         }
         LaunchedEffect(state.done, creating) { runCatching { first.requestFocus() } }
     }
@@ -362,27 +376,27 @@ internal fun TvMusicDownloadAsk(controller: MusicDownloadController) {
     val ask = controller.ask ?: return
     val first = remember { FocusRequester() }
     when (ask) {
-        MusicDownloadAsk.Checking -> TvDialog("Download", controller::dismiss) {
-            Text("Checking the tracks…")
-            Button(onClick = controller::dismiss, modifier = Modifier.focusRequester(first)) { Text("Cancel") }
+        MusicDownloadAsk.Checking -> TvDialog(tr("Download"), controller::dismiss) {
+            Text(tr("Checking the tracks…"))
+            Button(onClick = controller::dismiss, modifier = Modifier.focusRequester(first)) { Text(tr("Cancel")) }
         }
-        is MusicDownloadAsk.Confirm -> TvDialog("Download", controller::dismiss) {
+        is MusicDownloadAsk.Confirm -> TvDialog(tr("Download"), controller::dismiss) {
             Text(ask.text, Modifier.testTag("music:download-question"))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = controller::dismiss, modifier = Modifier.focusRequester(first)) { Text("Cancel") }
+                Button(onClick = controller::dismiss, modifier = Modifier.focusRequester(first)) { Text(tr("Cancel")) }
                 Button(onClick = {
                     controller.start(ask.items)
-                }, modifier = Modifier.testTag("music:download-confirm")) { Text("Download") }
+                }, modifier = Modifier.testTag("music:download-confirm")) { Text(tr("Download")) }
             }
         }
-        is MusicDownloadAsk.Notice -> TvDialog("Download", controller::dismiss) {
+        is MusicDownloadAsk.Notice -> TvDialog(tr("Download"), controller::dismiss) {
             Text(ask.text, Modifier.testTag("music:download-notice"))
-            Button(onClick = controller::dismiss, modifier = Modifier.focusRequester(first)) { Text("OK") }
+            Button(onClick = controller::dismiss, modifier = Modifier.focusRequester(first)) { Text(tr("OK")) }
         }
         is MusicDownloadAsk.Remove -> TvDialog(ask.confirm, controller::dismiss) {
             Text(ask.text)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = controller::dismiss, modifier = Modifier.focusRequester(first)) { Text("Cancel") }
+                Button(onClick = controller::dismiss, modifier = Modifier.focusRequester(first)) { Text(tr("Cancel")) }
                 Button(onClick = controller::remove, modifier = Modifier.testTag("music:download-remove-confirm")) { Text(ask.confirm) }
             }
         }
@@ -404,15 +418,15 @@ internal fun musicPageActions(
     rename: () -> Unit,
     download: List<MusicPageAction> = emptyList()
 ): List<MusicPageAction> = buildList {
-    add(MusicPageAction("Play next", "music:play-next", canPlay && !state.busy, playNext))
-    add(MusicPageAction("Add to queue", "music:add-queue", canPlay && !state.busy, addToQueue))
+    add(MusicPageAction(tr("Play next"), "music:play-next", canPlay && !state.busy, playNext))
+    add(MusicPageAction(tr("Add to queue"), "music:add-queue", canPlay && !state.busy, addToQueue))
     if (state.tracks.isNotEmpty() && state.tracksComplete) {
-        add(MusicPageAction("Add to playlist", "music:add-playlist", true, addToPlaylist))
+        add(MusicPageAction(tr("Add to playlist"), "music:add-playlist", true, addToPlaylist))
     }
     addAll(download)
-    add(MusicPageAction("Instant mix", "music:mix", !state.busy, instantMix))
-    if (state.isPlaylist && state.canEdit) add(MusicPageAction("Rename", "music:rename", true, rename))
+    add(MusicPageAction(tr("Instant mix"), "music:mix", !state.busy, instantMix))
+    if (state.isPlaylist && state.canEdit) add(MusicPageAction(tr("Rename"), "music:rename", true, rename))
 }
 
 /** An album page with nothing playable says so; other pages are simply empty. */
-internal fun musicEmptyDetail(album: Boolean): String = if (album) "No playable tracks in this album." else "Nothing here yet."
+internal fun musicEmptyDetail(album: Boolean): String = if (album) tr("No playable tracks in this album.") else tr("Nothing here yet.")

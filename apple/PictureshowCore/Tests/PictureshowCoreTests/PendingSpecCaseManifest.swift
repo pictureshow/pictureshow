@@ -109,6 +109,12 @@ enum PendingSpecCaseManifest {
         viewer-settings.discovered-server.two-unnamed-at-one-host-keep-their-ports|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
         viewer-settings.discovered-server.a-blank-name-is-its-address|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
         viewer-settings.discovered-server.a-word-of-hex-letters-stays-a-name|viewer-settings/discovered-server-label|Finding servers on the network needs a permission Apple grants per app, so the Apple apps list none and have nothing to name.
+        viewer-settings.server-choices.found-servers-stand-in-the-order-they-answered|viewer-settings/server-choices|Finding servers on the network needs a permission Apple grants per app, so the Apple apps have only the servers used before to offer.
+        viewer-settings.server-choices.nothing-found-starts-on-type-an-address|viewer-settings/server-choices|Finding servers on the network needs a permission Apple grants per app, so the Apple apps have only the servers used before to offer.
+        viewer-settings.server-choices.servers-used-before-come-first-and-the-last-one-is-to-hand|viewer-settings/server-choices|Finding servers on the network needs a permission Apple grants per app, so the Apple apps have only the servers used before to offer.
+        viewer-settings.server-choices.without-a-last-server-the-first-one-used|viewer-settings/server-choices|Finding servers on the network needs a permission Apple grants per app, so the Apple apps have only the servers used before to offer.
+        viewer-settings.server-choices.a-found-server-with-a-known-id-keeps-the-address-used-before|viewer-settings/server-choices|Finding servers on the network needs a permission Apple grants per app, so the Apple apps have only the servers used before to offer.
+        viewer-settings.server-choices.one-server-answering-twice-stands-once|viewer-settings/server-choices|Finding servers on the network needs a permission Apple grants per app, so the Apple apps have only the servers used before to offer.
         """
         return rows.split(separator: "\n").map { row in
             let fields = row.split(separator: "|", maxSplits: 2).map(String.init)

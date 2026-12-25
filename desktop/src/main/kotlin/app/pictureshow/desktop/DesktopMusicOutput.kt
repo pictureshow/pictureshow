@@ -63,11 +63,12 @@ internal fun desktopLocalMusicPath(url: String): String? = when {
  * prefetches and plays with gapless audio. Server requests go through the same loopback proxy as video, so the token
  * never reaches mpv's options or its log.
  */
-internal class MpvMusicOutput(private val directory: File, initialVolume: Int) : DesktopMusicOutput {
+internal class MpvMusicOutput(private val directory: File, initialVolume: Int, sound: () -> DesktopSoundOutput?) : DesktopMusicOutput {
     private val mpv = Mpv(directory, probe = false)
     private var proxy: DesktopMediaProxy? = null
     private var proxyToken: String? = null
     private var cachedDecoders: Set<AudioCodec>? = null
+    private val route = DesktopSoundRoute(sound)
 
     init {
         fun soft(name: String, value: String) { runCatching { mpv.option(name, value) } }
@@ -84,6 +85,7 @@ internal class MpvMusicOutput(private val directory: File, initialVolume: Int) :
         mpv.option("volume", initialVolume.coerceIn(0, 100).toString())
         if (System.getenv("SPIKE_NULL_AUDIO") == "1") soft("ao", "null")
         mpv.initialize()
+        route.keep(mpv)
     }
 
     override fun decoders(): Set<AudioCodec> = cachedDecoders ?: run {
@@ -129,6 +131,7 @@ internal class MpvMusicOutput(private val directory: File, initialVolume: Int) :
     override fun loopCurrent(value: Boolean) = mpv.set("loop-file", if (value) "inf" else "no")
 
     override fun state(): DesktopMusicOutputState {
+        route.keep(mpv)
         val index = mpv.get("playlist-pos")?.toIntOrNull() ?: -1
         val count = mpv.get("playlist-count")?.toIntOrNull() ?: 0
         val eof = mpv.get("eof-reached") == "yes"

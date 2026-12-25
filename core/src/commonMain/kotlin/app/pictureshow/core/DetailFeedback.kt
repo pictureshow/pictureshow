@@ -8,10 +8,13 @@ fun detailActionDescription(currentState: String?, available: Boolean): String? 
 
 /** A disabled placeholder names the action without claiming an unknown toggle direction. */
 fun detailHeldActionLabel(target: String): String = when (target) {
-    "primary" -> "Play"
-    "from-start" -> "Play from start"
-    "played" -> "Watched"
-    else -> "Favorite"
+    // For translators: the button that starts a film or episode.
+    "primary" -> tr("Play")
+    "from-start" -> tr("Play from start")
+    // For translators: the name of the button that marks a title watched.
+    "played" -> tr("Watched")
+    // For translators: the button with a heart that keeps a title among the favorites.
+    else -> tr("Favorite")
 }
 
 /** Brief authoritative reads keep ordinary arrival speech; Select still queues behind the read. */
@@ -24,8 +27,16 @@ fun detailPendingPresentationLabel(held: Boolean, requested: Boolean, available:
     if (held || requested || !available) pending else plain
 
 /** Visible placeholder wording is independent of the single native disabled cue. */
-fun detailUnavailableActionLabel(target: String): String =
-    if (target == "from-start") "Start unavailable" else "${detailHeldActionLabel(target)} unavailable"
+fun detailUnavailableActionLabel(target: String): String = when (target) {
+    // For translators: the Play button, which can't be used now.
+    "primary" -> tr("Play unavailable")
+    // For translators: the button that plays from the start, which can't be used now.
+    "from-start" -> tr("Start unavailable")
+    // For translators: the Watched button, which can't be used now.
+    "played" -> tr("Watched unavailable")
+    // For translators: the Favorite button, which can't be used now.
+    else -> tr("Favorite unavailable")
+}
 
 /** Construction owns the first read; only a later lifecycle return needs another one. */
 class DetailReadLifecycle {
@@ -42,7 +53,7 @@ class DetailReadLifecycle {
  * A reader can replace a waiting pending cue with this one, so it may be the only cue heard:
  * it names the action rather than relying on "when ready" having been spoken.
  */
-fun detailReadyCue(actionLabel: String): String = "Ready. $actionLabel"
+fun detailReadyCue(actionLabel: String): String = tr("Ready. {action}", "action" to actionLabel)
 
 /**
  * TalkBack gives every label change on the selected control one speech group, and a newer one
@@ -80,7 +91,7 @@ class DetailReadyFeedback {
         val sameFocus = focused != null && focused == previousFocus
         if (!sameFocus || !resumed || cancelled) presentedHold = false
         if (held && presented && resumed && !cancelled && focused != null) presentedHold = true
-        val cue = "Ready".takeIf { presentedHold && !held && usable && sameFocus && resumed && !cancelled }
+        val cue = tr("Ready").takeIf { presentedHold && !held && usable && sameFocus && resumed && !cancelled }
         previousFocus = focused
         return cue
     }
@@ -158,19 +169,32 @@ fun detailNeedsPendingControls(
 /** Request acceptance is a cue; rediscovery describes an outstanding request instead. */
 fun detailRequestedActionLabel(target: String, newlyAccepted: Boolean): String = if (newlyAccepted) {
     when (target) {
-        "primary" -> "Play requested"
-        "from-start" -> "Start requested"
-        else -> "${detailHeldActionLabel(target)} change requested"
+        // For translators: read out when Play was pressed and playing hasn't begun.
+        "primary" -> tr("Play requested")
+        // For translators: read out when playing from the start was asked for and hasn't begun.
+        "from-start" -> tr("Start requested")
+        // For translators: read out when the Watched button was pressed and the server hasn't answered.
+        "played" -> tr("Watched change requested")
+        // For translators: read out when the Favorite button was pressed and the server hasn't answered.
+        else -> tr("Favorite change requested")
     }
 } else {
-    "${detailHeldActionLabel(target)} already requested"
+    when (target) {
+        // For translators: the Play button was pressed already.
+        "primary" -> tr("Play already requested")
+        "from-start" -> tr("Play from start already requested")
+        // For translators: the Watched button was pressed already.
+        "played" -> tr("Watched already requested")
+        // For translators: the Favorite button was pressed already.
+        else -> tr("Favorite already requested")
+    }
 }
 
 /** Session bookkeeping without a data revision cannot invalidate retained catalog reads. */
 fun catalogRevisionNeedsRefresh(previous: Long?, current: Long): Boolean = previous == null || previous != current
 
 /** A pending attempt reports current work, never the previous attempt's reason. */
-fun detailReadBandText(retrying: Boolean, reason: String): String = if (retrying) "Loading item. Please wait." else reason
+fun detailReadBandText(retrying: Boolean, reason: String): String = if (retrying) tr("Loading item. Please wait.") else reason
 
 /** A matching full leaf read already contains the acknowledged completion's current values. */
 fun detailSessionNeedsRead(newRevision: Boolean, refreshed: Boolean, container: Boolean, alreadyConfirmed: Boolean): Boolean =
@@ -196,7 +220,7 @@ fun detailHasConfirmedLeafRead(readSucceeded: Boolean, sameUserData: Boolean, co
 fun detailReadRequiresDependents(type: String): Boolean = type in setOf("Series", "Season")
 
 /** TalkBack supplies punctuation between the state description and the role/label. */
-fun detailRetryDescription(reason: String): String = "Retry. Loading failed. ${reason.trimEnd().trimEnd('.')}"
+fun detailRetryDescription(reason: String): String = tr("Retry. Loading failed. {reason}", "reason" to reason.trimEnd().trimEnd('.'))
 
 /** During the established Retry handoff, its focus event replaces old action-label chatter. */
 fun detailQuietsDepartingActionChange(handoff: Boolean, action: Boolean, onlyLabelChanged: Boolean): Boolean =
@@ -230,11 +254,12 @@ fun detailCompletionPresentedPlayed(played: Boolean, completionIntent: Boolean):
  * is the item that played, trimmed; a nameless item reads "this". A platform may set "Finished." in bold, as web does.
  */
 fun playbackFinishedLine(title: String?): String =
-    "Finished. You watched ${title?.trim()?.takeIf(String::isNotEmpty) ?: "this"} to the end."
+    title?.trim()?.takeIf(String::isNotEmpty)?.let { tr("Finished. You watched {title} to the end.", "title" to it) }
+        ?: tr("Finished. You watched this to the end.")
 
 /** A desired-state request may already match a newer read, but must not disappear silently. */
 fun detailPlayedRequestNotice(wanted: Boolean, current: Boolean): String? = if (wanted == current) {
-    "Nothing changed. This item is already ${if (wanted) "watched" else "unwatched"}."
+    if (wanted) tr("Nothing changed. This item is already watched.") else tr("Nothing changed. This item is already unwatched.")
 } else {
     null
 }
@@ -289,8 +314,9 @@ class DetailPendingFeedback {
 /** Retained catalog user data can name a pending toggle before its authoritative read. */
 fun detailPendingPlainLabel(target: String, known: Boolean, played: Boolean, favorite: Boolean): String = when {
     !known -> detailHeldActionLabel(target)
-    target == "played" -> if (played) "Mark unwatched" else "Mark watched"
-    target == "favorite" -> if (favorite) "Unfavorite" else "Favorite"
+    target == "played" -> if (played) tr("Mark unwatched") else tr("Mark watched")
+    // For translators: the button that takes a title out of the favorites.
+    target == "favorite" -> if (favorite) tr("Unfavorite") else tr("Favorite")
     else -> detailHeldActionLabel(target)
 }
 

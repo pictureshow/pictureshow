@@ -54,7 +54,7 @@ class SearchClientTest {
                     }
                     assertEquals("/base/jellyfin/$path", request.url.encodedPath)
                     val expected = mutableMapOf("userId" to "viewer", "searchTerm" to term, "limit" to "24")
-                    val cardFields = "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
+                    val cardFields = "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount"
                     when (kind) {
                         SearchKind.PEOPLE -> Unit
                         SearchKind.ARTISTS -> expected += mapOf("enableTotalRecordCount" to "true", "fields" to cardFields)
@@ -70,7 +70,6 @@ class SearchClientTest {
                                         else -> cardFields
                                     }
                                 )
-                            if (kind == SearchKind.PLAYLISTS) expected += "mediaTypes" to "Audio"
                         }
                     }
                     assertEquals(expected, request.url.parameters.entries().associate { it.key to it.value.single() })
@@ -108,7 +107,8 @@ class SearchClientTest {
                             "includeItemTypes" to "Movie,Series,Episode",
                             "sortBy" to "ProductionYear,SortName", "sortOrder" to "Descending", "startIndex" to "60", "limit" to "60",
                             "enableTotalRecordCount" to "true",
-                            "fields" to "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
+                            "fields" to
+                                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount"
                         ),
                         request.url.parameters.entries().associate { it.key to it.value.single() }
                     )

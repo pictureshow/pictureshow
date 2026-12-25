@@ -8,12 +8,14 @@ package app.pictureshow
 import android.app.Application
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
+import app.pictureshow.core.ServerReach
 import app.pictureshow.core.playback.PlaybackNetwork
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -157,13 +159,24 @@ class PlaybackQualityStateTest {
             assertEquals(10_000_000, host.effectiveSettings.maxStreamingBitrate)
             val notice = "Lowered to 10 Mbps because the connection slowed. Choose Quality → Auto to try again."
             assertEquals(notice, host.adaptiveQualityNotice)
+            // Nothing calls the connection slow before the server is known to answer; a lost one says so and lowers nothing.
+            assertEquals("Preparing playback…", host.preparingMessage)
+            host.looksOnce(ServerReach.Answers)
             assertEquals("The connection is slow. Lowering the quality…", host.preparingMessage)
+            host.looksOnce(ServerReach.NoNetwork)
+            assertEquals("This TV has no network connection. Playback starts when it's back.", host.preparingMessage)
+            assertNull(host.estimatedBandwidth)
+            host.looksOnce(ServerReach.Answers)
             host.prepared()
             assertEquals("Preparing playback…", host.preparingMessage)
         } finally {
             host.reportScope.cancel()
             host.output.release()
         }
+    }
+
+    private fun PlaybackHostState.looksOnce(found: ServerReach) = kotlinx.coroutines.runBlocking {
+        launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { watchServer(ServerWait.Lowering) { found } }.cancel()
     }
 
     /** Ten minutes skipped forward aren't film that arrived: counted as such, the rate read far too low and stayed there. */

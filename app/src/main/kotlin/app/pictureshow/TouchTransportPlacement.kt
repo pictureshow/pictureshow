@@ -8,6 +8,17 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 
+/**
+ * How much of the picture above the panel to keep for captions (PLAY-12): nothing while two lines ([captions] tall) fit between
+ * the buttons and the panel, else that much, as long as the buttons still fit above it. The buttons then stand higher and
+ * the words under them, rather than one on the other: a short window with large type leaves little between the two.
+ */
+internal fun captionRoom(buttonsBottom: Int, panelTop: Int, captions: Int, buttonsHeight: Int, safeTop: Int): Int = when {
+    panelTop - buttonsBottom >= captions -> 0
+    panelTop - safeTop >= captions + buttonsHeight -> captions
+    else -> (panelTop - safeTop - buttonsHeight).coerceAtLeast(0)
+}
+
 /** Keep transport over the visible video, using free space beside cards before resorting to letterbox space. */
 internal fun touchTransportPlacement(
     width: Int,
