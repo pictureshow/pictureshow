@@ -5,8 +5,8 @@ package app.pictureshow.core
 
 /** The visible row state complements the eye icon and reader description on every platform. */
 fun homeRowEditHint(shown: Boolean, moving: Boolean, tv: Boolean): String? = buildList {
-    if (!shown) add("Hidden")
-    if (moving) add(if (tv) "Moving · Up/Down · OK to drop" else "Moving · Release to drop")
+    if (!shown) add(tr("Hidden"))
+    if (moving) add(if (tv) tr("Moving · Up/Down · OK to drop") else tr("Moving · Release to drop"))
 }.joinToString(" · ").ifBlank { null }
 
 /** The editor presents only rows that can actually appear in the current watching mode. */
@@ -92,7 +92,7 @@ fun offerRestoreAllSeries(hidden: Set<String>, available: Set<String>): Boolean 
 fun nextUpSeriesHint(shown: Boolean): String = if (shown) "Shown in Next up" else "Removed from Next up"
 
 fun homePinPickerSupport(pinned: Boolean, count: Int?): String? =
-    listOfNotNull(if (pinned) "On your home" else null, count?.let { titleCountLabel(it) }).joinToString(" · ").ifBlank { null }
+    listOfNotNull(if (pinned) tr("On your home") else null, count?.let { titleCountLabel(it) }).joinToString(" · ").ifBlank { null }
 
 /** A confirmed home reset keeps the library display choices, and doesn't bring back what was taken out of Continue watching. */
 fun resetHomeLayout(preferences: HomePreferences, confirmed: Boolean): HomePreferences =

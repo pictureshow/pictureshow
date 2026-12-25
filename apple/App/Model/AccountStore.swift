@@ -209,6 +209,18 @@ enum DeviceIdentity {
         return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         #endif
     }
+    /// What other devices and the server call this one: the name the viewer gave it, else what it is (SET-32).
+    @MainActor static var called: String { given ?? name }
+    private static let givenKey = "device-name"
+    @MainActor static var given: String? {
+        get { UserDefaults.standard.string(forKey: givenKey)?.nilIfBlank }
+        set { UserDefaults.standard.set(newValue.flatMap(clean).flatMap { $0 == name ? nil : $0 }, forKey: givenKey) }
+    }
+    /// The name travels in a quoted header value, so quotes and line breaks can't be part of it.
+    static func clean(_ typed: String) -> String? {
+        let kept = typed.filter { $0 != "\"" && $0 != "\\" && !$0.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) }
+        return String(kept.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)).nilIfBlank
+    }
     @MainActor static var systemName: String {
         #if os(tvOS)
         return "tvOS"

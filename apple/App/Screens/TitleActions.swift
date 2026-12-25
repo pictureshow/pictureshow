@@ -12,12 +12,13 @@ struct PlayChoiceLine: View {
     var body: some View {
         if let line = choice.line {
             Button { open = true } label: {
-                HStack(spacing: platformValue(tv: 12, touch: 5)) {
-                    Text(line)
-                    Image(systemName: platformValue(tv: "chevron.forward", touch: "chevron.down")).font(.caption2.weight(.bold)).accessibilityHidden(true)
+                HStack(spacing: platformValue(tv: 32, touch: 14)) {
+                    ForEach(Array(choice.parts.enumerated()), id: \.offset) { Text($1).lineLimit(1) }
+                    Image(systemName: platformValue(tv: "chevron.forward", touch: "chevron.down")).look(.small, .bold).accessibilityHidden(true)
                 }
+                .accessibilityElement(children: .ignore).accessibilityLabel(line)
                 #if os(iOS)
-                .font(.subheadline).foregroundStyle(Theme.muted)
+                .look(.facts).foregroundStyle(Theme.muted)
                 .frame(minHeight: 44).contentShape(Rectangle())
                 #endif
             }
@@ -44,6 +45,7 @@ struct PlayChoiceLine: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { open = false } } }
                 }
+                .environment(\.playingBarsHeight, 0)
                 .presentationDetents([.medium, .large])
             }
             #endif
@@ -63,9 +65,12 @@ struct TitleMore: View {
     let item: MediaItem
     /// What Watch together starts with; nil where there is nothing to play.
     let target: MediaItem?
-    /// CAT-06b: on a season's page, the whole season, as the page's buttons act on one episode.
+    /// CAT-06b: on a show's page, the season whose episodes are on it.
     var season: MediaItem?
     var playAll = false
+    /// On touch the page has one button that plays, and starting over is here.
+    var fromStart = false
+    var trailer: TrailerChoice?
     var downloadSeason: () -> Void = {}
     let findSubtitles: () -> Void
     let watchTogether: () -> Void
@@ -103,37 +108,44 @@ struct TitleMore: View {
         .task { await askCollections() }
         #else
         NavigationStack {
-            SettingsPage(title: season?.name ?? "More") { SettingsBlock { menu } }
+            SettingsPage(title: "More") { menu }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .environment(\.playingBarsHeight, 0)
         .presentationDetents([.medium, .large])
         .task { await askCollections() }
         #endif
     }
 
     private func askCollections() async {
-        guard season == nil, ["Movie", "Series", "Video"].contains(item.type), let account = app.account, let client = app.client else { return }
+        guard ["Movie", "Series", "Video"].contains(item.type), let account = app.account, let client = app.client else { return }
         managesCollections = await client.managesCollections(account: account)
     }
 
     #if os(tvOS)
     private var title: String {
-        switch place { case .menu: season?.name ?? "More"; case .playlists: "Add to playlist"; case .naming: "New playlist"; case .collections: "Add to collection"; case .namingCollection: "New collection"; case .rating: "Rate"; case .file: "File details" }
+        switch place { case .menu: "More"; case .playlists: "Add to playlist"; case .naming: "New playlist"; case .collections: "Add to collection"; case .namingCollection: "New collection"; case .rating: "Rate"; case .file: "File details" }
     }
     #endif
 
     @ViewBuilder private var menu: some View {
-        if let season { seasonMenu(season) } else { titleMenu }
+        #if os(tvOS)
+        titleMenu
+        if let season { SettingsBlock(season.name) { seasonMenu(season) } }
+        #else
+        SettingsBlock { titleMenu }
+        if let season { SettingsBlock(season.name) { seasonMenu(season) } }
+        #endif
     }
 
     @ViewBuilder private func seasonMenu(_ season: MediaItem) -> some View {
         let watched = seasonData?.played ?? season.isWatched, favorite = seasonData?.isFavorite ?? season.userData.isFavorite
         SettingsButton(watched ? "Mark season unwatched" : "Mark season watched") {
-            change(season) { client, account in try await client.played(account: account, itemID: season.id, value: !watched) }
+            change(season, watched: true) { client, account in try await client.played(account: account, itemID: season.id, value: !watched, at: Date()) }
         }
         SettingsButton(favorite ? "Remove season from favorites" : "Add season to favorites") {
-            change(season) { client, account in try await client.favorite(account: account, itemID: season.id, value: !favorite) }
+            change(season, watched: false) { client, account in try await client.favorite(account: account, itemID: season.id, value: !favorite) }
         }
         #if os(iOS)
         SettingsButton("Download season") { dismiss(); downloadSeason() }
@@ -141,12 +153,12 @@ struct TitleMore: View {
         if let note { SettingsNote(note) }
     }
 
-    private func change(_ season: MediaItem, _ send: @escaping (JellyfinClient, Account) async throws -> ItemUserData) {
+    private func change(_ season: MediaItem, watched: Bool, _ send: @escaping (JellyfinClient, Account) async throws -> ItemUserData) {
         guard !busy, let account = app.account, let client = app.client else { return }
         busy = true
         Task {
             defer { busy = false }
-            do { seasonData = try await send(client, account); note = nil; app.viewerChanged(itemID: season.id) }
+            do { seasonData = try await send(client, account); note = nil; app.viewerChanged(itemID: season.id, account: account, watched: watched) }
             catch { note = error.localizedDescription }
         }
     }
@@ -185,6 +197,10 @@ struct TitleMore: View {
     }
 
     @ViewBuilder private var titleMenu: some View {
+        #if os(iOS)
+        if fromStart { SettingsButton("Play from start") { dismiss(); Task { try? await Task.sleep(for: .milliseconds(450)); app.play(item, fromStart: true) } } }
+        #endif
+        if let trailer { TrailerButton(trailer: trailer, row: true) }
         if playAll { SettingsButton("Play all from episode 1", action: playFromTheStart) }
         #if os(tvOS)
         SettingsButton("Add to playlist", opens: true) { place = .playlists }
@@ -289,7 +305,7 @@ private struct PlaylistRows: View {
             if collections {
                 do { try await client.addToCollection(account: account, collection: list.id, item: item.id) }
                 catch ClientError.server(403) { outcome = "denied" } catch { outcome = "failed" }
-            } else { outcome = await client.addToPlaylist(account: account, playlist: list.id, items: [item.id]).outcome }
+            } else { outcome = await client.addToPlaylist(account: account, playlist: list.id, items: [item.id]).outcome; app.playlistChanged(list.id, account: account) }
             switch outcome {
             case "ok": added("Added to \(list.name).")
                 #if os(iOS)
@@ -368,31 +384,35 @@ struct FileFacts: View {
 /// A small icon with its word under it, in a row under Play.
 struct TitleIconLabel: LabelStyle {
     var on = false
+    /// The watched mark: the whole circle turns amber.
+    var disc = false
     @Environment(\.dynamicTypeSize) private var textSize
     func makeBody(configuration: Configuration) -> some View {
         if textSize.isAccessibilitySize {
             // The largest type has no room for words under icons: each action is a line of its own.
             HStack(spacing: 14) {
-                configuration.icon.foregroundStyle(on ? Theme.accent : .primary)
+                configuration.icon.foregroundStyle(on ? Theme.amber : .primary)
                 configuration.title
             }
-            .font(.body).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+            .look(.body).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
         } else {
-            VStack(spacing: 5) {
-                configuration.icon.symbolRenderingMode(.monochrome).font(.system(size: 21, weight: .regular)).frame(height: 28).foregroundStyle(on ? Theme.accent : .primary)
+            VStack(spacing: DesignTokens.roundButtonLabelGap) {
+                configuration.icon.symbolRenderingMode(.monochrome).font(.system(size: 20, weight: .medium))
+                    .frame(width: DesignTokens.roundButton, height: DesignTokens.roundButton)
+                    .foregroundStyle(on ? (disc ? Theme.onAmber : Theme.amber) : Theme.text)
+                    .background(Circle().fill(on && disc ? Theme.amber : Theme.quietButton))
                 ViewThatFits(in: .horizontal) {
-                    // "Mark watched" is a hair wider than its fifth of a phone; its neighbours leave the room.
                     configuration.title.lineLimit(1).fixedSize().padding(.horizontal, -6)
                     configuration.title.lineLimit(2).multilineTextAlignment(.center)
                 }
-                .font(.caption2.weight(.medium)).foregroundStyle(Theme.muted)
+                .look(.small).foregroundStyle(Theme.muted)
             }
-            .padding(.top, 8).frame(maxWidth: .infinity, minHeight: 60, alignment: .top).contentShape(Rectangle())
+            .padding(.top, 8).frame(minWidth: 72, maxWidth: .infinity, minHeight: 60, alignment: .top).contentShape(Rectangle())
         }
     }
 }
 
 extension View {
-    func titleIcon(on: Bool = false) -> some View { labelStyle(TitleIconLabel(on: on)).buttonStyle(.plain) }
+    func titleIcon(on: Bool = false, disc: Bool = false) -> some View { labelStyle(TitleIconLabel(on: on, disc: disc)).buttonStyle(.plain) }
 }
 #endif

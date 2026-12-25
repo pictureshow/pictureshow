@@ -55,10 +55,28 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private var viewerPaused = false
     /// From the moment automatic quality asks for a smaller stream until it plays: the picture is gone, so the wait says why.
     @Published private(set) var loweringQuality = false
+    /// Until a title's first picture stands: its own art and name are on screen instead of an empty player.
+    @Published private(set) var opening = true
+    /// Live TV, a group and a download show the player from the start.
+    var coversOpening: Bool { opening && error == nil && !isLive && !grouped && local == nil }
+    /// The first picture is long in coming, so the page offers a way out.
+    var openingIsSlow: Bool { coversOpening && waitMessage != nil }
     /// What a wait says, if there is something to say.
     var waitMessage: String? {
+        // A server that answers a small question at once isn't slow to answer; what it sends takes long.
+        if error == nil, reach == .answers, waitedLong, answersAtOnce, !reconnecting {
+            return loweringQuality ? "The connection is slow. Lowering the quality…" : waitingLine ?? Self.loadingSlowly
+        }
+        if error == nil, let why = reachText(failed: false) { return why }
         if reconnecting { return "Lost the connection. Reconnecting…" }
-        return loweringQuality ? "The connection is slow. Lowering the quality…" : waitingLine
+        // Bytes that stop coming look like a slow connection at first; only a server that answers makes it one.
+        return loweringQuality && reach == .answers ? "The connection is slow. Lowering the quality…" : waitingLine
+    }
+    /// What a failure says: that it is the server or the network, where it is.
+    var errorText: String? {
+        error.map { own in
+            reachText(failed: true) ?? (own == Self.unreached && reach == .answers ? "The server took too long to answer. Try again, or go back." : own)
+        }
     }
     /// SYN-10: the viewer left the group to use AirPlay; the route picker opens once.
     @Published var routePickerPending = false
@@ -110,6 +128,48 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         return try? await client.nextEpisode(account: account, item: item)
     }
 
+    /// What the player says about the rest of a list that can't be read (BROWSE-06).
+    @Published private(set) var listLine: String?
+    private var readingOn: Task<Void, Never>?
+    private var saidCutShort = false
+    /// At the end of the last title here, while the rest is still being asked for.
+    private var waitsForRest = false
+
+    /// The list's first titles play; the rest is read meanwhile. A server away for a moment is asked again, from where the
+    /// reading stopped.
+    private func readOn() {
+        guard let list, list.rest != nil, readingOn == nil, local == nil else { return }
+        readingOn = Task { [weak self, client, account] in
+            var pauses = [3.0, 10, 30, 60]
+            while let rest = list.rest, let read = try? await client.read(rest, account: account, upTo: PlayingList.longest) {
+                guard let self, !self.finished else { return }
+                if list.grow(read) {
+                    pauses = [3, 10, 30, 60]
+                    self.objectWillChange.send()
+                    if self.nextEpisode == nil { self.queueChanged() }
+                }
+                guard list.rest != nil else { return }
+                guard !pauses.isEmpty else { break }
+                try? await Task.sleep(for: .seconds(pauses.removeFirst()))
+                if Task.isCancelled { return }
+            }
+            guard let self, !self.finished, list.rest != nil else { return }
+            list.cut()
+            self.sayCutShort()
+        }
+    }
+
+    private func sayCutShort() {
+        guard list?.cutShort == true, !saidCutShort, nextEpisode == nil, !opening else { return }
+        saidCutShort = true
+        sayList()
+    }
+
+    private func sayList() {
+        listLine = "Couldn't reach the server to play the rest of this list."
+        Task { try? await Task.sleep(for: .seconds(8)); listLine = nil }
+    }
+
     /// REM-03: a phone changed what comes after this title.
     func queueChanged() {
         guard !finished, local == nil, !isLive, !grouped else { return }
@@ -119,6 +179,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             let next = await following(here)
             guard !finished, look == nextLook, item.id == here.id else { return }
             nextEpisode = next
+            if waitsForRest, heldAtEnd, next != nil { waitsForRest = false; moveOn() }
         }
     }
 
@@ -150,6 +211,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private var clock = PlayedClock()
     /// Where the open stream was last sent, by us or by the viewer.
     private var askedSeconds = 0.0
+    /// When this title was asked for, for the log.
+    private var askedAt = Date()
     /// The server heard of this viewing's start. One start per viewing, however many streams it takes.
     private var startTold = false
     /// The report on its way. The next goes after it, so they arrive in order and the stop is the last word.
@@ -161,6 +224,15 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// The title that follows, from when it is asked for; what "Try again" opens if it couldn't.
     private var coming: (id: String, previous: MediaSource?)?
     private var generation = 0
+    /// The conversion that is being started for a title nobody sees yet: whoever leaves now ends it.
+    private var beginning: PlayDecision?
+    private func dropBeginning() {
+        guard let unseen = beginning else { return }
+        beginning = nil
+        Task { await discard(unseen) }
+    }
+    /// Each try at opening: Try again starts another while the one before may still be waiting for its answer.
+    private var tries = 0
     private var triedTranscodeFallback = false
     /// The open stream is a conversion this app asked for because the file didn't play.
     private var forcedTranscode = false
@@ -170,6 +242,10 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// The current item ran into its end (AVPlayer's played-to-end), for the stop the returning page shows.
     private var reachedNaturalEnd = false
     private var countdownTask: Task<Void, Never>?
+    /// The seconds the card counts in all.
+    private var nextWindow = 0.0
+    /// A sheet stands over the picture, and the card with it.
+    var panelOpen = false
 
     // Watch together (SYN-03..10).
     /// The group entry this viewing was opened for; nil for a solo viewing.
@@ -345,6 +421,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         for key in ["remoteBitrateMbps", "meteredBitrateMbps"] where fields[key] as? Int == 0 { fields[key] = NSNull() }
         return PlaybackTuning(fields)
     }()
+    /// Whether the app draws these subtitles itself; the viewer can have the server draw them into the video instead.
+    private func drawsText(_ stream: MediaStream) -> Bool { Captions.isText(stream) && (tuning.subtitleBurnIn != "Always" || local != nil) }
     private(set) var subtitleStyle = PlaybackSubtitleStyle(UserDefaults.standard.dictionaryRepresentation())
     /// The viewer changed how subtitles look from the player: the next line is drawn the new way.
     func subtitleLookChanged() {
@@ -358,6 +436,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// What the player had fetched when the last reading was taken.
     private var fetched: Int?
     private var line = LineReading()
+    /// The stream being read, and since when.
+    private var reading: (item: ObjectIdentifier, sinceMs: Int)?
     /// Looked up before each title opens, and again while it plays. A name for a server at home counts as home only while it
     /// leads there.
     private var network = PlaybackNetwork.remote
@@ -368,8 +448,15 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     @Published private(set) var loweredShows = false
     private func sayLowered(_ words: String?) {
         guard let words, words != lowered else { return }
-        lowered = words; loweredShows = true
-        Task { try? await Task.sleep(for: .seconds(5)); if lowered == words { loweredShows = false } }
+        lowered = words; loweredShows = false
+        Task {
+            // The wait before the picture says it by itself.
+            while opening || loweringQuality, lowered == words, !finished { try? await Task.sleep(for: .milliseconds(300)) }
+            guard lowered == words, !finished else { return }
+            loweredShows = true
+            try? await Task.sleep(for: .seconds(5))
+            if lowered == words { loweredShows = false }
+        }
     }
 
     private func resetAutomaticQuality() {
@@ -398,11 +485,33 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // From the first film on, not from the first picture: AVPlayer doesn't start at all on a line it can't get through on. For
         // a resume it even fetches the film's beginning first.
         guard isUnpaused, reconnectPaused == nil, error == nil, let playing = player.currentItem,
-              let events = playing.accessLog()?.events else { interruptQualityReadings(); return }
+              let events = playing.accessLog()?.events else { interruptQualityReadings(); reading = nil; return }
+        if reading?.item != ObjectIdentifier(playing) { reading = (ObjectIdentifier(playing), clockMs) }
+        let bytes = events.reduce(0) { $0 + Int(max(0, $1.numberOfBytesTransferred)) }
+        let estimate = Int(min(Double(Int32.max), max(0, events.last?.observedBitrate ?? 0)))
+        line.look(bytes: bytes, nowMs: clockMs)
         let now = CMTime(seconds: currentSeconds, preferredTimescale: 600)
         guard let ready = playing.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(now) || abs(($0.end - now).seconds) < 0.5 }) else { return }
-        let bytes = events.reduce(0) { $0 + Int(max(0, $1.numberOfBytesTransferred)) }
-        arrived(bytes: bytes, estimate: Int(min(Double(Int32.max), max(0, events.last?.observedBitrate ?? 0))), bufferedMs: Int(ready.end.seconds * 1000), positionMs: Int(currentSeconds * 1000), nowMs: clockMs, waiting: isBuffering)
+        if opening, let reading, startTook(bytes: bytes, readyMs: Int(ready.duration.seconds * 1000), tookMs: clockMs - reading.sinceMs, estimate: estimate) { return }
+        arrived(bytes: bytes, estimate: estimate, bufferedMs: Int(ready.end.seconds * 1000), positionMs: Int(currentSeconds * 1000), nowMs: clockMs, waiting: isBuffering)
+    }
+
+    /// A stream that takes longer to bring its first film than the film lasts is lowered then, not after ten more seconds of it.
+    func startTook(bytes: Int, readyMs: Int, tookMs: Int, estimate: Int) -> Bool {
+        guard let decision, loweredEstimate == nil else { return false }
+        let known = PlaybackQuality.streamBitrate(method: decision.method.rawValue, url: decision.url.absoluteString, source: decision.source)
+        let ceiling = streamingPreferences.maxStreamingBitrate
+        guard let start = BandwidthGuard.slowStart(cap: ceiling, estimate: line.estimate(player: estimate), stream: known, bytes: bytes, readyMs: readyMs, tookMs: tookMs) else { return false }
+        lower(to: start.estimate, ceiling: ceiling, stream: start.stream, measured: known == nil)
+        return true
+    }
+
+    private func lower(to lower: Int, ceiling: Int, stream: Int?, measured: Bool) {
+        log.notice("Lowering the quality estimate=\(lower) stream=\(stream ?? 0) measured=\(measured)")
+        loweredEstimate = lower
+        loweringQuality = true
+        sayLowered(PlaybackQuality.adjustment(ceiling: ceiling, estimate: lower, stream: stream).notice)
+        Task { await renegotiate(audio: selectedAudio, subtitle: selectedSubtitle) }
     }
 
     /// `bytes` is all of this stream so far, `estimate` the player's own reading of the line: the log counts bytes as they come
@@ -420,11 +529,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard let lower = bandwidth.reduction(cap: ceiling, estimate: line.estimate(player: estimate), bytes: came, nowMs: nowMs, bufferedMs: bufferedMs, positionMs: waiting ? bufferedMs : positionMs,
                                               speed: Float(speed), applies: { PlaybackQuality.adjustment(ceiling: ceiling, estimate: $0, stream: known ?? measured).reroute })
         else { return }
-        log.notice("Lowering the quality estimate=\(lower) stream=\(known ?? measured ?? 0) measured=\(known == nil)")
-        loweredEstimate = lower
-        loweringQuality = true
-        sayLowered(PlaybackQuality.adjustment(ceiling: ceiling, estimate: lower, stream: known ?? measured).notice)
-        Task { await renegotiate(audio: selectedAudio, subtitle: selectedSubtitle) }
+        self.lower(to: lower, ceiling: ceiling, stream: known ?? measured, measured: known == nil)
     }
 
     /// PLAY-26: every ten seconds, whether the server is reached another way than before.
@@ -469,12 +574,14 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         started = true
         if let local { await startLocal(local); return }
         watchServer()
-        let mine = generation
+        let mine = generation, turn = tries
         do {
             await lookAtNetwork()
+            // Stopped a moment ago: its place may still be on its way to the server.
+            await app.stops.settled(account, itemID: item.id)
             let full = try await client.item(account: account, id: item.id)
             // Dismissed or replaced while the server answered: nothing opens for a viewing that moved on.
-            guard !finished, mine == generation else { return }
+            guard !finished, mine == generation, turn == tries else { return }
             item = full
             if full.type == "TvChannel" {
                 // LIVE-04: always the live point; no resume, segments or next episode.
@@ -485,17 +592,19 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             async let segments = try? client.segments(account: account, itemID: full.id)
             let look = nextLook
             async let next = following(full)
-            let resumeTicks = resumePosition(full.userData.playbackPositionTicks)
+            let kept = app.stops.place(account, full)
+            let resumeTicks = resumePosition(kept ?? full.userData.playbackPositionTicks)
             readExtras()
-            try await open(full, startTicks: resumeTicks)
+            try await open(full, startTicks: resumeTicks, kept: kept != nil)
             self.segments = await segments ?? []
             let found = await next
             if look == nextLook { nextEpisode = found }
+            readOn()
         } catch is CancellationError {
         } catch ClientError.invalidCredentials {
             app.expire(account); close()
         } catch {
-            if !finished { self.error = error.localizedDescription }
+            if !finished, turn == tries { self.error = error.localizedDescription }
         }
     }
 
@@ -507,14 +616,15 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
     /// Opens a title with what its page said would play (PLAY-65), or as usual when nothing was picked or the picked
     /// file is gone. A resume starts from the place of the version that plays, picked or not, where the server keeps one.
-    private func open(_ full: MediaItem, startTicks: Int64, first: Bool = true, previousEpisode: MediaSource? = nil) async throws {
+    /// `kept` when `startTicks` is a stop the server hasn't taken yet.
+    private func open(_ full: MediaItem, startTicks: Int64, kept: Bool = false, first: Bool = true, previousEpisode: MediaSource? = nil) async throws {
         let mine = generation
         let versions = PlayChoices.choosable(full.mediaSources)
         let picked = PlayChoiceStore.read(account, full.id).flatMap { PlayChoices.resolve($0, versions) }
         let file = picked.flatMap { pick in versions.first { $0.id == pick.source } }
         pickedSource = nil
         var start = startTicks
-        if let plays = file?.id ?? versions.first?.id, plays != full.id, versions.count > 1, !(first && (fromStart || requestedStartTicks != nil)), sync == nil {
+        if !kept, let plays = file?.id ?? versions.first?.id, plays != full.id, versions.count > 1, !(first && (fromStart || requestedStartTicks != nil)), sync == nil {
             let own = try? await client.item(account: account, id: plays).userData
             let page = first ? pageTicks : full.userData.playbackPositionTicks
             start = resumePosition(PlayChoices.start(page: page, title: full.userData, version: own), first: first)
@@ -546,7 +656,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         var current: Bool { mine == generation && !finished && item.id == itemID }
         isBuffering = true
         let stream = source?.mediaStreams.first { $0.type == "Subtitle" && $0.index == subtitle }
-        let textSubtitle = stream.map(Captions.isText) ?? false
+        let textSubtitle = stream.map(drawsText) ?? false
         // A channel's listed source id is the channel itself, and a recording still being written lists its file while
         // PlaybackInfo offers a growing stream under another id; pinning either is refused (NoCompatibleStream, OBSERVED).
         // Neither pins a listed source before the server has named the one it plays.
@@ -569,7 +679,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard current else { await discard(next); throw CancellationError() }
         // The server may pick a default subtitle we didn't know about until now.
         if !textSubtitle, let chosen = next.subtitleIndex, chosen >= 0,
-           let picked = next.source.mediaStreams.first(where: { $0.type == "Subtitle" && $0.index == chosen }), Captions.isText(picked) {
+           let picked = next.source.mediaStreams.first(where: { $0.type == "Subtitle" && $0.index == chosen }), drawsText(picked) {
             await discard(next)
             guard current else { throw CancellationError() }
             let source = next.source.id
@@ -581,7 +691,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         if let carry, let choice = try? await carry.resolve(target: next.source, audio: next.audioIndex ?? -1,
                                                             subtitle: next.subtitleIndex ?? -1, previous: previousEpisode), choice.changes, current {
             let selected = choice.subtitleIndex ?? next.subtitleIndex
-            let text = next.source.mediaStreams.contains { $0.type == "Subtitle" && $0.index == selected && Captions.isText($0) }
+            let text = next.source.mediaStreams.contains { $0.type == "Subtitle" && $0.index == selected && drawsText($0) }
             // Until the pinned request succeeds the first answer is still usable.
             if let pinned = try? await client.prepare(account: account, itemID: itemID, startTicks: startTicks,
                     audioIndex: choice.audioIndex ?? next.audioIndex, subtitleIndex: selected,
@@ -600,6 +710,13 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         do {
             url = try await MediaRequests.settled(ServerPlaybackURL.make(decisionURL: next.url, server: account.server.url, token: account.accessToken,
                                                                          requiredHeaders: next.isLive ? [:] : next.headers), at: next.initialSeekSeconds)
+            // Only while nothing plays: another track or quality is opened under the picture, which goes on meanwhile.
+            if next.method == .transcode, !next.isLive, decision == nil || reconnectPaused != nil || player.currentItem?.status != .readyToPlay {
+                beginning = next
+                let asked = await MediaRequests.begin(url, at: next.initialSeekSeconds, session: client.session)
+                if !current { asked?.cancel() }
+                if beginning?.playSessionId == next.playSessionId { beginning = nil }
+            }
         } catch { await discard(next); throw error }
         guard current else { await discard(next); throw CancellationError() }
         #if os(tvOS)
@@ -639,6 +756,10 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         askedSeconds = start
         observe(playerItem)
         player.replaceCurrentItem(with: playerItem)
+        // Before anything is loaded, so that nothing of the beginning is: the server would convert that first.
+        // It isn't the viewer's own seek, which a group would follow.
+        lastOwnSeek = Date()
+        if start > 1 { playerItem.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil) }
         #if os(tvOS)
         scrubPreviews?.stop()
         scrubPreviews = previews
@@ -661,7 +782,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     }
 
     /// PLAY-20: the open stream's clock, looked at four times a second. Nothing is told about a viewing whose picture or
-    /// sound hasn't moved: a start alone takes the tick off a watched title, and a stop would move the viewer's place.
+    /// sound hasn't moved: a start alone changes when the title was last watched, and a stop would move the viewer's place.
     func looked(at seconds: Double, playing: Bool) {
         guard !streamPlayed, !finished, error == nil else { return }
         clock = clock.next(positionMs: Int64(seconds * 1000), playing: playing)
@@ -669,6 +790,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     }
 
     private func hasPlayed() {
+        log.notice("Plays after=\(Date().timeIntervalSince(self.askedAt), format: .fixed(precision: 1)) at=\(Int(self.currentSeconds))")
+        opening = false
         streamPlayed = true
         viewingBegan = true
         reconnecting = false; loweringQuality = false
@@ -679,8 +802,22 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let account = self.account, client = self.client, paused = !isPlaying
         let report = reportable(decision), ticks = decision.serverPositionTicks(playerSeconds: place), silent = decision.audioIndex == -1
         reporting = Task {
-            do { try await client.reportStart(account: account, decision: report, positionTicks: ticks, paused: paused, isMuted: silent) }
-            catch { log.error("A start report was lost: \(error.localizedDescription, privacy: .public)") }
+            do {
+                try await client.reportStart(account: account, decision: report, positionTicks: ticks, paused: paused, isMuted: silent)
+                knowStart()
+            } catch { log.error("A start report was lost: \(error.localizedDescription, privacy: .public)") }
+        }
+    }
+
+    /// A start moves the server's date. It is read, so that a kept place doesn't take this device's own start for another's.
+    private func knowStart() {
+        guard !isLive else { return }
+        let account = self.account, client = self.client, stops = app.stops, downloads = app.downloads, id = item.id
+        Task { [weak self] in
+            guard let data = try? await client.item(account: account, id: id).userData, let date = data.lastPlayedDate else { return }
+            stops.started(account, itemID: id, date: date)
+            downloads.onlineViewingStarted(account, itemID: id, data: data)
+            if let self, self.item.id == id { self.item.userData.lastPlayedDate = date }
         }
     }
 
@@ -760,8 +897,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         #if os(tvOS)
         scrubPreviews?.stop()
         #endif
-        timerTask?.cancel(); extrasTask?.cancel(); markerTask?.cancel(); stallTask?.cancel()
+        timerTask?.cancel(); extrasTask?.cancel(); markerTask?.cancel(); stallTask?.cancel(); lookTask?.cancel(); readingOn?.cancel()
         generation += 1
+        dropBeginning()
         let decision = self.decision
         let seconds = place
         let durationMs = Int64(duration * 1000)
@@ -803,18 +941,22 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                                runtimeTicks: runtimeTicks, naturalEnd: naturalEnd, next: nextEpisode)
             : nil
         let reports = PlaybackStops.reports(started: viewingBegan, failed: false, live: isLive), reporting = self.reporting
+        let stop = reports ? keepStop(itemID, decision, positionTicks: PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs) * 10_000,
+                                      runtimeTicks: runtimeTicks, naturalEnd: naturalEnd) : nil
         Task {
             await reporting?.value
             var acknowledged = false
             if let decision {
                 let ms = PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs)
+                // First: the server answers a stop only once it has thrown its conversion away, which takes it seconds.
+                try? await client.stopEncoding(account: account, decision: decision, timeout: 3)
                 if reports { acknowledged = (try? await client.reportStopped(account: account, decision: decision, positionTicks: ms * 10_000)) != nil }
                 // A grouped natural end reports Played once, after Stopped (sync-completion-reporting).
                 if reportPlayed { _ = try? await client.played(account: account, itemID: itemID, value: true) }
-                try? await client.stopEncoding(account: account, decision: decision)
                 // LIVE-04: the stopped report carried LiveStreamId; then the stream this client opened is closed.
                 if let owned = decision.ownedLiveStreamId { try? await client.closeLiveStream(account: account, liveStreamID: owned) }
             }
+            if let stop { app.stops.answered(stop, taken: acknowledged); app.stops.sendAgain(app: app) }
             app.downloads.onlineViewingStopped(account: account, itemID: itemID)
             if let token { app.stopReportLanded(itemID: itemID, token: token, acknowledged: acknowledged) } else { app.catalogChanged() }
         }
@@ -835,6 +977,80 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         return player.currentItem?.status == .readyToPlay ? currentSeconds : position
     }
 
+    // MARK: Why nothing comes (PLAY-66)
+
+    private enum ServerWait { case preparing, stalled, lowering, reconnecting, failed }
+    /// Looked up while the player waits or has failed; nil when it doesn't, or isn't known yet.
+    @Published private(set) var reach: ServerReach?
+    /// This wait has lasted long enough to call a server that answers slow.
+    @Published private var waitedLong = false
+    /// Its answer came within a few seconds.
+    @Published private var answersAtOnce = false
+    private static let loadingSlowly = "Loading slowly. Still trying…"
+    /// The server is still looked for.
+    @Published private var watching = true
+    private var lookedFor: ServerWait?, lookTask: Task<Void, Never>?
+    private static let unreached = "Couldn't reach your server. Check your connection and try again."
+
+    /// What the player waits for the server with. A copy on this device never does.
+    private var serverWait: ServerWait? {
+        guard local == nil, !finished else { return nil }
+        if error != nil { return .failed }
+        if reconnecting { return .reconnecting }
+        if loweringQuality { return .lowering }
+        if opening { return .preparing }
+        return isBuffering ? .stalled : nil
+    }
+
+    private func reachText(failed: Bool) -> String? {
+        guard let reach, reach.lost || waitedLong else { return nil }
+        return reach.playbackText(failed: failed, played: viewingBegan, watching: watching && !isLive, device: "this " + DeviceIdentity.name, serverName: account.server.name)
+    }
+
+    /// Once a second: a wait that began, changed or ended.
+    private func followWait() {
+        let wait = serverWait
+        guard wait != lookedFor else { return }
+        lookedFor = wait
+        lookTask?.cancel()
+        guard let wait else { reach = nil; waitedLong = false; return }
+        waitedLong = false; watching = true
+        lookTask = Task { [weak self] in await self?.lookForServer(wait) }
+    }
+
+    /// While `wait` lasts, looks for the server and tells the viewer which of the three it is. One that was gone and is back is
+    /// asked for the title at once, from the same place.
+    private func lookForServer(_ wait: ServerWait) async {
+        if wait == .preparing || wait == .stalled { try? await Task.sleep(for: .seconds(3)) }
+        let since = ProcessInfo.processInfo.systemUptime
+        var looks = 0, missed = 0
+        while !Task.isCancelled {
+            let before = reach, asked = ProcessInfo.processInfo.systemUptime
+            let now = await client.look(account.server, network: app.downloads.networkUp)
+            guard !Task.isCancelled, lookedFor == wait else { return }
+            answersAtOnce = ProcessInfo.processInfo.systemUptime - asked < 4
+            looks += 1
+            missed = now.lost ? missed + 1 : 0
+            let waited = ProcessInfo.processInfo.systemUptime - since
+            // One look that failed can be a busy server.
+            if now != .unreachable || missed > 1 || wait == .failed || wait == .reconnecting {
+                if now != before { log.notice("Server reach=\(now.rawValue, privacy: .public)"); reach = now }
+                if now.lost, wait == .lowering {
+                    // What was measured was the connection going, not its speed.
+                    loweringQuality = false; loweredEstimate = nil
+                    interruptQualityReadings()
+                } else if !now.lost, before?.lost == true {
+                    app.stops.sendAgain(app: app)
+                    if wait == .failed, !isLive { retry(asLeft: true); return }
+                    if wait == .reconnecting { askAgainNow?() }
+                }
+            }
+            if waited >= 10 { waitedLong = true }
+            guard let next = PlaybackReconnect.lookMs(looks: looks, forMs: Int64(waited * 1000), network: now != .noNetwork) else { watching = false; return }
+            try? await Task.sleep(for: .milliseconds(next))
+        }
+    }
+
     /// PLAY-02. AVPlayer waits about a minute for a server that sends nothing, and its answer then reads as a file that
     /// can't play, which asked the same silent server to convert it.
     private func watchServer() {
@@ -850,6 +1066,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     }
 
     private func checkServer() {
+        followWait()
         if error == nil, let decision {
             if startTold {
                 // The player's clock stops with the picture, and the server still wants to hear from a paused viewing.
@@ -867,7 +1084,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         checkBandwidth()
         checkNetwork()
         waitingLine = switch step {
-        case .still: "Still waiting for playback. You can go back and try again."
+        case .still: Self.loadingSlowly
         case .silent: "Waiting for the server to send this title. You can go back and try again."
         case .quiet, .stop: nil
         }
@@ -921,17 +1138,28 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             self.lastAsked = Date()
             let there = await self.client.reached(self.account.server)
             guard !Task.isCancelled, self.reconnectPaused != nil else { return }
+            self.askAgainNow = nil
             // Its own task: opening cancels this one.
             Task {
                 if there { await self.renegotiate(audio: audio, subtitle: subtitle, forced: forced) }
                 else { self.openingFailed(ClientError.network, audio: audio, subtitle: subtitle, forced: forced) }
             }
         }
+        askAgainNow = { [weak self] in
+            guard let self, self.reconnectPaused != nil else { return }
+            self.askAgainNow = nil
+            self.reconnectTimer?.cancel()
+            self.lastAsked = Date()
+            Task { await self.renegotiate(audio: audio, subtitle: subtitle, forced: forced) }
+        }
         return true
     }
 
+    /// The server is back before the next try is due.
+    private var askAgainNow: (() -> Void)?
+
     private func endReconnect() {
-        reconnectTimer?.cancel(); reconnectTimer = nil
+        reconnectTimer?.cancel(); reconnectTimer = nil; askAgainNow = nil
         reconnectPaused = nil
         reconnecting = false; loweringQuality = false
         reconnectTries = 0; streamBreaks = 0
@@ -942,7 +1170,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard !finished else { return }
         let unanswered = PlaybackReconnect.unanswered(problem)
         if unanswered, reconnect(audio: audio, subtitle: subtitle, forced: forced) { return }
-        let why = unanswered ? "Couldn't reach your server. Check your connection and try again." : problem.localizedDescription
+        let why = unanswered ? Self.unreached : problem.localizedDescription
         if reconnectPaused != nil { silent(why); return }
         picks.failed()
         loweringQuality = false
@@ -996,11 +1224,12 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private func reportFailure() {
         guard let decision else { return }
         let ticks = Ticks.from(seconds: place), account = self.account, client = self.client, before = reporting
+        let failed = PlaybackStops.failed(started: viewingBegan, failed: true, live: isLive, runtimeTicks: decision.source.runTimeTicks ?? item.runTimeTicks)
         // A try after this is a start of its own.
         startTold = false
         reporting = Task {
             await before?.value
-            try? await client.reportStopped(account: account, decision: decision, positionTicks: ticks, failed: true)
+            try? await client.reportStopped(account: account, decision: decision, positionTicks: ticks, failed: failed)
         }
     }
 
@@ -1102,8 +1331,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard let decision else { return }
         let current = subtitleStreams.first { $0.index == selectedSubtitle }
         let next = subtitleStreams.first { $0.index == index }
-        let currentLocal = current.map(Captions.isText) ?? true
-        let nextLocal = next.map(Captions.isText) ?? true
+        let currentLocal = current.map(drawsText) ?? true
+        let nextLocal = next.map(drawsText) ?? true
         // Moving between text subtitles (or turning them off) needs no new stream: the video doesn't change.
         if currentLocal && nextLocal && reconnectPaused == nil {
             picks.pick(.subtitle, at: currentSeconds, reopens: false, current: selectedSubtitle)
@@ -1144,7 +1373,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard selectedSubtitle >= 0 else { return .none }
         if local != nil { return .adjustable }
         guard let stream = subtitleStreams.first(where: { $0.index == selectedSubtitle }) else { return .none }
-        return Captions.isText(stream) ? .adjustable : .burnedIn
+        return drawsText(stream) ? .adjustable : .burnedIn
     }
 
     /// Earlier (-1), Later (+1) or Reset (0); the caption on screen follows at once, paused or playing.
@@ -1184,14 +1413,22 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private var tryingAgain = false
 
     /// The same title, version and tracks from the place it stopped, as the original file first.
-    func retry() {
+    func retry() { retry(asLeft: false) }
+
+    /// `asLeft`: nobody pressed Try again, so a film the viewer had paused stays paused.
+    private func retry(asLeft: Bool) {
         error = nil
-        tryingAgain = true
-        viewerPaused = false
+        tries += 1
+        stall = StallWatch(); waitingLine = nil
+        tryingAgain = !(asLeft && viewerPaused)
+        if !asLeft { viewerPaused = false }
         endReconnect()
         triedTranscodeFallback = false
         if local == nil, decision == nil {
-            // Nothing has opened yet, so there are no tracks or place to go back to: the opening starts over.
+            // Nothing has opened yet, so there are no tracks or place to go back to: the opening starts over,
+            // and an answer to the first one that comes late after all opens nothing.
+            generation += 1
+            dropBeginning()
             isBuffering = true
             if let coming { openNext(coming.id, previousEpisode: coming.previous) } else { started = false; Task { await start() } }
             return
@@ -1204,7 +1441,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// What the strip under the controls holds now; the system's own Chapters tab shows chapters on Apple TV.
     var strip: Catalog.PlayerStrip? {
         guard !isLive else { return nil }
-        return Catalog.playerStrip(item: item, chapters: chapters.count, alone: local == nil && !grouped, inList: (list?.titles.count ?? 0) > 1)
+        return Catalog.playerStrip(item: item, chapters: chapters.count, alone: local == nil && !grouped, inList: list != nil)
     }
     @Published private(set) var seasonEpisodes: [MediaItem] = []
     private var seasonRead: String?
@@ -1256,7 +1493,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // PLAY-18: the card's Play now, its countdown and the end complete the episode; a Next before the card keeps resume.
         let completes = PlaybackExtras.nextAdvanceCompletes(
             positionMs: Int64(seconds * 1000),
-            triggerMs: PlaybackExtras.nextTrigger(durationMs: durationMs, segments: segments, earlyNext: true),
+            triggerMs: nextTrigger,
             ended: reachedNaturalEnd)
         let token = viewingBegan ? decision.map { _ in
             self.app.stopReported(itemID: finishing, type: item.type,
@@ -1267,6 +1504,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         previousEpisode?.defaultAudioStreamIndex = selectedAudio
         previousEpisode?.defaultSubtitleStreamIndex = computedSubtitle ? nil : selectedSubtitle
         let marksPlayed = completes && viewingBegan, reports = PlaybackStops.reports(started: viewingBegan, failed: false, live: isLive)
+        let stop = reports ? keepStop(finishing, decision, positionTicks: PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs) * 10_000,
+                                      runtimeTicks: durationMs > 0 ? durationMs * 10_000 : item.runTimeTicks, naturalEnd: completes) : nil
         reachedNaturalEnd = false
         endReconnect(); viewerPaused = false; forcedTranscode = false
         let app = self.app, reporting = self.reporting
@@ -1277,12 +1516,14 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             var acknowledged = false
             if let decision {
                 let ms = PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs)
+                // First: the server answers a stop only once it has thrown its conversion away, which takes it seconds.
+                try? await client.stopEncoding(account: account, decision: decision, timeout: 3)
                 if reports { acknowledged = (try? await client.reportStopped(account: account, decision: decision, positionTicks: ms * 10_000)) != nil }
                 if marksPlayed { _ = try? await client.played(account: account, itemID: finishing, value: true) }
-                try? await client.stopEncoding(account: account, decision: decision)
                 // LIVE-04: the stopped report carried LiveStreamId; then the stream this client opened is closed.
                 if let owned = decision.ownedLiveStreamId { try? await client.closeLiveStream(account: account, liveStreamID: owned) }
             }
+            if let stop { app.stops.answered(stop, taken: acknowledged) }
             if let token { app.stopReportLanded(itemID: finishing, token: token, acknowledged: acknowledged) }
         }
         self.decision = nil
@@ -1296,8 +1537,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         cueTask?.cancel()
         videoSize = .zero
         item = next
+        opening = true
         app.lastPlayed = next.id
-        nextEpisode = nil; nextCountdown = nil; nextCardDismissed = false; askingStillWatching = false; heldAtEnd = false
+        nextEpisode = nil; nextCountdown = nil; nextCardDismissed = false; askingStillWatching = false; heldAtEnd = false; waitsForRest = false
         segments = []; autoSkipped = []; skippable = nil; cues = []; cue = nil
         position = 0; duration = 0; triedTranscodeFallback = false
         pendingSeek = nil
@@ -1306,14 +1548,33 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         openNext(next.id, previousEpisode: previousEpisode)
     }
 
+    /// A place in a film or an episode, kept until the server has it.
+    private func keepStop(_ itemID: String, _ decision: PlayDecision?, positionTicks: Int64, runtimeTicks: Int64?, naturalEnd: Bool, stillPlays: Bool = false) -> UnsentStop? {
+        guard let decision, !isLive, AppModel.reportedStopVideoTypes.contains(item.type) else { return nil }
+        let place = DetailReturn.reportedStop(positionTicks: positionTicks, runtimeTicks: runtimeTicks, naturalEnd: naturalEnd)
+        let stop = UnsentStop(accountKey: account.key, itemID: itemID, sourceID: decision.source.id, reportedTicks: positionTicks, placeTicks: place.positionTicks,
+                              parents: [item.seasonId, item.seriesId].compactMap { $0 }, wasWatched: item.userData.played, dateBefore: item.userData.lastPlayedDate)
+        if stillPlays { app.stops.held(stop) } else { app.stops.sent(stop) }
+        return stop
+    }
+
+    /// The server may not have this place, and the app may be closed before it does: it left the screen, or a report failed.
+    func holdPlace() {
+        guard !finished, viewingBegan, local == nil, let decision else { return }
+        _ = keepStop(item.id, decision, positionTicks: decision.serverPositionTicks(playerSeconds: place),
+                     runtimeTicks: duration > 0 ? Ticks.from(seconds: duration) : item.runTimeTicks, naturalEnd: false, stillPlays: true)
+    }
+
     private func openNext(_ id: String, previousEpisode: MediaSource?) {
+        askedAt = Date()
         coming = (id, previousEpisode)
-        let mine = generation
+        let mine = generation, turn = tries
         transitionTask?.cancel()
         transitionTask = Task {
             started = true
             do {
                 await lookAtNetwork()
+                await app.stops.settled(account, itemID: id)
                 let full = try await client.item(account: account, id: id)
                 guard !finished, mine == generation else { return }
                 item = full
@@ -1322,12 +1583,15 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 let look = nextLook
                 async let after = following(full)
                 readExtras()
-                try await open(full, startTicks: resumePosition(full.userData.playbackPositionTicks, first: false), first: false, previousEpisode: previousEpisode)
+                let kept = app.stops.place(account, full)
+                try await open(full, startTicks: resumePosition(kept ?? full.userData.playbackPositionTicks, first: false), kept: kept != nil, first: false,
+                               previousEpisode: previousEpisode)
                 self.segments = await segments ?? []
                 let found = await after
                 if look == nextLook { nextEpisode = found }
+                sayCutShort()
             } catch is CancellationError {
-            } catch { if !finished { self.error = error.localizedDescription } }
+            } catch { if !finished, turn == tries { self.error = error.localizedDescription } }
         }
     }
 
@@ -1486,9 +1750,15 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         switch status {
         case .readyToPlay:
             // A track changed while paused opens paused: the player's state doesn't change, so nothing else ends the wait.
-            if player.timeControlStatus == .paused { isBuffering = false; reconnecting = false; loweringQuality = false }
+            if player.timeControlStatus == .paused { isBuffering = false; reconnecting = false; loweringQuality = false; opening = false }
             if duration == 0, let ticks = item.runTimeTicks { duration = Ticks.seconds(ticks) }
-            if let seek = pendingSeek {
+            if let seek = pendingSeek, abs(currentSeconds - seek) < 0.5 {
+                // It opened there.
+                lastOwnSeek = Date()
+                position = seek
+                arrived(at: seek, landed: true)
+                reportProgress(force: true)
+            } else if let seek = pendingSeek {
                 // The start position lands before the group sees this renderer as prepared.
                 nativeSeek(seek) { [weak self] landed in self?.arrived(at: seek, landed: landed) }
             } else {
@@ -1515,7 +1785,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 reconnecting = false; loweringQuality = false
                 // The system has no words for these, only a number.
                 let words = (problem as NSError?)?.domain == "CoreMediaErrorDomain" ? nil : problem?.localizedDescription
-                error = words ?? "This video couldn't be played."
+                error = words ?? (isLive ? "This channel can't be played right now. Try again." : local != nil ? "The downloaded copy can't be played. Delete it and download it again."
+                    : "The server converted it, and it still can't be played. Try again, or " + (item.mediaSources.count > 1 ? "choose another version." : "check the file on your server."))
                 reportFailure()
             }
         default: break
@@ -1524,6 +1795,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
     private func statusChanged(_ status: AVPlayer.TimeControlStatus) {
         let playing = status == .playing
+        // Paused with its picture ready is no longer opening either: the viewer, or a call, stopped it there.
+        if playing || (status == .paused && player.currentItem?.status == .readyToPlay) { opening = false }
         isBuffering = status == .waitingToPlayAtSpecifiedRate || reconnectPaused != nil
         if playing != isPlaying {
             isPlaying = playing
@@ -1573,7 +1846,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             return
         }
         // Skipping credits is pointless when the next episode card already offers to move on.
-        if active?.type == .outro, nextEpisode != nil { skippable = nil; return }
+        if active?.type == .outro, nextEpisode != nil, tuning.earlyNext(hasPostCreditsScene: true) { skippable = nil; return }
         if skippable?.id != active?.id { skippable = active }
     }
 
@@ -1581,27 +1854,50 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // SYN-09: the group's queue owns continuation; no local next-episode countdown.
         guard sleepTimer.allowsAutomaticNext(item: item.id), nextEpisode != nil, !nextCardDismissed, duration > 0, !grouped else { return }
         let durationMs = Int64(duration * 1000)
-        // Apple has no post-credits (KeepScenes) setting yet, so the card keeps the default: at the credits, else
-        // for the last 10 s, capped at the last tenth of a short clip.
-        guard let trigger = PlaybackExtras.nextTrigger(durationMs: durationMs, segments: segments, earlyNext: true), ms >= trigger else {
+        guard let trigger = nextTrigger, ms >= trigger else {
             if nextCountdown != nil { nextCountdown = nil; countdownTask?.cancel() }
+            askingStillWatching = false
             return
         }
-        guard nextCountdown == nil else { return }
-        guard app.preferences.autoplayNextEpisode, ViewingSettings.shared.countdownSeconds > 0 else { nextCountdown = -1; return }
+        let credits = tuning.earlyNext(hasPostCreditsScene: true) && PlaybackExtras.creditsStart(durationMs: durationMs, segments: segments) != nil
+        if nextCountdown != nil {
+            // Without credits to start it, or with their scenes kept, the card counts to the end itself.
+            if !credits, !askingStillWatching, nextCountdown != -1 { countToEnd(ms, of: durationMs) }
+            return
+        }
+        guard advancesByItself else { nextCountdown = -1; return }
         if ViewerInput.shared.stillWatchingDue(policy: ViewingSettings.shared.stillWatching) {
             askingStillWatching = true; nextCountdown = -1; return
         }
+        nextWindow = credits ? Double(ViewingSettings.shared.countdownSeconds) : Double(durationMs - trigger) / 1000 / max(0.25, speed)
+        guard credits else { countToEnd(ms, of: durationMs); return }
         nextCountdown = ViewingSettings.shared.countdownSeconds
         countdownTask?.cancel()
         countdownTask = Task { [weak self] in
             while let self, let left = self.nextCountdown, left > 0 {
                 try? await Task.sleep(for: .seconds(1))
                 if Task.isCancelled { return }
-                if self.isPlaying { self.nextCountdown = left - 1 }
+                if self.isPlaying, !self.panelOpen { self.nextCountdown = left - 1 }
             }
             if !Task.isCancelled, let self, self.nextCountdown == 0 { ViewerInput.shared.startedByItself(); self.playNext() }
         }
+    }
+
+    /// SET-17: scenes after the credits are kept unless the viewer chose otherwise.
+    private var nextTrigger: Int64? {
+        PlaybackExtras.nextTrigger(durationMs: Int64(duration * 1000), segments: segments, earlyNext: tuning.earlyNext(hasPostCreditsScene: true))
+    }
+    /// PLAY-17: with VoiceOver the next one waits for Play now.
+    private var advancesByItself: Bool {
+        app.preferences.autoplayNextEpisode && ViewingSettings.shared.countdownSeconds > 0 && !UIAccessibility.isVoiceOverRunning
+    }
+    private func countToEnd(_ ms: Int64, of durationMs: Int64) {
+        nextCountdown = max(1, Int((Double(durationMs - ms) / 1000 / max(0.25, speed)).rounded(.up)))
+    }
+    /// How much of the countdown is left, 0 to 1; nil while the next one waits for the viewer.
+    var nextShare: Double? {
+        guard let nextCountdown, nextCountdown > 0, nextWindow > 0 else { return nil }
+        return min(1, Double(nextCountdown) / nextWindow)
     }
 
     func reachedEnd(current: Bool) {
@@ -1624,13 +1920,27 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             app.downloads.recordCompleted(local.accountKey, itemID: local.entry.itemId)
             // Read again at the end, so an episode that finished downloading during this one follows it.
             if sleepTimer.asleep { heldAtEnd = true; return }
-            if sleepTimer.allowsAutomaticNext(item: item.id), app.preferences.autoplayNextEpisode, !nextCardDismissed, app.downloads.next(after: local) != nil { playNextLocal() } else { finishedToEnd() }
-            return
+            nextEpisode = app.downloads.next(after: local)?.entry.offlineItem
         }
         if sleepTimer.asleep { heldAtEnd = true; return }
+        if nextEpisode == nil, list?.rest != nil {
+            // The rest of the list may still come.
+            heldAtEnd = true; waitsForRest = true
+            sayList()
+            Task {
+                try? await Task.sleep(for: .seconds(8))
+                if waitsForRest, heldAtEnd { finishedToEnd() }
+            }
+            return
+        }
+        moveOn()
+    }
+
+    private func moveOn() {
         let action = NaturalEndAction.decide(
             hasNext: nextEpisode != nil, cardDismissed: nextCardDismissed,
-            automatic: sleepTimer.allowsAutomaticNext(item: item.id) && app.preferences.autoplayNextEpisode && ViewingSettings.shared.countdownSeconds > 0,
+            // Nor does another title start behind an open sheet.
+            automatic: sleepTimer.allowsAutomaticNext(item: item.id) && advancesByItself && !panelOpen,
             stillWatchingDue: askingStillWatching || ViewerInput.shared.stillWatchingDue(policy: ViewingSettings.shared.stillWatching))
         switch action {
         case .playNext:
@@ -1669,11 +1979,14 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             guard !finished, item.id == id else { return }
             reportWaits = false
             guard let decision else { return }
-            lastReport = Date()
+            let said = Date()
+            lastReport = said
             do {
                 try await client.reportProgress(account: account, decision: reportable(decision), positionTicks: decision.serverPositionTicks(playerSeconds: place),
                                                 paused: !isPlaying, isMuted: decision.audioIndex == -1)
+                app.stops.reported(account, itemID: id, at: said)
             } catch {
+                holdPlace()
                 // The film goes on, and the next report says where it is.
                 log.error("A progress report was lost: \(error.localizedDescription, privacy: .public)")
             }
@@ -1687,7 +2000,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         cues = []; cue = nil
         subtitleArrived = true; subtitleFailed = false; subtitleLine = nil
         guard let index = decision.subtitleIndex, index >= 0,
-              let stream = decision.source.mediaStreams.first(where: { $0.type == "Subtitle" && $0.index == index }), Captions.isText(stream),
+              let stream = decision.source.mediaStreams.first(where: { $0.type == "Subtitle" && $0.index == index }), drawsText(stream),
               let sourceID = decision.source.id else { return }
         let account = self.account, itemID = item.id
         subtitleArrived = false

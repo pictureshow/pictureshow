@@ -93,7 +93,9 @@ private extension MediaItem {
     /// Everything a card and the picture above it draw. File and stream details can carry addresses with a credential in them.
     var asKept: MediaItem {
         var kept = self
-        kept.chapters = []; kept.trickplay = [:]; kept.people = []; kept.mediaSources = []; kept.remoteTrailers = []
+        // The frame at the viewer's place is the picture of a started title's card. It is numbers only.
+        kept.trickplay = resumeFrame().map { [$0.source: [String($0.tile.info.width): $0.tile.info]] } ?? [:]
+        kept.chapters = []; kept.people = []; kept.mediaSources = []; kept.remoteTrailers = []
         return kept
     }
 

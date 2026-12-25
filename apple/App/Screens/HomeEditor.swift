@@ -3,117 +3,265 @@
 import PictureshowCore
 import SwiftUI
 
+/// What Home shows and in which order: every row with its switch, rows to add, and the page the app opens on.
 struct HomeEditor: View {
     @EnvironmentObject private var app: AppModel
     @State private var rows: [HomeRow] = []
     @State private var ready = false
-    @State private var reset = false
+    @State private var resetting = false
     @State private var loadError: String?
+    /// The order while a row is on its way to a new place.
+    @State private var draft: [String]?
+    /// Names of rows added here; Home hasn't read them yet.
+    @State private var added: [String: String] = [:]
+    @State private var choosing: PinKind?
+    #if os(tvOS)
+    @State private var carried: String?
+    @FocusState private var spot: Spot?
+    private enum Spot: Hashable { case row(String), move(String), remove(String), carry }
+    #endif
 
     private var libraries: [MediaItem] { rows.first { $0.library }?.items ?? [] }
     private var labels: [String: String] {
         var result = ["watching": "Continue watching", "resume": "Continue watching", "nextup": "Next up", "libraries": "Libraries"]
         for (key, title) in HomePreferences.optionalHomeRows { result[key] = title }
-        for library in libraries where ["movies","tvshows"].contains(library.collectionType) {
+        for library in libraries where ["movies", "tvshows"].contains(library.collectionType) {
             result["latest:" + library.id] = "Latest in " + library.name
         }
         for row in rows where !row.items.isEmpty { result[row.id] = row.title }
-        for pin in app.homeLayout.pins where result[pin.key] == nil { result[pin.key] = "Pinned " + pin.kind.lowercased() }
+        for pin in app.homeLayout.pins where result[pin.key] == nil { result[pin.key] = added[pin.key] ?? PinKind(rawValue: pin.kind)?.name ?? "Added row" }
         return result
     }
     private var keys: [String] {
-        let latest = libraries.filter { ["movies","tvshows"].contains($0.collectionType) }.map { "latest:" + $0.id }
-        let all = ["watching","resume","nextup"] + latest + ["libraries"] + app.homeLayout.pins.map(\.key)
+        let latest = libraries.filter { ["movies", "tvshows"].contains($0.collectionType) }.map { "latest:" + $0.id }
+        let all = ["watching", "resume", "nextup"] + latest + ["libraries"] + app.homeLayout.pins.map(\.key)
         let extra = HomePreferences.optionalHomeRows.map(\.0) + rows.filter { $0.id.hasPrefix("music:") }.map(\.id)
-        return Catalog.editableHomeKeys(keys: all + extra, preferences: app.homeLayout)
+        var layout = app.homeLayout
+        if let draft { layout.order = draft }
+        return Catalog.editableHomeKeys(keys: all + extra, preferences: layout)
     }
-    private var suggestedSeries: [MediaItem] {
+    private var upcomingShows: [MediaItem] {
         var seen = Set<String>()
         return (rows.first { $0.id == "nextup" }?.items ?? []).filter { episode in
             episode.seriesId.map { !$0.isEmpty && seen.insert($0).inserted } ?? false
         }
     }
+
     var body: some View {
-        Form {
-            if !ready {
-                if let loadError { Text(loadError); Button("Retry") { Task { await load() } } }
-                else { ProgressView() }
-            } else {
-                Section("Start on") {
-                    Picker("Landing screen", selection: Binding(get: { app.homeLayout.landing }, set: { choice in
-                        Task { await app.editHomeLayout { $0.landing = choice } }
-                    })) {
-                        Text("Home").tag("home")
-                        Text("Libraries").tag("libraries")
-                        ForEach(libraries) { Text($0.name).tag("library:" + $0.id) }
-                    }
+        page
+            .onAppear { app.editingHome = true }
+            .onDisappear { app.editingHome = false }
+            .task { await load() }
+            .alert("Restore default layout?", isPresented: $resetting) {
+                Button("Restore", role: .destructive) { restore() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Restore your Home rows and the page the app opens on. Library display choices stay as they are.")
+            }
+    }
+
+    #if os(iOS)
+    private var page: some View {
+        SettingsPage(title: "Edit Home") { content }
+            // Every row shows its handle: moving rows is what this page is for.
+            .environment(\.editMode, .constant(.active))
+            .navigationBarTitleDisplayMode(.inline)
+            .overlay { if !ready, loadError == nil { ProgressView() } }
+            .sheet(item: $choosing) { kind in
+                NavigationStack {
+                    HomePinPicker(kind: kind) { choose($0, name: $1) }
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosing = nil } } }
                 }
-                Section("Rows") {
-                    Toggle("Separate Next up row", isOn: Binding(get: { !app.homeLayout.mergeWatching }, set: { value in
-                        Task { await app.setSeparateNextUp(value) }
-                    }))
-                    ForEach(keys, id: \.self) { key in
-                        let title = labels[key] ?? key
-                        Menu {
-                            Button(!app.homeLayout.isHomeRowVisible(key) ? "Show row" : "Hide row") {
-                                Task { await app.editHomeLayout { layout in
-                                    layout.toggleHomeRowVisibility(key)
-                                } }
-                            }
-                            Button("Move up") { move(key, by: -1) }.disabled(key == keys.first)
-                            Button("Move down") { move(key, by: 1) }.disabled(key == keys.last)
-                            if app.homeLayout.pins.contains(where: { $0.key == key }) {
-                                Button("Unpin", role: .destructive) { Task { await app.editHomeLayout {
-                                    $0.pins.removeAll { $0.key == key }; $0.order.removeAll { $0 == key }; $0.hidden.removeAll { $0 == key }
-                                } } }
-                            }
-                        } label: {
-                            HStack { Text(title); Spacer(); if !app.homeLayout.isHomeRowVisible(key) { Text("Hidden").foregroundStyle(.secondary) } }
+                .environment(\.playingBarsHeight, 0)
+            }
+    }
+    #else
+    private var page: some View {
+        ScrollViewReader { reader in
+            SettingsPage(title: "Edit Home") { content }
+                .scrollDisabled(carried != nil)
+                .onChange(of: draft) {
+                    if let carried { withAnimation(LookSettings.motion(.easeOut(duration: 0.15))) { reader.scrollTo(carried, anchor: .center) } }
+                }
+        }
+        .frame(maxWidth: 1120)
+        .padding(.top, 40)
+        .overlay { if !ready, loadError == nil { ProgressView() } }
+        .overlay(alignment: .bottom) {
+            // While a row is carried the remote belongs to it: OK puts it down, Back puts it where it was.
+            if let carried {
+                Button { putDown() } label: { Color.clear.frame(height: 4) }.buttonStyle(TVPlainStyle()).focused($spot, equals: .carry)
+                    .onMoveCommand { direction in
+                        switch direction {
+                        case .up: move(carried, by: -1)
+                        case .down: move(carried, by: 1)
+                        default: break
                         }
                     }
-                }
-                Section("Next up") {
-                    if suggestedSeries.isEmpty && app.homeLayout.hiddenSeries.isEmpty { Text("No series in Next up.") }
-                    ForEach(suggestedSeries) { episode in
-                        if let id = episode.seriesId {
-                            Toggle(episode.seriesName ?? episode.displayEpisodeTitle, isOn: Binding(get: {
-                                !app.homeLayout.hiddenSeries.contains(id)
-                            }, set: { show in Task { await app.editHomeLayout { layout in
-                                layout.hiddenSeries.removeAll { $0 == id }
-                                if !show { layout.hiddenSeries.append(id) }
-                            } } }))
-                        }
-                    }
-                    if Catalog.offersRestoreAllSeries(hidden: app.homeLayout.hiddenSeries, available: suggestedSeries.compactMap(\.seriesId)) {
-                        Button("Restore all removed series") { Task { await app.editHomeLayout { $0.hiddenSeries = [] } } }
-                    }
-                }
-                Section("Pin a row") {
-                    Button("Favorites") { add(HomePin(kind: "FAVORITES")) }
-                        .disabled(app.homeLayout.pins.contains(HomePin(kind: "FAVORITES")))
-                    ForEach([("COLLECTION","Collection"),("PLAYLIST","Playlist"),("GENRE","Genre"),("STUDIO","Studio")], id: \.0) { kind, label in
-                        NavigationLink(label) { HomePinPicker(kind: kind, label: label) }
-                    }
-                }
-                if let error = app.homeLayoutError {
-                    Section { Text(error); Button("Retry save") { Task { await app.retryHomeLayout() } } }
-                }
-                Button("Restore Home defaults", role: .destructive) { reset = true }
+                    .onExitCommand { draft = nil; release() }
+                    .onAppear { spot = .carry }
+                    .accessibilityLabel("Move \(labels[carried] ?? "row")").accessibilityHint("Up and Down move it, OK puts it down")
             }
         }
-        .onAppear { app.editingHome = true }
-        .onDisappear { app.editingHome = false }
-        .navigationTitle("Edit Home")
-        .disabled(app.homeLayoutSaving)
-        .task { await load() }
-        .confirmationDialog("Restore Home defaults?", isPresented: $reset) {
-            Button("Restore defaults", role: .destructive) { Task { await app.editHomeLayout {
-                // How each library is drawn stays, and what was taken out of Continue watching doesn't come back (HOME-32).
-                var fresh = HomePreferences()
-                fresh.libraries = $0.libraries
-                fresh.putAway = $0.putAway
-                $0 = fresh
-            } } }
+        .fullScreenCover(item: $choosing) { kind in
+            TVPanel(kind.title) { HomePinPicker(kind: kind) { choose($0, name: $1) } }
+        }
+    }
+    #endif
+
+    @ViewBuilder private var content: some View {
+        if !ready {
+            if let loadError {
+                SettingsBlock {
+                    SettingsNote("Couldn't load your Home. \(loadError)", warning: true)
+                    SettingsButton("Try again") { Task { await load() } }
+                }
+            }
+        } else {
+            if let error = app.homeLayoutError {
+                SettingsBlock {
+                    SettingsNote("Couldn't save your Home. \(error)", warning: true)
+                    SettingsButton("Try again") { Task { await app.retryHomeLayout() } }
+                }
+            }
+            SettingsBlock("Rows") {
+                #if os(iOS)
+                ForEach(keys, id: \.self) { key in
+                    SettingsToggle(labels[key] ?? key, isOn: shown(key)).deleteDisabled(pin(key) == nil)
+                }
+                .onMove { from, to in
+                    guard let from = from.first else { return }
+                    move(keys[from], by: (to > from ? to - 1 : to) - from)
+                    save()
+                }
+                .onDelete { places in
+                    let gone = places.map { keys[$0] }
+                    for key in gone { remove(key) }
+                }
+                #else
+                ForEach(keys, id: \.self) { key in televisionRow(key).id(key) }
+                #endif
+            }
+            SettingsBlock("Add a row") {
+                ForEach(PinKind.allCases.filter { $0 != .favorites || !app.homeLayout.pins.contains(HomePin(kind: $0.rawValue)) }) { kind in
+                    SettingsButton(kind.addTitle, opens: kind != .favorites) {
+                        if kind == .favorites { choose(HomePin(kind: kind.rawValue), name: kind.name) } else { choosing = kind }
+                    }
+                }
+            }
+            if !upcomingShows.isEmpty || !app.homeLayout.hiddenSeries.isEmpty {
+                SettingsBlock("Shows in Next up") {
+                    ForEach(upcomingShows) { episode in
+                        if let id = episode.seriesId {
+                            SettingsToggle(episode.seriesName ?? episode.displayEpisodeTitle, isOn: Binding(get: {
+                                !app.homeLayout.hiddenSeries.contains(id)
+                            }, set: { show in
+                                edit { layout in
+                                    layout.hiddenSeries.removeAll { $0 == id }
+                                    if !show { layout.hiddenSeries.append(id) }
+                                }
+                            }))
+                        }
+                    }
+                    if Catalog.offersRestoreAllSeries(hidden: app.homeLayout.hiddenSeries, available: upcomingShows.compactMap(\.seriesId)) {
+                        SettingsButton("Restore all removed series") { edit { $0.hiddenSeries = [] } }
+                    }
+                }
+            }
+            SettingsBlock("Display") {
+                SettingsToggle("Separate Next up row", isOn: Binding(get: { !app.homeLayout.mergeWatching }, set: { on in edit { $0.mergeWatching = !on } }))
+                SettingsChoice("Open the app on", selection: Binding(get: { app.homeLayout.landing }, set: { page in edit { $0.landing = page } }),
+                               options: [("home", "Home"), ("libraries", "Libraries")] + libraries.map { ("library:" + $0.id, $0.name) })
+            }
+            SettingsBlock { SettingsButton("Restore default layout", role: .destructive) { resetting = true } }
+        }
+    }
+
+    #if os(tvOS)
+    @ViewBuilder private func televisionRow(_ key: String) -> some View {
+        let title = labels[key] ?? key
+        HStack(spacing: 8) {
+            if carried == key {
+                HStack {
+                    Text(title).look(.body)
+                    Spacer()
+                    Image(systemName: "arrow.up.arrow.down").look(.body)
+                }
+                .foregroundStyle(Theme.onFocused)
+                .padding(.horizontal, TVRow.inset).frame(maxWidth: .infinity, minHeight: DesignTokens.settingsRow)
+                .background(RoundedRectangle(cornerRadius: TVRow.corner, style: .continuous).fill(Theme.focused))
+            } else {
+                SettingsToggle(title, isOn: shown(key)).focused($spot, equals: .row(key))
+                small("Move \(title)", "arrow.up.arrow.down", .move(key)) { draft = app.homeLayout.order; carried = key }
+                if pin(key) != nil {
+                    small("Remove \(title)", "xmark", .remove(key)) {
+                        let all = keys, next = all.firstIndex(of: key).map { all[$0 == 0 ? min(1, all.count - 1) : $0 - 1] }
+                        remove(key)
+                        spot = next.map(Spot.row)
+                    }
+                } else if !app.homeLayout.pins.isEmpty { Color.clear.frame(width: 60, height: 60) }
+            }
+        }
+        .disabled(carried != nil)
+        .focusSection()
+    }
+
+    private func small(_ label: String, _ symbol: String, _ place: Spot, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(label, systemImage: symbol) }.buttonStyle(TVBesideRowStyle()).focused($spot, equals: place)
+    }
+
+    private func putDown() { save(); release() }
+
+    private func release() {
+        let key = carried
+        carried = nil
+        // The row's own buttons stand again only after this update.
+        Task { @MainActor in spot = key.map(Spot.move) }
+    }
+    #endif
+
+    private func shown(_ key: String) -> Binding<Bool> {
+        Binding(get: { app.homeLayout.isHomeRowVisible(key) }, set: { on in
+            edit { if $0.isHomeRowVisible(key) != on { $0.toggleHomeRowVisibility(key) } }
+        })
+    }
+
+    private func pin(_ key: String) -> HomePin? { app.homeLayout.pins.first { $0.key == key } }
+
+    private func edit(_ change: @escaping (inout HomePreferences) -> Void) { Task { await app.editHomeLayout(change) } }
+
+    private func move(_ key: String, by delta: Int) {
+        draft = Catalog.moveHomeRow(order: draft ?? app.homeLayout.order, visible: keys, key: key, delta: delta)
+    }
+
+    /// The draft stands until the layout has it, so the row doesn't jump back in between.
+    private func save() {
+        guard let order = draft else { return }
+        Task {
+            await app.editHomeLayout { $0.order = order }
+            if draft == order { draft = nil }
+        }
+    }
+
+    private func remove(_ key: String) {
+        edit { layout in
+            layout.pins.removeAll { $0.key == key }; layout.order.removeAll { $0 == key }; layout.hidden.removeAll { $0 == key }
+        }
+    }
+
+    private func choose(_ pin: HomePin, name: String) {
+        added[pin.key] = name
+        choosing = nil
+        edit { if !$0.pins.contains(pin) { $0.pins.append(pin) } }
+    }
+
+    private func restore() {
+        edit {
+            // How each library is drawn stays, and what was taken out of Continue watching doesn't come back (HOME-32).
+            var fresh = HomePreferences()
+            fresh.libraries = $0.libraries
+            fresh.putAway = $0.putAway
+            $0 = fresh
         }
     }
 
@@ -129,60 +277,111 @@ struct HomeEditor: View {
             guard !Task.isCancelled, app.account == account else { return }
             rows = home.rows
             ready = app.homeLayouts[account.key] != nil || app.homeLayoutError == nil
-            loadError = app.homeLayoutError
+            loadError = ready ? nil : app.homeLayoutError
         } catch ClientError.invalidCredentials { app.expire(account) }
         catch { if !Task.isCancelled { loadError = error.localizedDescription } }
     }
-    private func move(_ key: String, by delta: Int) {
-        let visible = keys
-        Task { await app.editHomeLayout { $0.order = Catalog.moveHomeRow(order: $0.order, visible: visible, key: key, delta: delta) } }
-    }
-    private func add(_ pin: HomePin) { Task { await app.editHomeLayout { if !$0.pins.contains(pin) { $0.pins.append(pin) } } } }
 }
 
+/// The kinds of row a viewer can add, named as the saved layout names them.
+private enum PinKind: String, CaseIterable, Identifiable {
+    case collection = "COLLECTION", playlist = "PLAYLIST", favorites = "FAVORITES", genre = "GENRE", studio = "STUDIO"
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .collection: "Collection"
+        case .playlist: "Playlist"
+        case .favorites: "Favorites"
+        case .genre: "Genre"
+        case .studio: "Studio"
+        }
+    }
+    var addTitle: String {
+        switch self {
+        case .collection: "Add a collection"
+        case .playlist: "Add a playlist"
+        case .favorites: "Add favorites"
+        case .genre: "Add a genre"
+        case .studio: "Add a studio"
+        }
+    }
+    var title: String {
+        switch self {
+        case .collection: "Choose a collection"
+        case .playlist: "Choose a playlist"
+        case .favorites: "Favorites"
+        case .genre: "Choose a genre"
+        case .studio: "Choose a studio"
+        }
+    }
+}
+
+/// One collection, playlist, genre or studio out of all the server has; more are read as the list nears its end.
 private struct HomePinPicker: View {
     @EnvironmentObject private var app: AppModel
-    let kind: String
-    let label: String
+    let kind: PinKind
+    let choose: (HomePin, String) -> Void
+    @State private var request = Request()
     @State private var term = ""
-    @State private var start = 0
-    @State private var result: ItemPage?
-    @State private var loadedKey: String?
-    @State private var error: String?
-    @State private var retry = 0
-    private var key: String { [app.account?.key ?? "", kind, term, String(start), String(retry)].joined(separator: "\u{0}") }
+    @State private var items: [MediaItem] = []
+    @State private var total: Int?
+    @State private var problem: String?
+
+    private struct Request: Equatable {
+        var term = ""
+        var start = 0
+        var attempt = 0
+    }
+
     var body: some View {
-        List {
-            if loadedKey != key { ProgressView() }
-            else if let error { Text(error); Button("Retry") { retry += 1 } }
-            else if let result {
-                if result.items.isEmpty { Text("No matches") }
-                ForEach(result.items) { item in
-                    let pin = HomePin(kind: kind, value: ["GENRE","STUDIO"].contains(kind) ? item.name : item.id)
-                    Button {
-                        Task { await app.editHomeLayout { layout in if !layout.pins.contains(pin) { layout.pins.append(pin) } } }
-                    } label: {
-                        HStack { Text(item.name); Spacer(); if app.homeLayout.pins.contains(pin) { Image(systemName: "checkmark").accessibilityLabel("Pinned") } }
-                    }.disabled(app.homeLayout.pins.contains(pin) || app.homeLayoutSaving)
-                }
-                if start > 0 { Button("Previous page") { start = max(0, start - 24) } }
-                if start + result.items.count < result.totalRecordCount { Button("Next page") { start += 24 } }
-            }
+        Group {
+            #if os(iOS)
+            SettingsPage(title: kind.title) { SettingsBlock { found } }
+                .navigationBarTitleDisplayMode(.inline)
+                .searchable(text: $term, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find by name")
+            #else
+            TextField("Find by name", text: $term)
+            LazyVStack(alignment: .leading, spacing: 4) { found }
+            #endif
         }
-        .searchable(text: $term)
-        .onChange(of: term) { _, _ in start = 0 }
-        .navigationTitle(label)
-        .task(id: key) {
-            let request = key
-            guard let account = app.account, let client = app.client else { return }
-            do {
-                if !term.isEmpty { try await Task.sleep(for: .milliseconds(200)) }
-                let page = try await client.homePinChoices(account: account, kind: kind, term: String(term.prefix(200)), start: start)
-                try Task.checkCancellation()
-                guard app.account == account, key == request else { return }
-                result = page; error = nil; loadedKey = request
-            } catch ClientError.invalidCredentials { app.expire(account) }
-            catch { if !Task.isCancelled && key == request { self.error = error.localizedDescription; loadedKey = request } }
+        .onChange(of: term) {
+            items = []; total = nil; problem = nil
+            request = Request(term: String(term.trimmingCharacters(in: .whitespaces).prefix(200)))
         }
+        .task(id: request) { await read() }
+    }
+
+    @ViewBuilder private var found: some View {
+        ForEach(items) { item in
+            let pin = HomePin(kind: kind.rawValue, value: [.genre, .studio].contains(kind) ? item.name : item.id)
+            let there = app.homeLayout.pins.contains(pin)
+            SettingsButton(item.name, value: there ? "On Home" : nil) { choose(pin, item.name) }
+                .disabled(there)
+                .onAppear { if item.id == items.last?.id, let total, items.count < total { request.start = items.count } }
+        }
+        if let problem {
+            SettingsNote("Couldn't read the list. \(problem)", warning: true)
+            SettingsButton("Try again") { self.problem = nil; request.attempt += 1 }
+        } else if total == nil {
+            SettingsNote("Loading…")
+        } else if items.isEmpty {
+            SettingsNote(request.term.isEmpty ? "Nothing here yet." : "Nothing found for “\(request.term)”.")
+        }
+    }
+
+    private func read() async {
+        guard let account = app.account, let client = app.client else { return }
+        let asked = request
+        do {
+            if !asked.term.isEmpty, asked.start == 0 { try await Task.sleep(for: .milliseconds(300)) }
+            let page = try await client.homePinChoices(account: account, kind: kind.rawValue, term: asked.term, start: asked.start)
+            try Task.checkCancellation()
+            guard app.account == account, request == asked else { return }
+            let known = Set(items.map(\.id))
+            items += page.items.filter { !known.contains($0.id) }
+            // A page without anything new ends the list, whatever the server counted.
+            total = page.items.contains { !known.contains($0.id) } ? page.totalRecordCount : items.count
+        } catch ClientError.invalidCredentials { app.expire(account) }
+        catch { if !Task.isCancelled, request == asked { problem = error.localizedDescription } }
     }
 }

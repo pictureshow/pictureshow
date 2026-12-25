@@ -442,7 +442,7 @@ public enum ControlReducers {
         return try queueEvent(queue: queue, suite: suite, event: event)
     }
 
-    private static let queueKeys: Set<String> = ["server", "viewer", "entries", "order", "current", "positionTicks", "paused", "history", "visited", "revision", "generation", "completion", "repeat", "shuffled", "failed", "operations", "automatic"]
+    private static let queueKeys: Set<String> = ["server", "viewer", "entries", "order", "current", "positionTicks", "paused", "history", "visited", "revision", "generation", "completion", "repeat", "shuffled", "failed", "operations", "automatic", "byHand"]
 
     private static func normalizeQueue(_ raw: [String: Any], at path: String) throws -> [String: Any] {
         try fields(raw, allowed: queueKeys, required: ["server", "viewer"], at: path)
@@ -462,6 +462,8 @@ public enum ControlReducers {
         let history = try raw["history"].map { try stringArray($0, at: "\(path).history") } ?? []
         let visited = try raw["visited"].map { try stringArray($0, at: "\(path).visited") } ?? Array(NSOrderedSet(array: history)) as? [String] ?? history
         let automatic = try raw["automatic"].map { try stringArray($0, at: "\(path).automatic") } ?? []
+        // What the viewer placed. One that was removed stays listed, for its Undo.
+        let byHand = try raw["byHand"].map { try stringArray($0, at: "\(path).byHand") } ?? []
         guard (history + visited + automatic).allSatisfy({ entryIDs.contains($0) }) else { throw failure("\(path): unknown entry ID") }
         let failed = try raw["failed"].map { try stringArray($0, at: "\(path).failed") } ?? []
         let operations = try raw["operations"].map { try stringArray($0, at: "\(path).operations") } ?? []
@@ -474,7 +476,7 @@ public enum ControlReducers {
         return ["server": server, "viewer": viewer, "entries": entries, "order": order,
                 "current": current as Any? ?? NSNull(), "positionTicks": String(ticks), "paused": paused,
                 "history": history, "visited": visited, "revision": String(revision), "generation": String(generation),
-                "completion": String(completion), "repeat": repeatMode, "shuffled": shuffled, "failed": failed, "operations": operations, "automatic": automatic]
+                "completion": String(completion), "repeat": repeatMode, "shuffled": shuffled, "failed": failed, "operations": operations, "automatic": automatic, "byHand": byHand]
     }
 
     private static func normalizeEntry(_ raw: Any, at path: String) throws -> [String: Any] {
@@ -491,8 +493,10 @@ public enum ControlReducers {
         var q = initial
         let op = try eventString(event, "op")
         let keys: [String: Set<String>] = [
-            "play-now": ["op", "revision", "generation", "entries", "automatic", "entry", "permutation", "operationId"], "play-next": ["op", "revision", "generation", "entries", "automatic", "operationId"],
+            "play-now": ["op", "revision", "generation", "entries", "automatic", "entry", "permutation", "byHand", "operationId"], "play-next": ["op", "revision", "generation", "entries", "automatic", "operationId"],
             "append": ["op", "revision", "generation", "entries", "automatic", "operationId"], "remove": ["op", "revision", "generation", "entry", "operationId"],
+            "put-back": ["op", "revision", "generation", "entries", "automatic", "entry", "index", "follows", "operationId"],
+            "put-back-upcoming": ["op", "revision", "generation", "entries", "automatic", "entry", "permutation", "list", "operationId"],
             "move": ["op", "revision", "generation", "entry", "index", "operationId"], "clear-upcoming": ["op", "revision", "generation", "operationId"],
             "clear-all": ["op", "revision", "generation", "operationId"], "shuffle": ["op", "revision", "generation", "permutation", "operationId"],
             "unshuffle": ["op", "revision", "generation", "operationId"], "repeat": ["op", "revision", "generation", "repeat", "operationId"],
@@ -522,6 +526,7 @@ public enum ControlReducers {
         var history = q["history"] as! [String]
         var visited = q["visited"] as! [String]
         var automatic = q["automatic"] as! [String]
+        var byHand = q["byHand"] as! [String]
         var failed = q["failed"] as! [String]
         var operations = q["operations"] as! [String]
         var current = (q["current"] as? String)
@@ -536,7 +541,7 @@ public enum ControlReducers {
         if completion == Int64.max && ["play-now", "remove", "clear-all", "previous", "play", "retry", "jump"].contains(op) {
             return ["queue": q, "outcome": "completion-exhausted", "removed": removed]
         }
-        let editing = ["play-now", "play-next", "append", "remove", "move", "clear-upcoming", "clear-all"].contains(op)
+        let editing = ["play-now", "play-next", "append", "remove", "put-back", "put-back-upcoming", "move", "clear-upcoming", "clear-all"].contains(op)
         if op == "play-now" || op == "play-next" || op == "append" {
             let added = try array(event["entries"] ?? [], at: "queue.entries").enumerated().map { try normalizeEntry($0.element, at: "queue.entries[\($0.offset)]") }
             let continuation = try array(event["automatic"] ?? [], at: "queue.automatic").enumerated().map { try normalizeEntry($0.element, at: "queue.automatic[\($0.offset)]") }
@@ -555,6 +560,7 @@ public enum ControlReducers {
                 guard all.contains(start) else { return ["queue": q, "outcome": "missing-entry", "removed": removed] }
                 entries = added + continuation; current = start; automatic = tail
                 ticks = 0; paused = false; history = []; visited = Array(order.prefix(while: { $0 != start })); failed = []; completion += 1; shuffled = !permutation.isEmpty
+                byHand = try event["byHand"].map { try bool($0, at: "queue.byHand") } == true ? block : []
             } else {
                 let upcoming = Set(order.dropFirst((orderIndex ?? -1) + 1))
                 let named = Set(added.map { $0["media"] as! String })
@@ -575,6 +581,7 @@ public enum ControlReducers {
                 let freshIDs = fresh.map { $0["id"] as! String }
                 entries += fresh; order += freshIDs; automatic += freshIDs
                 history.removeAll { superseded.contains($0) }; visited.removeAll { superseded.contains($0) }; failed.removeAll { superseded.contains($0) }
+                byHand += block
                 if current == nil { paused = true }
             }
         } else if op == "remove" {
@@ -590,19 +597,94 @@ public enum ControlReducers {
                 completion += 1
             }
             if let current { history.removeAll { $0 == current }; visited.removeAll { $0 == current } }
+        } else if op == "put-back" {
+            // Undoes a remove: after the entry it `follows` in the playing order, wherever that is now, or at its old `index` there
+            // when that one is gone or played; never before what plays now. `entry` is the one it followed in the list itself,
+            // which Shuffle keeps apart from the order.
+            let plain = try array(event["entries"] ?? [], at: "queue.entries").map { try normalizeEntry($0, at: "queue.entries") }
+            let continued = try array(event["automatic"] ?? [], at: "queue.automatic").map { try normalizeEntry($0, at: "queue.automatic") }
+            let ids = entries.map { $0["id"] as! String }
+            guard plain.count + continued.count == 1, let back = (plain + continued).first, let id = back["id"] as? String, !ids.contains(id) else {
+                return ["queue": q, "outcome": "invalid-entries", "removed": removed]
+            }
+            let playing = orderIndex ?? -1
+            let followed = (event["follows"] as? String).flatMap { order.firstIndex(of: $0) }
+            let old = try event["index"].map { try smallInt($0, at: "queue.index") } ?? -1
+            order.insert(id, at: min(max(followed.flatMap { $0 >= playing ? $0 + 1 : nil } ?? old, playing + 1), order.count))
+            let after = event["entry"] as? String
+            let place = after.flatMap { ids.firstIndex(of: $0) }
+            entries.insert(back, at: place.map { $0 + 1 } ?? (after == nil ? 0 : entries.count))
+            if !shuffled { entries = order.compactMap { id in entries.first { $0["id"] as? String == id } } }
+            if !continued.isEmpty { automatic = order.filter { automatic.contains($0) || $0 == id } }
+        } else if op == "put-back-upcoming" {
+            // Undoes a clear-upcoming. `permutation` is the playing order from before it, `entry` what played then and `list`
+            // the list's own order. What stood before that entry goes back before it, the rest to where it stood or after newer entries.
+            let plain = try array(event["entries"] ?? [], at: "queue.entries").map { try normalizeEntry($0, at: "queue.entries") }
+            let continued = try array(event["automatic"] ?? [], at: "queue.automatic").map { try normalizeEntry($0, at: "queue.automatic") }
+            let back = plain + continued
+            let backIDs = back.map { $0["id"] as! String }
+            let ids = entries.map { $0["id"] as! String }
+            let idSet = Set(ids)
+            let backSet = Set(backIDs)
+            guard !back.isEmpty, backSet.count == backIDs.count, backSet.isDisjoint(with: idSet) else {
+                return ["queue": q, "outcome": "invalid-entries", "removed": removed]
+            }
+            let was = try event["permutation"].map { try stringArray($0, at: "queue.permutation") } ?? []
+            let anchor = try event["entry"].flatMap { try nullableString($0, at: "queue.entry") }
+            guard Set(was).count == was.count, backSet.isSubset(of: Set(was)), anchor != nil || was.count == backIDs.count else {
+                return ["queue": q, "outcome": "invalid-permutation", "removed": removed]
+            }
+            let turn = anchor.flatMap { was.firstIndex(of: $0) } ?? -1
+            let passed = Array(was.prefix(max(0, turn))).filter { backSet.contains($0) }
+            let passedSet = Set(passed)
+            if anchor != nil && order == was.filter({ idSet.contains($0) }) {
+                order = was.filter { idSet.contains($0) || backSet.contains($0) }
+            } else {
+                var next = order
+                for id in passed.reversed() {
+                    let index = was.firstIndex(of: id)!
+                    let follower = was[(index + 1)...].first { next.contains($0) }
+                    next.insert(id, at: follower.flatMap { next.firstIndex(of: $0) } ?? 0)
+                }
+                order = next + was.filter { backSet.contains($0) && !passedSet.contains($0) }
+            }
+            let combined = entries + back
+            let byID = Dictionary(uniqueKeysWithValues: combined.map { ($0["id"] as! String, $0) })
+            let list = try event["list"].map { try stringArray($0, at: "queue.list") } ?? []
+            let place = Dictionary(list.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { _, last in last })
+            if shuffled {
+                // Keep original order for ties (entries absent from `list`), matching Kotlin's stable sortedBy.
+                entries = combined.enumerated().sorted { a, b in
+                    let pa = place[a.element["id"] as! String] ?? Int.max
+                    let pb = place[b.element["id"] as! String] ?? Int.max
+                    return pa != pb ? pa < pb : a.offset < b.offset
+                }.map(\.element)
+            } else {
+                entries = order.compactMap { byID[$0] }
+            }
+            var seenVisited = Set<String>()
+            visited = (visited + passed).filter { seenVisited.insert($0).inserted }
+            let autoSet = Set(automatic + continued.map { $0["id"] as! String })
+            automatic = order.filter { autoSet.contains($0) }
         } else if op == "move" {
             let id = try eventString(event, "entry")
             guard let source = entries.firstIndex(where: { $0["id"] as? String == id }), let rawIndex = event["index"] else { return ["queue": q, "outcome": "invalid-move", "removed": removed] }
             let target = try smallInt(rawIndex, at: "queue.index")
             guard target >= 0, target < entries.count else { return ["queue": q, "outcome": "invalid-move", "removed": removed] }
-            let entry = entries.remove(at: source); entries.insert(entry, at: target)
-            if !shuffled { order = entries.compactMap { $0["id"] as? String } }
+            if shuffled, let from = order.firstIndex(of: id) {
+                // What is heard moves; the list's own order stays as it is for when shuffle goes off.
+                order.remove(at: from); order.insert(id, at: min(target, order.count))
+            } else {
+                let entry = entries.remove(at: source); entries.insert(entry, at: target)
+                order = entries.compactMap { $0["id"] as? String }
+            }
+            if !byHand.contains(id) { byHand.append(id) }
         } else if op == "clear-upcoming" {
             let keep = Set(history + (current.map { [$0] } ?? []))
             order.removeAll { !keep.contains($0) }; entries.removeAll { !keep.contains($0["id"] as? String ?? "") }
             visited.removeAll { !keep.contains($0) }; automatic.removeAll { !keep.contains($0) }
         } else if op == "clear-all" {
-            entries = []; order = []; current = nil; ticks = 0; paused = true; history = []; visited = []; automatic = []; failed = []; completion += 1; shuffled = false
+            entries = []; order = []; current = nil; ticks = 0; paused = true; history = []; visited = []; automatic = []; byHand = []; failed = []; completion += 1; shuffled = false
         } else if op == "shuffle" {
             let permutation = try event["permutation"].map { try stringArray($0, at: "queue.permutation") } ?? []
             let seen = Set(visited + (current.map { [$0] } ?? []))
@@ -657,7 +739,13 @@ public enum ControlReducers {
                     history.append(active)
                     visited = (order.firstIndex(of: next) ?? 0) <= idx ? [] : Array(NSOrderedSet(array: visited + [active])) as! [String]
                     current = next; ticks = 0; outcome = isError ? "skipped-unavailable" : "changed"
-                } else { paused = true; outcome = isError ? "exhausted" : "stopped" }
+                } else {
+                    paused = true; outcome = isError ? "exhausted" : "stopped"
+                    if op == "end" {
+                        // Played out: at its first song again, ready to play, and nothing in it counts as placed any more.
+                        current = order.first; ticks = 0; history = []; visited = []; byHand = []
+                    }
+                }
             }
         }
 
@@ -665,7 +753,7 @@ public enum ControlReducers {
             q["revision"] = String(currentRevision + 1)
         }
         if let operationID, !operationID.isEmpty { operations.append(operationID) }
-        q["entries"] = entries; q["order"] = order; q["history"] = history; q["visited"] = visited; q["failed"] = failed; q["operations"] = operations; q["automatic"] = automatic
+        q["entries"] = entries; q["order"] = order; q["history"] = history; q["visited"] = visited; q["failed"] = failed; q["operations"] = operations; q["automatic"] = automatic; q["byHand"] = byHand
         q["current"] = current as Any? ?? NSNull(); q["positionTicks"] = String(ticks); q["paused"] = paused
         q["completion"] = String(completion); q["repeat"] = repeatMode; q["shuffled"] = shuffled
         return ["queue": q, "outcome": outcome, "removed": removed]

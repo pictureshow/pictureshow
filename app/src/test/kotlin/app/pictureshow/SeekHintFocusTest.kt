@@ -190,7 +190,7 @@ class SeekHintFocusTest {
         output = Media3PlaybackOutput(compose.activity, account.server, upstream = DataSource.Factory { WaitingSource() })
         shadowOf(compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).setScreenReader(accessible)
         compose.setContent {
-            PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, {}, providedOutput = output) }
+            PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, {}, providedOutput = output, opened = true) }
         }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()

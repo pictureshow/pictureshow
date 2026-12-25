@@ -4,7 +4,7 @@ import SwiftUI
 import PictureshowCore
 
 /// One programme (LIVE-06): what, where and when; Watch while it airs; Record once or the series per the viewer's
-/// rights; an existing timer shown with its cancel. Every write goes through the editor's review step.
+/// rights; an existing timer shown with its cancel. Every write goes through the editor.
 struct LiveProgramDetail: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var model: LiveTVModel
@@ -31,11 +31,27 @@ struct LiveProgramDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: platformValue(tv: 22, touch: 16)) {
+                #if os(iOS)
+                if LivePicture.url(program, app: app) != nil {
+                    LivePicture(program: program, channel: channel).clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)).frame(maxWidth: 560)
+                }
+                #endif
+                #if os(tvOS)
+                // The picture takes its own room beside the words, so a long title or a fourth button never runs under it.
+                HStack(alignment: .top, spacing: 40) {
+                    header.frame(maxWidth: .infinity, alignment: .leading)
+                    if LivePicture.url(program, app: app) != nil {
+                        LivePicture(program: program, channel: channel).clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+                            .frame(width: 620)
+                    }
+                }
+                #else
                 header
+                #endif
                 actions
                 if let overview = program.overview, !overview.isEmpty {
-                    Text(overview).font(platformValue(tv: Font.body, touch: .body)).foregroundStyle(Theme.muted)
-                        .frame(maxWidth: platformValue(tv: 1100, touch: 700), alignment: .leading)
+                    Text(overview).look(.body).foregroundStyle(Theme.muted)
+                        .frame(maxWidth: platformValue(tv: 900, touch: 700), alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !fresh, let notice = model.state.core.guideReferenceNotice(nowMs: clock) {
@@ -55,7 +71,14 @@ struct LiveProgramDetail: View {
             if let latest = await model.freshProgram(program.id) { program = latest }
         }
         .onChange(of: model.state.writeVersion) {
-            Task { if let latest = await model.freshProgram(program.id) { program = latest } }
+            Task {
+                guard let latest = await model.freshProgram(program.id) else { return }
+                program = latest
+                #if os(tvOS)
+                // "Record once" is gone now; without this the remote lands on "Cancel recording".
+                if latest.hasRecordingTimer { onEdit = true }
+                #endif
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -63,13 +86,14 @@ struct LiveProgramDetail: View {
                 clock = LiveFormat.nowMs()
             }
         }
-        .sheet(item: $editor) { request in
+        .lookSheet(item: $editor) { request in
             LiveScheduleEditor(request: request).environmentObject(model)
         }
         .confirmationDialog(confirmCancel?.title ?? "", isPresented: Binding(get: { confirmCancel != nil }, set: { if !$0 { confirmCancel = nil } }),
                             titleVisibility: .visible, presenting: confirmCancel) { request in
             Button(request.action, role: .destructive) { Task { await model.cancel(request.schedule, series: request.series) } }
-            Button("Keep", role: .cancel) {}
+            // For translators: dismisses a cancel-recording confirmation without cancelling.
+            Button(trIn("the recording", "Keep"), role: .cancel) {}
         } message: { request in
             Text(request.message)
         }
@@ -80,25 +104,26 @@ struct LiveProgramDetail: View {
             if let channel {
                 HStack(spacing: 12) {
                     LiveChannelMark(channel: channel, size: platformValue(tv: 56, touch: 32), showNumber: false)
-                    Text(channel.accessibleName).font(platformValue(tv: Font.headline, touch: .subheadline.weight(.semibold))).foregroundStyle(Theme.muted)
+                    Text(channel.accessibleName).look(platformValue(tv: .button, touch: .cardTitle)).foregroundStyle(Theme.muted)
                 }
             }
-            Text(program.name).font(platformValue(tv: Font.title2.weight(.bold), touch: .title2.weight(.bold)))
+            Text(program.name).look(.pageName)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let episode = LivePresentation.programEpisodeLabel(program) {
-                Text(episode).font(.headline).foregroundStyle(.primary)
+                Text(episode).look(.button).foregroundStyle(.primary)
             }
-            Text(LivePresentation.programTimeLabel(range: time.range(program.startDate ?? "", program.endDate ?? ""),
+            Text(LivePresentation.programTimeLabel(range: LiveFormat.span(program.startDate, program.endDate, time),
                                                    start: program.startDate, end: program.endDate, nowMs: clock))
-                .font(.subheadline).foregroundStyle(Theme.muted)
+                .look(.facts).foregroundStyle(Theme.muted)
             HStack(spacing: 8) {
-                if LiveRules.canTune(program, nowMs: clock) { LiveStatusBadge(label: "On now", tone: .live) }
+                if LiveRules.canTune(program, nowMs: clock) { LiveStatusBadge(label: tr("On now"), tone: .live) }
                 if program.hasRecordingTimer {
-                    LiveStatusBadge(label: LivePresentation.programRecordingLabel(status: timer?.status ?? "New"), tone: LiveRules.recordingTone(timer?.status))
+                    LiveStatusBadge(label: LivePresentation.programRecordingLabel(status: timer?.string("Status") ?? "New"), tone: LiveRules.recordingTone(timer?.status))
                 }
-                if program.seriesTimerId?.isEmpty == false { LiveStatusBadge(label: "Series rule", tone: .neutral) }
-                if program.isRepeat == true { LiveStatusBadge(label: "Repeat", tone: .muted) }
+                if program.seriesTimerId?.isEmpty == false { LiveStatusBadge(label: tr("Series recording"), tone: .neutral) }
+                // For translators: a badge on a TV program that is a rerun of an earlier broadcast.
+                if program.isRepeat == true { LiveStatusBadge(label: trIn("a TV program", "Repeat"), tone: .muted) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -111,7 +136,8 @@ struct LiveProgramDetail: View {
         let layout = platformValue(tv: AnyLayout(HStackLayout(spacing: 24)), touch: AnyLayout(VStackLayout(alignment: .leading, spacing: 10)))
         layout {
             if LiveRules.canTune(program, nowMs: clock), let channel {
-                Button { app.tune(channel) } label: { Label("Watch", systemImage: "play.fill") }
+                // For translators: a button that tunes to a live TV channel.
+                Button { app.tune(channel) } label: { Label(tr("Watch"), systemImage: "play.fill") }
                     .primaryAction()
                     .disabled(!fresh)
                     #if os(tvOS)
@@ -121,28 +147,31 @@ struct LiveProgramDetail: View {
             if manage {
                 if let timer {
                     Button { editor = LiveEditorRequest(original: timer, program: program, series: false, existing: true) } label: {
-                        Label("Edit recording", systemImage: "slider.horizontal.3")
+                        Label(tr("Edit recording"), systemImage: "slider.horizontal.3")
                     }
                     .secondaryAction().disabled(!fresh || model.state.writing)
+                    #if os(tvOS)
+                    .focused($onEdit)
+                    #endif
                     Button { confirmCancel = .occurrence(timer, name: program.name) } label: {
-                        DestructiveLabel("Cancel recording", systemImage: "xmark.circle")
+                        DestructiveLabel(tr("Cancel recording"), systemImage: "xmark.circle")
                     }
                     .secondaryAction().disabled(model.state.writing)
                 } else if creatable && !ended {
-                    Button { Task { await openDraft(series: false) } } label: { Label("Record once", systemImage: "record.circle") }
+                    Button { Task { await openDraft(series: false) } } label: { Label(tr("Record once"), systemImage: "record.circle") }
                         .secondaryAction().disabled(!fresh || model.state.writing)
                 }
                 if let seriesRule {
                     Button { confirmCancel = .series(seriesRule, name: program.name) } label: {
-                        DestructiveLabel("Cancel series", systemImage: "xmark.circle")
+                        DestructiveLabel(tr("Cancel series"), systemImage: "xmark.circle")
                     }
                     .secondaryAction().disabled(model.state.writing)
                 } else if program.isSeries && creatable && !ended {
-                    Button { Task { await openDraft(series: true) } } label: { Label("Record series", systemImage: "square.stack.3d.down.right") }
+                    Button { Task { await openDraft(series: true) } } label: { Label(tr("Record series"), systemImage: "square.stack.3d.down.right") }
                         .secondaryAction().disabled(!fresh || model.state.writing)
                 }
             } else if policy != nil {
-                Text("Recording is not available for this viewer.").font(.subheadline).foregroundStyle(Theme.muted)
+                Text(tr("Recording is not available for this viewer.")).look(.facts).foregroundStyle(Theme.muted)
             }
         }
         #if os(tvOS)
@@ -153,6 +182,7 @@ struct LiveProgramDetail: View {
 
     #if os(tvOS)
     @Namespace private var namespace
+    @FocusState private var onEdit: Bool
     #endif
 
     private func openDraft(series: Bool) async {
@@ -173,16 +203,19 @@ struct LiveCancelRequest: Identifiable {
     static func occurrence(_ schedule: LiveSchedule, name: String) -> LiveCancelRequest {
         // Cancelling a recording that is already running stops it; what it has written stays (OBSERVED on Jellyfin).
         if schedule.status == "InProgress" {
-            return LiveCancelRequest(schedule: schedule, series: false, title: "Stop this recording?",
-                                     message: "“\(name)” stops recording now. What's already recorded stays in Recordings.", action: "Stop recording")
+            return LiveCancelRequest(schedule: schedule, series: false, title: tr("Stop this recording?"),
+                                     message: tr("“{name}” stops recording now. What's already recorded stays in Recordings.", ["name": name]),
+                                     action: tr("Stop recording"))
         }
-        return LiveCancelRequest(schedule: schedule, series: false, title: "Cancel this recording?",
-                          message: "“\(name)” won't be recorded. Other airings and series rules stay in place.", action: "Cancel recording")
+        return LiveCancelRequest(schedule: schedule, series: false, title: tr("Cancel this recording?"),
+                                 message: tr("“{name}” won't be recorded. Other airings stay in place.", ["name": name]),
+                                 action: tr("Cancel recording"))
     }
 
     static func series(_ schedule: LiveSchedule, name: String) -> LiveCancelRequest {
-        LiveCancelRequest(schedule: schedule, series: true, title: "Cancel this series rule?",
-                          message: "Future airings of “\(name)” won't be recorded. Recordings you already have stay.", action: "Cancel series")
+        LiveCancelRequest(schedule: schedule, series: true, title: tr("Stop recording this series?"),
+                          message: tr("Future airings of “{name}” won't be recorded. Recordings you already have stay.", ["name": name]),
+                          action: tr("Cancel series"))
     }
 }
 
@@ -194,15 +227,13 @@ struct LiveEditorRequest: Identifiable {
     var id: String { "\(series):\(existing):\(original.id):\(original.programId)" }
 }
 
-/// Recording options with a review/confirm step (LIVE-06/07). Only fields the server gave are shown; the core's
+/// Recording options (LIVE-06/07). Only fields the server gave are shown; the core's
 /// rules validate and keep every untouched provider field.
 struct LiveScheduleEditor: View {
     @EnvironmentObject private var model: LiveTVModel
     @Environment(\.dismiss) private var dismiss
     let request: LiveEditorRequest
     @State private var edits: [String: JSONValue] = [:]
-    @State private var reviewing = false
-    @State private var more = false
     @State private var error: String?
 
     private var original: LiveSchedule { request.original }
@@ -213,20 +244,8 @@ struct LiveScheduleEditor: View {
     private var changed: Bool { LivePresentation.scheduleHasChanges(original, edits: edits) }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if reviewing { review } else { options }
-                if let error {
-                    Section { Text(error).foregroundStyle(Theme.warning) }
-                }
-            }
-            #if os(iOS)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-            #endif
+        LookSheet(title) {
+            options
         }
         #if os(iOS)
         .presentationDetents([.large])
@@ -234,85 +253,100 @@ struct LiveScheduleEditor: View {
     }
 
     private var title: String {
-        request.existing ? (request.series ? "Series rule" : "Recording") : (request.series ? "Record series" : "Record once")
+        if request.existing {
+            if request.series { return tr("Series recording") }
+            // For translators: stands where a TV recording's own name would.
+            return tr("Recording")
+        }
+        return request.series ? tr("Record series") : tr("Record once")
+    }
+
+    private var saveButtonLabel: String {
+        if request.existing { return tr("Save changes") }
+        // For translators: the button that starts or schedules a TV recording.
+        return tr("Record")
     }
 
     @ViewBuilder private var options: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(original.name).font(.headline)
-                if let summary = programLine { Text(summary).font(.subheadline).foregroundStyle(Theme.muted) }
-            }
-            .accessibilityElement(children: .combine)
-        } header: {
-            #if os(tvOS)
-            Text(title)
-            #endif
+        // What it is and recording it as it stands. What can be changed follows, with its values in sight, so nothing asks twice.
+        SettingsBlock {
+            SettingsFact(original.name, programLine ?? "")
+            SettingsButton(saveButtonLabel) { Task { await confirm() } }
+                .disabled(!LivePresentation.scheduleCanConfirm(existing: request.existing, changed: changed, busy: model.state.writing,
+                                                               canSubmit: model.state.actionsAvailable(nowMs: LiveFormat.nowMs())))
+            if let error { SettingsNote(error, warning: true) }
         }
         if has("PrePaddingSeconds") || has("PostPaddingSeconds") {
-            Section("Padding") {
-                if has("PrePaddingSeconds") { padding("Start early", key: "PrePaddingSeconds") }
-                if has("PostPaddingSeconds") { padding("End late", key: "PostPaddingSeconds") }
+            // For translators: extra minutes added before or after a TV recording.
+            SettingsBlock(tr("Padding")) {
+                if has("PrePaddingSeconds") { padding(tr("Start early"), key: "PrePaddingSeconds") }
+                if has("PostPaddingSeconds") { padding(tr("End late"), key: "PostPaddingSeconds") }
             }
         }
         if request.series {
-            Section("Series") {
-                if has("RecordNewOnly") { choice("Record", key: "RecordNewOnly", on: "New episodes", off: "All episodes") }
-                if has("RecordAnyChannel") { choice("Channel", key: "RecordAnyChannel", on: "Any channel", off: "This channel") }
-                if has("RecordAnyTime") { choice("Time", key: "RecordAnyTime", on: "Any time", off: "This time") }
-                if has("SkipEpisodesInLibrary") { choice("Episodes in library", key: "SkipEpisodesInLibrary", on: "Skip", off: "Record") }
+            // For translators: a heading above options for a series recording.
+            SettingsBlock(tr("Series")) {
+                if has("RecordNewOnly") {
+                    // For translators: names the choice below it, which episodes to record: "New episodes" or "All episodes".
+                    choice(trIn("which episodes", "Record"),
+                           key: "RecordNewOnly", on: tr("New episodes"), off: tr("All episodes"))
+                }
+                if has("RecordAnyChannel") {
+                    // For translators: names the choice beside it: "This channel" or "Any channel".
+                    choice(tr("Channel"),
+                           key: "RecordAnyChannel", on: tr("Any channel"), off: tr("This channel"))
+                }
+                if has("RecordAnyTime") {
+                    // For translators: names the choice beside it: "This time" or "Any time".
+                    choice(tr("Time"),
+                           key: "RecordAnyTime", on: tr("Any time"), off: tr("This time"))
+                }
+                if has("SkipEpisodesInLibrary") { choice(tr("Episodes in library"), key: "SkipEpisodesInLibrary", on: trIn("episodes in library", "Skip"), off: trIn("episodes in library", "Record")) }
                 if has("Days") { days }
                 if has("KeepUpTo") {
-                    Picker("Keep", selection: Binding(get: { int("KeepUpTo") }, set: { edits["KeepUpTo"] = .integer(Int64($0)) })) {
-                        ForEach(Self.keepValues(int("KeepUpTo")), id: \.self) { Text($0 == 0 ? "All" : "Latest \($0)").tag($0) }
-                    }
+                    // For translators: names the choice beside it, how many recordings to keep: "All" or "Latest 5".
+                    SettingsChoice(tr("Keep"), selection: Binding(get: { int("KeepUpTo") }, set: { edits["KeepUpTo"] = .integer(Int64($0)) }),
+                                   options: Self.keepValues(int("KeepUpTo")).map { ($0, Self.keepLabel($0)) })
                 }
                 if has("KeepUntil") { keepUntil }
             }
         }
         if has("Priority") {
-            Section {
-                Button { more.toggle() } label: {
-                    Label("More options", systemImage: more ? "chevron.down" : "chevron.right")
-                }
-                .accessibilityValue(more ? "Expanded" : "Collapsed")
-                if more {
-                    Picker("Priority", selection: Binding(get: { int("Priority") }, set: { edits["Priority"] = .integer(Int64($0)) })) {
-                        ForEach(-2...2, id: \.self) { Text(LivePresentation.recordingPriorityLabel(String($0))).tag($0) }
-                    }
-                }
+            SettingsBlock {
+                SettingsChoice(tr("Priority"), selection: Binding(get: { int("Priority") }, set: { edits["Priority"] = .integer(Int64($0)) }),
+                               options: (-2...2).map { ($0, LivePresentation.recordingPriorityLabel(String($0))) })
             }
-        }
-        Section {
-            Button(LivePresentation.scheduleReviewLabel(existing: request.existing, changed: changed)) { validate() }
-                .disabled(model.state.writing || (request.existing && !changed))
-        } footer: {
-            Text("Some options depend on your server.")
         }
     }
 
     private var programLine: String? {
         guard let program = request.program else { return original.channelName }
         let time = LiveFormat.time(nowMs: LiveFormat.nowMs())
-        return [original.channelName ?? program.channelName, time.range(program.startDate ?? "", program.endDate ?? "")]
+        return [original.channelName ?? program.channelName, LiveFormat.span(program.startDate, program.endDate, time)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
     private func padding(_ label: String, key: String) -> some View {
         let current = int(key)
         let choices = Array(Set([0, 60, 120, 300, 600, 900, current])).sorted()
-        return Picker(label, selection: Binding(get: { current }, set: { edits[key] = .integer(Int64($0)) })) {
-            ForEach(choices, id: \.self) { seconds in
-                Text(seconds == 0 ? "Off" : seconds % 60 == 0 ? "\(seconds / 60) min" : "\(seconds) sec").tag(seconds)
-            }
-        }
+        return SettingsChoice(label, selection: Binding(get: { current }, set: { edits[key] = .integer(Int64($0)) }),
+                              options: choices.map { ($0, Self.paddingLabel($0)) })
+    }
+
+    private static func paddingLabel(_ seconds: Int) -> String {
+        if seconds == 0 { return trIn("start early or end late", "Off") }
+        if seconds % 60 == 0 { return tr("{n} min", ["n": seconds / 60]) }
+        return tr("{n} sec", ["n": seconds])
+    }
+
+    private static func keepLabel(_ count: Int) -> String {
+        if count == 0 { return trIn("recordings to keep", "All") }
+        // For translators: how many recordings of a series to keep: the newest five.
+        return tr("Latest {n}", ["n": count])
     }
 
     private func choice(_ label: String, key: String, on: String, off: String) -> some View {
-        Picker(label, selection: Binding(get: { bool(key) }, set: { edits[key] = .bool($0) })) {
-            Text(on).tag(true)
-            Text(off).tag(false)
-        }
+        SettingsChoice(label, selection: Binding(get: { bool(key) }, set: { edits[key] = .bool($0) }), options: [(true, on), (false, off)])
     }
 
     private static let weekdays = LivePresentation.weekdayOrder
@@ -325,39 +359,52 @@ struct LiveScheduleEditor: View {
 
     private var days: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Days").font(.subheadline)
-            Text(LivePresentation.recordingDaysLabel(selectedDays)).font(.caption).foregroundStyle(Theme.muted)
+            Text(tr("Days")).look(.body)
+            Text(LivePresentation.recordingDaysLabel(selectedDays)).look(.small).foregroundStyle(Theme.muted)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Self.weekdays, id: \.self) { day in
                         let on = selectedDays.contains(day)
-                        Button(String(day.prefix(3))) {
+                        let shortDay = LivePresentation.weekdayLabel(day, short: true)
+                        Button {
                             var next = selectedDays
                             if on { next.remove(day) } else { next.insert(day) }
                             edits["Days"] = .array(Self.weekdays.filter(next.contains).map { .string($0) })
+                        } label: {
+                            if platformValue(tv: on, touch: false) { Label(shortDay, systemImage: "checkmark") } else { Text(shortDay) }
                         }
                         #if os(iOS)
                         .buttonStyle(.bordered)
-                        .tint(on ? Theme.accent : .secondary)
+                        .tint(on ? Theme.amber : .secondary)
+                        #else
+                        .buttonStyle(TVChipStyle(selected: on, outlined: true))
                         #endif
-                        .accessibilityLabel(day)
-                        .accessibilityValue(on ? "Selected" : "Not selected")
+                        .accessibilityLabel(LivePresentation.weekdayLabel(day))
+                        .accessibilityValue(on ? tr("Selected") : tr("Not selected"))
                     }
                 }
+                #if os(tvOS)
+                .padding(.vertical, 8)
+                #endif
             }
+            .scrollClipDisabled()
         }
+        #if os(tvOS)
+        .padding(.horizontal, TVRow.inset).padding(.vertical, 8)
+        .focusSection()
+        #endif
     }
 
     @ViewBuilder private var keepUntil: some View {
         let current = string("KeepUntil") ?? ""
         let editable = ["UntilDeleted", "UntilSpaceNeeded"]
+        // For translators: names the choice beside it, when a recording is deleted: "Never", "After watching".
+        let deleteLabel = trIn("when a recording is deleted", "Delete")
         if editable.contains(current) {
-            Picker("Delete", selection: Binding(get: { current }, set: { edits["KeepUntil"] = .string($0) })) {
-                Text("Never").tag("UntilDeleted")
-                Text("When space is needed").tag("UntilSpaceNeeded")
-            }
+            SettingsChoice(deleteLabel, selection: Binding(get: { current }, set: { edits["KeepUntil"] = .string($0) }),
+                           options: [("UntilDeleted", tr("Never")), ("UntilSpaceNeeded", tr("When space is needed"))])
         } else {
-            LabeledContent("Delete", value: current == "UntilWatched" ? "After watching" : current == "UntilDate" ? "On the scheduled date" : "Provider setting")
+            SettingsFact(deleteLabel, current == "UntilWatched" ? tr("After watching") : current == "UntilDate" ? tr("On the scheduled date") : tr("Set by your server"))
         }
     }
 
@@ -365,53 +412,10 @@ struct LiveScheduleEditor: View {
 
     // MARK: Review
 
-    @ViewBuilder private var review: some View {
-        Section("Review") {
-            Text(summary).fixedSize(horizontal: false, vertical: true)
-            ForEach(reviewLines, id: \.self) { Text($0).font(.subheadline).foregroundStyle(Theme.muted) }
-        }
-        Section {
-            Button(request.existing ? "Save changes" : "Confirm recording") { Task { await confirm() } }
-                .disabled(!LivePresentation.scheduleCanConfirm(existing: request.existing, changed: changed, busy: model.state.writing,
-                                                               canSubmit: model.state.actionsAvailable(nowMs: LiveFormat.nowMs())))
-            Button("Edit options") { reviewing = false }
-        }
-    }
-
-    private var summary: String {
-        let edited = (try? LiveRules.editSchedule(original, edits: edits, series: request.series)) ?? original
-        return LivePresentation.scheduleReviewSummary(edited, series: request.series, existing: request.existing,
-                                                      time: LiveFormat.time(nowMs: LiveFormat.nowMs()), touch: platformValue(tv: false, touch: true))
-    }
-
-    private var reviewLines: [String] {
-        var lines: [String] = []
-        func minutes(_ key: String) -> String { let s = int(key); return s == 0 ? "Off" : "\(s / 60) min" }
-        if has("PrePaddingSeconds") { lines.append("Start early: \(minutes("PrePaddingSeconds"))") }
-        if has("PostPaddingSeconds") { lines.append("End late: \(minutes("PostPaddingSeconds"))") }
-        if request.series {
-            if has("RecordAnyTime") { lines.append("Time: \(bool("RecordAnyTime") ? "Any time" : "This time")") }
-            if has("Days") { lines.append("Days: \(LivePresentation.recordingDaysLabel(selectedDays))") }
-            if has("KeepUpTo") { lines.append("Keep: \(int("KeepUpTo") == 0 ? "All" : "Latest \(int("KeepUpTo"))")") }
-        }
-        if has("Priority") { lines.append("Priority: \(LivePresentation.recordingPriorityLabel(String(int("Priority"))))") }
-        return lines
-    }
-
-    private func validate() {
-        do {
-            _ = try LiveRules.editSchedule(original, edits: edits, series: request.series)
-            error = nil
-            reviewing = true
-        } catch {
-            self.error = (error as? LocalizedError)?.errorDescription ?? "These options can't be saved."
-        }
-    }
-
     private func confirm() async {
         let schedule: LiveSchedule
         do { schedule = try LiveRules.editSchedule(original, edits: edits, series: request.series) } catch {
-            self.error = "These options can't be saved."; reviewing = false; return
+            self.error = (error as? LocalizedError)?.errorDescription ?? tr("These options can't be saved."); return
         }
         guard let result = await model.save(schedule, series: request.series, existing: request.existing) else { return }
         if result.outcome == "ok" { dismiss() } else { error = result.message ?? LiveTVModel.outcomeMessage(result.outcome, deleting: false) }

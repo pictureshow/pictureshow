@@ -76,7 +76,9 @@ extension JellyfinClient {
                                                     next: await next.value, shows: shows)
             var taken = Set<String>(), rows: [HomeRow] = []
             for (index, seed) in seeds.enumerated() {
-                let close = (try? await similar(account: account, itemID: seed.item.id))?.filter { $0.type == kind && !taken.contains($0.id) } ?? []
+                let close = (try? await similar(account: account, itemID: seed.item.id))?
+                    // The same title in another library is no tip. A show known by its episode has no year to compare.
+                    .filter { $0.type == kind && !taken.contains($0.id) && $0.name.lowercased() != seed.item.name.lowercased() } ?? []
                 let picks = Discovery.moreLikeThis(of: seed.item, similar: close)
                 taken.formUnion(picks.map(\.id))
                 rows.append(HomeRow(id: "rec:because:\(index)", title: Catalog.movieRecommendationTitle(type: seed.liked ? "SimilarToLikedItem" : "", baseline: seed.item.name), items: picks))

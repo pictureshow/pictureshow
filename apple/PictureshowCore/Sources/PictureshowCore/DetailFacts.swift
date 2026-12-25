@@ -3,7 +3,7 @@
 import Foundation
 
 public struct DetailActionSlot: Sendable {
-    public enum Presentation: String, Sendable { case primary, secondaryPill = "secondary-pill", icon }
+    public enum Presentation: String, Sendable { case primary, icon }
     public let target: String
     public let presentation: Presentation
 }
@@ -21,10 +21,11 @@ extension CatalogRules {
         let leaf = ["Movie", "Episode", "Video"].contains(itemType)
         guard leaf || ["Series", "Season"].contains(itemType) else { return [] }
         var slots = [DetailActionSlot(target: "primary", presentation: .primary)]
-        if !isMissing && !playsAgain && (hasProgress || playbackReturn) {
-            slots.append(DetailActionSlot(target: "from-start", presentation: .secondaryPill))
-        }
         func icon(_ target: String) { slots.append(DetailActionSlot(target: target, presentation: .icon)) }
+        if !isMissing && !playsAgain && (hasProgress || playbackReturn) {
+            icon("from-start")
+        }
+        icon("played")
         icon("favorite")
         if !isMissing && !pending {
             if canDownload { icon("download") }
@@ -32,7 +33,6 @@ extension CatalogRules {
             if hasTrailer && ["Movie", "Series"].contains(itemType) { icon("trailer") }
             if canShuffle && itemType == "Series" { icon("shuffle") }
         }
-        icon("played")
         return slots
     }
 
@@ -82,8 +82,11 @@ extension CatalogRules {
 
     public static func detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Bool = false) -> String {
         let base = detailPlayLabel(item: item, playItem: playItem, finished: finished)
-        guard !item.isMissing, let playItem, playItem.type == "Episode", ["Series", "Season"].contains(item.type) else { return base }
+        guard !item.isMissing, base != "Play again", let playItem else { return base }
         let left = timeLeft(playItem)
+        // A film's or an episode's own page: "Resume · 1h 53m left"; where it stopped when its length isn't known.
+        guard ["Series", "Season"].contains(item.type) else { return left.map { "Resume · " + $0 } ?? base }
+        guard playItem.type == "Episode" else { return base }
         if item.type == "Season" {
             return [playItem.isResumable ? "Resume" : "Play", left].compactMap { $0 }.joined(separator: " · ")
         }
@@ -105,6 +108,8 @@ public struct DetailMediaFacts: Sendable {
     }
 
     public let badges: [String]
+    /// The part that belongs in a title's facts line: resolution, and a range beyond the ordinary.
+    public let picture: [String]
     public let audio, subtitle: Summary?
     public var spoken: String {
         var groups: [String] = []
@@ -127,10 +132,17 @@ public struct DetailMediaFacts: Sendable {
         }
         let subtitleIndex = captionIndex ?? PlaybackSelection.defaultStream(streams: streams, type: "Subtitle",
             serverIndex: source?.defaultSubtitleStreamIndex, preferredLanguage: preferredLanguage)
+        self.init(source: source, audio: audioIndex, subtitle: subtitleIndex)
+    }
+
+    /// For tracks already chosen.
+    public init(source: MediaSource?, audio audioIndex: Int, subtitle subtitleIndex: Int) {
+        let streams = source?.mediaStreams ?? []
         let audios = streams.filter { $0.type == "Audio" }, subtitles = streams.filter { $0.type == "Subtitle" }
         let video = streams.first { $0.type == "Video" && !$0.isExternal }
         let selectedAudio = audios.first { $0.index == audioIndex }
         badges = [video?.detailResolution, video?.detailCodec, video?.detailRange, selectedAudio?.detailSpatial].compactMap { $0 }
+        picture = [video?.detailResolution, video?.detailRange].compactMap { $0 }.filter { $0 != "SDR" }
         audio = Self.summary(audios, index: audioIndex)
         subtitle = Self.summary(subtitles, index: subtitleIndex) ?? (subtitles.isEmpty ? nil : Summary(label: "Off", others: subtitles.count))
     }

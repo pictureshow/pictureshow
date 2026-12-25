@@ -79,6 +79,82 @@
       ]
     },
     {
+      "id": "home-notice-no-network-keeps-page",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": true,
+        "hasDownloads": false,
+        "serverName": "Attic",
+        "reach": "NoNetwork",
+        "device": "this TV"
+      },
+      "expected": {
+        "kind": "ShowingEarlier",
+        "text": "This TV has no network connection. Showing what was loaded earlier.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
+      "id": "home-notice-slow-server-keeps-page",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": true,
+        "hasDownloads": false,
+        "serverName": "Attic",
+        "reach": "Answers",
+        "device": "this TV"
+      },
+      "expected": {
+        "kind": "ShowingEarlier",
+        "text": "The server is slow to answer. Showing what was loaded earlier.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
+      "id": "home-notice-no-network-leads-with-downloads",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": false,
+        "hasDownloads": true,
+        "serverName": "Attic",
+        "reach": "NoNetwork",
+        "device": "this TV"
+      },
+      "expected": {
+        "kind": "DownloadsFirst",
+        "text": "This TV has no network connection. Your downloads still play.",
+        "watchDownloads": true,
+        "retry": true
+      }
+    },
+    {
+      "id": "home-notice-nothing-left-says-which",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": false,
+        "hasDownloads": false,
+        "serverName": "Attic",
+        "reach": "Unreachable",
+        "device": "this TV"
+      },
+      "expected": {
+        "kind": "Error",
+        "text": "Can't reach Attic.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
       "id": "home-notice-unreachable-keeps-page-and-names-server",
       "operation": "home-notice",
       "input": {
@@ -3322,7 +3398,7 @@
         "caption": "Next \u00b7 S1 E2",
         "library": "Open Series"
       },
-      "expected": "Open Frames Anthology \u00b7 Open Series \u00b7 Next \u00b7 S1 E2"
+      "expected": "Next \u00b7 S1 E2 \u00b7 Open Frames Anthology \u00b7 Open Series"
     },
     {
       "id": "home-card-subtitle-episode-plain",
@@ -3340,7 +3416,7 @@
         "caption": null,
         "library": null
       },
-      "expected": "Open Frames Anthology \u00b7 S1 E2"
+      "expected": "S1 E2 \u00b7 Open Frames Anthology"
     },
     {
       "id": "home-card-subtitle-movie-library",
@@ -5792,6 +5868,15 @@
     {"id": "watching-removal-dates-the-show-by-its-newest-episode", "operation": "watching-removal", "input": {"item": {"Id": "e3", "Name": "e3", "Type": "Episode", "SeriesId": "show", "ParentIndexNumber": 1, "IndexNumber": 3, "UserData": {"PlaybackPositionTicks": 900, "LastPlayedDate": "2026-12-01T20:00:00Z"}}, "showLastWatched": "2026-12-20T20:00:00.1234567Z"}, "expected": {"positionTicks": 0, "seriesId": "show", "lastWatched": "2026-12-20T20:00:00.1234567Z"}},
     {"id": "watching-removal-next-episode-writes-no-place", "operation": "watching-removal", "input": {"item": {"Id": "e4", "Name": "e4", "Type": "Episode", "SeriesId": "show", "ParentIndexNumber": 1, "IndexNumber": 4, "UserData": {}}, "showLastWatched": "2026-12-20T20:00:00Z"}, "expected": {"seriesId": "show", "lastWatched": "2026-12-20T20:00:00Z"}},
     {"id": "watching-removal-show-without-a-date", "operation": "watching-removal", "input": {"item": {"Id": "e4", "Name": "e4", "Type": "Episode", "SeriesId": "show", "ParentIndexNumber": 1, "IndexNumber": 4, "UserData": {}}, "showLastWatched": ""}, "expected": {"seriesId": "show", "lastWatched": ""}},
+    {"id": "watched-since-marked-watched-only", "operation": "watched-since", "input": {"before": {"PlaybackPositionTicks": 900, "PlayCount": 1, "Played": false, "LastPlayedDate": "2026-12-01T20:00:00Z"}, "now": {"PlaybackPositionTicks": 0, "PlayCount": 1, "Played": true, "LastPlayedDate": "2026-12-01T20:00:00Z"}}, "expected": true},
+    {"id": "watched-since-watched-to-the-end", "operation": "watched-since", "input": {"before": {"PlaybackPositionTicks": 900, "PlayCount": 1, "Played": false, "LastPlayedDate": "2026-12-01T20:00:00Z"}, "now": {"PlaybackPositionTicks": 0, "PlayCount": 2, "Played": true, "LastPlayedDate": "2026-12-02T21:00:00.1234567Z"}}, "expected": true},
+    {"id": "watched-since-started-again", "operation": "watched-since", "input": {"before": {"PlaybackPositionTicks": 900, "PlayCount": 1, "Played": false, "LastPlayedDate": "2026-12-01T20:00:00Z"}, "now": {"PlaybackPositionTicks": 300, "PlayCount": 2, "Played": false, "LastPlayedDate": "2026-12-02T21:00:00Z"}}, "expected": false},
+    {"id": "watched-since-stopped-in-its-first-moments", "operation": "watched-since", "input": {"before": {"PlaybackPositionTicks": 900, "PlayCount": 1, "Played": false, "LastPlayedDate": "2026-12-01T20:00:00Z"}, "now": {"PlaybackPositionTicks": 0, "PlayCount": 2, "Played": false, "LastPlayedDate": "2026-12-02T21:00:00Z"}}, "expected": false},
+    {"id": "watched-since-a-watched-title-watched-again", "operation": "watched-since", "input": {"before": {"PlaybackPositionTicks": 900, "PlayCount": 1, "Played": true, "LastPlayedDate": "2026-12-01T20:00:00Z"}, "now": {"PlaybackPositionTicks": 0, "PlayCount": 2, "Played": true, "LastPlayedDate": "2026-12-02T21:00:00Z"}}, "expected": true},
+    {"id": "watched-since-nothing-happened", "operation": "watched-since", "input": {"before": {"PlaybackPositionTicks": 900, "PlayCount": 1, "Played": false, "LastPlayedDate": "2026-12-01T20:00:00Z"}, "now": {"PlaybackPositionTicks": 0, "PlayCount": 1, "Played": false, "LastPlayedDate": "2026-12-01T20:00:00Z"}}, "expected": false},
+    {"id": "watched-since-nothing-happened-to-a-watched-title", "operation": "watched-since", "input": {"before": {"PlaybackPositionTicks": 900, "PlayCount": 1, "Played": true, "LastPlayedDate": "2026-12-01T20:00:00Z"}, "now": {"PlaybackPositionTicks": 0, "PlayCount": 1, "Played": true, "LastPlayedDate": "2026-12-01T20:00:00Z"}}, "expected": false},
+    {"id": "watched-since-no-dates-at-all", "operation": "watched-since", "input": {"before": {"PlaybackPositionTicks": 900}, "now": {"PlaybackPositionTicks": 0}}, "expected": false},
+    {"id": "watched-since-a-first-date-is-later-than-none", "operation": "watched-since", "input": {"before": {"PlaybackPositionTicks": 900, "Played": true}, "now": {"PlaybackPositionTicks": 0, "Played": true, "LastPlayedDate": "2026-12-02T21:00:00Z"}}, "expected": true},
     {"id": "home-card-caption-film-in-continue-watching", "operation": "home-card-caption", "input": {"row": "watching", "item": {"Id": "m", "Name": "Open Movie", "Type": "Movie", "RunTimeTicks": 72000000000, "UserData": {"PlaybackPositionTicks": 5400000000}}, "caption": null}, "expected": "1h 51m left"},
     {"id": "home-card-caption-film-in-a-resume-row", "operation": "home-card-caption", "input": {"row": "resume", "item": {"Id": "m", "Name": "Open Movie", "Type": "Movie", "RunTimeTicks": 72000000000, "UserData": {"PlaybackPositionTicks": 36000000000}}, "caption": null}, "expected": "1h left"},
     {"id": "home-card-caption-film-in-a-librarys-row", "operation": "home-card-caption", "input": {"row": "rec:resume", "item": {"Id": "m", "Name": "Open Movie", "Type": "Movie", "RunTimeTicks": 72000000000, "UserData": {"PlaybackPositionTicks": 45000000000}}, "caption": null}, "expected": "45m left"},

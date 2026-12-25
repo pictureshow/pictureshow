@@ -30,7 +30,7 @@ extension OfflineVectorRunner {
 
 final class OfflineVectorTests: XCTestCase {
     static let counts = ["offline-budget": 40, "offline-detail-source": 20, "offline-fmp4": 58, "offline-job": 283,
-                         "offline-manifest": 98, "offline-next": 14, "offline-outbox": 94, "offline-plan": 58,
+                         "offline-manifest": 98, "offline-next": 14, "offline-outbox": 112, "offline-plan": 58,
                          "offline-reconnect": 16, "offline-resume": 78]
     func testBudget40Cases() throws { try run("offline-budget") }
     func testDetailSource20Cases() throws { try run("offline-detail-source") }
@@ -38,7 +38,7 @@ final class OfflineVectorTests: XCTestCase {
     func testJob283Cases() throws { try run("offline-job") }
     func testManifest98Cases() throws { try run("offline-manifest") }
     func testNext14Cases() throws { try run("offline-next") }
-    func testOutbox94Cases() throws { try run("offline-outbox") }
+    func testOutbox112Cases() throws { try run("offline-outbox") }
     func testPlan58Cases() throws { try run("offline-plan") }
     func testReconnect16Cases() throws { try run("offline-reconnect") }
     func testResume78Cases() throws { try run("offline-resume") }

@@ -11,6 +11,7 @@ struct OfflineFiles {
 
     static var base: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        // Not shown: app-private directory name.
         return support.appendingPathComponent("Offline", isDirectory: true)
     }
 

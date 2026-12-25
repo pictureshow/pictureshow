@@ -62,12 +62,15 @@ struct PlayerOverlays: View {
             PlayerCaptions(controller: controller, zoom: zoom, controlsVisible: controlsVisible, controlsHeight: controlsHeight,
                            zoomShown: zoomShown, captionFrame: captionFrame)
             #endif
-            if controller.isBuffering, controller.error == nil {
+            if controller.coversOpening {
+                PlayerOpening(item: controller.item, waitsFor: controller.coversOpening ? controller.waitMessage : nil, retry: controller.retry, close: { controller.close() })
+                    .transition(.opacity)
+            } else if controller.isBuffering, controller.error == nil {
                 VStack(spacing: platformValue(tv: 18, touch: 32)) {
                     // The system's player on Apple TV has a spinner of its own, in the middle. A message goes under it.
                     if !isTelevision || controller.waitMessage == nil { ProgressView().controlSize(.large).tint(.white) }
                     if let line = controller.waitMessage {
-                        Text(line).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center)
+                        Text(line).look(.body).foregroundStyle(.white).multilineTextAlignment(.center)
                             .padding(.horizontal, 18).padding(.vertical, 10)
                             .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous)) // on a bright picture
                             .frame(maxWidth: platformValue(tv: 800, touch: 300)) // clear of the notice, sideways
@@ -78,8 +81,8 @@ struct PlayerOverlays: View {
                 .allowsHitTesting(false)
                 .onChange(of: controller.waitMessage, initial: true) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
             }
-            if controller.loweredShows, let line = controller.lowered, controller.error == nil {
-                Text(line).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white)
+            if let line = controller.listLine ?? (controller.loweredShows ? controller.lowered : nil), controller.error == nil {
+                Text(line).look(.body).multilineTextAlignment(.center).foregroundStyle(.white)
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .frame(maxWidth: platformValue(tv: 1000, touch: 340))
@@ -88,7 +91,7 @@ struct PlayerOverlays: View {
                     .onAppear { AccessibilityNotification.Announcement(line).post() }
             }
             if let line = controller.subtitleLine, controller.error == nil {
-                Text(line).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white)
+                Text(line).look(.body).multilineTextAlignment(.center).foregroundStyle(.white)
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .frame(maxWidth: platformValue(tv: 900, touch: 340))
@@ -99,7 +102,7 @@ struct PlayerOverlays: View {
                     .transition(.opacity)
                     .onAppear { AccessibilityNotification.Announcement(line).post() }
             }
-            if let error = controller.error {
+            if let error = controller.errorText {
                 PlayerError(title: controller.viewingBegan ? nil : "This video didn't play", message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     #if os(tvOS)
@@ -166,8 +169,8 @@ struct SubtitleTimingStatus: View {
     let delayMs: Int
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(SubtitleTiming.label(delayMs)).font(.headline).monospacedDigit()
-            Text(SubtitleTiming.help).font(.callout).foregroundStyle(.white.opacity(0.8))
+            Text(SubtitleTiming.label(delayMs)).look(.button, digits: true)
+            Text(SubtitleTiming.help).look(.body).foregroundStyle(.white.opacity(0.8))
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 28).padding(.vertical, 18)
@@ -203,6 +206,77 @@ struct SubtitleText: View {
     }
 }
 
+/// The wait for a title's first picture: its art, dimmed, its name and a thin amber line that keeps moving.
+struct PlayerOpening: View {
+    @EnvironmentObject private var app: AppModel
+    let item: MediaItem
+    /// Said once the wait is longer than usual, with the ways out.
+    var waitsFor: String?
+    private var slow: Bool { waitsFor != nil }
+    let retry: () -> Void
+    let close: () -> Void
+    @State private var moving = false
+    @FocusState private var ready: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black
+            ArtworkImage(url: app.account.flatMap { app.client?.artworkURL(account: $0, item: item, kind: .backdrop, width: platformValue(tv: 1920, touch: 1280)) }, placeholderSymbol: "")
+            Theme.background.opacity(0.72)
+            VStack(spacing: platformValue(tv: 72, touch: 32)) {
+                TitleLogo(item: item, fallback: item.seriesName ?? item.name ?? "", fit: DesignTokens.logo).multilineTextAlignment(.center)
+                VStack(spacing: platformValue(tv: 24, touch: 16)) {
+                    line.opacity(moving ? 1 : 0)
+                    if let waitsFor {
+                        // The place of two lines, so the buttons don't move when the sentence changes.
+                        Text(waitsFor).look(.body).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+                            .lineLimit(2, reservesSpace: true).minimumScaleFactor(0.7).frame(maxWidth: platformValue(tv: 1100, touch: 420))
+                        HStack(spacing: platformValue(tv: 24, touch: 12)) {
+                            Button(action: retry) { Label("Try again", systemImage: "arrow.clockwise") }.primaryAction().focused($ready)
+                            Button("Go back", action: close).secondaryAction()
+                        }
+                        .padding(.top, platformValue(tv: 16, touch: 8))
+                        .onChange(of: waitsFor, initial: true) { _, words in AccessibilityNotification.Announcement(words).post() }
+                    }
+                }
+            }
+            .padding(.horizontal, Theme.gutter)
+            #if os(tvOS)
+            .focusSection()
+            .task(id: slow) {
+                guard slow else { return }
+                ready = true
+                // The player gives the remote up a moment after the buttons appear.
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { ready = true }
+            }
+            #endif
+        }
+        .ignoresSafeArea()
+        .environment(\.colorScheme, .dark)
+        .allowsHitTesting(slow)
+        .task(id: item.id) {
+            moving = false
+            // A title that starts at once shows no line.
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: DesignTokens.loadingFade)) { moving = true } }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var line: some View {
+        let width = platformValue(tv: 320.0, touch: 160.0), part = width * 0.35
+        return TimelineView(.animation) { time in
+            let turn = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: DesignTokens.loadingSweep) / DesignTokens.loadingSweep
+            Capsule().fill(DesignTokens.playerRest)
+                .overlay(alignment: .leading) { Capsule().fill(DesignTokens.playerPlayed).frame(width: part).offset(x: -part + (width + part) * turn) }
+                .clipShape(Capsule())
+        }
+        .frame(width: width, height: DesignTokens.progressHeight)
+        .accessibilityLabel("Loading")
+    }
+}
+
 struct PlayerError: View {
     /// None for a film that was playing: the message says what happened.
     var title: String?
@@ -213,13 +287,14 @@ struct PlayerError: View {
     var body: some View {
         VStack(spacing: 18) {
             Image(systemName: "exclamationmark.triangle").font(.system(size: 44)).foregroundStyle(.white)
-            if let title { Text(title).font(.title2.weight(.bold)).foregroundStyle(.white) }
-            Text(message).font(title == nil ? .headline : .callout).foregroundStyle(.white.opacity(title == nil ? 1 : 0.8))
+            if let title { Text(title).look(.pageName).foregroundStyle(.white) }
+            Text(message).look(title == nil ? .button : .body).foregroundStyle(.white.opacity(title == nil ? 1 : 0.8))
                 .multilineTextAlignment(.center).frame(maxWidth: 640)
             HStack(spacing: 16) {
                 Button("Try again", action: retry).primaryAction().focused($ready)
                 Button("Close", action: close).secondaryAction()
             }
+            .fixedSize()
         }
         #if os(tvOS)
         .focusSection()
@@ -242,16 +317,16 @@ struct ConversionNoticeCard: View {
     let dismiss: () -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: "arrow.triangle.2.circlepath").font(.title3).foregroundStyle(Theme.accent)
+            Image(systemName: "arrow.triangle.2.circlepath").look(.rowHeading).foregroundStyle(Theme.amber)
             VStack(alignment: .leading, spacing: 4) {
-                Text(notice.title).font(.subheadline.weight(.bold))
-                Text(notice.reason).font(.caption)
-                Text(notice.fix).font(.caption).foregroundStyle(.white.opacity(0.75))
+                Text(notice.title).look(.cardTitle)
+                Text(notice.reason).look(.small)
+                Text(notice.fix).look(.small).foregroundStyle(.white.opacity(0.75))
             }
             .foregroundStyle(.white)
             Spacer(minLength: 0)
             Button(action: dismiss) {
-                Image(systemName: "xmark").font(.caption.weight(.bold))
+                Image(systemName: "xmark").look(.small, .bold)
                     #if !os(tvOS)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
                     #endif
@@ -286,15 +361,24 @@ struct NextEpisodeCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 if controller.askingStillWatching {
                     // PLAY-30: nothing plays until the viewer answers.
-                    Text("Are you still watching?").font(.headline).foregroundStyle(.white)
-                    Text("Next: \(next.displayEpisodeTitle)").font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
+                    Text("Are you still watching?").look(.button).foregroundStyle(.white)
+                    Text("Next: \(next.displayEpisodeTitle)").look(.small).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
                 } else {
-                    Text(countdownText).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent)
-                    Text(next.displayEpisodeTitle).font(.headline).foregroundStyle(.white).lineLimit(2)
-                    Text(Format.episode(next)).font(.caption).foregroundStyle(.white.opacity(0.75))
+                    HStack(spacing: platformValue(tv: 12, touch: 6)) {
+                        if let share = controller.nextShare {
+                            Circle().stroke(.white.opacity(0.25), lineWidth: platformValue(tv: 5, touch: 3))
+                                .overlay { Circle().trim(from: 0, to: share).stroke(.white, style: StrokeStyle(lineWidth: platformValue(tv: 5, touch: 3), lineCap: .round)).rotationEffect(.degrees(-90)) }
+                                .frame(width: platformValue(tv: 28, touch: 15), height: platformValue(tv: 28, touch: 15))
+                                .animation(LookSettings.motion(.linear(duration: 1)), value: share)
+                                .accessibilityHidden(true)
+                        }
+                        Text(countdownText).look(.small, .semibold, digits: true).foregroundStyle(Theme.muted)
+                    }
+                    Text(next.displayEpisodeTitle).look(.button).foregroundStyle(.white).lineLimit(2)
+                    Text(Format.episode(next)).look(.small).foregroundStyle(.white.opacity(0.75))
                     // An importer's id in place of a summary (vid:…, a hash) is left out (core nextCardOverview).
                     if let overview = PlaybackExtras.nextCardOverview(next.overview) {
-                        Text(overview).font(.caption).foregroundStyle(.white.opacity(0.75))
+                        Text(overview).look(.small).foregroundStyle(.white.opacity(0.75))
                             .lineLimit(platformValue(tv: 3, touch: 2))
                             .frame(maxWidth: platformValue(tv: 560, touch: 320), alignment: .leading)
                             .accessibilityIdentifier("next-synopsis")
@@ -338,25 +422,31 @@ struct PlayerContent: View {
     @State private var seeking = false
     @State private var syncRevision = 0
     @State private var findingSubtitles = false
+    @State private var cornerHeight: CGFloat = 0
+    @AppStorage(LookSettings.clock) private var clock = true
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             SystemPlayer(controller: controller, zoom: zoom, syncRevision: syncRevision,
                          showPreview: { seeking = true }, findSubtitles: { findingSubtitles = true })
                 // The remote goes to the message's buttons; the empty player would keep it.
-                .disabled(controller.error != nil)
+                .disabled(controller.error != nil || controller.openingIsSlow)
             PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controller.transportVisible)
-            if controller.transportVisible && !controller.adjustingSubtitleTiming && controller.error == nil {
-                TimelineView(.periodic(from: .now, by: 30)) { _ in
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let end = controller.endsAt { Text(end).bold() }
+            if controller.transportVisible && !controller.adjustingSubtitleTiming && controller.error == nil && !controller.coversOpening {
+                TimelineView(.periodic(from: .now, by: 30)) { time in
+                    VStack(alignment: .trailing, spacing: 6) {
+                        if clock { Text(time.date, style: .time).look(.facts, .semibold, digits: true).accessibilityHidden(true) }
+                        if let end = controller.endsAt { Text(end) }
                         if let timer = controller.timerCaption { Label(timer, systemImage: "moon") }
                     }
-                    .font(.callout.monospacedDigit())
-                    .padding(16).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                    .look(.body, digits: true).foregroundStyle(.white)
+                    // No box: it showed as a cut-off patch where the picture ends and a black bar begins.
+                    .shadow(color: .black.opacity(0.7), radius: 3).shadow(color: .black.opacity(0.5), radius: 12)
+                    .padding(.horizontal, 24).padding(.vertical, 16)
                 }
-                .padding(.leading, 84).padding(.top, 60)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cornerHeight = $0 }
+                .padding(.trailing, 84).padding(.top, 60)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .allowsHitTesting(false)
             }
             if controller.adjustingSubtitleTiming, controller.subtitleTimingOffer == .adjustable {
@@ -366,25 +456,29 @@ struct PlayerContent: View {
                     .allowsHitTesting(false)
             }
             VStack(alignment: .trailing, spacing: 20) {
-                if let notice = controller.notice, !controller.noticeDismissed {
+                if let notice = controller.notice, !controller.noticeDismissed, controller.error == nil {
                     ConversionNoticeCard(notice: notice) { controller.noticeDismissed = true }
                         .task { try? await Task.sleep(for: .seconds(12)); controller.noticeDismissed = true }
                 }
             }
+            .padding(.top, controller.transportVisible ? cornerHeight + 20 : 0)
             .padding(60)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             if let next = controller.nextEpisode, let countdown = controller.nextCountdown, countdown != 0 {
                 // Above the contextual action buttons (bottom right), which carry Play now and Hide on TV.
                 NextEpisodeCard(controller: controller, next: next, showsButtons: false)
-                    .padding(.trailing, 80).padding(.bottom, 170)
+                    // Higher while the time bar and the title are up, or it would cover them.
+                    .padding(.trailing, 80).padding(.bottom, controller.transportVisible ? tvControlsHeight + 40 : 170)
+                    .animation(.easeOut(duration: 0.2), value: controller.transportVisible)
             }
         }
         .ignoresSafeArea()
         .onReceive(controller.app.syncPlay.$revision) { syncRevision = $0 }
+        .onChange(of: seeking || findingSubtitles) { _, open in controller.panelOpen = open }
         .sheet(isPresented: $seeking) {
             TelevisionSeek(controller: controller, initial: controller.position)
         }
-        .sheet(isPresented: $findingSubtitles) {
+        .lookSheet(isPresented: $findingSubtitles) {
             SubtitleDownloadView(client: controller.client, account: controller.account, target: controller.subtitleDownloadTarget) { adopted, streams in
                 controller.adoptDownloadedSubtitle(adopted, streams: streams)
             }
@@ -411,7 +505,7 @@ private struct TelevisionSeek: View {
             ChapterPicture(item: controller.item, chapter: chapter, source: controller.source?.id, seconds: position)
                 .frame(width: 640, height: 360).clipShape(.rect(cornerRadius: 18))
                 .accessibilityHidden(true)
-            if let chapter { Text(chapter.name).font(.headline).lineLimit(2) }
+            if let chapter { Text(chapter.name).look(.button).lineLimit(2) }
             ProgressView(value: position, total: max(1, controller.duration)).frame(width: 720)
             Button {
                 controller.seek(to: position)
@@ -425,7 +519,7 @@ private struct TelevisionSeek: View {
             }
             .accessibilityAdjustableAction { adjust($0 == .increment ? 10 : -10) }
             .accessibilityValue(chapter?.name ?? Format.clock(position))
-            Text("Press left or right to preview. Select to jump.").font(.callout).foregroundStyle(.secondary)
+            Text("Press left or right to preview. Select to jump.").look(.body).foregroundStyle(.secondary)
         }
         .onAppear {
             resume = controller.isUnpaused
@@ -500,6 +594,9 @@ struct SystemPlayer: UIViewControllerRepresentable {
         // A channel that can't go back can't be skipped through either (LIVE-05).
         let linear = controller.isLive ? !controller.live.canTimeShift : controller.reconnecting
         if vc.requiresLinearPlayback != linear { vc.requiresLinearPlayback = linear }
+        // The loading page and a message have buttons of their own; the system's bar and its Info panel would open over them.
+        let controls = !controller.coversOpening && controller.error == nil
+        if vc.showsPlaybackControls != controls { vc.showsPlaybackControls = controls }
         vc.transportBarCustomMenuItems = menus()
         // PLAY-67: beside the system's own Info and Chapters tabs.
         let strip = controller.strip.flatMap { $0 == .chapters ? nil : controller.stripTitles }
@@ -615,6 +712,20 @@ struct SystemPlayer: UIViewControllerRepresentable {
                     controller?.adjustingSubtitleTiming = true
                 },
             ]))
+            let look = controller.app.preferences.playback
+            func set(_ change: @escaping (inout PlaybackPreferences) -> Void) -> UIActionHandler {
+                { [weak controller] _ in
+                    guard let controller else { return }
+                    change(&controller.app.preferences.playback)
+                    controller.subtitleLookChanged()
+                }
+            }
+            subtitleItems.append(UIMenu(title: "Size", image: UIImage(systemName: "textformat.size"), options: .singleSelection, children: SubtitleSize.allCases.map { size in
+                UIAction(title: SubtitleLook.size(size), state: size == look.subtitleSize ? .on : .off, handler: set { $0.subtitleSize = size })
+            }))
+            subtitleItems.append(UIMenu(title: "Background", image: UIImage(systemName: "rectangle.fill"), options: .singleSelection, children: SubtitleBackground.allCases.map { background in
+                UIAction(title: background == .none ? "None" : SubtitleLook.background(background), state: background == look.subtitleBackground ? .on : .off, handler: set { $0.subtitleBackground = background })
+            }))
         }
         if target.playable {
             subtitleItems.append(UIMenu(options: .displayInline, children: [UIAction(title: "Find subtitles", image: UIImage(systemName: "arrow.down.circle")) { _ in findSubtitles() }]))
@@ -694,6 +805,8 @@ struct PlayerContent: View {
     @StateObject private var turn = PlayerTurn()
     /// Read so a rotation re-evaluates `topClearance`.
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var wasAway = false
 
     /// The video shows on this screen: not in the Picture in Picture window, not on an AirPlay screen.
     private var videoShownHere: Bool { !pip.active && !zoom.externalPlayback }
@@ -731,29 +844,24 @@ struct PlayerContent: View {
                 .onTapGesture { if !pip.active { toggleControls() } }
                 .accessibilityHidden(true)
             if pip.active {
-                // TOUCH-15: the picture is in the system window; this screen says so until it comes back.
-                // Always light text on a dark scrim: the video surface stays black whatever the app's appearance,
-                // and the system secondary colour turned the hint grey-on-black in Light mode.
-                VStack(spacing: 10) {
-                    Image(systemName: "pip").font(.system(size: 44)).foregroundStyle(.white.opacity(0.8))
-                    Text("Playing in picture in picture").font(.headline).foregroundStyle(.white)
-                    Text("Tap the window and choose expand to come back here.")
-                        .font(.footnote).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
+                // TOUCH-15: still in the app, with the film in its small window.
+                Button { pip.comeBack() } label: {
+                    VStack(spacing: 10) {
+                        Image(systemName: "pip.exit").font(.system(size: 44)).foregroundStyle(.white.opacity(0.8))
+                        Text("Playing in the small window").look(.button).foregroundStyle(.white)
+                        Text("Tap here to bring it back.").look(.note).foregroundStyle(.white.opacity(0.8))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                 }
-                .padding(.horizontal, 28).padding(.vertical, 24)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(0.72)))
-                .environment(\.colorScheme, .dark)
-                .padding(32)
-                .allowsHitTesting(false)
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.plain).ignoresSafeArea()
             }
             if let route = controller.externalRoute {
                 // The picture is on the receiver; say where, instead of leaving a black screen (CAST-07).
                 VStack(spacing: 10) {
                     Image(systemName: "airplayvideo").font(.system(size: 44)).foregroundStyle(.secondary)
-                    Text("Playing on \(route)").font(.headline)
+                    Text("Playing on \(route)").look(.button)
                     Text("Use the controls here, or choose this \(UIDevice.current.model) in AirPlay to bring it back.")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .look(.note).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .padding(32)
                 .allowsHitTesting(false)
@@ -796,7 +904,7 @@ struct PlayerContent: View {
                 .opacity(0)
                 .accessibilityHidden(true)
         }
-        .sheet(isPresented: $findingSubtitles) {
+        .lookSheet(isPresented: $findingSubtitles) {
             SubtitleDownloadView(client: controller.client, account: controller.account, target: controller.subtitleDownloadTarget) { adopted, streams in
                 controller.adoptDownloadedSubtitle(adopted, streams: streams)
             }
@@ -810,7 +918,7 @@ struct PlayerContent: View {
             }
         }
         // Presented from the whole screen, not the top bar, so hiding the controls can't take the sheet down with them.
-        .sheet(isPresented: $showingGroup) {
+        .lookSheet(isPresented: $showingGroup) {
             WatchTogetherSheet(sync: controller.app.syncPlay, item: nil).environmentObject(controller.app)
         }
         // TOUCH-10: a phone turns to the picture's shape once it is known, and again when the zoom or Whole frame
@@ -829,8 +937,14 @@ struct PlayerContent: View {
         .onChange(of: controller.isPlaying) { scheduleHide() }
         .onChange(of: showingGroup) { scheduleHide() }
         .onChange(of: sheet) { scheduleHide() }
+        .onChange(of: sheet != nil || showingGroup || findingSubtitles) { _, open in controller.panelOpen = open }
         // TOUCH-15: the window follows the gate: no error or loading card, no finished title, nothing on AirPlay.
         .onChange(of: PictureInPictureHost.settings(for: controller), initial: true) { _, settings in pip.update(settings) }
+        // Back in the app: the film comes back to the whole screen by itself.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasAway = true }
+            if phase == .active, wasAway { wasAway = false; pip.comeBack() }
+        }
         .onChange(of: pip.active) { _, active in
             // PLAY-63: the window shows the whole frame, so the band watch rests while it's up.
             zoom.pictureInPicture = active
@@ -872,6 +986,8 @@ struct PlayerContent: View {
     private var controls: some View {
         GeometryReader { geometry in
         ZStack {
+            // Until there is a picture there is nothing to control, and the way back is in the top bar.
+            if !controller.coversOpening {
             LinearGradient(colors: [.black.opacity(0.7), .clear, .clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
@@ -898,6 +1014,7 @@ struct PlayerContent: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .foregroundStyle(.white)
+            }
             // The top bar, with the conversion notice under it rather than above the scrubber: the bottom belongs to
             // subtitles, which sit just above the controls. The notice shows only where it clears the centre buttons and
             // the caption area (a short landscape phone with large captions has no room for it; it waits for room).
@@ -947,12 +1064,12 @@ struct PlayerContent: View {
     private var topBar: some View {
         HStack(alignment: .center, spacing: 16) {
             Button { controller.close() } label: {
-                Image(systemName: "xmark").font(.title3.weight(.semibold)).frame(width: 44, height: 44)
+                Image(systemName: "xmark").look(.rowHeading).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Close player")
             VStack(alignment: .leading, spacing: 2) {
-                Text(controller.title).font(.headline).lineLimit(1)
-                if let subtitle = controller.subtitle { Text(subtitle).font(.caption).opacity(0.8).lineLimit(1) }
+                Text(controller.title).look(.button).lineLimit(1)
+                if let subtitle = controller.subtitle { Text(subtitle).look(.small).opacity(0.8).lineLimit(1) }
             }
             // The title keeps its room; the group chip shortens to fit what's left.
             .layoutPriority(1)
@@ -1025,7 +1142,7 @@ struct PlayerContent: View {
                 if !editing, let target = scrubbing { controller.seek(to: target); scrubbing = nil; scheduleHide() }
                 if editing { hideTask?.cancel() }
             }
-            .tint(Theme.accent)
+            .tint(Theme.text)
             .overlay(alignment: .bottom) {
                 if let target = scrubbing {
                     SeekPicture(controller: controller, seconds: target)
@@ -1103,10 +1220,11 @@ struct RoutePicker: UIViewRepresentable {
     /// Opens the system route list once (after leaving a group for AirPlay); `opened` clears the request.
     var open = false
     var opened: () -> Void = {}
+    var video = true
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.tintColor = .white
-        view.prioritizesVideoDevices = true
+        view.prioritizesVideoDevices = video
         return view
     }
     func updateUIView(_ view: AVRoutePickerView, context: Context) {
@@ -1318,7 +1436,7 @@ private struct SeekPicture: View {
             Text(Format.clock(seconds)).monospacedDigit().bold()
             if let chapter { Text(chapter.name).lineLimit(2) }
         }
-        .font(.caption).padding(8).frame(maxWidth: 230)
+        .look(.small).padding(8).frame(maxWidth: 230)
         .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
         .allowsHitTesting(false)
     }

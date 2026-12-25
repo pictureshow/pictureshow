@@ -90,7 +90,7 @@ internal class AndroidCastEnvironment(private val context: Context, private val 
     override val osSupported: Boolean get() = true
 
     /** Only reached once the viewer has opened the chooser or a viewing may be live. */
-    override fun services(): String = castServicesState(context)
+    override suspend fun services(): String = withContext(Dispatchers.IO) { castServicesState(context) }
 
     override fun localNetworkAllowed(): Boolean {
         val target = context.applicationInfo.targetSdkVersion

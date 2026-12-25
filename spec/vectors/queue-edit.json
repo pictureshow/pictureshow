@@ -3058,6 +3058,1150 @@
           }
         }
       ]
+    },
+    {
+      "id": "queue-edit.put-back-returns-a-removed-entry-to-its-place",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "b",
+          "d"
+        ],
+        "current": "a"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "c",
+                "media": "c",
+                "downloaded": true
+              }
+            ],
+            "entry": "b",
+            "index": 2
+          },
+          "expected": {
+            "queue": {
+              "entries": [
+                {
+                  "id": "a",
+                  "media": "a",
+                  "downloaded": true
+                },
+                {
+                  "id": "b",
+                  "media": "b",
+                  "downloaded": true
+                },
+                {
+                  "id": "c",
+                  "media": "c",
+                  "downloaded": true
+                },
+                {
+                  "id": "d",
+                  "media": "d",
+                  "downloaded": true
+                }
+              ],
+              "order": [
+                "a",
+                "b",
+                "c",
+                "d"
+              ],
+              "current": "a",
+              "positionTicks": "20000000",
+              "paused": false
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-goes-after-the-song-it-followed",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "e",
+            "media": "e",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "e",
+          "b",
+          "c"
+        ],
+        "current": "a"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "d",
+                "media": "d",
+                "downloaded": true
+              }
+            ],
+            "entry": "c",
+            "index": 3,
+            "follows": "c"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "e",
+                "b",
+                "c",
+                "d"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-never-lands-before-what-plays-now",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "c",
+          "d"
+        ],
+        "current": "c",
+        "history": [
+          "a"
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              }
+            ],
+            "entry": "a",
+            "index": 1
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "c",
+                "b",
+                "d"
+              ],
+              "current": "c",
+              "history": [
+                "a"
+              ],
+              "positionTicks": "20000000"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-keeps-the-shuffled-order-and-the-list-apart",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "d",
+          "c"
+        ],
+        "current": "a",
+        "shuffled": true
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              }
+            ],
+            "entry": "a",
+            "index": 2
+          },
+          "expected": {
+            "queue": {
+              "entries": [
+                {
+                  "id": "a",
+                  "media": "a",
+                  "downloaded": true
+                },
+                {
+                  "id": "b",
+                  "media": "b",
+                  "downloaded": true
+                },
+                {
+                  "id": "c",
+                  "media": "c",
+                  "downloaded": true
+                },
+                {
+                  "id": "d",
+                  "media": "d",
+                  "downloaded": true
+                }
+              ],
+              "order": [
+                "a",
+                "d",
+                "b",
+                "c"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-of-an-entry-still-there-is-refused",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "b"
+        ],
+        "current": "a"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              }
+            ],
+            "entry": "a",
+            "index": 1
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "b"
+              ],
+              "current": "a"
+            },
+            "outcome": "invalid-entries"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-upcoming-restores-a-cleared-list",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "current": "a",
+        "automatic": [
+          "d"
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "clear-upcoming",
+            "revision": "0"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "op": "put-back-upcoming",
+            "revision": "1",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              },
+              {
+                "id": "c",
+                "media": "c",
+                "downloaded": true
+              }
+            ],
+            "automatic": [
+              {
+                "id": "d",
+                "media": "d",
+                "downloaded": true
+              }
+            ],
+            "permutation": [
+              "b",
+              "c",
+              "d"
+            ]
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "b",
+                "c",
+                "d"
+              ],
+              "current": "a",
+              "automatic": [
+                "d"
+              ],
+              "positionTicks": "20000000"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-upcoming-keeps-shuffle-and-what-came-since",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "x",
+            "media": "x",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "x"
+        ],
+        "current": "a",
+        "shuffled": true
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back-upcoming",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              },
+              {
+                "id": "c",
+                "media": "c",
+                "downloaded": true
+              }
+            ],
+            "permutation": [
+              "c",
+              "b"
+            ]
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "x",
+                "c",
+                "b"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "op": "unshuffle",
+            "revision": "1"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "x",
+                "b",
+                "c"
+              ],
+              "current": "a"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-upcoming-restores-the-songs-before-this-one",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          },
+          {
+            "id": "e",
+            "media": "e",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "current": "d",
+        "history": [
+          "c"
+        ],
+        "visited": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "clear-upcoming",
+            "revision": "0"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "c",
+                "d"
+              ],
+              "current": "d"
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "op": "put-back-upcoming",
+            "revision": "1",
+            "entries": [
+              {
+                "id": "a",
+                "media": "a",
+                "downloaded": true
+              },
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              },
+              {
+                "id": "e",
+                "media": "e",
+                "downloaded": true
+              }
+            ],
+            "entry": "d",
+            "permutation": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e"
+            ],
+            "list": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e"
+            ]
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "b",
+                "c",
+                "d",
+                "e"
+              ],
+              "current": "d",
+              "history": [
+                "c"
+              ],
+              "positionTicks": "20000000"
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "op": "previous",
+            "revision": "2"
+          },
+          "expected": {
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-upcoming-keeps-new-songs-between-the-old-ones",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "x",
+            "media": "x",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "c",
+          "x"
+        ],
+        "current": "c"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back-upcoming",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "a",
+                "media": "a",
+                "downloaded": true
+              },
+              {
+                "id": "b",
+                "media": "b",
+                "downloaded": true
+              },
+              {
+                "id": "d",
+                "media": "d",
+                "downloaded": true
+              }
+            ],
+            "entry": "c",
+            "permutation": [
+              "a",
+              "b",
+              "c",
+              "d"
+            ],
+            "list": [
+              "a",
+              "b",
+              "c",
+              "d"
+            ]
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "a",
+                "b",
+                "c",
+                "x",
+                "d"
+              ],
+              "current": "c"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.put-back-upcoming-restores-a-shuffled-list-and-its-own-order",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "positionTicks": "20000000",
+        "paused": false,
+        "entries": [
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "b"
+        ],
+        "current": "b",
+        "shuffled": true
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "put-back-upcoming",
+            "revision": "0",
+            "entries": [
+              {
+                "id": "a",
+                "media": "a",
+                "downloaded": true
+              },
+              {
+                "id": "c",
+                "media": "c",
+                "downloaded": true
+              },
+              {
+                "id": "d",
+                "media": "d",
+                "downloaded": true
+              }
+            ],
+            "entry": "b",
+            "permutation": [
+              "d",
+              "b",
+              "c",
+              "a"
+            ],
+            "list": [
+              "a",
+              "b",
+              "c",
+              "d"
+            ]
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "d",
+                "b",
+                "c",
+                "a"
+              ],
+              "current": "b",
+              "visited": [
+                "d"
+              ]
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "op": "unshuffle",
+            "revision": "1"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "d",
+                "b",
+                "a",
+                "c"
+              ],
+              "current": "b"
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.move-while-shuffled-changes-what-is-heard",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          },
+          {
+            "id": "d",
+            "media": "d",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "c",
+          "a",
+          "b",
+          "d"
+        ],
+        "current": "c",
+        "paused": false,
+        "shuffled": true
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "move",
+            "revision": "0",
+            "entry": "d",
+            "index": 1
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "c",
+                "d",
+                "a",
+                "b"
+              ],
+              "entries": [
+                {
+                  "id": "a",
+                  "media": "a",
+                  "downloaded": true
+                },
+                {
+                  "id": "b",
+                  "media": "b",
+                  "downloaded": true
+                },
+                {
+                  "id": "c",
+                  "media": "c",
+                  "downloaded": true
+                },
+                {
+                  "id": "d",
+                  "media": "d",
+                  "downloaded": true
+                }
+              ],
+              "current": "c"
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "op": "unshuffle",
+            "revision": "1"
+          },
+          "expected": {
+            "queue": {
+              "order": [
+                "c",
+                "a",
+                "b",
+                "d"
+              ],
+              "entries": [
+                {
+                  "id": "a",
+                  "media": "a",
+                  "downloaded": true
+                },
+                {
+                  "id": "b",
+                  "media": "b",
+                  "downloaded": true
+                },
+                {
+                  "id": "c",
+                  "media": "c",
+                  "downloaded": true
+                },
+                {
+                  "id": "d",
+                  "media": "d",
+                  "downloaded": true
+                }
+              ]
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-edit.by-hand-lists-what-the-viewer-placed",
+      "operation": "queue",
+      "state": {
+        "server": "s",
+        "viewer": "v",
+        "entries": [
+          {
+            "id": "a",
+            "media": "a",
+            "downloaded": true
+          },
+          {
+            "id": "b",
+            "media": "b",
+            "downloaded": true
+          },
+          {
+            "id": "c",
+            "media": "c",
+            "downloaded": true
+          }
+        ],
+        "order": [
+          "a",
+          "b",
+          "c"
+        ],
+        "current": "a",
+        "paused": false
+      },
+      "steps": [
+        {
+          "event": {
+            "revision": "0",
+            "op": "append",
+            "entries": [
+              {
+                "id": "x",
+                "media": "x",
+                "downloaded": true
+              }
+            ]
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "x"
+              ]
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "1",
+            "op": "play-next",
+            "entries": [
+              {
+                "id": "y",
+                "media": "y",
+                "downloaded": true
+              }
+            ]
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "x",
+                "y"
+              ]
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "2",
+            "op": "move",
+            "entry": "c",
+            "index": 1
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "x",
+                "y",
+                "c"
+              ]
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "3",
+            "op": "remove",
+            "entry": "x"
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "x",
+                "y",
+                "c"
+              ]
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "4",
+            "op": "play-now",
+            "entries": [
+              {
+                "id": "n",
+                "media": "n",
+                "downloaded": true
+              }
+            ]
+          },
+          "expected": {
+            "queue": {
+              "byHand": []
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "5",
+            "op": "clear-all"
+          },
+          "expected": {
+            "queue": {
+              "byHand": []
+            },
+            "outcome": "changed"
+          }
+        },
+        {
+          "event": {
+            "revision": "6",
+            "op": "play-now",
+            "byHand": true,
+            "entries": [
+              {
+                "id": "m",
+                "media": "m",
+                "downloaded": true
+              }
+            ]
+          },
+          "expected": {
+            "queue": {
+              "byHand": [
+                "m"
+              ]
+            },
+            "outcome": "changed"
+          }
+        }
+      ]
     }
   ]
 }

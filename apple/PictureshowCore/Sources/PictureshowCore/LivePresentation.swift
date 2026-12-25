@@ -21,7 +21,7 @@ public struct LiveTime: Sendable {
     public let locale: Locale
     public let zone: TimeZone
     public let nowMs: Int64
-    public init(twentyFour: Bool, locale: Locale = .current, zone: TimeZone = .current, nowMs: Int64) {
+    public init(twentyFour: Bool, locale: Locale = Words.locale, zone: TimeZone = .current, nowMs: Int64) {
         self.twentyFour = twentyFour; self.locale = locale; self.zone = zone; self.nowMs = nowMs
     }
 
@@ -48,20 +48,25 @@ public struct LiveTime: Sendable {
     public func clock(ms: Int64) -> String {
         formatter(clockPattern).string(from: Self.date(ms)) + (offsetSuffix(ms).map { " \($0)" } ?? "")
     }
-    public func clock(_ iso: String?) -> String { LiveRules.instant(iso).map { clock(ms: $0) } ?? "Time unavailable" }
+    public func clock(_ iso: String?) -> String { LiveRules.instant(iso).map { clock(ms: $0) } ?? tr("Time unavailable") }
     private func dayNumber(_ ms: Int64) -> Int {
         let c = calendar.dateComponents([.year, .month, .day], from: Self.date(ms))
         return calendar.ordinality(of: .day, in: .era, for: calendar.date(from: c) ?? Self.date(ms)) ?? 0
     }
     public func day(ms: Int64) -> String {
         switch dayNumber(ms) - dayNumber(nowMs) {
-        case 0: return "Today"
-        case 1: return "Tomorrow"
-        default: return formatter("EEE d").string(from: Self.date(ms))
+        case 0: return tr("Today")
+        case 1: return tr("Tomorrow")
+        default:
+            // English keeps "Mon 28"; other languages use their own weekday-and-day order.
+            let pattern = locale.language.languageCode?.identifier == Words.english
+                ? "EEE d"
+                : (DateFormatter.dateFormat(fromTemplate: "EEEd", options: 0, locale: locale) ?? "EEE d")
+            return Words.given(formatter(pattern).string(from: Self.date(ms)))
         }
     }
     public func range(_ start: String?, _ end: String?) -> String {
-        guard let from = LiveRules.instant(start), let to = LiveRules.instant(end) else { return "Time unavailable" }
+        guard let from = LiveRules.instant(start), let to = LiveRules.instant(end) else { return tr("Time unavailable") }
         let date = dayNumber(from), endDate = dayNumber(to), today = dayNumber(nowMs)
         // Keep both periods for a range crossing AM/PM; omit the repeated first period only when identical.
         var first = clock(ms: from)
@@ -85,17 +90,18 @@ public struct LiveTimelineReadout: Equatable, Sendable {
 }
 
 public enum LiveEmptyAction: String, Sendable, CaseIterable {
+    // Not shown: internal action names for vectors and callers.
     case back = "Back", retry = "Retry", allChannels = "AllChannels", channels = "Channels", guide = "Guide", clearFilters = "ClearFilters"
     /// The stable action name (as Android's enum name).
     public var name: String { rawValue }
     public var label: String {
         switch self {
-        case .back: return "Back"
-        case .retry: return "Retry"
-        case .allChannels: return "Show all channels"
-        case .channels: return "Go to channels"
-        case .guide: return "Browse guide"
-        case .clearFilters: return "Clear filters"
+        case .back: return tr("Back")
+        case .retry: return tr("Retry")
+        case .allChannels: return tr("Show all channels")
+        case .channels: return tr("Go to channels")
+        case .guide: return tr("Browse guide")
+        case .clearFilters: return tr("Clear filters")
         }
     }
 }
@@ -134,21 +140,23 @@ public struct LiveTVState: Equatable, Sendable {
     public var guideUnavailable: Bool { offline }
     /// LIVE-11: why the guide on screen must not be acted on, if it must not.
     public func guideReferenceNotice(nowMs: Int64) -> String? {
-        if offline { return "Saved guide is for reference. Reconnect before scheduling or tuning." }
+        if offline { return tr("Saved guide is for reference. Reconnect before scheduling or tuning.") }
         guard let fetched = fetchedAtMs else { return nil }
-        if nowMs < fetched { return "Guide freshness is unavailable. Refresh before scheduling or tuning." }
+        if nowMs < fetched { return tr("Guide freshness is unavailable. Refresh before scheduling or tuning.") }
         if !LiveGuideCache(accountKey: "", generation: 0, channelIds: [], fetchedAtMs: fetched).snapshotFresh(nowMs: nowMs) {
-            return "Guide is out of date. Refresh before scheduling or tuning."
+            return tr("Guide is out of date. Refresh before scheduling or tuning.")
         }
         return nil
     }
 }
 
 public struct LiveScheduleGroup: Equatable, Sendable {
+    /// The section's own name, which the shared rules sort by; `shown` is what stands over it.
     public var title: String
     public var schedules: [LiveSchedule]
     public var series: Bool
     public init(title: String, schedules: [LiveSchedule], series: Bool) { self.title = title; self.schedules = schedules; self.series = series }
+    public var shown: String { LivePresentation.scheduleGroupLabel(title) }
 }
 
 /// Live TV presentation rules shared by every Apple screen, translated from the Android reference
@@ -251,11 +259,12 @@ public enum LivePresentation {
     }
 
     public static func channelIdleLabel(hasPrograms: Bool, unavailable: Bool = false) -> String {
-        unavailable ? "Guide unavailable" : hasPrograms ? "Nothing on now" : "No guide data"
+        unavailable ? tr("Guide unavailable") : hasPrograms ? tr("Nothing on now") : tr("No guide data")
     }
-    public static func guideEmptyMessage(unavailable: Bool) -> String { unavailable ? "Guide unavailable" : "No guide data" }
+    public static func guideEmptyMessage(unavailable: Bool) -> String { unavailable ? tr("Guide unavailable") : tr("No guide data") }
     /// TV Now is also an explicit focus destination; touch has no remote selection to return from.
     public static func guideNowEnabled(tv: Bool, enabled: Bool, atNow: Bool) -> Bool { enabled && (tv || !atNow) }
+    // Not shown: scroll state owner key.
     public static func scrollOwner(tab: String, linear: Bool) -> String { tab == "Guide" ? (linear ? "Guide:List" : "Guide:Grid") : tab }
     public static func channelMonogramVisible(imageLoaded: Bool) -> Bool { !imageLoaded }
 
@@ -264,18 +273,20 @@ public enum LivePresentation {
     public static func guideFreshness(fetchedAtMs: Int64?, offline: Bool, time: LiveTime) -> String? {
         guard let fetchedAtMs else { return nil }
         let clock = time.clock(ms: fetchedAtMs)
-        return offline ? "Offline · last loaded \(clock)" : "Updated \(clock)"
+        if offline { return tr("Offline · last loaded {time}", ["time": clock]) }
+        // For translators: when the guide was last read: "Updated 9:41 PM".
+        return tr("Updated {time}", ["time": clock])
     }
 
     // MARK: State
 
     public static func emptyPresentation(state: LiveTVState, tab: String, filtered: Int, favorites: Bool, search: String) -> LiveEmptyPresentation? {
         if state.policy?.access == false {
-            return LiveEmptyPresentation(title: "Live TV isn't available on this account", body: "Ask your server administrator to allow Live TV access.", action: .back)
+            return LiveEmptyPresentation(title: tr("Live TV isn't available on this account"), body: tr("Ask your server administrator to allow Live TV access."), action: .back)
         }
         if state.loading { return nil }
         if tab == "Schedules" && state.policy?.manage == false {
-            return LiveEmptyPresentation(title: "Recording schedules aren't available", body: "Ask your server administrator to allow recording management.", action: .channels)
+            return LiveEmptyPresentation(title: tr("Recording schedules aren't available"), body: tr("Ask your server administrator to allow recording management."), action: .channels)
         }
         let hasContent: Bool
         switch tab {
@@ -285,33 +296,33 @@ public enum LivePresentation {
         default: hasContent = !state.channels.isEmpty
         }
         if state.offline && !hasContent {
-            return LiveEmptyPresentation(title: "Couldn't load Live TV", body: "Couldn't reach the server. Check your connection and try again.", action: .retry)
+            return LiveEmptyPresentation(title: tr("Couldn't load Live TV"), body: tr("Couldn't reach the server. Check your connection and try again."), action: .retry)
         }
         if tab == "Channels" || tab == "Guide" {
             if state.channels.isEmpty {
-                return LiveEmptyPresentation(title: state.tunerEnabled == false ? "No tuner configured" : "No channels available",
-                                             body: "Ask your server administrator to add a tuner in Jellyfin's Live TV settings.", action: .retry)
+                return LiveEmptyPresentation(title: state.tunerEnabled == false ? tr("No tuner configured") : tr("No channels available"),
+                                             body: tr("Ask your server administrator to add a tuner in Jellyfin's Live TV settings."), action: .retry)
             }
             if filtered == 0 && favorites && search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return LiveEmptyPresentation(title: "No favorite channels yet", body: "Star a channel to pin it here.", action: .allChannels)
+                return LiveEmptyPresentation(title: tr("No favorite channels yet"), body: tr("Star a channel to pin it here."), action: .allChannels)
             }
             if filtered == 0 {
-                return LiveEmptyPresentation(title: "No matching channels", body: "Try another channel name or clear your search and filters.", action: .clearFilters)
+                return LiveEmptyPresentation(title: tr("No matching channels"), body: tr("Try another channel name or clear your search and filters."), action: .clearFilters)
             }
             if tab == "Guide" && state.programs.isEmpty {
-                return LiveEmptyPresentation(title: "No guide data", body: "Try another time, or ask your server administrator to set up a TV guide.", action: .channels, showGuideNavigation: true)
+                return LiveEmptyPresentation(title: tr("No guide data"), body: tr("Try another time, or ask your server administrator to set up a TV guide."), action: .channels, showGuideNavigation: true)
             }
             return nil
         }
         if tab == "Recordings" && state.recordings.isEmpty {
             if state.policy?.manage == false {
-                return LiveEmptyPresentation(title: "No recordings yet",
-                    body: "Recording isn't turned on for your account. Ask your server administrator.", action: .channels)
+                return LiveEmptyPresentation(title: tr("No recordings yet"),
+                    body: tr("Recording isn't turned on for your account. Ask your server administrator."), action: .channels)
             }
-            return LiveEmptyPresentation(title: "No recordings yet", body: "Record a program from the guide to watch it here later.", action: .guide)
+            return LiveEmptyPresentation(title: tr("No recordings yet"), body: tr("Record a program from the guide to watch it here later."), action: .guide)
         }
         if tab == "Schedules" && state.timers.isEmpty && state.series.isEmpty {
-            return LiveEmptyPresentation(title: "No scheduled recordings", body: "Choose a program in the guide to record once or as a series.", action: .guide)
+            return LiveEmptyPresentation(title: tr("No scheduled recordings"), body: tr("Choose a program in the guide to record once or as a series."), action: .guide)
         }
         return nil
     }
@@ -324,7 +335,7 @@ public enum LivePresentation {
     /// Transport details (HTTP words or status codes) never reach the viewer.
     public static func visibleError(_ message: String) -> String {
         message.range(of: #"(?i)\bhttp\b|\b[45][0-9]{2}\b"#, options: .regularExpression) != nil
-            ? "Couldn't complete this change. Check your connection and try again." : message
+            ? tr("Couldn't complete this change. Check your connection and try again.") : message
     }
 
     // MARK: Programme
@@ -337,16 +348,16 @@ public enum LivePresentation {
     }
     public static func programTimeLabel(range: String, start: String?, end: String?, nowMs: Int64) -> String {
         let from = LiveRules.instant(start), to = LiveRules.instant(end)
-        if let to, to <= nowMs { return "Ended · \(range)" }
+        if let to, to <= nowMs { return trIn("a TV program", "Ended") + " · " + range }
         if let from, from > nowMs {
-            if from - nowMs <= 3_600_000 { return "Starts in \((from - nowMs + 59_999) / 60_000) min · \(range)" }
-            return "Upcoming · \(range)"
+            if from - nowMs <= 3_600_000 { return tr("Starts in {n} min", ["n": (from - nowMs + 59_999) / 60_000]) + " · " + range }
+            return tr("Upcoming") + " · " + range
         }
         return range
     }
     public static func programEnded(endISO: String?, nowMs: Int64) -> Bool { LiveRules.instant(endISO).map { $0 <= nowMs } ?? false }
     public static func programCreationAvailable(endISO: String?, nowMs: Int64) -> Bool { LiveRules.instant(endISO).map { $0 > nowMs } ?? false }
-    public static func programRecordingLabel(status: String) -> String { status == "New" ? "Recording scheduled" : LiveRules.recordingStatus(status) }
+    public static func programRecordingLabel(status: String) -> String { status == "New" ? tr("Recording scheduled") : LiveRules.recordingStatus(status) }
     /// TV: one line; touch: where and when, then what.
     public static func programMetadataLines(channel: String?, range: String, episode: String?, title: String?, tv: Bool) -> [String] {
         func join(_ parts: [String?]) -> String { parts.compactMap { $0 }.joined(separator: " · ") }
@@ -359,31 +370,73 @@ public enum LivePresentation {
 
     /// Invalid intervals or a failed/cancelled current timer never claim a recording is in progress.
     public static func scheduleGroup(_ schedule: LiveSchedule, nowMs: Int64) -> String {
+        // Not shown: internal schedule group names, translated by scheduleGroupLabel.
         guard let start = LiveRules.instant(schedule.startDate), let end = LiveRules.instant(schedule.endDate), end > start else { return "Other schedules" }
+        // Not shown: internal schedule group name.
         if end <= nowMs { return "Past" }
+        // Not shown: internal schedule group name.
         if start > nowMs { return "Upcoming" }
+        // Not shown: internal schedule group names.
         return ["New", "InProgress"].contains(schedule.status) ? "Recording now" : "Other schedules"
+    }
+    public static func scheduleGroupLabel(_ group: String) -> String {
+        if group == "Recording now" { return tr("Recording now") }
+        // For translators: a heading above TV recordings that haven't started.
+        if group == "Upcoming" { return tr("Upcoming") }
+        // For translators: a heading above rules that record every episode of a series.
+        if group == "Series rules" { return tr("Series rules") }
+        if group == "Other schedules" { return tr("Other schedules") }
+        // For translators: a heading above TV recordings that are over.
+        if group == "Past" { return tr("Past") }
+        return group
     }
     public static func scheduleGroups(timers: [LiveSchedule], series: [LiveSchedule], nowMs: Int64) -> [LiveScheduleGroup] {
         func group(_ title: String) -> LiveScheduleGroup { LiveScheduleGroup(title: title, schedules: timers.filter { scheduleGroup($0, nowMs: nowMs) == title }, series: false) }
+        // Not shown: internal schedule group names, translated by LiveScheduleGroup.shown.
         return [group("Recording now"), group("Upcoming"), LiveScheduleGroup(title: "Series rules", schedules: series, series: true), group("Other schedules"), group("Past")]
     }
     public static func scheduleFocusKey(_ schedule: LiveSchedule, series: Bool) -> String { "s:\(series ? "series" : "timer"):\(schedule.id)" }
     public static func scheduleStatus(_ schedule: LiveSchedule, series: Bool) -> String {
         if let status = schedule.string("Status"), !status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return LiveRules.recordingStatus(status) }
-        return series ? "Series rule" : "Status unavailable"
+        return series ? tr("Series rule") : tr("Status unavailable")
     }
     public static func scheduleReviewSummary(_ schedule: LiveSchedule, series: Bool, existing: Bool, time: LiveTime, touch: Bool = false) -> String {
-        if existing { return "Applies these options to this \(series ? "series rule" : "recording schedule")." }
-        if !series {
-            if touch { return "Records this airing once." }
-            return "Records \(schedule.name) on \(schedule.channelName ?? "this channel"), \(time.range(schedule.startDate, schedule.endDate))."
+        if existing {
+            return series
+                ? tr("Applies these options to this series rule.")
+                : tr("Applies these options to this recording schedule.")
         }
-        let episodes: String
-        switch schedule.boolean("RecordNewOnly") { case true?: episodes = "new episodes"; case false?: episodes = "all episodes"; case nil: episodes = "episodes" }
-        let channels: String
-        switch schedule.boolean("RecordAnyChannel") { case true?: channels = " on any channel"; case false?: channels = " on this channel"; case nil: channels = " using the options below" }
-        return "Records \(episodes)\(channels). Recordings you already have stay if you cancel."
+        if !series {
+            if touch { return tr("Records this airing once.") }
+            let airing = time.range(schedule.startDate, schedule.endDate)
+            if let channel = schedule.channelName {
+                return tr("Records {name} on {channel}, {time}.", ["name": schedule.name, "channel": channel, "time": airing])
+            }
+            return tr("Records {name} on this channel, {time}.", ["name": schedule.name, "time": airing])
+        }
+        let anyChannel = schedule.boolean("RecordAnyChannel")
+        let records: String
+        switch schedule.boolean("RecordNewOnly") {
+        case true?:
+            switch anyChannel {
+            case true?: records = tr("Records new episodes on any channel.")
+            case false?: records = tr("Records new episodes on this channel.")
+            case nil: records = tr("Records new episodes using the options below.")
+            }
+        case false?:
+            switch anyChannel {
+            case true?: records = tr("Records all episodes on any channel.")
+            case false?: records = tr("Records all episodes on this channel.")
+            case nil: records = tr("Records all episodes using the options below.")
+            }
+        case nil:
+            switch anyChannel {
+            case true?: records = tr("Records episodes on any channel.")
+            case false?: records = tr("Records episodes on this channel.")
+            case nil: records = tr("Records episodes using the options below.")
+            }
+        }
+        return sentences([records, tr("Recordings you already have stay if you cancel.")])
     }
     /// Whether any edit differs from the schedule; Days compares as a set.
     public static func scheduleHasChanges(_ schedule: LiveSchedule, edits: [String: JSONValue]) -> Bool {
@@ -395,19 +448,40 @@ public enum LivePresentation {
             return schedule.fields[key] != value
         }
     }
-    public static func scheduleReviewLabel(existing: Bool, changed: Bool) -> String { !existing ? "Review recording" : changed ? "Review changes" : "Review schedule" }
+    public static func scheduleReviewLabel(existing: Bool, changed: Bool) -> String { !existing ? tr("Review recording") : changed ? tr("Review changes") : tr("Review schedule") }
     public static func scheduleCanConfirm(existing: Bool, changed: Bool, busy: Bool, canSubmit: Bool = true) -> Bool { canSubmit && !busy && (!existing || changed) }
     public static func recordingPriorityLabel(_ value: String?) -> String {
-        switch value { case "-2": return "Lowest"; case "-1": return "Low"; case "0": return "Normal"; case "1": return "High"; case "2": return "Highest"; default: return "Provider setting" }
+        switch value {
+        case "-2": return trIn("recording priority", "Lowest")
+        case "-1": return trIn("recording priority", "Low")
+        case "0": return trIn("recording priority", "Normal")
+        case "1": return trIn("recording priority", "High")
+        case "2": return trIn("recording priority", "Highest")
+        default: return tr("Provider setting")
+        }
     }
+    // Not shown: Jellyfin API weekday names in display order.
     public static let weekdayOrder = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-    public static func recordingDaysLabel(_ days: Set<String>) -> String {
-        if days == Set(weekdayOrder) { return "Every day" }
-        if days == Set(weekdayOrder.prefix(5)) { return "Weekdays" }
-        if days == Set(weekdayOrder.suffix(2)) { return "Weekends" }
-        let ordered = weekdayOrder.filter(days.contains)
-        return ordered.isEmpty ? "No days selected" : ordered.joined(separator: ", ")
+    // Not shown: Jellyfin API weekday names.
+    private static let weekdayIndices: [String: Int] = [
+        "Sunday": 0, "Monday": 1, "Tuesday": 2, "Wednesday": 3, "Thursday": 4, "Friday": 5, "Saturday": 6
+    ]
+    public static func weekdayLabel(_ day: String, short: Bool = false) -> String {
+        guard let index = weekdayIndices[day] else { return day }
+        let formatter = DateFormatter()
+        formatter.locale = Words.locale
+        let symbols = short ? formatter.shortStandaloneWeekdaySymbols : formatter.standaloneWeekdaySymbols
+        guard let symbols, index < symbols.count else { return day }
+        return Words.given(symbols[index])
     }
+    public static func recordingDaysLabel(_ days: Set<String>) -> String {
+        if days == Set(weekdayOrder) { return tr("Every day") }
+        if days == Set(weekdayOrder.prefix(5)) { return tr("Weekdays") }
+        if days == Set(weekdayOrder.suffix(2)) { return tr("Weekends") }
+        let ordered = weekdayOrder.filter(days.contains)
+        return ordered.isEmpty ? tr("No days selected") : commas(ordered.map { weekdayLabel($0) })
+    }
+    // Not shown: internal schedule group names in display order.
     public static let scheduleOrder = ["Recording now", "Upcoming", "Series rules", "Other schedules", "Past"]
     public static func reviewSummaryFocusable(tv: Bool) -> Bool { tv }
     public static func editorShouldRevealHeader(tv: Bool, firstRowFocused: Bool) -> Bool { tv && firstRowFocused }
@@ -417,7 +491,8 @@ public enum LivePresentation {
     public static func recordingTitle(_ item: MediaItem) -> String {
         if let t = item.episodeTitle, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return t }
         if !item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && item.name != item.seriesName { return item.name }
-        return recordingEpisode(item) ?? "Recording"
+        // For translators: stands where a TV recording's own name would.
+        return recordingEpisode(item) ?? tr("Recording")
     }
     private static func recordingEpisode(_ item: MediaItem) -> String? { item.indexNumber != nil || item.parentIndexNumber != nil ? item.episodeLabel : nil }
     private static func growing(_ item: MediaItem) -> Bool { item.isInProgress || item.recordingStatus == "InProgress" }
@@ -425,7 +500,7 @@ public enum LivePresentation {
         let start = LiveRules.instant(item.recordingStartDate), end = LiveRules.instant(item.recordingEndDate)
         let episode = recordingEpisode(item).flatMap { $0 == recordingTitle(item) ? nil : $0 }
         let when: String?
-        if growing(item), let start, let end, end > start { when = "Ends \(time.clock(ms: end))" }
+        if growing(item), let start, let end, end > start { when = tr("Ends {time}", ["time": time.clock(ms: end)]) }
         else { when = start.map { "\(time.day(ms: $0)) · \(time.clock(ms: $0))" } }
         let runtime = CatalogRules.runtimeLabel(item.runTimeTicks)
         return [episode, when, runtime.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : runtime].compactMap { $0 }.joined(separator: " · ")
@@ -444,21 +519,23 @@ public enum LivePresentation {
     // MARK: Live player
 
     public static func behindLiveClock(_ behindMs: Int64?) -> String {
-        guard let behindMs else { return "Live" }
+        guard let behindMs else { return tr("Live") }
         let seconds = max(behindMs, 0) / 1000, hours = seconds / 3600
         let text = hours > 0 ? String(format: "%lld:%02lld:%02lld", hours, seconds % 3600 / 60, seconds % 60) : String(format: "%lld:%02lld", seconds / 60, seconds % 60)
         return "\u{2212}\(text)"
     }
     public static func behindDescription(_ behindMs: Int64) -> String {
         let seconds = max(behindMs, 0) / 1000, minutes = seconds / 60
-        return minutes > 0 ? "\(minutes) min \(seconds % 60) sec behind live" : "\(seconds) sec behind live"
+        return minutes > 0
+            ? tr("{min} min {sec} sec behind live", ["min": minutes, "sec": seconds % 60])
+            : tr("{sec} sec behind live", ["sec": seconds])
     }
     public static func timelineReadout(window: ObservedLiveWindow?, position: Int64, paused: Bool, expired: Bool, canTimeShift: Bool) -> LiveTimelineReadout {
-        if expired { return LiveTimelineReadout(status: "Paused · Buffer expired", clock: "") }
-        if !canTimeShift { return LiveTimelineReadout(status: "Time shift unavailable", clock: "") }
-        guard let window, let behind = window.behindLiveMs(position) else { return LiveTimelineReadout(status: "Live position unavailable", clock: "") }
-        if window.atLiveEdge(position, expired: expired) { return LiveTimelineReadout(status: paused ? "Paused · At live edge" : "Live", clock: "") }
-        return LiveTimelineReadout(status: paused ? "Paused" : "", clock: behindLiveClock(behind))
+        if expired { return LiveTimelineReadout(status: tr("Paused · Buffer expired"), clock: "") }
+        if !canTimeShift { return LiveTimelineReadout(status: tr("Time shift unavailable"), clock: "") }
+        guard let window, let behind = window.behindLiveMs(position) else { return LiveTimelineReadout(status: tr("Live position unavailable"), clock: "") }
+        if window.atLiveEdge(position, expired: expired) { return LiveTimelineReadout(status: paused ? tr("Paused · At live edge") : tr("Live"), clock: "") }
+        return LiveTimelineReadout(status: paused ? tr("Paused") : "", clock: behindLiveClock(behind))
     }
     public static func forwardSeekAllowed(live: Bool, window: ObservedLiveWindow?, position: Int64, expired: Bool) -> Bool {
         guard live else { return true }
@@ -479,9 +556,11 @@ public enum LivePresentation {
         return Double(min(max(position, 0), end))
     }
     public static func bufferEndpointLabels(window: ObservedLiveWindow?, position: Int64, expired: Bool) -> (String, String) {
-        if expired { return ("Buffer expired", "") }
-        guard window?.canTimeShift == true else { return ("Time shift unavailable", "") }
-        return trackPositionFraction(window: window, position: position, expired: expired) != nil ? ("Available buffer · start", "Live edge") : ("Measured buffer", "Live edge unavailable")
+        if expired { return (tr("Buffer expired"), "") }
+        guard window?.canTimeShift == true else { return (tr("Time shift unavailable"), "") }
+        return trackPositionFraction(window: window, position: position, expired: expired) != nil
+            ? (tr("Available buffer · start"), tr("Live edge"))
+            : (tr("Measured buffer"), tr("Live edge unavailable"))
     }
     /// Keep the compact negative clock, with explicit units nearby to distinguish seconds from programme minutes.
     public static func timelineVisualStatus(_ readout: LiveTimelineReadout, behindMs: Int64?) -> String {
@@ -490,11 +569,11 @@ public enum LivePresentation {
     }
     /// The spoken (accessibility) timeline label.
     public static func timelineLabel(paused: Bool, canTimeShift: Bool, expired: Bool, behindMs: Int64?) -> String {
-        if expired { return "Paused · Buffer expired. Go live to resume." }
-        if !canTimeShift { return "Live · Time shift unavailable" }
-        guard let behindMs else { return "Live position unavailable" }
-        if paused { return behindMs > 2_000 ? "Paused · \(behindDescription(behindMs))" : "Paused · At live edge" }
-        return behindMs > 2_000 ? behindDescription(behindMs) : "Live"
+        if expired { return tr("Paused · Buffer expired. Go live to resume.") }
+        if !canTimeShift { return tr("Live · Time shift unavailable") }
+        guard let behindMs else { return tr("Live position unavailable") }
+        if paused { return behindMs > 2_000 ? tr("Paused") + " · " + behindDescription(behindMs) : tr("Paused · At live edge") }
+        return behindMs > 2_000 ? behindDescription(behindMs) : tr("Live")
     }
     public static func touchLiveSliderAvailable(window: ObservedLiveWindow?, expired: Bool) -> Bool { window?.canTimeShift == true && !expired }
     public static func pauseRequestsControlFocus(live: Bool, surfaceFocused: Bool) -> Bool { live && surfaceFocused }

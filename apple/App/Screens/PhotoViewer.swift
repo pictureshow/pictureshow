@@ -100,9 +100,9 @@ struct PhotoViewer: View {
     private func controls(_ item: MediaItem) -> some View {
         VStack {
             HStack(alignment: .firstTextBaseline) {
-                Text(item.name).font(platformValue(tv: .title3.weight(.semibold), touch: .headline)).lineLimit(1)
+                Text(item.name).look(platformValue(tv: .rowHeading, touch: .button)).lineLimit(1)
                 Spacer()
-                Text("\(index + 1) of \(photos.count)").font(platformValue(tv: .callout, touch: .subheadline)).monospacedDigit()
+                Text("\(index + 1) of \(photos.count)").look(platformValue(tv: .body, touch: .facts)).monospacedDigit()
                     .accessibilityIdentifier("photo-position")
             }
             .foregroundStyle(.white)

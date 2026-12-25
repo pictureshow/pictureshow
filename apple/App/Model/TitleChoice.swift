@@ -82,7 +82,14 @@ enum PlayChoiceStore {
         if current?.source == id { version = data }
     }
 
-    var line: String? { current.flatMap { PlayChoices.line($0, sources, languageName: PlaybackTrackLabels.language).nilIfBlank } }
+    /// The version when there is more than one, then the sound and the subtitles by name: "English · E-AC-3 7.1 · English · SRT" in parts.
+    var parts: [String] {
+        guard let current, let source = sources.first(where: { $0.id == current.source }) else { return [] }
+        let facts = DetailMediaFacts(source: source, audio: current.audio ?? -1, subtitle: current.subtitle ?? -1)
+        return [sources.count > 1 ? PlayChoices.versionName(source, sources) : nil, facts.audio?.label,
+                facts.subtitle.map { $0.label == "Off" ? "Subtitles off" : $0.label }].compactMap { $0 }
+    }
+    var line: String? { parts.joined(separator: ", ").nilIfBlank }
 
     var groups: [Group] {
         guard let current, let source = sources.first(where: { $0.id == current.source }) else { return [] }

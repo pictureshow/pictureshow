@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
+import PictureshowCore
 import StoreKit
 import SwiftUI
 #if os(tvOS)
@@ -26,8 +27,8 @@ struct SupportView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: platformValue(tv: 26, touch: 20)) {
-                Text("Support Pictureshow")
-                    .font(.largeTitle.bold())
+                Text(tr("Support Pictureshow"))
+                    .look(.pageName)
                     .foregroundStyle(.primary)
                     .accessibilityAddTraits(.isHeader)
                 if let code = supporter.supporterCode {
@@ -50,9 +51,9 @@ struct SupportView: View {
         .focusScope(supportFocus)
         .sheet(item: $selectedPolicy) { policy in
             VStack(spacing: 28) {
-                Text(policy.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                Text(policy.title).look(.pageName).accessibilityAddTraits(.isHeader)
                 SupportPolicyQR(url: policy.url, side: 320)
-                Text(policy.url.absoluteString).font(.callout)
+                Text(policy.url.absoluteString).look(.body)
             }
             .padding(56)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -76,23 +77,23 @@ struct SupportView: View {
 
     private var explanation: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Pictureshow is free and open source. Supporters pay monthly to have their feature requests read and considered first.")
+            Text(tr("Pictureshow is free and open source. Supporters pay monthly to have their feature requests read and considered first."))
             noGuarantee
         }
     }
 
     private var noGuarantee: some View {
-        Text("Requests are not guaranteed to be built or delivered by a particular date.")
+        Text(tr("Requests are not guaranteed to be built or delivered by a particular date."))
             .foregroundStyle(.secondary)
     }
 
     private func active(_ code: String) -> some View {
         VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 14)) {
-            Label("Thank you for supporting Pictureshow!", systemImage: "checkmark.seal.fill")
-                .font(.headline)
+            Label(tr("Thank you for supporting Pictureshow!"), systemImage: "checkmark.seal.fill")
+                .look(.button)
                 .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Your supporter code").font(.subheadline).foregroundStyle(.secondary)
+                Text(tr("Your supporter code")).look(.facts).foregroundStyle(.secondary)
                 #if os(tvOS)
                 Text(groupedCode(code))
                     .font(.title2.monospaced().weight(.semibold))
@@ -110,18 +111,18 @@ struct SupportView: View {
                 }
                 #endif
             }
-            Text("Email info@legitimateapps.com with your request and supporter code.")
+            Text(tr("Email info@legitimateapps.com with your request and supporter code."))
             noGuarantee
 
             #if os(tvOS)
-            Text("To manage or cancel, open Settings, choose your Apple Account profile, then select Subscriptions.")
+            Text(tr("To manage or cancel, open Settings, choose your Apple Account profile, then select Subscriptions."))
                 .foregroundStyle(.secondary)
             #else
-            Button("Manage or cancel in the App Store") { Task { await manageSubscriptions() } }
+            Button(tr("Manage or cancel in the App Store")) { Task { await manageSubscriptions() } }
                 .disabled(managing)
                 .frame(minHeight: 44, alignment: .leading)
             if showManagementInstructions {
-                Text("To manage or cancel, open Settings, tap your Apple Account name, then tap Subscriptions.")
+                Text(tr("To manage or cancel, open Settings, tap your Apple Account name, then tap Subscriptions."))
                     .foregroundStyle(.secondary)
             }
             #endif
@@ -132,13 +133,13 @@ struct SupportView: View {
     @ViewBuilder private var offer: some View {
         if let offer = supporter.offer {
             VStack(alignment: .leading, spacing: 8) {
-                Text(offer.name).font(.subheadline)
-                Text("\(offer.displayPrice) / month").font(.title2.weight(.semibold))
+                Text(offer.name).look(.facts)
+                Text(tr("{price} / month", ["price": offer.displayPrice])).look(.rowHeading)
                     .accessibilityAddTraits(.isHeader)
-                Text("Renews monthly until cancelled. Cancel anytime in the App Store.")
+                Text(tr("Renews monthly until cancelled. Cancel anytime in the App Store."))
                     .foregroundStyle(.secondary)
                 if supporter.notice == .pending {
-                    Label("Waiting for the App Store to confirm your payment.", systemImage: "clock")
+                    Label(tr("Waiting for the App Store to confirm your payment."), systemImage: "clock")
                         .padding(.top, 8)
                 }
             }
@@ -149,9 +150,9 @@ struct SupportView: View {
                     Task { await supporter.purchase { product in try await purchaseProduct(product) } }
                 } label: {
                     if supporter.activity == .purchasing {
-                        ProgressView { Text("Waiting for the App Store to confirm your payment.") }
+                        ProgressView { Text(tr("Waiting for the App Store to confirm your payment.")) }
                     } else {
-                        Text("Become a supporter")
+                        Text(tr("Become a supporter"))
                     }
                 }
                 .accessibilityIdentifier("supporter.purchase")
@@ -164,9 +165,9 @@ struct SupportView: View {
                 #endif
             }
         } else if let failure = supporter.offerFailure, !supporter.loading {
-            Text(failure.message)
+            Text(Self.failureMessage(failure))
         } else {
-            ProgressView { Text("Checking the App Store…") }
+            ProgressView { Text(tr("Checking the App Store…")) }
         }
     }
 
@@ -176,13 +177,13 @@ struct SupportView: View {
         } label: {
             Group {
                 if supporter.activity == .restoring {
-                    ProgressView { Text("Restoring purchases…") }
+                    ProgressView { Text(tr("Restoring purchases…")) }
                 } else {
-                    Text("Restore purchases")
+                    Text(tr("Restore purchases"))
                 }
             }
             #if os(tvOS)
-            .foregroundStyle(restoreFocused ? Color.black : Theme.accent)
+            .foregroundStyle(restoreFocused ? Theme.onFocused : Theme.text)
             #endif
         }
         .accessibilityIdentifier("supporter.restore")
@@ -203,15 +204,15 @@ struct SupportView: View {
                 Button { selectedPolicy = policy } label: {
                     HStack(spacing: 28) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(policy.title).font(.headline)
-                            Text(policy.url.absoluteString).font(.callout).foregroundStyle(.secondary)
+                            Text(policy.title).look(.button)
+                            Text(policy.url.absoluteString).look(.body).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         SupportPolicyQR(url: policy.url, side: 112)
                     }
                     .padding(24)
                 }
-                .buttonStyle(.card)
+                .buttonStyle(.lookCard)
                 .accessibilityIdentifier(policy.accessibilityIdentifier)
             }
         }
@@ -239,7 +240,8 @@ struct SupportView: View {
 
     private func copyCode(_ code: String) -> some View {
         Button { UIPasteboard.general.string = code } label: {
-            Label("Copy", systemImage: "doc.on.doc")
+            // For translators: copies the supporter code to the clipboard.
+            Label(tr("Copy"), systemImage: "doc.on.doc")
                 .frame(minHeight: 32)
         }
         .buttonStyle(.bordered)
@@ -264,12 +266,21 @@ struct SupportView: View {
     }
     #endif
 
-    private var status: LocalizedStringKey? {
+    private var status: String? {
         switch supporter.notice {
-        case .pending: supporter.offer == nil ? "Waiting for the App Store to confirm your payment." : nil
-        case .restoredNothing: "No active Supporter subscription was found for this Apple Account."
-        case .failed(let error): error.message
+        case .pending: supporter.offer == nil ? tr("Waiting for the App Store to confirm your payment.") : nil
+        case .restoredNothing: tr("No active Supporter subscription was found for this Apple Account.")
+        case .failed(let error): Self.failureMessage(error)
         case nil: nil
+        }
+    }
+
+    private static func failureMessage(_ failure: SupporterStoreFailure) -> String {
+        switch failure {
+        case .paymentsRestricted: tr("Purchases are unavailable on this device or Apple Account.")
+        case .productUnavailable: tr("The Supporter subscription is not available in the App Store.")
+        case .network: tr("Could not reach the App Store. Check your connection and try again later.")
+        case .other: tr("Could not complete the App Store request. Try again later.")
         }
     }
 }
@@ -289,10 +300,10 @@ private enum SupportPolicy: String, CaseIterable, Identifiable {
     var id: Self { self }
     var accessibilityIdentifier: String { "supporter.\(rawValue)" }
 
-    var title: LocalizedStringKey {
+    var title: String {
         switch self {
-        case .terms: "Terms of Use"
-        case .privacy: "Privacy Policy"
+        case .terms: tr("Terms of Use")
+        case .privacy: tr("Privacy Policy")
         }
     }
 

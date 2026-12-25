@@ -58,6 +58,7 @@ struct PlayerOptionsSheet: View {
             }
             .playerSheet { dismiss() }
         }
+        .environment(\.playingBarsHeight, 0)
         .environmentObject(controller.app)
         .preferredColorScheme(.dark)
         .modifier(PlayerSheetHeight())
@@ -87,7 +88,7 @@ private struct PlayerTitles: View {
                                 StripPicture(item: item, width: 112).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 SettingsRowText(title: StripPicture.title(item), note: StripPicture.detail(item))
                                 Spacer(minLength: 0)
-                                if place == shown.now { Image(systemName: "speaker.wave.2.fill").font(.footnote).foregroundStyle(Theme.accent).accessibilityLabel("Playing now") }
+                                if place == shown.now { Image(systemName: "speaker.wave.2.fill").look(.note).foregroundStyle(Theme.amber).accessibilityLabel("Playing now") }
                             }
                             .contentShape(Rectangle())
                         }
@@ -115,11 +116,11 @@ private struct PlayerChapters: View {
                         HStack(spacing: 14) {
                             if !controller.item.chapterRowTimesOnly {
                                 ChapterPicture(item: controller.item, chapter: chapter, source: controller.source?.id, seconds: Ticks.seconds(chapter.startTicks))
-                                    .frame(width: 112, height: 63).background(Theme.placeholder).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .frame(width: 112, height: 63).background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
                             SettingsRowText(title: chapter.name, note: chapter.start)
                             Spacer(minLength: 0)
-                            if chapter.index == now { Image(systemName: "speaker.wave.2.fill").font(.footnote).foregroundStyle(Theme.accent).accessibilityLabel("Playing now") }
+                            if chapter.index == now { Image(systemName: "speaker.wave.2.fill").look(.note).foregroundStyle(Theme.amber).accessibilityLabel("Playing now") }
                         }
                         .contentShape(Rectangle())
                     }
@@ -178,6 +179,7 @@ struct PlayerTracksSheet: View {
             .background(Theme.background)
             .playerSheet { dismiss() }
         }
+        .environment(\.playingBarsHeight, 0)
         .environmentObject(controller.app)
         .preferredColorScheme(.dark)
         .modifier(PlayerSheetHeight())
@@ -191,7 +193,7 @@ struct PlayerTracksSheet: View {
                 SettingsOptionRows(selection: Binding(get: { controller.selectedAudio ?? -1 }, set: { controller.selectAudio($0) }),
                                    options: controller.rows("Audio").map { ($0.index, $0.label) }, closes: false)
             } else if let only = controller.rows("Audio").first {
-                HStack { Text(only.label); Spacer(); Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.accent) }
+                HStack { Text(only.label); Spacer(); Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.amber) }
             } else {
                 // PLAY-08: say there is nothing to pick rather than leave the viewer looking for it.
                 SettingsNote(TrackMenuNotice.empty(type: "Audio", tracks: tracks.count) ?? "No audio tracks.")
@@ -225,12 +227,12 @@ struct PlayerTracksSheet: View {
         return HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Subtitle delay")
-                Text(ms == 0 ? SubtitleTiming.help : "\(Self.words(ms)). \(SubtitleTiming.help)").font(.footnote).foregroundStyle(Theme.muted)
+                Text(ms == 0 ? SubtitleTiming.help : "\(Self.words(ms)). \(SubtitleTiming.help)").look(.note).foregroundStyle(Theme.muted)
             }
             Spacer(minLength: 8)
-            if ms != 0 { Button("Reset") { controller.adjustSubtitleTiming(0) }.font(.subheadline).padding(.trailing, 4) }
+            if ms != 0 { Button("Reset") { controller.adjustSubtitleTiming(0) }.look(.facts).padding(.trailing, 4) }
             step("minus", "Earlier", -1, ms)
-            Text(ms == 0 ? "In sync" : Self.words(ms)).font(.subheadline.monospacedDigit()).frame(minWidth: 62)
+            Text(ms == 0 ? "In sync" : Self.words(ms)).look(.facts, digits: true).frame(minWidth: 62)
             step("plus", "Later", 1, ms)
         }
         .buttonStyle(.borderless)
@@ -241,7 +243,7 @@ struct PlayerTracksSheet: View {
 
     private func step(_ symbol: String, _ name: String, _ by: Int, _ ms: Int) -> some View {
         Button { controller.adjustSubtitleTiming(by) } label: {
-            Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 40, height: 40).background(Circle().fill(Theme.placeholder))
+            Image(systemName: symbol).look(.button).frame(width: 40, height: 40).background(Circle().fill(Theme.surface))
         }
         .disabled(!SubtitleTiming.canStep(ms, by: by))
         .accessibilityLabel(name)

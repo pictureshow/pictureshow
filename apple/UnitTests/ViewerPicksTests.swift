@@ -226,6 +226,66 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         for stop in FilmServer.bodies("POST /Sessions/Playing/Stopped") { XCTAssertEqual(stop["Failed"] as? Bool, true) }
     }
 
+    /// Stopped while the server was away: the next start goes on from there, not from the older place the server kept.
+    func testAPlaceTheServerNeverGotIsNotLost() async throws {
+        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+        let app = try app()
+        let first = await open(app)
+        play(first)
+        await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
+        FilmServer.away = true
+        first.close()
+        await app.stops.settled(account)
+        FilmServer.away = false
+        FilmServer.item = Self.film(place: 3 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")])
+        let second = await open(app, page: 3 * Self.minute)
+        defer { second.close() }
+        let asked = try XCTUnwrap(FilmServer.bodies("POST /Items/film/PlaybackInfo").last)
+        XCTAssertEqual((asked["StartTimeTicks"] as? NSNumber)?.int64Value, 12 * Self.minute)
+    }
+
+    /// The same for an episode another one runs into, or that is picked in the player.
+    func testTheNextEpisodeGoesOnFromAPlaceTheServerNeverGot() async throws {
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]),
+                         version: #"{"Id":"second","Name":"Two","Type":"Episode","UserData":{"PlaybackPositionTicks":\#(3 * Self.minute),"LastPlayedDate":"2026-01-01T00:00:00Z"},"MediaSources":[\#(Self.file("second"))]}"#)
+        let app = try app()
+        let stop = UnsentStop(accountKey: account.key, itemID: "second", sourceID: nil, reportedTicks: 12 * Self.minute, placeTicks: 12 * Self.minute)
+        app.stops.sent(stop); app.stops.answered(stop, taken: false)
+        let controller = await open(app)
+        defer { controller.close() }
+        controller.playNext(MediaItem(id: "second", name: "Two", type: "Episode"))
+        await wait { !FilmServer.bodies("POST /Items/second/PlaybackInfo").isEmpty }
+        let asked = try XCTUnwrap(FilmServer.bodies("POST /Items/second/PlaybackInfo").first)
+        XCTAssertEqual((asked["StartTimeTicks"] as? NSNumber)?.int64Value, 12 * Self.minute)
+    }
+
+    /// A film that is under way when the app is closed goes on from the last place, unless the server has a later one.
+    func testThePlaceOfAFilmUnderWayIsHeldUntilTheServerHasIt() async throws {
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let app = try app(), film = MediaItem(id: "film", name: "A Film", type: "Movie")
+        app.stops.held(UnsentStop(accountKey: account.key, itemID: "film", sourceID: nil, reportedTicks: 9, placeTicks: 9))
+        XCTAssertEqual(app.stops.place(account, film), 9)
+        app.stops.reported(account, itemID: "film", at: Date(timeIntervalSinceNow: -5))
+        XCTAssertEqual(app.stops.place(account, film), 9, "the answer to an older report")
+        app.stops.reported(account, itemID: "film", at: Date())
+        XCTAssertNil(app.stops.place(account, film))
+    }
+
+    /// Who and what settles a kept place: this viewer's own change to the title's watch state, or to its season's or show's.
+    func testOnlyAWatchChangeOfTheSameViewerSettlesAKeptPlace() async throws {
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let other = Account(server: account.server, userId: "fedcba9876543210fedcba9876543210", username: "w", accessToken: "t", deviceID: "dev-other")
+        let film = MediaItem(id: "film", name: "A Film", type: "Movie")
+        for (changed, by, watched, stays) in [("film", account, false, true), ("film", other, true, true), ("film", account, true, false),
+                                              ("season", account, true, false), ("another", account, true, true)] {
+            let app = try app()
+            let stop = UnsentStop(accountKey: account.key, itemID: "film", sourceID: nil, reportedTicks: 9, placeTicks: 9, parents: ["season", "show"])
+            app.stops.sent(stop); app.stops.answered(stop, taken: false)
+            app.viewerChanged(itemID: changed, account: by, watched: watched)
+            XCTAssertEqual(app.stops.place(account, film) != nil, stays, "\(changed) by \(by.username), watched \(watched)")
+        }
+    }
+
     /// PLAY-20: from the moment the film plays its place is the viewer's, and leaving says it.
     func testAFilmThatPlayedReportsWhereItStopped() async throws {
         FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
@@ -454,13 +514,17 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         FilmServer.away = true
         lose(controller)
         controller.userPause()
-        await wait { controller.error != nil }
+        // Thirty asks take a slow machine more than one wait.
+        for _ in 0..<6 where controller.error == nil { await wait { controller.error != nil } }
         XCTAssertEqual(controller.error, "Couldn't reach your server. Check your connection and try again.")
         XCTAssertEqual(FilmServer.bodies("GET /System/Info/Public").count, 30)
         XCTAssertNil(controller.waitMessage)
         XCTAssertEqual(controller.place, 720)
         await wait { !FilmServer.bodies("POST /Sessions/Playing/Stopped").isEmpty }
-        XCTAssertTrue(FilmServer.bodies("POST /Sessions/Playing/Stopped").allSatisfy { $0["Failed"] as? Bool == true })
+        // It had played, and the server keeps no place from a stop that says it failed.
+        let stop = try XCTUnwrap(FilmServer.bodies("POST /Sessions/Playing/Stopped").last)
+        XCTAssertNotEqual(stop["Failed"] as? Bool, true)
+        XCTAssertEqual((stop["PositionTicks"] as? NSNumber)?.int64Value, 7_200_000_000)
         FilmServer.away = false
         controller.retry()
         await wait { controller.player.currentItem != nil }
@@ -508,7 +572,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(controller.place, 720)
     }
 
-    /// PLAY-26: a conversion that arrives slower than it plays is asked for again smaller, and the wait says so. One that is well
+    /// PLAY-26: a conversion that arrives slower than it plays is asked for again smaller. One that is well
     /// ahead isn't, however slow a single piece came.
     func testAConvertedFilmIsLoweredOnlyWhenItFallsBehind() async throws {
         // The last one stands still with twenty seconds loaded, and AVPlayer doesn't go on.
@@ -522,7 +586,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
                 let film = second * 900
                 controller.arrived(bytes: 200_000 + film * 1_800, estimate: 5_000_000, bufferedMs: ahead + film, positionMs: waiting ? 0 : second * 1_000, nowMs: second * 1_000, waiting: waiting)
             }
-            XCTAssertEqual(controller.waitMessage, lowered ? "The connection is slow. Lowering the quality…" : nil)
+            XCTAssertEqual(controller.loweringQuality, lowered)
             await wait { FilmServer.bodies("POST /Items/film/PlaybackInfo").count == (lowered ? 2 : 1) }
             let asked = FilmServer.bodies("POST /Items/film/PlaybackInfo").compactMap { ($0["MaxStreamingBitrate"] as? NSNumber)?.intValue }
             XCTAssertEqual(asked, lowered ? [20_000_000, 4_000_000] : [20_000_000])

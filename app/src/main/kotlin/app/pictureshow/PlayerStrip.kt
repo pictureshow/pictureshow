@@ -53,6 +53,8 @@ import app.pictureshow.core.chapterCards
 import app.pictureshow.core.episodeMarker
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.runtimeLabel
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
 
 /**
  * PLAY-67: what Down from the player's buttons opens over the running picture: the season's [episodes][PlayerStrip.Episodes],
@@ -75,7 +77,13 @@ internal fun TvPlayerStrip(
 ) {
     Column(
         modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(0f to Color.Transparent, .18f to Color(0xD00A0D14), 1f to Color(0xF80A0D14)))
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    .18f to PlayerLook.shade.copy(alpha = .82f),
+                    1f to PlayerLook.shade.copy(alpha = .97f)
+                )
+            )
             .padding(top = STRIP_FADE, bottom = 28.dp)
             .onPreviewKeyEvent {
                 if (it.key != Key.DirectionUp && it.key != Key.DirectionDown) return@onPreviewKeyEvent false
@@ -100,7 +108,7 @@ internal fun TvPlayerStrip(
 @Composable
 private fun StripHeading(text: String) = Text(
     text,
-    color = Color.White,
+    color = DarkLook.text,
     style = MaterialTheme.typography.titleMedium,
     modifier = Modifier.padding(horizontal = TV_PLAYER_SIDE_INSET).semantics { heading() }
 )
@@ -152,7 +160,7 @@ private fun EpisodeStrip(account: Account, playing: MediaItem, session: CatalogS
 private fun TitleStrip(account: Account, playing: MediaItem, list: PlayingList, onTitle: (MediaItem) -> Unit) {
     val current = remember(playing.id) { list.placeOf(playing.id) }
     StripHeading(playerStripName(PlayerStrip.Titles, list))
-    StripRow(remember(list) { list.titles.withIndex().toList() }, current, { it.index }) { (place, title), modifier ->
+    StripRow(remember(list.titles) { list.titles.withIndex().toList() }, current, { it.index }) { (place, title), modifier ->
         val now = place == current
         CatalogCard(
             item = title,

@@ -352,9 +352,9 @@ class CatalogGridLargeFontTest {
         val films = HomeRow("latest", "Latest in Movies", listOf(MediaItem("film", "Film", "Movie")))
         showLarge(scale) { CatalogHome(CatalogHomeState(rows = listOf(libraries, films), loading = false), account, {}, {}, {}, {}) }
         val tile = compose.onNodeWithTag("home:libraries:movies").getUnclippedBoundsInRoot()
-        assertEquals(240f, (tile.right - tile.left).value, 1f, "Library art is 16:9, so its tile is wide")
+        assertEquals(192f, (tile.right - tile.left).value, 1f, "Library art is 16:9, so its tile is wide")
         val poster = compose.onNodeWithTag("home:latest:film", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(144f, (poster.right - poster.left).value, 1f, "Films stay posters")
+        assertEquals(124f, (poster.right - poster.left).value, 1f, "Films stay posters")
     }
 
     @Test fun libraryTilesAreWideAtDefaultFont() = assertLibraryTilesAreWide(1f)

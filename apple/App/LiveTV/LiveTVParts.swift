@@ -5,8 +5,19 @@ import PictureshowCore
 
 /// The four Live TV destinations (LIVE-01).
 enum LiveTab: String, CaseIterable, Identifiable, Hashable {
+    // Not shown: internal tab names, stored in SceneStorage and passed to LivePresentation.
     case channels = "Channels", guide = "Guide", recordings = "Recordings", schedules = "Schedules"
     var id: String { rawValue }
+    /// The first tab is what is on, whichever channel it comes from.
+    var label: String {
+        switch self {
+        case .channels: return tr("On now")
+        // For translators: the TV guide, what is on and when.
+        case .guide: return tr("Guide")
+        case .recordings: return tr("Recordings")
+        case .schedules: return tr("Schedules")
+        }
+    }
 }
 
 /// Screens pushed inside Live TV.
@@ -29,25 +40,40 @@ extension AppModel {
 
 extension LiveChannel {
     /// The channel's number and name for readers, e.g. "Channel 2, Test A".
-    var accessibleName: String { number.map { "Channel \($0), \(name)" } ?? name }
+    var accessibleName: String { number.map { tr("Channel {number}, {name}", ["number": $0, "name": name]) } ?? name }
 }
 
 enum LiveFormat {
-    /// The device's 12/24-hour preference, locale and zone, as all Live TV timestamps use.
+    /// The device's 12/24-hour preference, app locale and device zone, as all Live TV timestamps use.
     static func time(nowMs: Int64) -> LiveTime {
         let pattern = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "h"
-        return LiveTime(twentyFour: !pattern.contains("a"), locale: .current, zone: .current, nowMs: nowMs)
+        return LiveTime(twentyFour: !pattern.contains("a"), locale: Words.locale, zone: .current, nowMs: nowMs)
     }
 
     static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// "12:35 – 1:35 AM": the hours alone, where the day is plain from the place it stands in.
+    static func hours(_ start: String?, _ end: String?, _ time: LiveTime) -> String {
+        guard let from = LiveRules.instant(start), let to = LiveRules.instant(end) else { return tr("Time unavailable") }
+        let first = time.clock(ms: from), last = time.clock(ms: to)
+        guard let a = first.rangeOfCharacter(from: .whitespaces, options: .backwards), let b = last.rangeOfCharacter(from: .whitespaces, options: .backwards),
+              first[a.upperBound...] == last[b.upperBound...] else { return "\(first) – \(last)" }
+        return "\(first[..<a.lowerBound]) – \(last)"
+    }
+
+    /// The hours, led by the day when it isn't today.
+    static func span(_ start: String?, _ end: String?, _ time: LiveTime) -> String {
+        guard let from = LiveRules.instant(start) else { return tr("Time unavailable") }
+        return (Calendar.current.isDateInToday(Date(timeIntervalSince1970: Double(from) / 1000)) ? "" : day(from) + " · ") + hours(start, end, time)
+    }
 
     /// "Today", "Tomorrow" or a short weekday and date for the guide's day picker.
     static func day(_ ms: Int64) -> String {
         let date = Date(timeIntervalSince1970: Double(ms) / 1000)
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInTomorrow(date) { return "Tomorrow" }
-        return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        if calendar.isDateInToday(date) { return tr("Today") }
+        if calendar.isDateInTomorrow(date) { return tr("Tomorrow") }
+        return Words.given(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().locale(Words.locale)))
     }
 }
 
@@ -76,7 +102,7 @@ struct LiveChannelMark: View {
             }
             .frame(width: size, height: size)
             if showNumber, let number = channel.number {
-                Text(number).font(.caption2.monospacedDigit().weight(.semibold)).foregroundStyle(Theme.muted).lineLimit(1)
+                Text(number).look(.small, .semibold, digits: true).foregroundStyle(Theme.muted).lineLimit(1)
             }
         }
         .accessibilityHidden(true)
@@ -84,8 +110,37 @@ struct LiveChannelMark: View {
     }
 
     private var logoURL: URL? {
+        // Not shown: Jellyfin image type.
         guard let account = app.account, let tag = channel.imageTags["Primary"] else { return nil }
+        // Not shown: Jellyfin image type.
         return app.client(for: account).image(account: account, id: channel.id, type: "Primary", tag: tag, width: Int(size * 3))
+    }
+}
+
+/// A programme's own picture; else its channel's logo, else the channel's first letter.
+struct LivePicture: View {
+    @EnvironmentObject private var app: AppModel
+    let program: LiveProgram?
+    let channel: LiveChannel?
+    @State private var loaded = false
+
+    var body: some View {
+        Theme.surface
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .overlay { if !loaded, let channel { LiveChannelMark(channel: channel, size: platformValue(tv: 120, touch: 48), showNumber: false) } }
+            .overlay {
+                if let url = program.flatMap({ Self.url($0, app: app) }) {
+                    ArtworkImage(url: url, placeholderSymbol: "tv", fallbackText: "", loaded: $loaded).opacity(loaded ? 1 : 0)
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    static func url(_ program: LiveProgram, app: AppModel) -> URL? {
+        guard let account = app.account else { return nil }
+        // Not shown: Jellyfin image types.
+        let pick = ["Thumb", "Primary"].compactMap { type in program.imageTags[type].map { (type, $0) } }.first ?? program.backdropImageTags.first.map { ("Backdrop", $0) }
+        return pick.flatMap { app.client(for: account).image(account: account, id: program.id, type: $0.0, tag: $0.1, width: platformValue(tv: 840, touch: 600)) }
     }
 }
 
@@ -99,12 +154,12 @@ struct LiveStatusBadge: View {
         HStack(spacing: 5) {
             switch tone {
             case .live: Circle().fill(Self.liveRed).frame(width: 7, height: 7)
-            case .error: Image(systemName: "exclamationmark.triangle.fill").font(.caption2)
+            case .error: Image(systemName: "exclamationmark.triangle.fill").look(.small)
             default: EmptyView()
             }
             Text(label).lineLimit(1)
         }
-        .font(.caption.weight(.semibold))
+        .look(.small, .semibold)
         .padding(.horizontal, 8).padding(.vertical, 3)
         .foregroundStyle(foreground)
         .background(Capsule().fill(background))
@@ -140,11 +195,11 @@ struct LiveWarning: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
-            Text(text).font(platformValue(tv: Font.callout, touch: .footnote)).foregroundStyle(.primary)
+            Text(text).look(platformValue(tv: .body, touch: .facts)).foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if let retry {
-                Button("Retry", action: retry)
+                Button(tr("Retry"), action: retry)
                     #if os(tvOS)
                     .secondaryAction()
                     #else
@@ -162,45 +217,53 @@ struct LiveWarning: View {
 struct LiveEmptyView: View {
     let presentation: LiveEmptyPresentation
     let act: (LiveEmptyAction) -> Void
+    /// Held here and not by the page, which opens others: with it there, a question over one of those never appeared and the page
+    /// laid itself out for ever.
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Image(systemName: "tv").font(.system(size: platformValue(tv: 52, touch: 36), weight: .light)).foregroundStyle(Theme.muted)
                 .accessibilityHidden(true)
-            Text(presentation.title).font(platformValue(tv: Font.title3.weight(.semibold), touch: .headline))
+            Text(presentation.title).look(platformValue(tv: .rowHeading, touch: .button))
                 .accessibilityAddTraits(.isHeader)
-            Text(presentation.body).font(platformValue(tv: Font.body, touch: .subheadline)).foregroundStyle(Theme.muted)
+            Text(presentation.body).look(platformValue(tv: .body, touch: .facts)).foregroundStyle(Theme.muted)
                 .frame(maxWidth: platformValue(tv: 900, touch: 520), alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(presentation.action.label) { act(presentation.action) }.primaryAction().padding(.top, 4)
+            Button(presentation.action.label) { if presentation.action == .back { dismiss() } else { act(presentation.action) } }.primaryAction().padding(.top, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.gutter)
         .padding(.vertical, platformValue(tv: 40, touch: 24))
+        #if os(tvOS)
+        // Down from any tab reaches the button, wherever it stands.
+        .focusSection()
+        #endif
     }
 }
 
-/// A tvOS row/card focus treatment: white fill and dark text when focused, as the system apps.
+/// A row or a guide cell under the remote: filled white, as every row in the app.
 #if os(tvOS)
 struct LiveTVRowStyle: ButtonStyle {
     var corner: CGFloat = 14
-    func makeBody(configuration: Configuration) -> some View { LiveTVRowBody(configuration: configuration, corner: corner) }
+    /// On now, among what comes later.
+    var raised = false
+    func makeBody(configuration: Configuration) -> some View { LiveTVRowBody(configuration: configuration, corner: corner, raised: raised) }
 }
 
 private struct LiveTVRowBody: View {
     let configuration: ButtonStyleConfiguration
     let corner: CGFloat
+    let raised: Bool
     @Environment(\.isFocused) private var focused
     @Environment(\.isEnabled) private var enabled
     var body: some View {
         configuration.label
-            .foregroundStyle(focused ? Color.black : Color.white)
+            .foregroundStyle(focused ? Theme.onFocused : Theme.text)
             .environment(\.liveFocused, focused)
-            .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(focused ? Color.white : Color.white.opacity(0.07)))
-            .opacity(enabled ? 1 : 0.5)
-            .scaleEffect(configuration.isPressed ? 0.98 : (focused ? 1.03 : 1))
-            .shadow(color: .black.opacity(focused ? 0.4 : 0), radius: 14, y: 8)
-            .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
+            .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(focused ? Theme.focused : raised ? Theme.raised : Theme.surface))
+            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
+            .animation(Theme.focusMotion(focused), value: focused)
     }
 }
 #endif
@@ -218,10 +281,11 @@ extension EnvironmentValues {
 struct LiveSecondary: View {
     let text: String
     var lines = 1
+    var small = false
     @Environment(\.liveFocused) private var focused
     var body: some View {
-        Text(text).font(platformValue(tv: Font.callout, touch: .subheadline))
-            .foregroundStyle(focused ? Color.black.opacity(0.7) : Theme.muted)
+        Text(text).look(small ? .small : platformValue(tv: .body, touch: .facts))
+            .foregroundStyle(focused ? Theme.onFocused.opacity(0.7) : Theme.muted)
             .lineLimit(lines)
     }
 }
@@ -240,7 +304,7 @@ struct LiveTVTile: View {
 
     var body: some View {
         #if os(tvOS)
-        NavigationLink(value: Route.liveTV) { tile }.buttonStyle(.card)
+        NavigationLink(value: Route.liveTV) { tile }.buttonStyle(.lookCard)
         #else
         NavigationLink(value: Route.liveTV) { tile.clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)) }.buttonStyle(.plain)
         #endif
@@ -248,15 +312,16 @@ struct LiveTVTile: View {
 
     private var tile: some View {
         base
-            .background(Theme.placeholder)
-            .overlay {
-                Image(systemName: "tv.and.mediabox").font(.system(size: platformValue(tv: 64, touch: 40), weight: .light)).foregroundStyle(Theme.muted)
+            .background(Theme.surface)
+            .overlay(alignment: platformValue(tv: .center, touch: .topTrailing)) {
+                Image(systemName: "tv.and.mediabox").font(platformValue(tv: .system(size: 64, weight: .light), touch: .title2)).foregroundStyle(Theme.muted)
+                    .padding(platformValue(tv: 0, touch: 14))
             }
             .overlay(alignment: .bottomLeading) {
-                Text("Live TV").font(.headline).foregroundStyle(Color.primary).padding(platformValue(tv: 20, touch: 12))
+                Text(tr("Live TV")).look(.button).foregroundStyle(Color.primary).padding(platformValue(tv: 20, touch: 12))
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Live TV")
+            .accessibilityLabel(tr("Live TV"))
             .accessibilityAddTraits(.isButton)
     }
 

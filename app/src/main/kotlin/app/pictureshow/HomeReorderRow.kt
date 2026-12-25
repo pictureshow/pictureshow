@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.homeRowEditHint
+import app.pictureshow.core.tr
 
 /** A row is one reorder target; the visibility and pin commands retain their own roles. */
 @Composable
@@ -98,11 +99,11 @@ internal fun HomeReorderRow(
     val secondaryEnabled = enabled && !moving
     val semantics = Modifier.semantics {
         stateDescription = if (moving) {
-            "Moving. Up or Down to move; OK to drop"
+            tr("Moving. Up or Down to move; OK to drop")
         } else if (shown) {
-            "Shown"
+            tr("Shown")
         } else {
-            "Hidden"
+            tr("Hidden")
         }
         customActions = if (!enabled) {
             emptyList()
@@ -110,7 +111,7 @@ internal fun HomeReorderRow(
             buildList {
                 if (!moving) {
                     add(
-                        CustomAccessibilityAction(if (shown) "Hide row" else "Show row") {
+                        CustomAccessibilityAction(if (shown) tr("Hide row") else tr("Show row")) {
                             toggle()
                             true
                         }
@@ -118,7 +119,7 @@ internal fun HomeReorderRow(
                 }
                 if (canMoveUp) {
                     add(
-                        CustomAccessibilityAction("Move up") {
+                        CustomAccessibilityAction(tr("Move up")) {
                             move(-1)
                             endDrag()
                             true
@@ -127,7 +128,7 @@ internal fun HomeReorderRow(
                 }
                 if (canMoveDown) {
                     add(
-                        CustomAccessibilityAction("Move down") {
+                        CustomAccessibilityAction(tr("Move down")) {
                             move(1)
                             endDrag()
                             true
@@ -136,7 +137,7 @@ internal fun HomeReorderRow(
                 }
                 if (unpin != null && !moving) {
                     add(
-                        CustomAccessibilityAction("Unpin") {
+                        CustomAccessibilityAction(tr("Unpin")) {
                             unpin()
                             true
                         }
@@ -159,7 +160,7 @@ internal fun HomeReorderRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (tv) {
-            androidx.tv.material3.IconButton(
+            app.pictureshow.tv.IconButton(
                 onClick = toggle,
                 enabled = secondaryEnabled,
                 modifier = Modifier.size(48.dp).testTag("home:visibility:$key")
@@ -176,18 +177,18 @@ internal fun HomeReorderRow(
                 trailing = {
                     androidx.tv.material3.Icon(
                         touchActionIcon("drag"),
-                        if (moving) "Drop row" else "Reorder row",
+                        if (moving) tr("Drop row") else tr("Reorder row"),
                         Modifier.testTag("home:handle:$key")
                     )
                 }
             )
             if (unpin != null) {
-                androidx.tv.material3.IconButton(
+                app.pictureshow.tv.IconButton(
                     onClick = { overflow = !overflow },
                     enabled = secondaryEnabled,
                     modifier = Modifier.size(48.dp).focusRequester(overflowOpener).testTag("home:overflow:$key")
                 ) {
-                    androidx.tv.material3.Icon(touchActionIcon("more"), "Options for $title")
+                    androidx.tv.material3.Icon(touchActionIcon("more"), tr("Options for {name}", "name" to title))
                 }
             } else {
                 Spacer(Modifier.width(48.dp))
@@ -239,7 +240,7 @@ internal fun HomeReorderRow(
                     onClick = { overflow = true },
                     enabled = secondaryEnabled,
                     modifier = Modifier.size(48.dp).testTag("home:overflow:$key")
-                ) { Icon(touchActionIcon("more"), "Options for $title") }
+                ) { Icon(touchActionIcon("more"), tr("Options for {name}", "name" to title)) }
             } else {
                 Spacer(Modifier.width(48.dp))
             }
@@ -252,7 +253,7 @@ internal fun HomeReorderRow(
                 restoreOverflowFocus = true
             }, first) {
                 TvSettingsRow(
-                    "Unpin",
+                    tr("Unpin"),
                     null,
                     Modifier.focusRequester(first).testTag("home:unpin"),
                     onClick = {
@@ -264,7 +265,7 @@ internal fun HomeReorderRow(
             }
         }
         DropdownMenu(expanded = !tv && overflow, onDismissRequest = { overflow = false }) {
-            DropdownMenuItem(text = { Text("Unpin") }, onClick = {
+            DropdownMenuItem(text = { Text(tr("Unpin")) }, onClick = {
                 overflow = false
                 unpin?.invoke()
             })

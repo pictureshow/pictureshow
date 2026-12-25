@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import app.pictureshow.core.playback.SleepTimer
 import app.pictureshow.core.playback.SleepTimerChoice
+import app.pictureshow.core.tr
 import kotlinx.coroutines.delay
 
 /** PLAY-34: the sleep timer of one player, shared by every item it plays so a timed choice spans episodes. */
@@ -104,9 +105,9 @@ internal val playerSleepCarry = PlayerSleepCarry()
 internal const val DIALOGUE_BOOST_PASSTHROUGH = "Unavailable with passthrough"
 
 internal fun dialogueBoostLabel(mode: app.pictureshow.core.playback.DialogueBoostMode): String = when (mode) {
-    app.pictureshow.core.playback.DialogueBoostMode.Off -> "Off"
-    app.pictureshow.core.playback.DialogueBoostMode.Dialogue -> "Clear dialogue"
-    app.pictureshow.core.playback.DialogueBoostMode.Night -> "Night mode"
+    app.pictureshow.core.playback.DialogueBoostMode.Off -> tr("Off")
+    app.pictureshow.core.playback.DialogueBoostMode.Dialogue -> tr("Clear dialogue")
+    app.pictureshow.core.playback.DialogueBoostMode.Night -> tr("Night mode")
 }
 
 /** The row's value: the choice, or why there is none while the audio goes out undecoded (PLAY-35). */

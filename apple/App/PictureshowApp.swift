@@ -7,22 +7,32 @@ import PictureshowCore
 @main struct PictureshowApp: App {
     @StateObject private var app = AppModel()
     @StateObject private var supporter = SupporterModel(store: StoreKitSupporter())
+    @ObservedObject private var language = AppLanguage.shared
     #if os(iOS)
     @UIApplicationDelegateAdaptor(PictureshowAppDelegate.self) private var appDelegate
     #endif
 
     init() {
+        AppLanguage.shared.start()
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         // Four library tabs don't fit a phone in equal parts: "Recommended" needs more than "All".
         UISegmentedControl.appearance().apportionsSegmentWidthsByContent = true
+        LookBars.apply()
         #endif
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .id(language.language)
                 .modifier(ViewerMotion())
+                #if os(iOS)
+                .toggleStyle(SwitchToggleStyle(tint: Theme.amber))
+                #endif
+                .environment(\.layoutDirection, language.rightToLeft ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Words.locale)
+                .environmentObject(language)
                 .environmentObject(app)
                 .environmentObject(supporter)
                 .task {
@@ -32,7 +42,7 @@ import PictureshowCore
                     #endif
                     supporter.startObserving()
                 }
-                .tint(Theme.accent)
+                .tint(Theme.tint)
                 .preferredColorScheme(app.preferences.appearance.scheme)
                 #if DEBUG && os(iOS)
                 .task { await DebugOrientation.applyFromEnvironment() }
@@ -52,6 +62,9 @@ import PictureshowCore
 struct RootView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    #if os(iOS)
+    @ObservedObject private var kept = KeptSignIns.shared
+    #endif
 
     var body: some View {
         Group {
@@ -62,18 +75,38 @@ struct RootView: View {
                 } else {
                     MainShell().id(account.key)
                         .modifier(ScreensaverHost())
+                        #if os(iOS)
+                        .modifier(KeepSignInQuestion(kept: kept))
+                        .modifier(ScannedCodeSheet())
+                        #endif
                         // Past the gate this viewer is the open one, so leaving it locks it again behind its PIN.
                         .task(id: account.key) { if app.pins.unlocked != account.key { app.pins.markUnlocked(account.key) } }
                 }
             } else {
                 NavigationStack { SignInFlowView() }
+                    #if os(iOS)
+                    .modifier(ScannedTooEarly())
+                    #endif
             }
         }
+        #if os(iOS)
+        .onOpenURL { app.scanned($0.absoluteString) }
+        #if DEBUG
+        .task {
+            guard let link = ProcessInfo.processInfo.environment["PICTURESHOW_LINK"], (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+            app.scanned(link)
+        }
+        #endif
+        #endif
         .pageBackground()
         // PLAY-30 and SAVER-01 count time from the viewer's last touch or press anywhere in the app.
         .background(InputWatcherInstaller())
         // SYN-08: video rendering in the background leaves the group once; with no player open the device stays.
         // AUTH-18: five minutes away locks again.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { app.stops.sendAgain(app: app) }
+            if phase == .background { app.activeController?.holdPlace() }
+        }
         .onChange(of: scenePhase) { _, phase in app.sceneMoved(to: phase) }
         .sheet(item: $app.pinSwitch) { account in ProfilePinSwitchSheet(account: account).environmentObject(app) }
         .onChange(of: scenePhase) { _, phase in
@@ -83,6 +116,17 @@ struct RootView: View {
             app.syncPlay.engine.closeViewing(box, reason: .BACKGROUND_RENDERING)
             app.syncPlay.changed()
         }
+        .alert(app.markingShow?.isWatched == true ? "Mark the whole show as unwatched?" : "Mark the whole show as watched?",
+               isPresented: Binding(get: { app.markingShow != nil }, set: { if !$0 { app.markingShow = nil } }), presenting: app.markingShow) { show in
+            Button(show.isWatched ? "Mark unwatched" : "Mark watched") { Task { await app.mark(show, watched: !show.isWatched) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { show in
+            Text([show.name, show.recursiveItemCount.map { $0 == 1 ? "1 episode" : "\($0) episodes" }].compactMap { $0 }.joined(separator: " · ") + "\nWhere you stopped in its episodes is forgotten.")
+        }
+        .alert("That change didn't save. Try again.", isPresented: $app.changeFailed) { Button("OK", role: .cancel) {} }
+        .alert("Add a device", isPresented: Binding(get: { app.letInNotice != nil }, set: { if !$0 { app.letInNotice = nil } }), presenting: app.letInNotice) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { Text($0) }
         .alert("Sign-in not saved", isPresented: Binding(get: { app.storageError != nil }, set: { if !$0 { app.storageError = nil } })) {
             Button("Try again") { app.persist() }
             Button("OK", role: .cancel) { app.storageError = nil }
@@ -91,13 +135,7 @@ struct RootView: View {
         }
         .sheet(item: $app.signingInAgain) { account in
             NavigationStack {
-                Group {
-                    #if os(tvOS)
-                    UserPickerView(server: account.server, name: account.username, userID: account.userId, deviceID: account.deviceID)
-                    #else
-                    PasswordView(server: account.server, username: account.username, deviceID: account.deviceID)
-                    #endif
-                }
+                UserPickerView(server: account.server, name: account.username, userID: account.userId, deviceID: account.deviceID)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { app.signingInAgain = nil } } }
             }
             .environmentObject(app)
@@ -127,6 +165,26 @@ struct RootView: View {
 
 enum MainTab: Hashable { case home, libraries, requests, search, settings, accounts, customize, live, library(String) }
 
+/// A tab's name and picture. The iPad's sidebar paints its pictures in the color of the plate under the chosen one, which
+/// left the others all but invisible (OBSERVED on iPadOS 27), so there they bring their own.
+private struct TabLabel: View {
+    let title, symbol: String
+    init(_ title: String, _ symbol: String) { self.title = title; self.symbol = symbol }
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        if width == .regular, let picture = UIImage(systemName: symbol)?.withTintColor(UIColor(Theme.text), renderingMode: .alwaysOriginal) {
+            Label { Text(title) } icon: { Image(uiImage: picture) }
+        } else { Label(title, systemImage: symbol) }
+        #else
+        Label(title, systemImage: symbol)
+        #endif
+    }
+}
+
 private struct MainTabStyle: ViewModifier {
     @Environment(\.dynamicTypeSize) private var textSize
     #if os(iOS)
@@ -140,7 +198,7 @@ private struct MainTabStyle: ViewModifier {
         if width == .regular && textSize.isAccessibilitySize {
             content.tabViewStyle(.tabBarOnly)
         } else {
-            content.tabViewStyle(.sidebarAdaptable).tint(width == .regular ? Theme.sideBar : Theme.accent)
+            content.tabViewStyle(.sidebarAdaptable).tint(width == .regular ? Theme.sideBar : Theme.text)
         }
         #else
         content.tabViewStyle(.sidebarAdaptable)
@@ -160,22 +218,31 @@ struct MainShell: View {
         TabView(selection: Binding(get: { tab }, set: { chosen in
             consumedLanding = true
             tab = chosen
+            app.wentElsewhere()
         })) {
             #if os(tvOS)
             Tab(app.account?.username ?? "Account", systemImage: "person.crop.circle", value: MainTab.accounts) {
-                RoutedStack { AccountsPage(settings: { tab = .settings }) }
+                RoutedStack { AccountsPage(home: { tab = .home; app.catalogChanged() }) }
             }
             Tab("Search", systemImage: "magnifyingglass", value: MainTab.search) { SearchView() }
             #endif
-            Tab("Home", systemImage: "house", value: MainTab.home) {
+            Tab(value: MainTab.home) {
                 RoutedStack {
                     HomeView(layoutReady: receiveLayout, openLibraries: { tab = .libraries })
-                        .navigationDestination(item: $landingItem) { library in LibraryDestination(library: library) }
+                        #if os(tvOS)
+                        .modifier(WithoutBar())
+                        #endif
+                        .navigationDestination(item: $landingItem) { library in LibraryDestination(library: library).modifier(MiniPlayerClearance()) }
                 }
-            }
-            Tab("Libraries", systemImage: "rectangle.stack", value: MainTab.libraries) {
-                RoutedStack { LibrariesView() }
-            }
+            } label: { TabLabel("Home", "house") }
+            Tab(value: MainTab.libraries) {
+                RoutedStack {
+                    LibrariesView()
+                        #if os(tvOS)
+                        .modifier(WithoutBar())
+                        #endif
+                }
+            } label: { TabLabel("Libraries", "rectangle.stack") }
             #if os(tvOS)
             ForEach(libraries.filter { !$0.isLiveTvLibrary }) { library in
                 Tab(library.name, systemImage: library.symbol, value: MainTab.library(library.id)) {
@@ -191,9 +258,9 @@ struct MainShell: View {
             // SEERR-05: only while this account has connected Seerr. On iOS it's hidden rather than left out, so
             // connecting doesn't rebuild the other tabs; tvOS has no hidden tabs.
             #if os(iOS)
-            Tab("Requests", systemImage: "plus.rectangle.on.rectangle", value: MainTab.requests) {
+            Tab(value: MainTab.requests) {
                 RoutedStack { SeerrHubView() }.id(app.account?.key)
-            }
+            } label: { TabLabel("Requests", "plus.rectangle.on.rectangle") }
             .hidden(app.seerr.config(app.account?.key) == nil)
             #else
             if app.seerr.config(app.account?.key) != nil {
@@ -205,13 +272,13 @@ struct MainShell: View {
             #if os(iOS)
             Tab(value: MainTab.search, role: .search) {
                 SearchView()
-            }
+            } label: { TabLabel("Search", "magnifyingglass") }
             #else
             Tab("Edit Home", systemImage: "slider.horizontal.3", value: MainTab.customize) { RoutedStack { HomeEditor() } }
             #endif
-            Tab("Settings", systemImage: "gearshape", value: MainTab.settings) {
+            Tab(value: MainTab.settings) {
                 SettingsTab()
-            }
+            } label: { TabLabel("Settings", "gearshape") }
         }
         .modifier(MainTabStyle())
         #if os(iOS)
@@ -270,18 +337,25 @@ struct RoutedStack<Root: View>: View {
     var onOpenRootResult: (() -> Void)?
     @ViewBuilder var root: () -> Root
     @State private var path = NavigationPath()
-    /// The mini player's height (0 while nothing plays), for the pages' bottom inset on tvOS.
-    @State private var miniPlayerHeight: CGFloat = 0
+    @State private var onScreen = false
 
     @ViewBuilder var body: some View {
-        Group { if bars { stack.modifier(PlayingBars(height: $miniPlayerHeight)) } else { stack } }
-            .tint(Theme.accent)
+        Group { if bars { stack.modifier(PlayingBars()) } else { stack } }
+            .tint(Theme.tint)
+            .onChange(of: path.count) { app.wentElsewhere() }
+    }
+
+    /// Asked for in the full-screen player, which may have taken this tab off the screen: then it opens on the way back.
+    private func openMusicPage() {
+        guard onScreen, let page = app.musicPage else { return }
+        app.musicPage = nil
+        path.append(Route.music(page))
     }
 
     private var stack: some View {
         NavigationStack(path: $path) {
             root()
-                .modifier(MiniPlayerClearance(height: miniPlayerHeight))
+                .modifier(MiniPlayerClearance())
                 #if DEBUG
                 .task { if let route = await DebugLaunch.routeFromEnvironment(app) { path.append(route) } }
                 #endif
@@ -294,59 +368,110 @@ struct RoutedStack<Root: View>: View {
                         case .genre(let library, let genre): LibraryView(library: library, genre: genre)
                         case .kind(let collection, let kind): LibraryView(library: collection, kind: kind)
                         case .person(let id, let name): PersonView(personID: id, name: name)
-                        case .photo(let photo, let sortBy, let descending): PhotoViewer(photo: photo, sortBy: sortBy, descending: descending)
+                        case .photo(let photo, let sortBy, let descending):
+                            PhotoViewer(photo: photo, sortBy: sortBy, descending: descending)
+                                #if os(tvOS)
+                                .modifier(WithoutBar())
+                                #endif
                         case .liveTV: LiveTVRoute()
                         case .music(let music): MusicRouteView(route: music)
                         }
                     }
-                    .modifier(MiniPlayerClearance(height: miniPlayerHeight))
+                    .modifier(MiniPlayerClearance())
                 }
                 .navigationDestination(for: SeerrTitleRoute.self) {
-                    SeerrTitleView(route: $0).modifier(MiniPlayerClearance(height: miniPlayerHeight))
+                    SeerrTitleView(route: $0).modifier(MiniPlayerClearance())
                 }
         }
         .onChange(of: path.count) { previous, count in
             if previous == 0 && count > 0 { onOpenRootResult?() }
         }
+        .onAppear { onScreen = true; openMusicPage() }.onDisappear { onScreen = false }
+        .onChange(of: app.musicPage) { openMusicPage() }
     }
+}
+
+extension EnvironmentValues {
+    /// How much the bars of what is playing cover at the bottom of a tab (0 while nothing plays).
+    @Entry var playingBarsHeight: CGFloat = 0
 }
 
 /// What's playing on a TV or in the music player, one tap away under every tab (REM-01, MUS-03).
 struct PlayingBars: ViewModifier {
     @EnvironmentObject private var app: AppModel
-    var height: Binding<CGFloat> = .constant(0)
+    @State private var height: CGFloat = 0
 
     func body(content: Content) -> some View {
-        content
         #if os(iOS)
-            .safeAreaInset(edge: .bottom, spacing: 0) { if !RemoteBar.usesAccessory { RemoteBar(remote: app.remote) } }
-        #endif
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                MiniPlayer(music: app.music)
-                    // The bar's own height: on tvOS its frame here also spans the screen's bottom safe area, which
-                    // the pages already keep.
-                    .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height - $0.safeAreaInsets.bottom) } action: { height.wrappedValue = $0 }
+        content.environment(\.playingBarsHeight, height).safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if app.pagesWithoutBar == 0 {
+                    MiniPlayer(music: app.music)
+                    if !RemoteBar.usesAccessory { RemoteBar(remote: app.remote) }
+                }
             }
+            // The pages of a stack don't hear of this inset (OBSERVED on iOS 27: the last row stayed under the bar), so they are told.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        #else
+        // A page opened on another covers the whole tab, so each page carries the strip itself (`MiniPlayerClearance`).
+        content
+        #endif
     }
 }
 
-/// The one bottom inset every page in a `RoutedStack` gets from the mini player (MUS-03), so scrolling pages end
-/// above it. On tvOS the safe-area inset around the stack doesn't reach its pages: they kept only the screen's safe
-/// area, scrolled under the bar and stopped a focused bottom row with its captions behind it. So on tvOS each page
-/// takes the bar's height as extra safe area, plus room for a caption under a focused card
-/// (`MiniPlayer.captionClearance`). Pages still draw through that area; only where scrolling and focus stop moves.
-/// iOS keeps the stack's inset alone, as before.
+/// A page that keeps the bars of what is playing off itself. On Apple TV it carries its own way to the player (Home's song
+/// card, MUS-14, and the music pages); on a phone it is one task from start to end and the tabs step aside with them, so a
+/// PIN pad's last row stays on the screen.
+struct WithoutBar: ViewModifier {
+    #if os(tvOS)
+    func body(content: Content) -> some View { content.preference(key: BarePage.self, value: true) }
+    #else
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.horizontalSizeClass) private var width
+
+    func body(content: Content) -> some View {
+        content.onAppear { app.pagesWithoutBar += 1 }.onDisappear { app.pagesWithoutBar -= 1 }
+            .toolbar(width == .compact ? .hidden : .automatic, for: .tabBar)
+    }
+    #endif
+}
+
+/// Keeps the end of a page above the bars of what is playing (MUS-03). On iOS the safe-area inset around a stack doesn't
+/// reach its pages (OBSERVED on iOS 27): the last row stayed behind the bar, so each page takes the height itself.
+/// On Apple TV this puts the strip on the page, laid over it: a page that draws to the screen's edge pushed an inset off the
+/// screen (OBSERVED on tvOS 27). There is also room for a caption under a focused card (`MiniPlayer.captionClearance`).
 struct MiniPlayerClearance: ViewModifier {
-    let height: CGFloat
+    #if os(tvOS)
+    @EnvironmentObject private var app: AppModel
+    @State private var height: CGFloat = 0
+    @State private var bare = false
+    #else
+    @Environment(\.playingBarsHeight) private var height
+    #endif
 
     func body(content: Content) -> some View {
         #if os(tvOS)
         content.safeAreaPadding(.bottom, height > 0 ? height + MiniPlayer.captionClearance : 0)
+            // As tall as its room, whatever the page wants: without the zero the frame grows with the page.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) { if !bare { MusicBar(music: app.music) } }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .onPreferenceChange(BarePage.self) { bare = $0 }
         #else
-        content
+        content.safeAreaPadding(.bottom, height)
         #endif
     }
 }
+
+#if os(tvOS)
+private struct BarePage: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+#endif
 
 #if DEBUG && os(iOS)
 /// Test seam for headless simulators, which have no rotate menu: launching with PICTURESHOW_ORIENTATION=landscape
@@ -375,6 +500,8 @@ enum DebugLaunch { static let tab = MainTab.home }
 #if DEBUG
 /// Test seam: launching with PICTURESHOW_PLAY=<item id> (simctl: SIMCTL_CHILD_PICTURESHOW_PLAY) plays that item for
 /// the signed-in viewer, so a headless Apple TV can reach a given file without typing a search. Debug builds only.
+/// PICTURESHOW_LINK=<link> does what the Camera app does with a new screen's code, 3 seconds after the start: a simulator
+/// takes minutes to fetch the site's file.
 enum DebugLaunch {
     /// PICTURESHOW_TAB=settings (libraries, search, accounts) opens the app on that tab.
     static var tab: MainTab {
@@ -417,7 +544,7 @@ struct RemoteSheets: ViewModifier {
         accessory(content)
             .sheet(isPresented: $remote.choosing) { PlayOnSheet(remote: remote, sync: app.syncPlay).environmentObject(app) }
             .sheet(isPresented: $remote.showingRemote) { RemoteScreen(remote: remote).presentationDetents([.large]) }
-            .sheet(isPresented: $remote.watchingTogether) { WatchTogetherSheet(sync: app.syncPlay, item: nil).environmentObject(app) }
+            .lookSheet(isPresented: $remote.watchingTogether) { WatchTogetherSheet(sync: app.syncPlay, item: nil).environmentObject(app) }
     }
 
     @ViewBuilder private func accessory(_ content: Content) -> some View {

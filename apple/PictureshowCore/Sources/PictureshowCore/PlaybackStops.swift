@@ -16,6 +16,12 @@ public enum PlaybackStops {
     /// on any stop. A failed stop changes nothing there, and a live one lets go of its tuner.
     public static func reports(started: Bool, failed: Bool, live: Bool) -> Bool { started || failed || live }
 
+    /// Whether that stop says playback failed. The server keeps no place from such a stop, so a title that did play stops like
+    /// any other. One the server knows no length for stays failed: any other stop would mark it watched.
+    public static func failed(started: Bool, failed: Bool, live: Bool, runtimeTicks: Int64?) -> Bool {
+        failed && (!started || live || (runtimeTicks ?? 0) <= 0)
+    }
+
     /// The stream ended before anything of it played, short of the title's end: a cut-off file, not a finished viewing.
     public static func endedEarly(played: Bool, requestedTicks: Int64, runtimeTicks: Int64?) -> Bool {
         guard !played, requestedTicks > 0 else { return false }
