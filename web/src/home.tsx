@@ -1,9 +1,10 @@
+import { rememberPosters } from "./wall";
 import { ListeningCard, ListeningHero, useListeningCard } from "./music";
 import { Devices } from "./devices";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
-import { Jellyfin, encode } from "@pictureshow/core";
+import { Jellyfin } from "@pictureshow/core";
 import {
     heroArt,
     heroFacts,
@@ -15,10 +16,10 @@ import { episodeTitle, resumeProgress } from "../core/src/detail-family";
 import { homeNotice, type HomeItem, type HomePrefs } from "../core/src/home";
 import {
     Cards,
-    PrivateImage,
     useScrollMemory,
     RetryNotice,
     type CatalogDestination,
+    type CatalogItem,
 } from "./catalog";
 import {
     cachedHome,
@@ -27,121 +28,204 @@ import {
     withoutWatching,
 } from "./home-data";
 import { WATCHING_CHANGED, type WatchingChange } from "./watching";
-import { HeroBackdrop } from "./home-art";
-import { Lengths, clockTime, endsAtLabel, useClock } from "./title-parts";
+import { timeLeft } from "../core/src/detail-family";
+import { Backdrop } from "./backdrop";
+import { Icon } from "./icons";
+import { PersonFace } from "./person";
+import { onStopSaved } from "./last-stop";
+import { playTitle, playsFromCard } from "./play-title";
+import { TitleName } from "./title-logo";
+import {
+    Lengths,
+    clockTime,
+    factLine,
+    imageOf,
+    pictureWidth,
+    useClock,
+} from "./title-parts";
 import { EditHome } from "./edit-home";
 import { useHomePreferences } from "./home-store";
 import { useReach } from "./reach";
 import { viewerLibraries } from "./home-data";
 import { watchingPlace } from "../core/src/catalog-return";
 import { homeLanding } from "../core/src/home-editor";
-import "./home.css";
 const landed = new WeakSet<Jellyfin>();
 
 // The wide layout, whose hero stays on screen; the same query as in home.css.
 const walks = () =>
     matchMedia("(min-width: 1000px) and (min-height: 481px)").matches;
-const artPath = (a: ArtRef, width: number) =>
-    "Items/" +
-    encode(a.itemId) +
-    "/Images/" +
-    a.type +
-    "?tag=" +
-    encode(a.tag) +
-    "&maxWidth=" +
-    width +
-    "&quality=85";
 export function HomeHero({
     client,
     item,
     showClock,
     showLogo,
+    navigate,
+    onError,
 }: {
     showClock: boolean;
     showLogo: boolean;
     client: Jellyfin;
     item?: HomeItem;
+    navigate: (route: CatalogDestination) => void;
+    onError: (err: unknown) => void;
 }) {
-    const clock = useClock();
+    const clock = useClock(),
+        [width] = useState(pictureWidth),
+        [note, setNote] = useState("");
+    useEffect(() => setNote(""), [item?.Id]);
     const art = item && heroArt(item),
         facts = item && heroFacts(item, clock),
-        summary = item && homeSummary(item);
-    const [logoKey, setLogoKey] = useState<string>();
-    const backdrop = art?.backdrop,
-        logo = showLogo ? art?.logo : undefined,
-        key = logo && artPath(logo, 480);
-    const series = item?.Type === "Episode" ? item.SeriesName : null;
+        summary = item && homeSummary(item),
+        // A phone's top is picture or nothing: a poster will do.
+        poster =
+            innerWidth < 600 && item?.ImageTags?.Primary
+                ? {
+                      itemId: item.Id,
+                      type: "Primary",
+                      tag: item.ImageTags.Primary,
+                  }
+                : null,
+        backdrop = (art?.backdrop ?? poster) as ArtRef | null,
+        series = item?.Type === "Episode" ? item.SeriesName : null,
+        left = item && resumeProgress(item),
+        plays = item && playsFromCard(item as CatalogItem);
     return (
-        <div className="home-hero" aria-label="Featured title">
+        <>
             {backdrop && (
-                <HeroBackdrop
+                <Backdrop
                     client={client}
-                    path={artPath(backdrop, 1280)}
+                    path={imageOf(backdrop, width)}
                     hash={
                         item?.ImageBlurHashes?.[backdrop.type]?.[backdrop.tag]
                     }
+                    words=".home-hero-copy"
+                    corner={showClock}
                 />
             )}
-            <div className="home-hero-copy">
-                {key && (
-                    <div className="home-logo">
-                        <PrivateImage
-                            key={key}
-                            client={client}
-                            path={key}
-                            onLoad={() => setLogoKey(key)}
-                        />
-                    </div>
-                )}
+            <div className="home-hero" aria-label="Featured title">
                 {item && (
-                    <h2
-                        aria-label={["Featured title", series, item.Name]
-                            .filter(Boolean)
-                            .join(", ")}
-                        className={
-                            key && key === logoKey ? "sr-only" : "home-title"
-                        }
-                    >
-                        {series ?? item.Name}
-                    </h2>
-                )}
-                {item && series && (
-                    <div className="home-episode" aria-hidden="true">
-                        {episodeTitle(item)}
+                    <div className="home-hero-copy">
+                        <div className="title-place">
+                            <TitleName
+                                client={client}
+                                logo={showLogo ? art?.logo : undefined}
+                                name={series ?? item.Name}
+                                level={2}
+                                label={["Featured title", series, item.Name]
+                                    .filter(Boolean)
+                                    .join(", ")}
+                            />
+                        </div>
+                        {series && (
+                            <div
+                                className="home-episode catalog-card-title"
+                                aria-hidden="true"
+                            >
+                                {[facts?.episodeCode, episodeTitle(item)]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                            </div>
+                        )}
+                        {facts && showHeroFacts(item, clock) && (
+                            <p className="home-facts facts">
+                                <Lengths>
+                                    {factLine([
+                                        facts.year,
+                                        // A title that was started says what is left of it.
+                                        timeLeft(item) ?? facts.runtime,
+                                        facts.officialRating,
+                                        facts.communityRating
+                                            ? "★ " +
+                                              facts.communityRating.toFixed(1)
+                                            : null,
+                                    ])}
+                                </Lengths>
+                            </p>
+                        )}
+                        {summary && (
+                            <p className="home-summary clamp">{summary}</p>
+                        )}
+                        <div className="hero-actions">
+                            {plays && (
+                                <button
+                                    className="primary"
+                                    data-focus="hero:play"
+                                    aria-label={`${left ? "Resume" : "Play"} ${item.Name}`}
+                                    onClick={() =>
+                                        void playTitle(
+                                            client,
+                                            item as CatalogItem,
+                                            navigate,
+                                        ).then((played) => {
+                                            if (!played)
+                                                setNote(
+                                                    "There is nothing to play here yet.",
+                                                );
+                                        }, onError)
+                                    }
+                                >
+                                    <Icon name="play" />
+                                    {left ? "Resume" : "Play"}
+                                </button>
+                            )}
+                            <button
+                                className={
+                                    plays
+                                        ? "hero-details"
+                                        : "hero-details primary"
+                                }
+                                data-focus="hero:details"
+                                aria-label={`Details of ${item.Name}`}
+                                onClick={() =>
+                                    navigate({ kind: "detail", id: item.Id })
+                                }
+                            >
+                                <Icon name="info" />
+                                Details
+                            </button>
+                        </div>
+                        {note && <p role="status">{note}</p>}
                     </div>
                 )}
-                {item && facts && showHeroFacts(item, clock) && (
-                    <p className="home-facts">
-                        <Lengths>
-                            {[
-                                facts.episodeCode,
-                                facts.year,
-                                // A title that was started says what is left of it.
-                                resumeProgress(item)?.remaining ??
-                                    facts.runtime,
-                                facts.officialRating,
-                                facts.communityRating
-                                    ? "★ " + facts.communityRating.toFixed(1)
-                                    : null,
-                                facts.endsAtEpochMillis
-                                    ? endsAtLabel(facts.endsAtEpochMillis)
-                                    : null,
-                            ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                        </Lengths>
-                    </p>
-                )}
-                {summary && <p className="home-summary">{summary}</p>}
             </div>
-            {showClock && (
-                <time
-                    className="home-clock"
-                    dateTime={new Date(clock).toISOString()}
-                >
-                    {clockTime(clock)}
-                </time>
-            )}
+        </>
+    );
+}
+function Clock() {
+    const clock = useClock();
+    return (
+        <time className="home-clock" dateTime={new Date(clock).toISOString()}>
+            {clockTime(clock)}
+        </time>
+    );
+}
+/** Home's own shapes, until the first row is here. */
+function HomeWaiting() {
+    return (
+        <div className="home-waiting waiting" role="status">
+            <span className="sr-only">Loading your library…</span>
+            <div className="home-hero" aria-hidden="true">
+                <div className="home-hero-copy">
+                    <div className="title-place">
+                        <span className="shape" />
+                    </div>
+                    <span className="shape" />
+                    <span className="shape" />
+                    <span className="shape" />
+                </div>
+            </div>
+            {(["wide", "poster"] as const).map((shape) => (
+                <div className="catalog-shelf" key={shape} aria-hidden="true">
+                    <span className="shape shape-heading" />
+                    <ul className="catalog-cards">
+                        {[...Array(9).keys()].map((n) => (
+                            <li key={n} data-shape={shape}>
+                                <span className="shape catalog-art" />
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            ))}
         </div>
     );
 }
@@ -244,8 +328,12 @@ export function Home({
     }, [ref]);
     const { prefs, ready } = useHomePreferences(client, onError);
     const [editing, edit] = useState(false);
-    const pulling = useReach(client, !!data?.unreachable, busy, editing, () =>
-        setAttempt((a) => a + 1),
+    const { pulling, reach } = useReach(
+        client,
+        !!data?.unreachable,
+        busy,
+        editing,
+        () => setAttempt((a) => a + 1),
     );
     useEffect(() => {
         if (!ready || landed.has(client)) return;
@@ -286,6 +374,11 @@ export function Home({
             waiting.current = undefined;
         }
     }
+    // What the player just reported is in: the rows read before it are old.
+    useEffect(
+        () => onStopSaved(client, () => setAttempt((a) => a + 1)),
+        [client],
+    );
     // HOME-32: a title taken out leaves at once, also while the viewer is along the row.
     useEffect(() => {
         const moved = (event: Event) => {
@@ -361,6 +454,13 @@ export function Home({
                         setData(d);
                     }
                     setBusy(!d.settled);
+                    if (d.settled)
+                        rememberPosters(
+                            client.account!,
+                            d.rows
+                                .filter((r) => r.key.startsWith("latest"))
+                                .flatMap((r) => r.items),
+                        );
                 }
             },
         ).catch((e) => {
@@ -373,12 +473,13 @@ export function Home({
             live = false;
         };
     }, [client, prefs, attempt, ready]);
-    const hero =
-        (settledFocus && data?.heroTitles?.[settledFocus]) ||
-        (data?.rows
-            .flatMap((r) => r.items)
-            .find((i) => i.Id === settledFocus) ??
-            data?.rows[0]?.items[0]);
+    const first = data?.rows[0]?.items[0],
+        hero =
+            (settledFocus && data?.heroTitles?.[settledFocus]) ||
+            (data?.rows
+                .flatMap((r) => r.items)
+                .find((i) => i.Id === settledFocus) ??
+                first);
     const listeningRow =
         data?.rows.find((r) => r.key === "watching") ??
         data?.rows.find((r) => r.key === "resume");
@@ -389,6 +490,12 @@ export function Home({
             ref={ref}
             className="catalog-page home-page"
             data-held={heldIndex >= 0 || undefined}
+            data-led={
+                (!!first &&
+                    hero === first &&
+                    ["watching", "resume"].includes(data!.rows[0].key)) ||
+                undefined
+            }
             onTouchStart={(e) => {
                 if (!watching()?.contains(e.target as Node)) releaseRow();
             }}
@@ -445,6 +552,7 @@ export function Home({
                             !!data.rows.length,
                             false,
                             label,
+                            reach,
                         ).text ?? ""
                     }
                     retry={() => setAttempt((a) => a + 1)}
@@ -452,29 +560,41 @@ export function Home({
                 />
             )}
             <div className="home-tools">
-                <Devices />
+                <Devices
+                    face={{
+                        className: "round over-picture",
+                        children: <Icon name="cast" />,
+                    }}
+                />
                 <button
-                    className="edit-home"
-                    disabled={!ready}
-                    onClick={() => edit(true)}
+                    className="round over-picture home-account"
+                    aria-label="Accounts"
+                    data-focus="home-account"
+                    onClick={onSwitchUser}
                 >
-                    Edit Home
+                    <PersonFace
+                        account={client.account!}
+                        className="rail-avatar"
+                    />
                 </button>
+                {showClock && <Clock />}
             </div>
             {editing && <EditHome client={client} close={() => edit(false)} />}
             {listening && settledFocus === "listening" ? (
                 <ListeningHero />
             ) : (
-                <HomeHero
-                    showClock={showClock}
-                    showLogo={showLogo}
-                    client={client}
-                    item={hero}
-                />
+                hero && (
+                    <HomeHero
+                        showClock={showClock}
+                        showLogo={showLogo}
+                        client={client}
+                        item={hero}
+                        navigate={navigate}
+                        onError={onError}
+                    />
+                )
             )}
-            {!data?.rows.length && busy && (
-                <p role="status">Loading your library…</p>
-            )}
+            {!data?.rows.length && busy && <HomeWaiting />}
             {data?.rows.map((row, index) => {
                 const destination = rowDestination(row.key);
                 return (
@@ -496,7 +616,15 @@ export function Home({
                                 captions: row.captions,
                                 resumeIds: data.resumeIds,
                                 passed: index < heldIndex,
-                                select: (item) => setFocused(item.Id),
+                                // A phone's hero is the first title, whatever a finger touched last.
+                                select: (item) => {
+                                    if (
+                                        walks() ||
+                                        document.documentElement.dataset
+                                            .input === "keyboard"
+                                    )
+                                        setFocused(item.Id);
+                                },
                                 openRow: destination
                                     ? () =>
                                           navigate(
@@ -518,10 +646,23 @@ export function Home({
                     </React.Fragment>
                 );
             })}
+            {data?.settled && (
+                <div className="home-foot">
+                    <button
+                        className="edit-home"
+                        data-focus="edit-home"
+                        disabled={!ready}
+                        onClick={() => edit(true)}
+                    >
+                        <Icon name="customize" />
+                        Edit Home
+                    </button>
+                </div>
+            )}
             {data?.settled && !data.rows.length && !data.errors.length && (
                 <div className="catalog-empty">
+                    <Icon name="libraries" />
                     <h2>Your library is empty.</h2>
-                    <p>Add media to your Jellyfin server, then refresh.</p>
                     <button
                         aria-disabled={busy}
                         onClick={() => {

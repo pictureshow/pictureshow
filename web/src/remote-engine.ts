@@ -9,6 +9,7 @@ import {
     type Jellyfin,
 } from "@pictureshow/core";
 import { playItem } from "../core/src/detail-family";
+import { resumeTicks, settleStop } from "./last-stop";
 import {
     normalizedId,
     remoteTargets,
@@ -296,8 +297,14 @@ function createRemote(client: Jellyfin, open: Open) {
             const playable = playItem(item, [], []);
             if (!playable || normalizedId(playable.Id) !== id)
                 throw new Error("Unavailable");
+            settleStop(client, item.Id, item.UserData);
             const position = resumeStartMs(
-                item.UserData?.PlaybackPositionTicks ?? 0,
+                resumeTicks(
+                    client,
+                    item.Id,
+                    0,
+                    item.UserData?.PlaybackPositionTicks,
+                ),
                 true,
                 start == null ? undefined : Number(start) / 10000,
             );

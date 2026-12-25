@@ -1,279 +1,242 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-.app-content:has(.home-page) .topline:not(:has(button)) {
-    display: none;
+/* The picture is the page: it fills the window and stays while the rows pass over it, darkening as they do (backdrop.tsx). */
+.backdrop {
+    --tint: var(--page);
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+.backdrop > :is(img, canvas),
+.backdrop-shades,
+.backdrop-shades::before,
+.backdrop-dim {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.backdrop > :is(img, canvas) {
+    object-fit: cover;
+    object-position: 50% 20%;
+}
+.backdrop > .backdrop-current {
+    animation: fade-in var(--motion-hero) var(--curve);
+}
+/* From the left behind the words, as dark as they need over this picture; and from the foot behind the rows. */
+.backdrop-shades {
+    background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--tint) 88%, transparent),
+        color-mix(in srgb, var(--tint) var(--shade, 55%), transparent)
+            var(--words-end, 46%),
+        transparent calc(var(--words-end, 46%) + 20%)
+    );
+}
+[dir="rtl"] .backdrop-shades {
+    background: linear-gradient(
+        270deg,
+        color-mix(in srgb, var(--tint) 88%, transparent),
+        color-mix(in srgb, var(--tint) var(--shade, 55%), transparent)
+            var(--words-end, 46%),
+        transparent calc(var(--words-end, 46%) + 20%)
+    );
+}
+/* Never on the picture itself: Safari then draws the empty text in its place. */
+.backdrop-shades::before {
+    content: "";
+    background: linear-gradient(transparent 45%, var(--tint));
+}
+.home-page .backdrop-shades::before {
+    background: linear-gradient(
+        transparent 35%,
+        color-mix(in srgb, var(--tint) 80%, transparent) 68%,
+        var(--tint) 84%
+    );
+}
+.show-page .backdrop-shades::before {
+    background: linear-gradient(
+        transparent 35%,
+        color-mix(in srgb, var(--tint) 85%, transparent) 72%,
+        var(--tint) 95%
+    );
+}
+.backdrop-dim {
+    background: var(--tint);
+    opacity: 0;
+}
+/* Under the clock. */
+.backdrop[data-corner]::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    width: 40%;
+    height: 30%;
+    background: radial-gradient(
+        100% 100% at 100% 0,
+        color-mix(in srgb, var(--tint) 60%, transparent) 35%,
+        transparent
+    );
+}
+[dir="rtl"] .backdrop[data-corner]::after {
+    transform: scaleX(-1);
+}
+
+/* ---- A title's own letters, cut to their edge and sized by area (title-logo.tsx); or its name in Fraunces. */
+.title-place {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    min-height: 8.125rem;
+}
+.title-name {
+    max-width: 38.5rem;
+    font: var(--font-title);
+    text-wrap: balance;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.title-name[data-waiting] {
+    opacity: 0;
+}
+.title-logo {
+    position: relative;
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    animation: fade-in var(--loading-fade) linear;
+}
+.title-logo img {
+    position: absolute;
+    max-width: none;
+}
+.facts {
+    font: var(--font-facts);
+}
+.clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines, 2);
+    overflow: hidden;
+}
+
+/* ---- Home */
+.app-content:has(> .home-page) {
+    padding-top: 0;
 }
 .home-page {
-    --home-inset: clamp(1.3rem, 2.5vw, 3rem);
     position: relative;
-    padding: 0 0 2rem;
+    isolation: isolate;
 }
 .home-hero {
     position: relative;
-    isolation: isolate;
-    display: flex;
-    align-items: flex-start;
-    box-sizing: border-box;
-    height: clamp(320px, 47vh, 560px);
-    padding: clamp(1.5rem, 4vh, 3rem) var(--home-inset) 7rem;
-    overflow: hidden;
-    background: var(--color-app-window);
-}
-.home-backdrop,
-.home-backdrop > *,
-.home-hero::after {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-.home-backdrop .catalog-placeholder,
-.home-logo .catalog-placeholder {
-    visibility: hidden;
-}
-.home-hero::after {
-    content: "";
-    background:
-        radial-gradient(
-            ellipse 340px 180px at 100% 0%,
-            rgb(var(--deep) / 68%),
-            transparent 72%
-        ),
-        linear-gradient(
-            90deg,
-            rgb(var(--deep) / var(--veil)),
-            rgb(var(--deep) / var(--veil-half)) var(--veil-mid),
-            rgb(var(--deep) / 4%) 72%
-        ),
-        linear-gradient(
-            0deg,
-            var(--color-app-window) 0%,
-            color-mix(in srgb, var(--color-app-window) 48%, transparent) 18%,
-            transparent 58%
-        );
-    z-index: 0;
-    pointer-events: none;
+    z-index: 2;
+    height: 21.125rem;
+    padding-top: 2.25rem;
 }
 .home-hero-copy {
-    position: relative;
-    z-index: 1;
-    max-width: min(48rem, 68%);
-    text-shadow: 0 2px 16px rgb(var(--shade) / 65%);
-}
-.home-title,
-.home-episode,
-.home-summary {
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-}
-.home-title {
-    font-size: clamp(2.25rem, 4.5vw, 4.75rem);
-    font-weight: 650;
-    line-height: 1.04;
-    letter-spacing: -0.028em;
-    margin: 0;
-    /* One line on Home, as on TV: a long name never pushes the summary into the shelf below. */
-    -webkit-line-clamp: 1;
-}
-/* An episode's own name under its series' logo or name. */
-.home-episode {
-    font-size: clamp(1.1rem, 1.8vw, 1.75rem);
-    font-weight: 550;
-    line-height: 1.25;
-    margin: 0.4rem 0 0;
-    -webkit-line-clamp: 1;
-}
-.home-logo {
-    display: flex;
-    align-items: center;
-    height: clamp(4rem, 8vw, 7rem);
-    max-width: min(480px, 65vw);
-    margin-bottom: 0.65rem;
-}
-.home-logo:has(.catalog-placeholder) {
-    display: none;
-}
-.home-logo img {
-    width: auto;
+    width: 35rem;
     max-width: 100%;
-    height: 100%;
-    object-fit: contain;
-    object-position: left center;
-    filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.55));
+    animation: page-in var(--motion-page) var(--curve);
 }
-.home-facts,
+.home-hero .facts {
+    min-height: 1.25rem;
+    margin-top: 0.75rem;
+}
+.home-episode {
+    margin-top: 0.5rem;
+    font: var(--font-button);
+}
+.home-episode + .facts {
+    margin-top: 0.25rem;
+}
+.home-hero:has(.home-episode) .title-place {
+    min-height: 6.375rem;
+}
+.home-hero:has(.home-episode) .home-hero-copy {
+    padding-top: 0;
+}
 .home-summary {
-    font-size: clamp(0.9rem, 1.15vw, 1.2rem);
-    line-height: 1.4;
+    min-height: 3rem;
+    margin-top: 0.5rem;
 }
-.home-facts {
-    margin: 0.55rem 0 0;
-    font-weight: 550;
+.home-hero:not(:has(.home-summary)) .hero-actions {
+    margin-top: 1.25rem;
 }
-.home-summary {
-    max-width: 44rem;
-    margin: 0.55rem 0 0;
-    color: rgb(var(--ink) / 94%);
-    -webkit-line-clamp: 2;
+.hero-actions {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
 }
-.home-clock {
-    position: absolute;
-    right: var(--home-inset);
-    top: clamp(1.5rem, 4vh, 3rem);
-    z-index: 1;
-    font-size: clamp(1rem, 1.5vw, 1.4rem);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    text-shadow: 0 1px 8px rgb(var(--shade));
-}
-.home-page .catalog-shelf {
-    position: relative;
-    z-index: 3;
-    margin: 0 0 1.5rem;
-    padding: 0 var(--home-inset);
+.hero-actions .primary {
+    min-width: 0;
 }
 .home-page .home-hero + .catalog-shelf {
-    margin-top: calc(-1 * clamp(4.5rem, 11vh, 7rem));
+    margin-top: 2rem;
 }
-.home-page .catalog-shelf h2 {
-    margin: 0 0 4px;
-    font-size: clamp(1.25rem, 1.8vw, 1.65rem);
-    font-weight: 500;
-    line-height: 1.25;
+.home-clock {
+    font: var(--font-row);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }
-.home-page .catalog-shelf .home-row-link {
-    appearance: none;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    line-height: inherit;
+.home-tools {
+    position: absolute;
+    z-index: 4;
+    top: 0.75rem;
+    inset-inline-end: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    pointer-events: none;
 }
-.home-page .home-row-link span {
-    margin-left: 0.2em;
-    color: var(--color-app-muted);
+.home-tools > * {
+    pointer-events: auto;
 }
-.home-page .catalog-cards {
-    gap: 16px;
-    /* Rows run to both edges of the page, so the first and last card's ring is never cut. */
-    margin: 0 calc(-1 * var(--home-inset));
-    padding: 8px var(--home-inset) 16px;
-    scroll-padding: 8px var(--home-inset);
+/* What went wrong stands under the clock, never beneath it. */
+.home-page > .catalog-error:first-of-type {
+    margin-top: 4.5rem;
 }
-.home-page .catalog-card {
-    min-height: 0;
-    padding: 0;
-    gap: 6px;
-    border: 0;
-    border-radius: 4px;
+.home-tools > .home-clock {
+    pointer-events: none;
+    margin-inline-start: 0.75rem;
 }
-.home-page .catalog-card:hover {
-    background: transparent;
+.home-tools > .round {
+    background-color: transparent;
 }
-.home-page .catalog-art {
-    border-radius: 4px;
+.home-tools > .round .icon {
+    width: 1.5rem;
+    height: 1.5rem;
 }
-.home-page .catalog-card-title {
-    font-weight: 500;
-}
-.home-page .catalog-resume-shelf .catalog-cards > li {
-    flex-basis: clamp(220px, 20.5vw, 340px);
-}
-.home-page .catalog-resume-shelf .catalog-art {
-    aspect-ratio: 16/9;
-}
-.home-page .catalog-resume-shelf .catalog-card-state {
+.home-tools > .home-account {
     display: none;
 }
-.catalog-card .home-frame:not([hidden]) {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+.home-page > [role="status"] {
+    margin-top: 1rem;
 }
-.home-page .catalog-art > progress {
-    z-index: 2;
-    left: 4px;
-    bottom: 4px;
-    width: calc(100% - 8px);
-    height: 4px;
-    appearance: none;
-    -webkit-appearance: none;
-    border: 0;
-    border-radius: 2px;
-    overflow: hidden;
-    background: rgba(0, 0, 0, 0.6);
-    accent-color: #b8c4ff;
+.home-foot {
+    display: flex;
+    justify-content: center;
+    margin-top: 3rem;
 }
-.home-page .catalog-art > progress::-webkit-progress-bar {
-    background: rgba(0, 0, 0, 0.6);
+.catalog-account-actions {
+    display: flex;
+    justify-content: center;
+    gap: 0.75rem;
 }
-.home-page .catalog-art > progress::-webkit-progress-value {
-    background: #b8c4ff;
-}
-.home-page .catalog-art > progress::-moz-progress-bar {
-    background: #b8c4ff;
-}
-.catalog-card .catalog-card-title {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    display: block;
-    width: 100%;
-    min-width: 0;
-}
-.catalog-cards > li,
-.catalog-grid > li {
-    min-width: 0;
-}
-.home-page .catalog-account-actions {
-    margin-inline: var(--home-inset);
-    padding-bottom: 1rem;
-}
-.home-page > :is(.catalog-empty, .catalog-error, [role="status"]) {
-    margin-inline: var(--home-inset);
-}
+/* Keys walk the rows past the words, which stay (home.tsx). */
 @media (min-width: 1000px) and (min-height: 481px) {
-    /* The picture stays; the words scroll with the page, so no shelf ever crosses them. */
-    .home-page .home-hero {
-        z-index: 2;
-        overflow: visible;
-    }
-    .home-page .home-backdrop,
-    .home-page .home-hero::after {
-        position: fixed;
-        inset: 0 0 auto var(--rail-width, 0);
-        width: auto;
-        height: 80vh;
-    }
-    /* Shelves bring their own shade, so headings and captions read over any picture. */
-    .home-page::after {
-        content: "";
-        position: absolute;
-        z-index: 2;
-        inset: clamp(320px, 47vh, 560px) 0 0;
-        background: linear-gradient(
-            transparent,
-            color-mix(in srgb, var(--color-app-window) 84%, transparent) 24vh
-        );
-        pointer-events: none;
-        transition: opacity 0.2s ease-out;
-    }
     .home-page .catalog-shelf {
-        transition: opacity 0.2s ease-out;
+        transition: opacity var(--motion-focusIn) var(--curve);
     }
-    /* Keyboard and remote: the words stay put and the shelves pass beneath them. */
     .home-page[data-held] .home-hero {
         position: sticky;
         top: 0;
-    }
-    .home-page[data-held]::after {
-        opacity: 0;
     }
     .home-page[data-held] .catalog-shelf {
         transition: none;
@@ -282,199 +245,87 @@
         opacity: 0;
         pointer-events: none;
     }
-    /* In a short window a poster row still fits whole under the words. */
-    .home-page
-        .catalog-shelf:not(.catalog-resume-shelf, .catalog-library-shelf)
-        .catalog-cards
-        > li {
-        max-width: 24vh;
-    }
-    .app-content:has(.home-page) ~ footer {
-        position: relative;
-        z-index: 3;
-    }
 }
-/* A logo, an episode name and a summary still end above the first shelf in a short window. */
-@media (min-width: 1000px) {
-    .home-logo {
-        height: clamp(4rem, min(8vw, 12.5vh), 7rem);
-    }
-}
-@media (min-width: 1000px) and (max-height: 760px),
-    (min-width: 1500px) and (max-height: 900px) {
-    .home-summary {
-        -webkit-line-clamp: 1;
-    }
-}
-@media (min-width: 1500px) {
-    .home-page .catalog-card-title {
-        font-size: 1.25rem;
-    }
-    .home-page .catalog-muted {
-        font-size: 1rem;
-    }
-}
+/* A phone: the first title fills the top of the page, with everything about it at its foot. */
 @media (max-width: 599px) {
-    .home-page {
-        --home-inset: 20px;
+    .backdrop {
+        position: absolute;
+        inset: 0 calc(-1 * var(--inset-end)) auto calc(-1 * var(--inset));
+        height: var(--picture, 30rem);
     }
-    .home-hero {
-        height: 358px;
-        padding: 96px var(--home-inset) 76px;
+    .app-content:has(> .title-page) .backdrop {
+        inset-block-start: 0;
     }
-    .home-hero::after {
+    .backdrop-shades,
+    [dir="rtl"] .backdrop-shades {
         background:
             linear-gradient(
-                180deg,
-                rgb(var(--deep) / 78%) 0%,
-                rgb(var(--deep) / var(--veil-low)) var(--veil-to),
-                transparent var(--veil-end)
+                color-mix(in srgb, var(--tint) 85%, transparent),
+                transparent 7rem
             ),
             linear-gradient(
-                0deg,
-                var(--color-app-window) 0%,
-                color-mix(in srgb, var(--color-app-window) 35%, transparent) 22%,
-                transparent 65%
+                transparent min(45%, var(--words-top, 60%) - 22%),
+                color-mix(in srgb, var(--tint) var(--shade, 30%), transparent)
+                    calc(var(--words-top, 72%) + 4%),
+                var(--tint)
             );
     }
-    .home-hero-copy {
-        max-width: 100%;
-    }
-    .home-logo {
-        height: 64px;
-        max-width: calc(100vw - 40px);
-    }
-    .home-clock {
+    .backdrop-shades::before,
+    .backdrop::after,
+    .home-page .backdrop-shades::before {
         display: none;
     }
-    .home-title {
-        font-size: 2rem;
+    .title-place {
+        min-height: 6rem;
     }
-    .home-facts {
-        font-size: 0.82rem;
+    .home-hero {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        height: 29rem;
+        padding: 0;
     }
-    .home-summary {
-        font-size: 0.9rem;
-    }
-    .home-page .home-hero + .catalog-shelf {
-        margin-top: -64px;
-    }
-    .home-page .catalog-shelf {
-        margin-bottom: 24px;
-    }
-    .home-page .catalog-shelf h2 {
-        font-size: 1.25rem;
-    }
-    .home-page .catalog-cards {
-        gap: 12px;
-    }
-    .home-page .catalog-resume-shelf .catalog-cards > li {
-        flex-basis: 72%;
-    }
-}
-.home-backdrop-current {
-    animation: home-art-in 0.22s ease-out;
-}
-@keyframes home-art-in {
-    from {
-        opacity: 0;
-    }
-    to {
-        opacity: 1;
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    .home-backdrop-current {
-        animation: none;
-    }
-    .home-page .catalog-shelf,
-    .home-page::after {
-        transition: none;
-    }
-}
-.home-tools {
-    position: absolute;
-    z-index: 4;
-    inset-inline-end: var(--home-inset);
-    top: 5rem;
-    display: flex;
-    gap: 0.5rem;
-}
-.home-tools > button {
-    font-size: 0.94rem;
-    background: var(--glass-deep);
-}
-.home-tools > .devices-icon {
-    display: grid;
-    place-items: center;
-    padding: 0.55rem;
-    min-width: 46px;
-}
-@media (max-width: 445px) {
-    .home-tools > .edit-home {
-        padding: 0.5rem 0.75rem;
-    }
-}
-@media (max-width: 375px) {
-    .home-tools {
-        gap: 0.25rem;
-        inset-inline-end: 0.5rem;
-    }
-    .home-tools > .edit-home {
-        font-size: 0.82rem;
-        padding: 0.4rem 0.5rem;
-    }
-    .app-header.home-header .wordmark {
-        font-size: clamp(16px, 5.6vw, 21px);
-    }
-}
-.catalog-card .catalog-art.catalog-face {
-    aspect-ratio: 1;
-    border-radius: 50%;
-    overflow: hidden;
-}
-@media (max-width: 999px) {
-    .home-tools {
-        top: 1rem;
-    }
-}
-.home-hero-copy {
-    text-shadow:
-        0 1px 3px rgb(var(--shade)),
-        0 2px 14px rgb(var(--shade));
-}
-.home-clock {
-    right: auto;
-    inset-inline-end: var(--home-inset);
-}
-[dir="rtl"] .home-hero::after {
-    transform: scaleX(-1);
-}
-
-.library-feature {
-    --home-inset: clamp(1rem, 2vw, 2rem);
-    margin-block: 1rem;
-    border-radius: 1rem;
-    overflow: hidden;
-}
-.library-feature .home-hero {
-    height: clamp(16rem, 32vh, 24rem);
-    padding-block: 1.5rem;
-}
-.library-feature .home-title {
-    font-size: clamp(1.6rem, 3vw, 3rem);
-    -webkit-line-clamp: 2;
-}
-.library-feature .home-hero-copy {
-    max-height: 100%;
-    overflow: hidden;
-}
-@media (max-width: 600px) {
-    .library-feature .home-hero-copy {
+    .home-hero-copy {
         width: 100%;
     }
-    .library-feature .home-hero {
-        padding: 1.25rem;
-        align-items: flex-end;
+    .home-summary {
+        display: none;
     }
+    .home-hero:has(.home-episode) .title-place {
+        min-height: 4.5rem;
+    }
+    .hero-actions,
+    .home-hero:not(:has(.home-summary)) .hero-actions {
+        margin-top: 0.75rem;
+    }
+    .hero-actions .primary {
+        flex: 1;
+    }
+    .home-tools {
+        top: 0;
+        inset-inline-end: -0.5rem;
+        padding-top: 0.25rem;
+    }
+    .home-tools > .home-account {
+        display: grid;
+    }
+    .home-tools > :is(.home-clock, .edit-home) {
+        display: none;
+    }
+    /* The title at the top isn't a card a second time. */
+    .home-page[data-led]
+        .home-hero
+        + .catalog-shelf
+        li:first-child:not(:only-child) {
+        display: none;
+    }
+}
+/* The same page inside a library: its first title over the rows. */
+.library-feature {
+    position: relative;
+    margin-top: 1rem;
+}
+.library-feature .home-hero {
+    height: auto;
+    padding-top: 1.5rem;
 }

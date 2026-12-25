@@ -1,7 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { isHomeLatest, openSettings, openAccounts } from "./fixtures";
+import {
+    isHomeLatest,
+    openSettings,
+    openAccounts,
+    withPassword,
+} from "./fixtures";
 import { test as base, expect, chromium, type Page } from "@playwright/test";
-import { fixture, signIn, movie } from "./fixtures";
+import { fixture, signIn, movie, openMovieCard } from "./fixtures";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -105,7 +110,7 @@ async function settledBoxes(page: Page, selectors: string[]) {
 }
 async function play(page: Page) {
     await signIn(page);
-    await page.locator('[data-focus="resume:movie"]').click();
+    await openMovieCard(page);
     await page.locator('[data-focus="play"]').click();
     await expect
         .poll(() =>
@@ -203,6 +208,7 @@ test("R3-1: pending password retains focus and failure selects the described pas
     await page.goto("/");
     await page.getByLabel("Server address").fill("https://jellyfin.example");
     await page.keyboard.press("Enter");
+    await withPassword(page);
     await expect.soft(page.locator(".signin button.primary")).toHaveCount(1);
     await page.getByLabel("Username").fill("Viewer");
     await page.getByLabel("Password", { exact: true }).fill("wrong");
@@ -331,9 +337,11 @@ test("R3-6/7/9/10/11: aligned shelves, distinct symbols, quiet headings and play
         .getByRole("navigation", { name: "Main navigation" })
         .getByRole("button", { name: "Home", exact: true })
         .click();
-    await page.locator('[data-focus="resume:movie"]').click();
-    await expect(page.locator('[data-focus="restart"]')).toBeVisible();
-    await expect(page.locator('[data-focus="find-subtitles"]')).toBeVisible();
+    await openMovieCard(page);
+    await expect(page.locator('[data-focus="play"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+    );
     await shot(page, "detail-resume");
     expect
         .soft(
@@ -343,15 +351,7 @@ test("R3-6/7/9/10/11: aligned shelves, distinct symbols, quiet headings and play
                     es.map((e) => (e as HTMLElement).dataset.focus),
                 ),
         )
-        .toEqual([
-            "play",
-            "restart",
-            "favorite",
-            "find-subtitles",
-            "watched",
-            "devices",
-            "more",
-        ]);
+        .toEqual(["play", "restart", "watched", "favorite", "more"]);
 });
 for (const [size, width, height] of [
     ["desktop", 1280, 800],
@@ -374,9 +374,10 @@ for (const [size, width, height] of [
                 ),
             )
             .toBeLessThanOrEqual(2);
-        await page.getByRole("button", { name: /^Filters/ }).click();
+        await page.getByRole("button", { name: /^Filter/ }).click();
         await shot(page, `filters-${size}`);
-        await page.getByRole("button", { name: "Cancel", exact: true }).click();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
         await page
             .getByRole("combobox", { name: "Sort by", exact: true })
             .focus();
@@ -589,7 +590,7 @@ test("R3-8/12: a box set counts titles without an empty art panel", async ({
     await shot(page, "boxset");
     await expect
         .soft(page.locator(".catalog-metadata"))
-        .toContainText(/^2 (titles|movies)/);
+        .toContainText(/^2\s(titles|movies)/);
     await expect
         .soft(page.locator(".catalog-detail-art.catalog-placeholder"))
         .toHaveCount(0);
@@ -642,7 +643,7 @@ test("R3-1: pending server connection keeps focus and rejects repeated Enter", a
     });
     await page.goto("/");
     await page.getByLabel("Server address").fill("https://jellyfin.example");
-    await page.getByRole("button", { name: "Connect to server →" }).focus();
+    await page.getByRole("button", { name: "Connect", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => requests).toBe(1);
     const kept = await page
@@ -651,7 +652,7 @@ test("R3-1: pending server connection keeps focus and rejects repeated Enter", a
     await page.keyboard.press("Enter");
     release();
     await expect(
-        page.getByRole("heading", { name: "Welcome back." }),
+        page.getByRole("heading", { name: "Sign in", exact: true }),
     ).toBeVisible();
     expect(kept).toBe(true);
     expect(requests).toBe(1);
@@ -757,11 +758,12 @@ test("R3-1: Quick Connect stays focused while password sign-in is pending", asyn
     });
     await page.goto("/");
     await page.getByLabel("Server address").fill("https://jellyfin.example");
-    await page.getByRole("button", { name: "Connect to server →" }).click();
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await withPassword(page);
     await page.getByLabel("Username", { exact: true }).fill("Viewer");
     await page.getByLabel("Password", { exact: true }).fill("wrong");
     const quick = page.getByRole("button", {
-        name: "Use Quick Connect",
+        name: "Quick Connect",
         exact: true,
     });
     await quick.focus();
@@ -846,13 +848,15 @@ for (const [width, height] of [
                 )
                 .toBeLessThanOrEqual(2);
         }
-        await page
-            .getByRole("button", { name: "Filters", exact: true })
-            .click();
+        await page.getByRole("button", { name: "Filter", exact: true }).click();
         const dialog = page.getByRole("dialog", {
             name: "Filters",
             exact: true,
         });
+        // Where they stand once the sheet has come in.
+        await dialog.evaluate((el) =>
+            Promise.all(el.getAnimations().map((x) => x.finished)),
+        );
         const clear = (await dialog
             .getByRole("button", { name: "Clear all", exact: true })
             .boundingBox())!;

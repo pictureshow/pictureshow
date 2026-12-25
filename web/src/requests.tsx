@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useEffect, useState } from "react";
-import { type Jellyfin, type Item } from "@pictureshow/core";
+import {
+    counted,
+    tr,
+    trn,
+    type Jellyfin,
+    type Item,
+} from "@pictureshow/core";
 import { RequestsClient } from "./seerr-client";
 import {
     seerrCanRequest,
@@ -12,7 +18,9 @@ import {
     seerrMovieRequestable,
     type SeerrTitle,
     type SeerrMode,
+    type SeerrStatus,
 } from "../core/src/seerr";
+import { Icon } from "./icons";
 import { Sheet } from "./sheet";
 
 const sessions = new WeakMap<
@@ -48,12 +56,52 @@ function useRequests(client: Jellyfin) {
     return { api: service.api, ready };
 }
 const refresh = () => window.dispatchEvent(new Event("requests-changed"));
-type Result = { title: SeerrTitle; status?: string };
-const label = (title: SeerrTitle) => title.title || title.name || "Untitled";
-const readable = (s: string) =>
-    s.charAt(0) + s.slice(1).replaceAll("_", " ").toLowerCase();
+type Result = { title: SeerrTitle; status?: SeerrStatus };
+type BrowseView = "trending" | "search" | "mine";
+const BROWSE_VIEWS: readonly BrowseView[] = ["trending", "search", "mine"];
+function browseViewLabel(view: BrowseView): string {
+    if (view === "trending") return tr("Trending");
+    if (view === "search")
+        // For translators: tab to search for titles to request.
+        return tr("Search");
+    return tr("My requests");
+}
+const label = (title: SeerrTitle) =>
+    title.title || title.name || tr("Untitled");
+function statusLabel(status: SeerrStatus): string {
+    switch (status) {
+        case "UNKNOWN":
+            // For translators: status of a title or request in Seerr when its status is unknown.
+            return tr("Unknown");
+        case "PENDING":
+            // For translators: status of a Seerr request waiting for approval.
+            return tr("Pending");
+        case "PROCESSING":
+            // For translators: status of a Seerr request currently being downloaded or processed.
+            return tr("Processing");
+        case "PARTIAL":
+            // For translators: status of a series in Seerr when only some seasons are available.
+            return tr("Partial");
+        case "AVAILABLE":
+            return tr("Available");
+        case "BLOCKED":
+            return tr("Blocked");
+        case "DELETED":
+            // For translators: status of a title in Seerr that was deleted from the library.
+            return tr("Deleted");
+        case "APPROVED":
+            return tr("Approved");
+        case "DECLINED":
+            return tr("Declined");
+        case "FAILED":
+            return tr("Failed");
+        case "COMPLETED":
+            // For translators: status of a Seerr request that has been completed.
+            return tr("Completed");
+    }
+}
 const failure = (e: unknown) =>
-    e instanceof Error ? e.message : "Could not reach the request server.";
+    e instanceof Error ? e.message : tr("Could not reach the request server.");
 function Posters({
     items,
     choose,
@@ -82,8 +130,10 @@ function Posters({
                         <small>
                             {[
                                 (t.releaseDate || t.firstAirDate)?.slice(0, 4),
-                                t.mediaType === "movie" ? "Movie" : "Series",
-                                readable(
+                                t.mediaType === "movie"
+                                    ? tr("Movie")
+                                    : tr("Series"),
+                                statusLabel(
                                     status ??
                                         seerrMediaStatus(
                                             t.mediaInfo?.status ?? 1,
@@ -127,18 +177,18 @@ function RequestForm({
             live = false;
         };
     }, [api, title]);
-    if (!data) return <p role="status">{error || "Loading title…"}</p>;
+    if (!data) return <p role="status">{error || tr("Loading title…")}</p>;
     const tv = data.mediaType === "tv",
         taken = seerrTakenSeasons(data),
         selectable = seerrSelectableSeasons(data);
     return (
         <>
-            <button onClick={done}>‹ Back</button>
+            <button onClick={done}>‹ {tr("Back")}</button>
             <h2>{label(data)}</h2>
             <p>{data.overview}</p>
             {sent ? (
                 <p role="status">
-                    Request sent. Check My requests for updates.
+                    {tr("Request sent. Check My requests for updates.")}
                 </p>
             ) : (
                 <>
@@ -147,6 +197,7 @@ function RequestForm({
                             ?.filter((s) => s.seasonNumber > 0)
                             .map((s) => {
                                 const n = s.seasonNumber;
+                                const episodes = s.episodeCount ?? 0;
                                 return (
                                     <button
                                         className="ps-choice"
@@ -165,14 +216,20 @@ function RequestForm({
                                             )
                                         }
                                     >
-                                        Season {n} · {s.episodeCount ?? 0}{" "}
-                                        episodes
+                                        {tr("Season {number}", { number: n })} ·{" "}
+                                        {trn(
+                                            episodes,
+                                            "{n} episode",
+                                            "{n} episodes",
+                                            { n: counted(episodes) },
+                                        )}
                                         <span>
                                             {taken[n]
-                                                ? readable(taken[n])
+                                                ? statusLabel(taken[n])
                                                 : seasons.includes(n)
-                                                  ? "Selected"
-                                                  : "Select"}
+                                                  ? tr("Selected")
+                                                  : // For translators: label on a season row showing it can be selected to request.
+                                                    tr("Select")}
                                         </span>
                                     </button>
                                 );
@@ -181,10 +238,10 @@ function RequestForm({
                         api.user?.permissions ?? 0,
                         title.mediaType!,
                     ) ? (
-                        <p>Requests are disabled for this profile.</p>
+                        <p>{tr("Requests are disabled for this profile.")}</p>
                     ) : !tv && !seerrMovieRequestable(data) ? (
                         <p>
-                            {readable(
+                            {statusLabel(
                                 seerrMediaStatus(data.mediaInfo?.status ?? 1),
                             )}
                         </p>
@@ -205,7 +262,10 @@ function RequestForm({
                                 }
                             }}
                         >
-                            {busy ? "Requesting…" : "Request"}
+                            {busy
+                                ? tr("Requesting…")
+                                : // For translators: button that submits a request for the title.
+                                  tr("Request")}
                         </button>
                     )}
                     {error && <p role="alert">{error}</p>}
@@ -223,7 +283,7 @@ function Browse({
     close: () => void;
     manage?: boolean;
 }) {
-    const [view, V] = useState("Trending"),
+    const [view, V] = useState<BrowseView>("trending"),
         [query, Q] = useState(""),
         [page, P] = useState(1),
         [items, I] = useState<Result[]>(),
@@ -238,10 +298,10 @@ function Browse({
             async () => {
                 try {
                     const result =
-                        view === "My requests"
+                        view === "mine"
                             ? await api.mine(page)
                             : (
-                                  await (view === "Trending"
+                                  await (view === "trending"
                                       ? api.trending(page)
                                       : query.trim()
                                         ? api.search(query.trim(), page)
@@ -258,7 +318,7 @@ function Browse({
                     if (live) E(failure(e));
                 }
             },
-            view === "Search" ? 300 : 0,
+            view === "search" ? 300 : 0,
         );
         return () => {
             live = false;
@@ -267,7 +327,7 @@ function Browse({
     }, [view, query, page, selected, api]);
     return (
         <Sheet
-            title="Requests"
+            title={tr("Requests")}
             close={() => (selected ? S(undefined) : close())}
         >
             {selected ? (
@@ -279,7 +339,7 @@ function Browse({
             ) : (
                 <>
                     <div className="ps-options">
-                        {["Trending", "Search", "My requests"].map((v) => (
+                        {BROWSE_VIEWS.map((v) => (
                             <button
                                 key={v}
                                 aria-pressed={view === v}
@@ -288,15 +348,15 @@ function Browse({
                                     P(1);
                                 }}
                             >
-                                {v}
+                                {browseViewLabel(v)}
                             </button>
                         ))}
                     </div>
-                    {view === "Search" && (
+                    {view === "search" && (
                         <input
                             type="search"
-                            aria-label="Search requests"
-                            placeholder="Find a movie or series"
+                            aria-label={tr("Search requests")}
+                            placeholder={tr("Find a movie or series")}
                             value={query}
                             onChange={(e) => {
                                 Q(e.target.value);
@@ -307,14 +367,14 @@ function Browse({
                     {error ? (
                         <p role="alert">{error}</p>
                     ) : !items ? (
-                        <p role="status">Loading…</p>
+                        <p role="status">{tr("Loading…")}</p>
                     ) : !items.length ? (
                         <p>
-                            {view === "My requests"
-                                ? "No requests yet."
-                                : view === "Search" && !query
-                                  ? "Enter a title to search."
-                                  : "No titles found."}
+                            {view === "mine"
+                                ? tr("No requests yet.")
+                                : view === "search" && !query
+                                  ? tr("Enter a title to search.")
+                                  : tr("No titles found.")}
                         </p>
                     ) : (
                         <Posters items={items} choose={S} />
@@ -322,11 +382,19 @@ function Browse({
                     <div className="ps-options">
                         {page > 1 && (
                             <button onClick={() => P(page - 1)}>
-                                Previous
+                                {
+                                    // For translators: button to go to the previous page of request results.
+                                    tr("Previous")
+                                }
                             </button>
                         )}
                         {!!items?.length && (
-                            <button onClick={() => P(page + 1)}>Next</button>
+                            <button onClick={() => P(page + 1)}>
+                                {
+                                    // For translators: button to go to the next page of request results.
+                                    tr("Next")
+                                }
+                            </button>
                         )}
                     </div>
                     {manage && (
@@ -341,7 +409,7 @@ function Browse({
                                 }
                             }}
                         >
-                            Disconnect Seerr
+                            {tr("Disconnect Seerr")}
                         </button>
                     )}
                 </>
@@ -366,29 +434,26 @@ export function Requests({
         <>
             <button
                 disabled={!ready}
-                className={settings ? "ps-choice" : "request-tab"}
+                className={settings ? "ps-choice" : "requests-open"}
                 onClick={() => O(true)}
             >
                 {settings ? (
                     <>
-                        Requests (Seerr)
+                        {tr("Requests (Seerr)")}
                         <span>
                             {api.user?.displayName ||
                                 api.user?.username ||
                                 api.user?.jellyfinUsername ||
-                                (api.user ? "Connected" : "Not connected")}
+                                (api.user
+                                    ? // For translators: status when Seerr is connected.
+                                      tr("Connected")
+                                    : tr("Not connected"))}
                         </span>
                     </>
                 ) : (
                     <>
-                        <svg
-                            className="navigation-icon"
-                            viewBox="0 0 24 24"
-                            aria-hidden
-                        >
-                            <path d="M3 4h18v15H3zM8 11h8m-4-4v8" />
-                        </svg>
-                        <span>Requests</span>
+                        <Icon className="navigation-icon" name="requests" />
+                        <span>{tr("Requests")}</span>
                     </>
                 )}
             </button>
@@ -400,7 +465,7 @@ export function Requests({
                         close={() => O(false)}
                     />
                 ) : (
-                    <Sheet title="Requests (Seerr)" close={() => O(false)}>
+                    <Sheet title={tr("Requests (Seerr)")} close={() => O(false)}>
                         <form
                             onSubmit={async (e) => {
                                 e.preventDefault();
@@ -423,11 +488,12 @@ export function Requests({
                             }}
                         >
                             <p>
-                                Use the Seerr address for your Jellyfin server.
-                                Sign in only on a server you trust.
+                                {tr(
+                                    "Use the Seerr address for your Jellyfin server. Sign in only on a server you trust.",
+                                )}
                             </p>
                             <label>
-                                Seerr address
+                                {tr("Seerr address")}
                                 <input
                                     required
                                     name="url"
@@ -436,7 +502,7 @@ export function Requests({
                                 />
                             </label>
                             <label className="ps-line">
-                                Sign in with
+                                {tr("Sign in with")}
                                 <select
                                     value={mode}
                                     onChange={(e) =>
@@ -445,13 +511,13 @@ export function Requests({
                                 >
                                     <option value="JELLYFIN">Jellyfin</option>
                                     <option value="API_KEY">
-                                        Seerr API key
+                                        {tr("Seerr API key")}
                                     </option>
                                 </select>
                             </label>
                             {mode === "JELLYFIN" && (
                                 <label>
-                                    Jellyfin username
+                                    {tr("Jellyfin username")}
                                     <input
                                         name="user"
                                         required
@@ -462,8 +528,8 @@ export function Requests({
                             )}
                             <label>
                                 {mode === "JELLYFIN"
-                                    ? "Jellyfin password"
-                                    : "Seerr API key"}
+                                    ? tr("Jellyfin password")
+                                    : tr("Seerr API key")}
                                 <input
                                     type="password"
                                     key={mode}
@@ -474,7 +540,7 @@ export function Requests({
                             </label>
                             {error && <p role="alert">{error}</p>}
                             <button className="primary" disabled={busy}>
-                                {busy ? "Connecting…" : "Connect"}
+                                {busy ? tr("Connecting…") : tr("Connect")}
                             </button>
                         </form>
                     </Sheet>
@@ -514,10 +580,10 @@ export function MissingTitles({
     );
     return !results.length ? null : (
         <section>
-            <h2>Not in your library</h2>
+            <h2>{tr("Not in your library")}</h2>
             <Posters items={results.map((title) => ({ title }))} choose={S} />
             {selected && (
-                <Sheet title="Requests" close={() => S(undefined)}>
+                <Sheet title={tr("Requests")} close={() => S(undefined)}>
                     <RequestForm
                         title={selected}
                         api={api}

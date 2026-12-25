@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { encode, type Jellyfin } from "@pictureshow/core";
 import { artworkWithheld } from "@pictureshow/core/parity";
+import { Icon } from "./icons";
 import { PrivateImage, type CatalogItem } from "./catalog";
 
 export function playlistArt(items: CatalogItem[]) {
@@ -102,7 +103,7 @@ export function PlaylistArt({ client, id }: { client: Jellyfin; id: string }) {
             }
             pick={playlistArt}
             width={240}
-            empty="☷"
+            empty={<Icon name="playlist" />}
         />
     );
 }
@@ -114,10 +115,15 @@ export function LibraryArt({
 }: {
     client: Jellyfin;
     library: CatalogItem;
-    empty: string;
+    empty: React.ReactNode;
 }) {
     const query = libraryArtQuery(library);
-    if (!query) return <span aria-hidden="true">{empty}</span>;
+    if (!query)
+        return (
+            <span aria-hidden="true" className="playlist-collage tiles-0">
+                {empty}
+            </span>
+        );
     return (
         <CollageArt
             client={client}
@@ -143,7 +149,7 @@ function CollageArt({
     path: string;
     pick: (items: CatalogItem[]) => ReturnType<typeof playlistArt>;
     width: number;
-    empty: string;
+    empty: React.ReactNode;
 }) {
     const ref = useRef<HTMLSpanElement>(null),
         [tiles, setTiles] = useState<ReturnType<typeof playlistArt>>([]);

@@ -7,18 +7,18 @@ import React, {
 } from "react";
 import { ClientError, Jellyfin, type Item } from "@pictureshow/core";
 import { viewerLibraries } from "./home-data";
+import { Icon, type IconName } from "./icons";
 import { liveTvOffered, railIcon, type LiveInfo } from "../core/src/shell";
-const paths: Record<string, string> = {
-    movies: "M3 6h18v14H3z M3 10h18 M7 6l3 4 M13 6l3 4",
-    shows: "M3 5h18v13H3z M8 21h8",
-    videos: "M3 5h18v14H3z M10 9l5 3-5 3z",
-    music: "M9 17V6l10-2v11 M9 17a3 2 0 1 1-3-2h3 M19 15a3 2 0 1 1-3-2h3",
-    collection: "M3 8h14v13H3z M7 4h14v13",
-    playlist: "M3 6h14 M3 11h11 M3 16h7 M16 13l5 3-5 3z",
-    photos: "M3 5h18v14H3z M3 17l5-5 4 3 3-5 6 7",
-    books: "M3 5q5-2 9 1 5-3 9-1v14q-5-2-9 1-5-3-9-1z M12 6v14",
-    "live-tv": "M3 7h18v13H3z M8 2l4 5 5-5",
-    folder: "M3 6h6l2 3h10v11H3z",
+const icons: Record<string, IconName> = {
+    movies: "movies",
+    shows: "shows",
+    videos: "play-outline",
+    music: "music",
+    collection: "collections",
+    playlist: "playlist",
+    photos: "photos",
+    books: "books",
+    folder: "folder",
 };
 const knownLiveOffer = new WeakMap<Jellyfin, boolean>();
 async function readLiveOffer(client: Jellyfin) {
@@ -119,6 +119,7 @@ export function RailLibraries({
             {offered && (
                 <button
                     data-focus="rail-live-tv"
+                    title="Live TV"
                     aria-current={current === "live-tv" ? "page" : undefined}
                     onClick={
                         onLiveTv ??
@@ -130,13 +131,7 @@ export function RailLibraries({
                         })
                     }
                 >
-                    <svg
-                        className="navigation-icon"
-                        aria-hidden="true"
-                        viewBox="0 0 24 24"
-                    >
-                        <path d={paths["live-tv"]} />
-                    </svg>
+                    <Icon className="navigation-icon" name="live-tv" />
                     <span>Live TV</span>
                 </button>
             )}
@@ -151,15 +146,13 @@ export function RailLibraries({
                         onClick={() => open(i.Id)}
                         title={i.Name}
                     >
-                        <svg
+                        <Icon
                             className="navigation-icon"
-                            aria-hidden="true"
-                            viewBox="0 0 24 24"
-                        >
-                            <path
-                                d={paths[railIcon(i.CollectionType, i.Name)]}
-                            />
-                        </svg>
+                            name={
+                                icons[railIcon(i.CollectionType, i.Name)] ??
+                                "folder"
+                            }
+                        />
                         <span>{i.Name}</span>
                     </button>
                 ))}

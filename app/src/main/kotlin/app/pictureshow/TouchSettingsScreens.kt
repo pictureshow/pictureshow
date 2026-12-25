@@ -30,13 +30,16 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 
 /** The same width split Android itself documents for tablets; TV uses its own screen. */
-internal fun touchDeviceName(smallestWidthDp: Int): String = if (smallestWidthDp >= 600) "This tablet" else "This phone"
+internal fun isTablet(smallestWidthDp: Int) = smallestWidthDp >= 600
+
+internal fun touchDeviceName(smallestWidthDp: Int): String = if (isTablet(smallestWidthDp)) tr("This tablet") else tr("This phone")
 
 /** The TV report in touch form: same capture and privacy (capabilities only), named for this device. */
 @Composable
@@ -62,14 +65,15 @@ internal fun TouchThisDevice(
         }
     }
     TouchPage(device, onBack) {
-        Text("Reported capabilities, not a playback benchmark. Shared diagnostics contain no account or server information.")
-        TouchSecondaryAction("Refresh capabilities") { generation++ }
+        Text(tr("Reported capabilities, not a playback benchmark. Shared diagnostics contain no account or server information."))
+        TouchSecondaryAction(tr("Refresh capabilities")) { generation++ }
         val captured = report
         if (captured != null) {
-            TouchAction("Share diagnostics and profile JSON") {
-                context.startActivity(Intent.createChooser(thisTvShareIntent(captured, device), "Share $device"))
+            val share = onThisDevice(true, "", tr("Share This phone"), tr("Share This tablet"))
+            TouchAction(tr("Share diagnostics and profile JSON")) {
+                context.startActivity(Intent.createChooser(thisTvShareIntent(captured, device), share))
             }
-            TouchSecondaryAction(if (showJson) "Hide device profile JSON" else "View device profile JSON") { showJson = !showJson }
+            TouchSecondaryAction(if (showJson) tr("Hide device profile JSON") else tr("View device profile JSON")) { showJson = !showJson }
             SelectionContainer {
                 Text(
                     if (showJson) captured.profileJson else captured.summary,
@@ -78,9 +82,9 @@ internal fun TouchThisDevice(
                 )
             }
         } else if (!error) {
-            Text("Reading device capabilities…")
+            Text(tr("Reading device capabilities…"))
         }
-        TouchMessage("Could not read capabilities. Select Refresh to try again.".takeIf { error })
+        TouchMessage(tr("Could not read capabilities. Select Refresh to try again.").takeIf { error })
     }
 }
 
@@ -99,7 +103,7 @@ internal val LocalTouchChoicePanel = staticCompositionLocalOf<((TouchChoicePanel
 @Composable
 internal fun TouchChoiceOptions(panel: TouchChoicePanel, onSelected: (Int) -> Unit) {
     val shortWindow = isShortTouchWindow()
-    LazyColumn(Modifier.testTag("touch:choice-options").semantics { if (shortWindow) stateDescription = "Scroll for more options" }) {
+    LazyColumn(Modifier.testTag("touch:choice-options").semantics { if (shortWindow) stateDescription = tr("Scroll for more options") }) {
         items(panel.labels.size) { index ->
             val note = panel.notes[index]
             TouchRadioRow(
@@ -163,7 +167,7 @@ internal fun <T> TouchChoice(
                     open = false
                 }
             },
-            confirmButton = { TextButton(onClick = { open = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") } }
+            confirmButton = { TextButton(onClick = { open = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Cancel")) } }
         )
     }
 }
@@ -171,24 +175,30 @@ internal fun <T> TouchChoice(
 @Composable
 internal fun TouchAbout(onLicenses: () -> Unit, onBack: () -> Unit) {
     val uri = LocalUriHandler.current
-    TouchPage("About Pictureshow", onBack) {
+    TouchPage(tr("About Pictureshow"), onBack) {
         Text("Pictureshow", style = MaterialTheme.typography.headlineLarge)
-        Text("Your Jellyfin library, wherever you watch.")
-        Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-        Text("Free and open-source under the Mozilla Public License 2.0")
-        Text("Made by Legitimate LLC")
+        Text(tr("Your Jellyfin library, wherever you watch."))
+        Text(tr("Version {version} ({build})", "version" to BuildConfig.VERSION_NAME, "build" to BuildConfig.VERSION_CODE))
+        Text(tr("Free and open-source under the Mozilla Public License 2.0"))
+        Text(tr("Made by Legitimate LLC"))
         Column {
-            TouchNavRow("Source code") { uri.openUri("https://github.com/pictureshow/pictureshow") }
-            TouchNavRow("Privacy policy") { uri.openUri("https://pictureshow.app/privacy/") }
-            TouchNavRow("Open-source licenses", onClick = onLicenses)
+            TouchNavRow(tr("Source code")) { uri.openUri("https://github.com/pictureshow/pictureshow") }
+            TouchNavRow(tr("Privacy policy")) { uri.openUri("https://pictureshow.app/privacy/") }
+            TouchNavRow(tr("Open-source licenses"), onClick = onLicenses)
         }
     }
 }
 
 @Composable
 internal fun TouchLicenses(libraries: List<LicenseEntry>, onOpen: (Int) -> Unit, onBack: () -> Unit) {
-    TouchPage("Open-source licenses", onBack) {
-        Text("${libraries.size} libraries. Tap a library to read its license and notices.")
+    TouchPage(tr("Open-source licenses"), onBack) {
+        Text(
+            trn(
+                libraries.size,
+                "{n} library. Tap a library to read its license and notices.",
+                "{n} libraries. Tap a library to read its license and notices."
+            )
+        )
         Column {
             libraries.forEachIndexed { index, library ->
                 TouchNavRow("${library.name} ${library.version} · ${library.license}") { onOpen(index) }
@@ -211,33 +221,33 @@ internal fun TouchSupporter(state: SupporterState, onPurchase: () -> Unit, onBac
     val context = LocalContext.current
     val management = remember { supporterManagementIntent() }
     var canManage by remember { mutableStateOf(management.resolveActivity(context.packageManager) != null) }
-    TouchPage(stringResource(R.string.supporter_title), onBack) {
-        Text(stringResource(R.string.supporter_description))
-        Text(stringResource(R.string.supporter_no_guarantee))
+    TouchPage(tr("Support Pictureshow"), onBack) {
+        Text(tr("Pictureshow is free and open source. Supporters pay monthly to have their feature requests read and considered first."))
+        Text(tr("Requests are not guaranteed to be built or delivered by a particular date."))
         when (state) {
-            SupporterState.Loading -> Text(stringResource(R.string.supporter_loading))
+            SupporterState.Loading -> Text(tr("Checking Google Play…"))
 
             is SupporterState.Offer -> {
-                Text(stringResource(R.string.supporter_price_month, state.product.price), style = MaterialTheme.typography.headlineMedium)
-                Text(stringResource(R.string.supporter_renewal))
-                TouchAction(stringResource(R.string.supporter_subscribe), onClick = onPurchase)
+                Text(tr("{price} / month", "price" to state.product.price), style = MaterialTheme.typography.headlineMedium)
+                Text(tr("Renews monthly until cancelled. Cancel anytime in Google Play."))
+                TouchAction(tr("Become a supporter"), onClick = onPurchase)
             }
 
-            SupporterState.Pending -> Text(stringResource(R.string.supporter_pending))
+            SupporterState.Pending -> Text(tr("Waiting for Google Play to confirm your payment."))
 
             is SupporterState.Active -> {
-                Text(stringResource(R.string.supporter_thanks), style = MaterialTheme.typography.titleLarge)
-                Text(stringResource(R.string.supporter_code_label))
+                Text(tr("Thank you for supporting Pictureshow!"), style = MaterialTheme.typography.titleLarge)
+                Text(tr("Your supporter code"))
                 SelectionContainer {
                     Text(
-                        state.orderId ?: stringResource(R.string.supporter_code_unavailable),
+                        state.orderId ?: tr("Google Play has not returned your code. Reopen this screen later."),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.testTag("touch:supporter-code")
                     )
                 }
-                Text(stringResource(R.string.supporter_request))
+                Text(tr("Email info@legitimateapps.com with your request and supporter code."))
                 if (canManage) {
-                    TouchAction(stringResource(R.string.supporter_manage)) {
+                    TouchAction(tr("Manage or cancel in Google Play")) {
                         try {
                             context.startActivity(management)
                         } catch (_: ActivityNotFoundException) {
@@ -247,20 +257,20 @@ internal fun TouchSupporter(state: SupporterState, onPurchase: () -> Unit, onBac
                         }
                     }
                 } else {
-                    Text(stringResource(R.string.supporter_manage_fallback))
+                    Text(tr("To manage or cancel, open Google Play Store → Payments and subscriptions → Subscriptions."))
                 }
             }
 
             is SupporterState.Unavailable -> TouchMessage(
                 when (state.reason) {
                     BillingFailure.Unavailable ->
-                        "Subscribing needs Google Play billing, which is unavailable on this device or its Google account."
+                        tr("Subscribing needs Google Play billing, which is unavailable on this device or its Google account.")
 
-                    BillingFailure.Network -> stringResource(R.string.supporter_network_unavailable)
+                    BillingFailure.Network -> tr("Could not reach Google Play. Check your connection and try again later.")
 
-                    BillingFailure.ProductMissing -> stringResource(R.string.supporter_product_unavailable)
+                    BillingFailure.ProductMissing -> tr("The Supporter subscription is not available in Google Play.")
 
-                    BillingFailure.Other -> stringResource(R.string.supporter_error)
+                    BillingFailure.Other -> tr("Could not complete the Google Play request. Try again later.")
                 }
             )
         }

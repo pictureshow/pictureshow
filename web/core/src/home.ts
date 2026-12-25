@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { reachLead, type ServerReach } from "./server-reach";
 import { episodeMarker, type PresentationItem } from "./catalog-presentation";
 import { timeLeft } from "./detail-family";
 export type HomeItem = PresentationItem & {
@@ -235,6 +236,25 @@ export function watchingRemoval(
         ...(series ? { seriesId: series, lastWatched: newest } : {}),
     };
 }
+/**
+ * HOME-32: whether a title was finished between being taken out and now: it is watched, and newly so. A start moves the
+ * date and the count but not the mark, so one stopped in its first moments isn't finished.
+ */
+export function watchedSince(
+    before: HomeItem["UserData"],
+    now: HomeItem["UserData"],
+) {
+    const date = (data: HomeItem["UserData"]) =>
+            Date.parse(data?.LastPlayedDate ?? ""),
+        then = date(before),
+        latest = date(now);
+    return (
+        now?.Played === true &&
+        (!before?.Played ||
+            (now.PlayCount ?? 0) > (before.PlayCount ?? 0) ||
+            (!Number.isNaN(latest) && !(latest <= then)))
+    );
+}
 /** HOME-33: the words that stand where a card's year does: the row's own, else what is left of a started film. */
 export function homeCardCaption(
     row: string,
@@ -288,9 +308,9 @@ export function homeRows(
             !prefs.hiddenSeries?.includes(i.SeriesId ?? "") &&
             !isPutAway(i, prefs, evidence),
     );
-    const going = (
-        visible.find((r) => r.key === "resume")?.items ?? []
-    ).filter((i) => !isPutAway(i, prefs, evidence));
+    const going = (visible.find((r) => r.key === "resume")?.items ?? []).filter(
+        (i) => !isPutAway(i, prefs, evidence),
+    );
     let result: HomeRow[];
     if (merged) {
         const aliases = aliasesFor(evidence.series ?? []);
@@ -381,7 +401,7 @@ export function homeSubtitle(
 ) {
     return (
         (item.Type === "Episode"
-            ? [item.SeriesName?.trim(), library, caption ?? episodeMarker(item)]
+            ? [caption ?? episodeMarker(item), item.SeriesName?.trim(), library]
             : [caption, library]
         )
             .filter(Boolean)
@@ -404,30 +424,34 @@ export function homeNotice(
     hasContent: boolean,
     hasDownloads: boolean,
     serverName?: string,
+    /** Why it is out of reach, once that is known. */
+    reach?: ServerReach | null,
+    device = "this device",
 ) {
+    const notice = (kind: string, text: string, watchDownloads = false) => ({
+        kind,
+        text,
+        watchDownloads,
+        retry: true,
+    });
     if (unreachable && hasContent)
-        return {
-            kind: "ShowingEarlier",
-            text:
-                "Can't reach " +
-                spokenServerName(serverName) +
-                ". Showing what was loaded earlier.",
-            watchDownloads: hasDownloads,
-            retry: true,
-        };
+        return notice(
+            "ShowingEarlier",
+            reachLead(reach ?? "Unreachable", device, serverName) +
+                " Showing what was loaded earlier.",
+            hasDownloads,
+        );
     if (unreachable && hasDownloads)
-        return {
-            kind: "DownloadsFirst",
-            text: "Could not reach the server. Your downloads still play.",
-            watchDownloads: true,
-            retry: true,
-        };
-    if (error != null)
-        return {
-            kind: "Error",
-            text: error,
-            watchDownloads: false,
-            retry: true,
-        };
+        return notice(
+            "DownloadsFirst",
+            !reach || reach === "Unreachable"
+                ? "Could not reach the server. Your downloads still play."
+                : reachLead(reach, device, serverName) +
+                      " Your downloads still play.",
+            true,
+        );
+    if (unreachable && reach)
+        return notice("Error", reachLead(reach, device, serverName));
+    if (error != null) return notice("Error", error);
     return { kind: "None", text: null, watchDownloads: false, retry: false };
 }

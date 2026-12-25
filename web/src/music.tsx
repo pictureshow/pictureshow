@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { Waiting } from "./waiting";
 import React, {
     createContext,
     useContext,
@@ -209,7 +210,36 @@ function Words({ song }: { song: Song }) {
 }
 function Queue({ close }: { close: () => void }) {
     const { m } = useContext(context),
-        here = useRef<HTMLButtonElement>(null);
+        here = useRef<HTMLButtonElement>(null),
+        undoRow = useRef<HTMLButtonElement>(null),
+        // What was taken out last, and where it stood; it can come back until the list is closed.
+        [taken, setTaken] = useState<{
+            at: number;
+            name: string;
+            cleared?: boolean;
+            undo: () => void;
+        }>();
+    useEffect(() => undoRow.current?.focus(), [taken]);
+    const undo = taken && (
+        <div className="ps-line queue-line" key="taken">
+            <span className={taken.cleared ? "queue-cleared" : "queue-taken"}>
+                {taken.name}
+            </span>
+            <button
+                ref={undoRow}
+                aria-label={
+                    taken.cleared ? "Undo Clear" : `Put ${taken.name} back`
+                }
+                onClick={() => {
+                    taken.undo();
+                    setTaken(undefined);
+                    here.current?.focus();
+                }}
+            >
+                Undo
+            </button>
+        </div>
+    );
     // Open on the song that plays, with the ones after it below.
     React.useLayoutEffect(() => {
         here.current?.focus({ preventScroll: true });
@@ -219,72 +249,94 @@ function Queue({ close }: { close: () => void }) {
         <Sheet close={close} title="Up next">
             <button
                 className="queue-clear"
+                aria-label="Clear up next"
+                disabled={m.index >= m.items.length - 1}
                 onClick={() => {
-                    m.clear();
-                    close();
+                    const cleared = m.clearUpcoming();
+                    if (cleared)
+                        setTaken({
+                            at: m.index + 1,
+                            name:
+                                cleared.count === 1
+                                    ? "Cleared 1 song"
+                                    : `Cleared ${cleared.count} songs`,
+                            cleared: true,
+                            undo: cleared.undo,
+                        });
                 }}
             >
-                Clear queue
+                Clear
             </button>
             <div className="queue-list">
                 {m.items.map((s, i) => (
-                    <div
-                        className="ps-line queue-line"
-                        key={i}
-                        draggable
-                        onDragStart={(e) =>
-                            e.dataTransfer.setData("text/plain", String(i))
-                        }
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={(e) => {
-                            e.preventDefault();
-                            const from = Number(
-                                e.dataTransfer.getData("text/plain"),
-                            );
-                            if (
-                                Number.isInteger(from) &&
-                                from >= 0 &&
-                                from < m.items.length
-                            )
-                                m.move(from, i);
-                        }}
-                    >
-                        <button
-                            aria-current={m.index === i}
-                            ref={m.index === i ? here : undefined}
-                            onClick={() => m.jump(i)}
+                    <React.Fragment key={i}>
+                        {taken?.at === i && undo}
+                        <div
+                            className="ps-line queue-line"
+                            draggable
+                            onDragStart={(e) =>
+                                e.dataTransfer.setData("text/plain", String(i))
+                            }
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => {
+                                e.preventDefault();
+                                const from = Number(
+                                    e.dataTransfer.getData("text/plain"),
+                                );
+                                if (
+                                    Number.isInteger(from) &&
+                                    from >= 0 &&
+                                    from < m.items.length
+                                )
+                                    m.move(from, i);
+                            }}
                         >
-                            {s.Name}
-                            <small>{artist(s)}</small>
-                        </button>
-                        <span className="queue-time">
-                            {clockLabel((s.RunTimeTicks ?? 0) / 1e7)}
-                        </span>
-                        <button
-                            disabled={!i}
-                            aria-label="Move up"
-                            title="Move up"
-                            onClick={() => m.move(i, i - 1)}
-                        >
-                            <Icon name="arrow-up" />
-                        </button>
-                        <button
-                            disabled={i === m.items.length - 1}
-                            aria-label="Move down"
-                            title="Move down"
-                            onClick={() => m.move(i, i + 1)}
-                        >
-                            <Icon name="arrow-down" />
-                        </button>
-                        <button
-                            aria-label={"Remove " + s.Name}
-                            title="Remove"
-                            onClick={() => m.remove(i)}
-                        >
-                            <Icon name="close" />
-                        </button>
-                    </div>
+                            <button
+                                aria-current={m.index === i}
+                                ref={m.index === i ? here : undefined}
+                                onClick={() => m.jump(i)}
+                            >
+                                {s.Name}
+                                <small>{artist(s)}</small>
+                            </button>
+                            <span className="queue-time">
+                                {clockLabel((s.RunTimeTicks ?? 0) / 1e7)}
+                            </span>
+                            <button
+                                disabled={!i}
+                                aria-label="Move up"
+                                title="Move up"
+                                onClick={() => m.move(i, i - 1)}
+                            >
+                                <Icon name="arrow-up" />
+                            </button>
+                            <button
+                                disabled={i === m.items.length - 1}
+                                aria-label="Move down"
+                                title="Move down"
+                                onClick={() => m.move(i, i + 1)}
+                            >
+                                <Icon name="arrow-down" />
+                            </button>
+                            <button
+                                aria-label={"Remove " + s.Name}
+                                title="Remove"
+                                onClick={() => {
+                                    const back = m.remove(i);
+                                    if (back)
+                                        setTaken({
+                                            at: i,
+                                            name: s.Name,
+                                            undo: back,
+                                        });
+                                }}
+                            >
+                                <Icon name="close" />
+                            </button>
+                        </div>
+                    </React.Fragment>
                 ))}
+                {taken && taken.at >= m.items.length && undo}
             </div>
         </Sheet>
     );
@@ -401,6 +453,7 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                     type="range"
                     aria-label="Song position"
                     aria-valuetext={`${clockLabel(at)} of ${clockLabel(m.duration)}`}
+                    min={0}
                     max={length}
                     value={at}
                     step=".1"
@@ -638,19 +691,25 @@ export function ListeningHero() {
     const { m } = useContext(context);
     if (!m.track) return null;
     return (
-        <div className="home-hero" aria-label="Featured song">
-            <Photo song={m.track} />
-            <div className="home-hero-copy">
-                <h2 className="home-title">{m.track.Name}</h2>
-                <div className="home-episode">{artist(m.track)}</div>
-                <p className="home-facts">
-                    {m.playing ? "Playing" : "Paused"} at{" "}
-                    {clockLabel(m.position)}
-                    {m.track.Album && " on " + m.track.Album}
-                </p>
-                <p className="home-summary">Hold OK to put away</p>
+        <>
+            <div className="backdrop" aria-hidden="true">
+                <Photo song={m.track} />
+                <div className="backdrop-shades" />
             </div>
-        </div>
+            <div className="home-hero" aria-label="Featured song">
+                <div className="home-hero-copy">
+                    <div className="title-place">
+                        <h2 className="title-name">{m.track.Name}</h2>
+                    </div>
+                    <div className="home-episode">{artist(m.track)}</div>
+                    <p className="home-facts facts">
+                        {m.playing ? "Playing" : "Paused"} at{" "}
+                        {clockLabel(m.position)}
+                        {m.track.Album && " on " + m.track.Album}
+                    </p>
+                </div>
+            </div>
+        </>
     );
 }
 export function ListeningCard({
@@ -1003,9 +1062,7 @@ function ForYou({ library, open }: { library: Song; open: Open }) {
                 Could not load music. Retry
             </button>
         ) : (
-            <p role="status" className="music-status">
-                Loading music…
-            </p>
+            <Waiting shape="square">Loading music…</Waiting>
         );
     if (
         ![page.played, page.added, mix, page.artists, page.albums].some(
@@ -1393,9 +1450,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
             {personal ? (
                 <ForYou library={item} open={open} />
             ) : busy ? (
-                <p role="status" className="music-status">
-                    Loading music…
-                </p>
+                <Waiting shape="square">Loading music…</Waiting>
             ) : error ? (
                 <button onClick={() => S({ ...state })}>{error} Retry</button>
             ) : (
@@ -1503,7 +1558,10 @@ export function MusicPage({
     if (item.CollectionType === "music")
         return <Library item={item} open={open} />;
     const songs = playableTracks(tracks ?? []),
-        active = songs.some((i) => i.Id === m.track?.Id);
+        // A queue that played out, or never began, stands at its first song: then this is Play.
+        active =
+            (m.playing || m.index > 0 || m.position > 1) &&
+            songs.some((i) => i.Id === m.track?.Id);
     const start = (index = 0, shuffle = false) => {
         m.play(songs, index, shuffle);
         expand();

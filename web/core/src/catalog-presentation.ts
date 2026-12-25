@@ -82,8 +82,8 @@ export function cardProgress(item: PresentationItem, override?: number) {
 export function cardCaption(item: PresentationItem) {
     if (item.Type === "Episode")
         return [
-            item.SeriesName,
             episodeMarker(item),
+            item.SeriesName,
             compactRuntime(item.RunTimeTicks),
         ]
             .filter(Boolean)

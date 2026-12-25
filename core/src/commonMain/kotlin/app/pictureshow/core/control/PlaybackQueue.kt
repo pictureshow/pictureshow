@@ -29,7 +29,9 @@ data class QueueState(
     val operations: List<String> = emptyList(),
     val failed: List<String> = emptyList(),
     /** Entries that only continue what was asked for (a series' remaining episodes). Anything the viewer adds plays ahead of them. */
-    val automatic: List<String> = emptyList()
+    val automatic: List<String> = emptyList(),
+    /** Entries the viewer put where they are: Play next, Add to queue, moved. One that was removed stays listed, for its Undo. */
+    val byHand: List<String> = emptyList()
 )
 
 @Serializable
@@ -42,11 +44,15 @@ data class QueueEvent(
     val automatic: List<QueueEntry> = emptyList(),
     val entry: String? = null,
     val index: Int = 0,
+    val follows: String? = null,
     val permutation: List<String> = emptyList(),
+    val list: List<String> = emptyList(),
     val repeat: String = "off",
     val ticks: Long = 0,
     val completion: Long = 0,
-    val music: Boolean = false
+    val music: Boolean = false,
+    /** A play-now that is really an Add to queue, on an empty queue. */
+    val byHand: Boolean = false
 )
 
 @Serializable
@@ -74,8 +80,8 @@ private fun validQueue(q: QueueState): Boolean {
 /** Pure proposal. The commit reducer below persists it before any observer sees the edit. */
 fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
     val known = listOf(
-        "play-now", "play-next", "append", "remove", "move", "clear-upcoming", "clear-all", "repeat", "shuffle", "unshuffle",
-        "end", "next", "previous", "error", "retry", "play", "pause", "position", "jump"
+        "play-now", "play-next", "append", "remove", "put-back", "put-back-upcoming", "move", "clear-upcoming", "clear-all", "repeat",
+        "shuffle", "unshuffle", "end", "next", "previous", "error", "retry", "play", "pause", "position", "jump"
     )
     if (event.op !in known) error("Unknown queue operation: ${event.op}")
     if (!validQueue(q)) return QueueReduction(q, "invalid-queue")
@@ -124,6 +130,7 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                         history = emptyList(),
                         visited = before,
                         automatic = continuation,
+                        byHand = if (event.byHand) block else emptyList(),
                         positionTicks = 0,
                         paused = false,
                         shuffled = shuffled,
@@ -157,6 +164,7 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                     entries = canonical + fresh,
                     order = order + freshIds,
                     automatic = remaining + freshIds,
+                    byHand = q.byHand + block,
                     history = q.history.filter { it !in superseded },
                     visited = q.visited.filter { it !in superseded },
                     failed = q.failed.filter { it !in superseded },
@@ -184,13 +192,86 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
                 )
             )
         }
-        "move" -> {
-            if (event.entry !in ids || event.index !in ids.indices) return invalid("invalid-move")
+        // Undoes a remove: the same entry after the one it followed in the playing order ([QueueEvent.follows]), wherever that
+        // is now, or at its old place there ([QueueEvent.index]) when that one is gone or played; never before what plays now.
+        // [QueueEvent.entry] is the one it followed in the list itself, which Shuffle keeps apart from the order.
+        "put-back" -> {
+            val back = (event.entries + event.automatic).singleOrNull()
+            if (back == null || back.id.isBlank() || back.media.isBlank() || back.id in ids) return invalid("invalid-entries")
+            val followed = q.order.indexOf(event.follows)
+            val place = if (followed >= 0 && followed >= currentIndex) followed + 1 else event.index
+            val order = q.order.toMutableList().also { it.add(place.coerceIn(currentIndex + 1, it.size), back.id) }
             val entries = q.entries.toMutableList()
-            val moving = entries.removeAt(ids.indexOf(event.entry))
-            entries.add(event.index, moving)
-            // Reorder only upcoming when shuffled; the stored audible permutation remains authoritative.
-            changed(q.copy(entries = entries, order = if (q.shuffled) q.order else entries.map { it.id }))
+            val after = ids.indexOf(event.entry)
+            entries.add(if (after < 0 && event.entry != null) entries.size else after + 1, back)
+            changed(
+                q.copy(
+                    entries = if (q.shuffled) entries else order.map { id -> entries.first { it.id == id } },
+                    order = order,
+                    automatic = if (event.automatic.isEmpty()) q.automatic else order.filter { it in q.automatic || it == back.id }
+                )
+            )
+        }
+        // Undoes a clear-upcoming. [QueueEvent.permutation] is the whole playing order from before it, [QueueEvent.entry] what played
+        // then and [QueueEvent.list] the list's own order. What stood before that entry goes back before it, the rest to where it
+        // stood, or after whatever has come in since. Without an entry the permutation holds only what comes back, all of it after.
+        "put-back-upcoming" -> {
+            val back = event.entries + event.automatic
+            val backIds = back.map { it.id }
+            if (back.isEmpty() ||
+                back.any { it.id.isBlank() || it.media.isBlank() } ||
+                backIds.distinct().size != backIds.size ||
+                backIds.any { it in ids }
+            ) {
+                return invalid("invalid-entries")
+            }
+            val was = event.permutation
+            if (was.distinct().size != was.size || !was.containsAll(backIds) || event.entry == null && was.size != backIds.size) {
+                return invalid("invalid-permutation")
+            }
+            val turn = event.entry?.let(was::indexOf) ?: -1
+            val passed = was.take(turn.coerceAtLeast(0)).filter { it in backIds }
+            val order = if (event.entry != null && q.order == was.filter { it in ids }) {
+                was.filter { it in ids || it in backIds }
+            } else {
+                val next = q.order.toMutableList()
+                passed.asReversed().forEach { id ->
+                    val follower = was.drop(was.indexOf(id) + 1).firstOrNull { it in next }
+                    next.add(follower?.let(next::indexOf) ?: 0, id)
+                }
+                next + was.filter { it in backIds && it !in passed }
+            }
+            val byId = (q.entries + back).associateBy { it.id }
+            val automatic = (q.automatic + event.automatic.map { it.id }).toSet()
+            val place = event.list.withIndex().associate { (at, id) -> id to at }
+            changed(
+                q.copy(
+                    entries = if (q.shuffled) {
+                        (q.entries + back).sortedBy { place[it.id] ?: Int.MAX_VALUE }
+                    } else {
+                        order.map(byId::getValue)
+                    },
+                    order = order,
+                    visited = (q.visited + passed).distinct(),
+                    automatic = order.filter { it in automatic }
+                )
+            )
+        }
+        // [QueueEvent.index] is a place in the order that is heard and shown. Under Shuffle the list's own order stays, for when it goes off.
+        "move" -> {
+            val moving = event.entry?.takeIf { it in ids && event.index in ids.indices } ?: return invalid("invalid-move")
+            val order = q.order.toMutableList().also {
+                it.remove(moving)
+                it.add(event.index, moving)
+            }
+            val byId = q.entries.associateBy { it.id }
+            changed(
+                q.copy(
+                    entries = if (q.shuffled) q.entries else order.map(byId::getValue),
+                    order = order,
+                    byHand = (q.byHand + moving).distinct()
+                )
+            )
         }
         "clear-upcoming" -> {
             val keep = (q.history + listOfNotNull(q.current)).toSet()
@@ -209,7 +290,7 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
         "clear-all" -> changed(
             q.copy(
                 entries = emptyList(), order = emptyList(), current = null, history = emptyList(), visited = emptyList(),
-                automatic = emptyList(),
+                automatic = emptyList(), byHand = emptyList(),
                 positionTicks = 0,
                 paused = true, failed = emptyList(), shuffled = false, completion = q.completion + 1
             )
@@ -294,9 +375,23 @@ fun reduceQueue(q: QueueState, event: QueueEvent): QueueReduction {
             val failed = if (error) (q.failed + q.current).distinct() else emptyList()
             val upcoming = q.order.drop(currentIndex + 1) + if (q.repeat == "all") q.order.take(currentIndex + 1) else emptyList()
             val next = upcoming.firstOrNull { it !in failed }
-            if (next ==
-                null
-            ) {
+            if (next == null && event.op == "end") {
+                // Played out: it stands at its first song, ready to play again, and nothing in it counts as placed any more.
+                return changed(
+                    q.copy(
+                        current = q.order.first(),
+                        positionTicks = 0,
+                        paused = true,
+                        completion = q.completion + 1,
+                        history = emptyList(),
+                        visited = emptyList(),
+                        failed = emptyList(),
+                        byHand = emptyList()
+                    ),
+                    "stopped"
+                )
+            }
+            if (next == null) {
                 return changed(
                     q.copy(paused = true, completion = q.completion + 1, failed = failed),
                     if (error) "exhausted" else "stopped"

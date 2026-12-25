@@ -47,7 +47,7 @@ class MissingEpisodeDetailTest {
         check(compose.onAllNodesWithText("Not in your library", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithTag("detail:played").assertExists()
         compose.onNodeWithTag("detail:from-start", useUnmergedTree = true).assertDoesNotExist()
-        check(compose.onAllNodesWithText("Play from start", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+        check(compose.onAllNodesWithText("From start", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
             "Play from start is offered"
         }
         compose.onNodeWithText("Download", useUnmergedTree = true).assertDoesNotExist()
@@ -59,7 +59,7 @@ class MissingEpisodeDetailTest {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("detail:play").assertExists()
-        check(compose.onAllNodesWithText("Play from start", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+        check(compose.onAllNodesWithText("From start", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
             "Play from start is offered"
         }
     }

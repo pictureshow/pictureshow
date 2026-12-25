@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { flacFrom } from "./flac-cut";
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import {
     authenticatedMediaRequest,
     ClientError,
     encode,
     fetchMedia,
+    fetchPicture,
     mediaUrl,
     ticks,
     type Account,
@@ -25,6 +27,7 @@ import {
     musicEntries,
     musicPermutation,
     musicPlayDecision,
+    musicByHandWaiting,
     musicUpcoming,
     musicWindow,
     musicOutputRepeats,
@@ -49,6 +52,8 @@ import {
 } from "../core/src/music-session";
 import { accountKey } from "./accounts";
 
+/** Seconds of sound held decoded at once: about 140 MB. */
+const LONGEST_DECODED = 6 * 60;
 type Queue = MusicQueueState & {
     server: string;
     viewer: string;
@@ -60,6 +65,8 @@ type Queue = MusicQueueState & {
     paused: boolean;
     shuffled: boolean;
     visited: string[];
+    automatic: string[];
+    byHand: string[];
 };
 type State = {
     track?: MusicItem;
@@ -175,6 +182,8 @@ export async function openSong(
 }
 type Opened = Awaited<ReturnType<typeof openSong>>;
 type Scheduled = Opened & {
+    /** The second of the song its buffer begins with. */
+    base: number;
     entry: string;
     node: AudioBufferSourceNode;
     start: number;
@@ -221,6 +230,16 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
     let current: Scheduled | undefined, next: Scheduled | undefined;
     let preload: AbortController | undefined,
         opening: AbortController | undefined;
+    // A song too long to be decoded whole plays from its file; near its end a jump decodes what is left of it.
+    let long:
+            | { file: Blob; url: string; opened: Opened; jumped?: boolean }
+            | undefined,
+        jumps = 0,
+        /** The file's clock stands at its end since then, and the browser doesn't say that it ended. */
+        stoodSince = 0,
+        /** The rest of a long song is being cut after a jump: the place or end its file tells of meanwhile is a guess. */
+        cutting = false,
+        brokeOff: string | null | undefined;
     let decision: Decision | undefined, disposeStream: (() => void) | undefined;
     let session = defaultMusicSessionState(),
         reports = defaultMusicReportState();
@@ -358,6 +377,9 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         audio.pause();
         disposeStream?.();
         disposeStream = undefined;
+        long = undefined;
+        cutting = false;
+        jumps++;
         audio.srcObject = null;
         audio.removeAttribute("src");
         audio.load();
@@ -368,6 +390,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
     }
     function clock() {
         if (!decision || q.paused || !state.playing) return;
+        if (cutting && !current) return;
         const at = current
             ? Math.min(context!.currentTime, current.end) - current.start
             : audio.currentTime;
@@ -375,6 +398,18 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         const position = Math.max(0, at);
         q.positionTicks = String(ticks(position));
         update({ position });
+        if (!current && state.duration) {
+            const left = state.duration - position;
+            // After a jump that was only a guess, the last minute is played exactly.
+            if (long?.jumped && left < 60) void playRest(position, true);
+            // Safari leaves such a file standing at its end for good.
+            if (left > 0.3 || audio.ended) stoodSince = 0;
+            else if (!stoodSince) stoodSince = Date.now();
+            else if (Date.now() - stoodSince > 1500) {
+                stoodSince = 0;
+                return change("end");
+            }
+        }
         if (Date.now() - lastProgress >= 10000) {
             report("progress");
             store(q);
@@ -416,7 +451,12 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
     function run() {
         if (!enabled() || q.paused) return;
         const token = opening;
-        void audio.play().catch((err) => {
+        const started = () => {
+            // Safari's engine doesn't always say "playing" after a file that broke off.
+            if (token === opening && !q.paused && !state.playing)
+                audio.onplaying?.(new Event("playing"));
+        };
+        void audio.play().then(started, (err) => {
             if (token !== opening || q.paused || err?.name === "AbortError")
                 return;
             if (err?.name === "NotAllowedError") {
@@ -445,7 +485,10 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             });
             return;
         }
-        if (decision?.method === "DirectPlay" && !state.playing) {
+        // A long file that broke off goes on where it stood, converted, before the next song is taken; once.
+        const again = !!long && brokeOff !== q.current;
+        if (long) brokeOff = q.current;
+        if (decision?.method === "DirectPlay" && (again || !state.playing)) {
             release(false, true);
             void open(true);
             return;
@@ -462,7 +505,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             context &&
             destination &&
             item.RunTimeTicks &&
-            item.RunTimeTicks <= 6 * 60 * 1e7
+            item.RunTimeTicks <= LONGEST_DECODED * 1e7
         );
     }
     function schedule(
@@ -471,6 +514,8 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         buffer: AudioBuffer,
         when: number,
         offset = 0,
+        /** The second of the song the buffer begins with. */
+        base = 0,
     ): Scheduled {
         const node = context!.createBufferSource();
         node.buffer = buffer;
@@ -483,12 +528,13 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             entry,
             node,
             start,
-            end: start + buffer.duration,
+            base,
+            end: start + base + buffer.duration,
         };
         node.onended = () => {
             if (current === slot) change("end");
         };
-        node.start(when, offset);
+        node.start(when, Math.max(0, offset - base));
         return slot;
     }
     function following() {
@@ -505,6 +551,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         if (!item || !eligible(item)) return;
         if (
             previous.entry === entry &&
+            !previous.base &&
             previous.node.buffer &&
             previous.quality === state.quality
         ) {
@@ -548,6 +595,63 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             if (!signal.aborted) failure(err);
         }
     }
+    /**
+     * What is left of a long FLAC from a jump on, on the same exact clock as a short song: the browser's own jump in
+     * such a file is a guess, and the song would end early or late. It plays on from its file until this is ready.
+     */
+    async function playRest(position: number, playing = false) {
+        const song = long,
+            jump = ++jumps;
+        cutting = false;
+        if (song) song.jumped = state.duration - position > LONGEST_DECODED;
+        if (
+            !song ||
+            !context ||
+            !destination ||
+            !q.current ||
+            !state.duration ||
+            state.duration - position > LONGEST_DECODED
+        )
+            return;
+        const stale = () => jump !== jumps || long !== song;
+        const asked = performance.now();
+        cutting = true;
+        try {
+            const cut = await flacFrom(song.file, position);
+            if (!cut || cut.file.size > 64 * 1024 * 1024 || stale()) return;
+            const buffer = await context.decodeAudioData(
+                await cut.file.arrayBuffer(),
+            );
+            if (stale() || !q.current) return;
+            // What sounded meanwhile isn't heard twice; a jump begins where the finger let go.
+            const at =
+                playing && !q.paused
+                    ? position + (performance.now() - asked) / 1000
+                    : position;
+            if (at >= cut.from + buffer.duration) return;
+            // A paused song waits where it is.
+            if (q.paused) void context.suspend();
+            current = schedule(
+                q.current,
+                song.opened,
+                buffer,
+                context.currentTime,
+                at,
+                cut.from,
+            );
+            audio.srcObject = destination.stream;
+            if (!q.paused) run();
+            void prepareNext();
+        } catch {
+            // It plays on from its file.
+        } finally {
+            if (!stale()) {
+                cutting = false;
+                if (!current && audio.error) failed(audio.error);
+                else if (!current && audio.ended) change("end");
+            }
+        }
+    }
     async function open(convert = false) {
         const item = state.track;
         if (!item || !enabled() || q.paused || !q.current) return;
@@ -574,10 +678,12 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 if (audio.paused && !audio.ended && state.playing) pause();
             };
             audio.onerror = () => {
-                if (!signal.aborted) failed(audio.error);
+                // Safari may give up on a long file it was made to jump in; what is left of it is on its way.
+                if (!signal.aborted && !cutting) failed(audio.error);
             };
             audio.onended = () => {
-                if (!signal.aborted && !current && audio.ended) change("end");
+                if (!signal.aborted && !current && !cutting && audio.ended)
+                    change("end");
             };
             audio.onloadedmetadata = () => {
                 if (!current && Number.isFinite(audio.duration)) {
@@ -612,7 +718,9 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 if (!current) {
                     const url = URL.createObjectURL(blob);
                     disposeStream = () => URL.revokeObjectURL(url);
+                    long = { file: blob, url, opened };
                     audio.src = url;
+                    if (state.position) void playRest(state.position);
                 }
             } else {
                 const { default: Hls, FetchLoader } = await import("hls.js");
@@ -652,7 +760,6 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         const { queue, outcome } = edit(op, parameters);
         if (outcome === "unchanged") return;
         const transition = q.completion !== queue.completion;
-        if (outcome === "stopped" && op === "end") queue.positionTicks = "0";
         if (!store(queue) && op !== "clear-all") {
             if (transition) {
                 release(op === "end");
@@ -675,6 +782,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             report("ended");
             current = next;
             next = undefined;
+            long = undefined;
             decision = current.decision;
             publish(queue, true);
             update({
@@ -721,6 +829,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 context: JSON.stringify(ids),
                 queueEntries: q.entries.length,
                 queueContext: JSON.stringify(q.entries.map((e) => e.media)),
+                byHandWaiting: musicByHandWaiting(q),
             });
             if (
                 action === "jump" &&
@@ -777,7 +886,16 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         const position = Math.min(state.duration, Math.max(0, seconds));
         q.positionTicks = String(ticks(position));
         update({ position });
-        if (current) {
+        if (current && position < current.base && long) {
+            current.node.onended = null;
+            current.node.stop();
+            current = undefined;
+            cancelNext();
+            audio.srcObject = null;
+            audio.src = long.url;
+            if (!q.paused) run();
+            void playRest(position);
+        } else if (current) {
             current.node.onended = null;
             current.node.stop();
             const buffered = next;
@@ -787,6 +905,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 current.node.buffer!,
                 context!.currentTime,
                 position,
+                current.base,
             );
             if (buffered) {
                 cancelNext();
@@ -797,7 +916,10 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                     current.end,
                 );
             }
-        } else if (audio.readyState) audio.currentTime = position;
+        } else if (audio.readyState) {
+            audio.currentTime = position;
+            void playRest(position);
+        }
         report("progress");
         store(q);
     }
@@ -867,20 +989,62 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         step: (direction: number) =>
             change(direction < 0 ? "previous" : "next"),
         seek,
-        clear: () => change("clear-all"),
+        /** Takes out what is still to come; what it gives back puts it all where it was. */
+        clearUpcoming: () => {
+            const before = q,
+                coming = musicUpcoming(q),
+                // The queue forgets the songs it no longer holds.
+                known = new Map(titles);
+            change("clear-upcoming");
+            const gone = before.entries.filter(
+                    (e) => !q.entries.some((kept) => kept.id === e.id),
+                ),
+                cleared = coming.filter((id) => gone.some((e) => e.id === id));
+            if (!cleared.length) return;
+            return {
+                count: cleared.length,
+                undo: () => {
+                    for (const { id } of gone) titles.set(id, known.get(id)!);
+                    const chosen = (e: MusicQueueEntry) =>
+                        !before.automatic.includes(e.id);
+                    change("put-back-upcoming", {
+                        entries: gone.filter(chosen),
+                        automatic: gone.filter((e) => !chosen(e)),
+                        entry: before.current,
+                        permutation: before.order,
+                        list: before.entries.map((e) => e.id),
+                    });
+                },
+            };
+        },
         jump: (index: number) => {
             if (q.order[index]) change("jump", { entry: q.order[index] });
         },
         move: (from: number, to: number) => {
-            if (q.shuffled) {
-                update({ error: "Turn off Shuffle to move songs." });
-                return;
-            }
             if (q.order[from] && q.order[to])
                 change("move", { entry: q.order[from], index: to });
         },
+        /** Takes a song out; what it gives back puts the song where it was. */
         remove: (index: number) => {
-            if (q.order[index]) change("remove", { entry: q.order[index] });
+            const id = q.order[index],
+                at = q.entries.findIndex((e) => e.id === id),
+                song = titles.get(id);
+            if (!id || at < 0 || !song) return;
+            const entry = q.entries[at],
+                back = {
+                    entry: q.entries[at - 1]?.id ?? null,
+                    follows: q.order[index - 1] ?? null,
+                    index,
+                    ...(q.automatic.includes(id)
+                        ? { entries: [], automatic: [entry] }
+                        : { entries: [entry] }),
+                };
+            change("remove", { entry: id });
+            if (q.order.includes(id)) return;
+            return () => {
+                titles.set(id, song);
+                change("put-back", back);
+            };
         },
         toggleShuffle: () =>
             q.shuffled
@@ -970,12 +1134,11 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         if (media) {
             metadata();
             const id = track.AlbumId || track.Id;
-            void fetchMedia(
+            void fetchPicture(
                 account!,
                 "Items/" + encode(id) + "/Images/Primary?maxWidth=512",
                 { signal: abort.signal },
             )
-                .then((r) => r.blob())
                 .then((blob) => {
                     if (abort.signal.aborted || !blob.type.startsWith("image/"))
                         return;

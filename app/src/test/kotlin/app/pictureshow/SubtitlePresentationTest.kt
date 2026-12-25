@@ -168,6 +168,28 @@ class SubtitlePresentationTest {
         assertEquals(resting.toFloat(), lines(1060)[0].toFloat(), 2f)
     }
 
+    /** PLAY-32: on a 1920 px picture with 768 px free beside the sheet. */
+    @Test
+    fun imageSubtitlesBesideTheTracksSheetKeepTheirShape() {
+        fun cue(ink: IntRange) = Cue.Builder()
+            .setBitmap(
+                Bitmap.createBitmap(1920, 60, Bitmap.Config.ARGB_8888).apply {
+                    setPixels(IntArray(ink.count() * 60) { android.graphics.Color.WHITE }, 0, ink.count(), ink.first, 0, ink.count(), 60)
+                }
+            )
+            .setPosition(0f).setPositionAnchor(Cue.ANCHOR_TYPE_START).setSize(1f)
+            .setLine(0.9f, Cue.LINE_TYPE_FRACTION).setLineAnchor(Cue.ANCHOR_TYPE_START).setBitmapHeight(60 / 1080f).build()
+
+        val short = subtitleCuesInFrame(listOf(cue(860..1059)), 1920, 1080, 1080, 768).single()
+        assertEquals(200f, short.size * 768, 0.5f)
+        assertEquals(60f, short.bitmapHeight * 1080, 0.5f)
+        assertEquals(384f, (short.position + short.size / 2) * 768, 0.5f)
+        val long = subtitleCuesInFrame(listOf(cue(360..1559)), 1920, 1080, 1080, 768).single()
+        assertEquals(768 * 0.94f, long.size * 768, 0.5f)
+        assertEquals(1200f / 60, long.size * 768 / (long.bitmapHeight * 1080), 0.1f)
+        assertEquals(0.9f + 30 / 1080f, long.line + long.bitmapHeight / 2, 0.001f)
+    }
+
     private fun field(instance: Any, name: String): Any? = instance.javaClass.getDeclaredField(name).let {
         it.isAccessible = true
         it.get(instance)

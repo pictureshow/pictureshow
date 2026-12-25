@@ -38,7 +38,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
@@ -55,6 +54,7 @@ import app.pictureshow.core.playback.PictureBandWatch
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import app.pictureshow.core.playback.pictureZoomFrame
+import app.pictureshow.ui.PlayerLook
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -193,7 +193,7 @@ internal fun PictureSurface(
                 layout(width, height) { placeable.place(frame[0].roundToInt(), frame[1].roundToInt()) }
             }
         )
-        if (presentation.coverSurface) Box(Modifier.fillMaxSize().background(Color.Black))
+        if (presentation.coverSurface) Box(Modifier.fillMaxSize().background(PlayerLook.shade))
     }
     val view = surface
     if (view != null) {
@@ -434,9 +434,7 @@ internal class SampleMemory(context: Context) : ComponentCallbacks2 {
     private val info = ActivityManager.MemoryInfo()
     private var trimmedUntil = 0L
 
-    val lowEnd: Boolean = activities?.let { manager ->
-        manager.isLowRamDevice || ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem <= LOW_END_TOTAL_BYTES
-    } ?: false
+    val lowEnd: Boolean = lowEndDevice(context)
 
     private var allowed = true
 
@@ -471,6 +469,12 @@ internal class SampleMemory(context: Context) : ComponentCallbacks2 {
         const val TRIM_PAUSE_MS = 30_000L
     }
 }
+
+/** 2 GB or less, as the projector has. */
+internal fun lowEndDevice(context: Context): Boolean = context.getSystemService(ActivityManager::class.java)?.let { manager ->
+    manager.isLowRamDevice ||
+        ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem <= SampleMemory.LOW_END_TOTAL_BYTES
+} ?: false
 
 /** Time between picture copies: quick until the watch decides, then settled, and slower still on a low-memory device. */
 internal const val LOW_END_SETTLED_MS = 5_000L

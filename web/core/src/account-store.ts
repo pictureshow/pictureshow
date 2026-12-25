@@ -2,6 +2,7 @@
 import { ClientError } from "./index";
 import type { HomePreferences } from "./home-editor";
 import type { SignInHeaders } from "./server-headers";
+import { tr } from "./words";
 
 export type StoredServer = {
     id: string;
@@ -138,6 +139,7 @@ export class AccountStore {
     ): Promise<StoredAccount | null> {
         return this.serialize(async () => {
             if (headers && !headers.matches(account.server.url)) {
+                // Not shown: caller contract error.
                 throw new Error("Sign-in headers origin mismatch");
             }
             const before = await this.loadLocked();
@@ -237,7 +239,11 @@ export function accessRefusal(signIn: boolean): ClientError {
     return new ClientError(
         "SERVER",
         signIn
-            ? "The server turned this account away. It may be outside its allowed viewing hours, or turned off. Ask your server administrator."
-            : "The server didn't allow this for your account. If it has viewing hours, this may be outside them. Ask your server administrator.",
+            ? tr(
+                  "The server turned this account away. It may be outside its allowed viewing hours, or turned off. Ask your server administrator.",
+              )
+            : tr(
+                  "The server didn't allow this for your account. If it has viewing hours, this may be outside them. Ask your server administrator.",
+              ),
     );
 }

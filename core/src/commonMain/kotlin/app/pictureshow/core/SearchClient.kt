@@ -15,12 +15,12 @@ enum class SearchKind(val itemType: String, val title: String) {
     EPISODES("Episode", "Episodes"),
     PEOPLE("Person", "People"),
     COLLECTIONS("BoxSet", "Collections"),
+    PLAYLISTS("Playlist", "Playlists"),
 
     // Music groups come after every video and people group, so video results always lead on TV.
     ALBUMS("MusicAlbum", "Albums"),
     ARTISTS("MusicArtist", "Artists"),
-    SONGS("Audio", "Songs"),
-    PLAYLISTS("Playlist", "Playlists")
+    SONGS("Audio", "Songs")
 }
 
 interface SearchService {
@@ -56,7 +56,6 @@ internal class SearchClient(client: HttpClient, identity: ClientIdentity) : Sear
                     else -> SEARCH_CARD_FIELDS
                 }
             )
-            if (kind == SearchKind.PLAYLISTS) parameters += "mediaTypes" to "Audio"
         }
         // Artists aren't library items: /Items searches them badly, and /Artists is where the browse tabs read them.
         val path = when (kind) {
@@ -117,7 +116,8 @@ enum class SearchType(val label: String, private val kinds: Set<SearchKind>) {
     Shows("Shows", setOf(SearchKind.SHOWS)),
     Episodes("Episodes", setOf(SearchKind.EPISODES)),
     People("People", setOf(SearchKind.PEOPLE)),
-    Music("Music", setOf(SearchKind.ALBUMS, SearchKind.ARTISTS, SearchKind.SONGS, SearchKind.PLAYLISTS));
+    Playlists("Playlists", setOf(SearchKind.PLAYLISTS)),
+    Music("Music", setOf(SearchKind.ALBUMS, SearchKind.ARTISTS, SearchKind.SONGS));
 
     fun holds(row: HomeRow): Boolean = this == All || kinds.any { it.title == row.title }
 }

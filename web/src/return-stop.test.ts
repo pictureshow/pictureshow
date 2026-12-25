@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { describe, expect, it } from "vitest";
 import type { Item } from "@pictureshow/core";
-import { playItem, primaryLabel } from "../core/src/detail-family";
+import { playItem, playLabel } from "../core/src/detail-family";
 import { presentReturn, ReturnHint, returnStop } from "./return-stop";
 
 // A Detail page returned to from the player shows the stop the player just
@@ -33,7 +33,7 @@ describe("Detail return shows the reported stop", () => {
         // First frame: the cached pre-playback page (12:00) with the stop over it.
         expect(shownStop(cached, hint)).toBe(15 * minute + 550_000_000);
         expect(
-            primaryLabel(
+            playLabel(
                 presentReturn(cached, hint).item,
                 presentReturn(cached, hint).item,
             ),

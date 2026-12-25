@@ -5,7 +5,6 @@ package app.pictureshow
 
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -50,7 +49,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -59,17 +57,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -148,6 +141,13 @@ import app.pictureshow.core.sync.syncPeople
 import app.pictureshow.core.sync.syncPhase
 import app.pictureshow.core.sync.syncShowsLocalPlayback
 import app.pictureshow.core.sync.syncTransportAvailable
+import app.pictureshow.tv.Rest
+import app.pictureshow.ui.look.CircularProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.SegmentedButton
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.TopAppBar
 import java.text.NumberFormat
 import kotlinx.coroutines.flow.first
 
@@ -269,7 +269,12 @@ internal fun SyncPlayPanel(
                 if (target != null) {
                     snapshotFlow { target.placedQueue == queueRevision }.first { it }
                     target.focus.requestFocus()
-                    target.reveal.bringIntoView()
+                    // Compose first gives the lost focus to the row above and starts scrolling there. This row is on screen when
+                    // asked at once, so nothing stops that scroll from carrying it off: ask again while it moves.
+                    repeat(3) {
+                        withFrameNanos { }
+                        target.reveal.bringIntoView()
+                    }
                 }
             } else if (usable) {
                 waitFocus.requestFocus()
@@ -282,19 +287,10 @@ internal fun SyncPlayPanel(
     }
     val create: @Composable (Modifier) -> Unit = { modifier ->
         if (tv) {
-            androidx.tv.material3.Button(
+            app.pictureshow.tv.Button(
                 onClick = { action("create", name.trim()) },
                 enabled = !state.busy && name.isNotBlank(),
-                modifier = modifier.focusRequester(createFocus).testTag("sync:create"),
-                scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f),
-                colors = androidx.tv.material3.ButtonDefaults.colors(
-                    containerColor = TvMaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = TvMaterialTheme.colorScheme.onSecondaryContainer,
-                    focusedContainerColor = TvMaterialTheme.colorScheme.onSurface,
-                    focusedContentColor = TvMaterialTheme.colorScheme.inverseOnSurface,
-                    disabledContainerColor = TvMaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
-                    disabledContentColor = TvMaterialTheme.colorScheme.onSurface.copy(alpha = .38f)
-                )
+                modifier = modifier.focusRequester(createFocus).testTag("sync:create")
             ) { androidx.tv.material3.Text(stringResource(R.string.sync_create_join)) }
         } else {
             Button(onClick = {
@@ -315,16 +311,10 @@ internal fun SyncPlayPanel(
             }
         )
         if (tv) {
-            androidx.tv.material3.OutlinedButton(
+            app.pictureshow.tv.Button(
                 onClick = { action("leave", null) },
                 modifier = modifier,
-                enabled = state.phase != "Leaving",
-                scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f),
-                colors = androidx.tv.material3.ButtonDefaults.colors(
-                    contentColor = TvMaterialTheme.colorScheme.error,
-                    focusedContentColor = TvMaterialTheme.colorScheme.onError,
-                    focusedContainerColor = TvMaterialTheme.colorScheme.error
-                )
+                enabled = state.phase != "Leaving"
             ) { androidx.tv.material3.Text(stringResource(R.string.sync_leave)) }
         } else {
             TextButton(
@@ -684,8 +674,10 @@ private fun SyncTvNameField(
         keyboard?.hide()
         requestKeyboard(false)
     }
-    OutlinedTextField(
+    androidx.compose.material3.OutlinedTextField(
         state = name,
+        shape = MaterialTheme.shapes.large,
+        colors = app.pictureshow.ui.look.fieldColors(),
         label = { Text(stringResource(R.string.sync_group_name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         enabled = !state.busy || state.departure != null || state.notice?.kind == SyncNoticeKind.LEFT,
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -1205,11 +1197,10 @@ private fun SyncJoined(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 repeats.forEach { (value, label) ->
-                    androidx.tv.material3.FilterChip(
+                    app.pictureshow.tv.FilterChip(
                         selected = state.repeat == value,
                         onClick = { action("repeat", value) },
                         enabled = usable,
-                        scale = androidx.tv.material3.FilterChipDefaults.scale(focusedScale = 1f),
                         modifier = Modifier.testTag("sync:repeat:$value").focusRequester(
                             repeatFocus[
                                 repeats.indexOfFirst {
@@ -1415,19 +1406,11 @@ private fun SyncTransport(
     primary: Boolean = false
 ) {
     if (tv) {
-        androidx.tv.material3.IconButton(
+        app.pictureshow.tv.IconButton(
             onClick = onClick,
             enabled = enabled,
             modifier = modifier.size(if (primary) 56.dp else 48.dp),
-            scale = androidx.tv.material3.IconButtonDefaults.scale(focusedScale = 1f),
-            colors = if (kind == "remove") {
-                androidx.tv.material3.IconButtonDefaults.colors(
-                    containerColor = Color.Transparent,
-                    contentColor = TvMaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                androidx.tv.material3.IconButtonDefaults.colors()
-            }
+            rest = Rest.Clear
         ) {
             androidx.tv.material3.Icon(syncIcon(kind), label, Modifier.size(24.dp))
         }
@@ -1619,23 +1602,15 @@ private fun SyncNoticeBanner(
                 }
                 val target = Modifier.testTag("sync:recovery").then(if (first != null) Modifier.focusRequester(first) else Modifier)
                 if (tv) {
-                    androidx.tv.material3.OutlinedButton(
+                    app.pictureshow.tv.Button(
                         onClick = invoke,
                         modifier = target,
-                        scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f),
-                        colors = androidx.tv.material3.ButtonDefaults.colors(
-                            containerColor = Color.Transparent,
-                            contentColor = foreground,
-                            focusedContainerColor = foreground,
-                            focusedContentColor = background
-                        )
+                        rest = Rest.Clear
                     ) { androidx.tv.material3.Text(label) }
                 } else {
                     OutlinedButton(
                         onClick = invoke,
-                        modifier = target,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = foreground),
-                        border = BorderStroke(1.dp, foreground)
+                        modifier = target
                     ) { Text(label) }
                 }
             }
@@ -1686,7 +1661,7 @@ internal fun SyncPlayerStatusChip(state: SyncPlayPresentation, onOpen: () -> Uni
         }
     }
     if (tv) {
-        androidx.tv.material3.Button(
+        app.pictureshow.tv.Button(
             onClick = onOpen,
             modifier = modifier.onFocusChanged { focused = it.hasFocus }.testTag("sync:player-chip").semantics {
                 liveRegion =
@@ -1726,7 +1701,7 @@ private fun syncDepartureText(state: SyncPlayPresentation): String {
 /** One real native text layout preserves introspection while wrapping only between known phrases. */
 @Composable
 private fun SyncChipStatus(phase: String, quality: String?, tv: Boolean) {
-    val style = if (tv) TvMaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge
+    val style = if (tv) TvMaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall
     val color = if (tv) androidx.tv.material3.LocalContentColor.current else MaterialTheme.colorScheme.onSurface
     val measurer = rememberTextMeasurer()
     SubcomposeLayout { constraints ->

@@ -34,6 +34,7 @@ import app.pictureshow.core.music.musicIdBatches
 import app.pictureshow.core.music.musicOutputFacts
 import app.pictureshow.core.music.musicOutputRepeats
 import app.pictureshow.core.music.musicPermutation
+import app.pictureshow.core.music.musicByHandWaiting
 import app.pictureshow.core.music.musicPlayDecision
 import app.pictureshow.core.music.musicUnreachable
 import app.pictureshow.core.music.musicUpcoming
@@ -221,7 +222,10 @@ class DesktopMusic internal constructor(
 
     /** Play [play]: now, inside the playing context, or after the viewer confirms replacing another context's queue. */
     fun request(play: DesktopMusicPlay) = enqueueFor(play.owner) {
-        val decision = musicPlayDecision(MusicPlayRequest(play.context, queue.committed.entries.size, playContext))
+        val q = queue.committed
+        val decision = musicPlayDecision(
+            MusicPlayRequest(play.context, q.entries.size, playContext, byHandWaiting = musicByHandWaiting(q))
+        )
         when (decision) {
             "play" -> start(play)
             "jump" -> jumpOrStart(play)
@@ -506,7 +510,7 @@ class DesktopMusic internal constructor(
         tracks = tracks + limited.associateBy(DesktopMusicTrack::id)
         // The first thing added to an empty queue is ready to play, and adding never starts it by itself.
         val added = if (queue.committed.current == null) {
-            commit { QueueEvent("play-now", revision = it.revision, generation = it.generation, entries = entries) } &&
+            commit { QueueEvent("play-now", revision = it.revision, generation = it.generation, entries = entries, byHand = true) } &&
                 commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
         } else {
             commit { QueueEvent(op, revision = it.revision, generation = it.generation, entries = entries) }

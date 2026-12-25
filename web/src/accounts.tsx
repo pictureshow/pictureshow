@@ -8,12 +8,16 @@ import {
     Jellyfin,
     ClientError,
     encode,
+    tr,
+    trn,
     type Account,
     type Server,
 } from "@pictureshow/core";
 import { serverLabel } from "@pictureshow/core/parity";
 import { displayServer } from "../core/src/shell";
 import { Icon } from "./icons";
+import { Wall } from "./wall";
+import { findOwnServer, onRealHost, type OwnServer } from "./own-server";
 export const accountKey = (a: Account) => a.server.id + ":" + a.user.Id;
 export const newDevice = () =>
     globalThis.crypto?.randomUUID?.() ??
@@ -39,7 +43,9 @@ export function readSaved(): Saved {
             )
         )
             throw Error(
-                "Saved sign-ins could not be read. Retry without clearing browser data.",
+                tr(
+                    "Saved sign-ins could not be read. Retry without clearing browser data.",
+                ),
             );
         return s;
     }
@@ -86,14 +92,18 @@ export function AccountChooser({
         : undefined;
     return (
         <section className="account-page">
-            <h1>{current ? "Accounts" : "Who's watching?"}</h1>
+            <h1>
+                {current
+                    ? // For translators: heading of the screen that lists saved accounts.
+                      tr("Accounts")
+                    : tr("Who's watching?")}
+            </h1>
             {saved.servers.map((s) => {
                 // SHELL-01: a machine id is no name, and one server needs none.
-                const name = displayServer(s, saved.servers),
-                    on = name ? " on " + name : "";
+                const name = displayServer(s, saved.servers);
                 return (
                     <section key={s.id}>
-                        <h2>{name ?? "Jellyfin server"}</h2>
+                        <h2>{name ?? tr("Jellyfin server")}</h2>
                         <p className="muted">{s.url}</p>
                         <ul className="account-list">
                             {saved.accounts
@@ -114,20 +124,36 @@ export function AccountChooser({
                                             />
                                             <span>
                                                 <span className="sr-only">
-                                                    Continue as{" "}
+                                                    {tr("Continue as {user}", {
+                                                        user: a.user.Name,
+                                                    })}
                                                 </span>
-                                                {a.user.Name}
+                                                <span aria-hidden="true">
+                                                    {a.user.Name}
+                                                </span>
                                             </span>
                                             {a === current && (
-                                                <small>Signed in</small>
+                                                <small>
+                                                    {
+                                                        // For translators: badge on the account currently signed in.
+                                                        tr("Signed in")
+                                                    }
+                                                </small>
                                             )}
                                         </button>
                                     </li>
                                 ))}
                             <li>
                                 <button
+                                    // Not shown: CSS class names.
                                     className="account-card account-add"
-                                    aria-label={"Add someone" + on}
+                                    aria-label={
+                                        name
+                                            ? tr("Add someone on {server}", {
+                                                  server: name,
+                                              })
+                                            : tr("Add someone")
+                                    }
                                     data-focus={"login:" + s.id}
                                     onClick={() => onLogin(s)}
                                 >
@@ -137,15 +163,22 @@ export function AccountChooser({
                                     >
                                         <Icon name="add" />
                                     </span>
-                                    Add someone
+                                    {tr("Add someone")}
                                 </button>
                             </li>
                         </ul>
                         <details className="account-management">
-                            <summary>Manage saved sign-ins{on}</summary>
+                            <summary>
+                                {name
+                                    ? tr("Manage saved sign-ins on {server}", {
+                                          server: name,
+                                      })
+                                    : tr("Manage saved sign-ins")}
+                            </summary>
                             <p>
-                                Removing a sign-in only forgets it in this
-                                browser.
+                                {tr(
+                                    "Removing a sign-in only forgets it in this browser.",
+                                )}
                             </p>
                             <ul className="account-list">
                                 {saved.accounts
@@ -161,7 +194,9 @@ export function AccountChooser({
                                                     onRemove(a, e.currentTarget)
                                                 }
                                             >
-                                                Remove {a.user.Name}
+                                                {tr("Remove {user}", {
+                                                    user: a.user.Name,
+                                                })}
                                             </button>
                                         </li>
                                     ))}
@@ -174,8 +209,10 @@ export function AccountChooser({
                                 }
                             >
                                 {name
-                                    ? "Remove server " + name
-                                    : "Remove this server"}
+                                    ? tr("Remove server {server}", {
+                                          server: name,
+                                      })
+                                    : tr("Remove this server")}
                             </button>
                         </details>
                     </section>
@@ -184,11 +221,11 @@ export function AccountChooser({
             <div className="actions">
                 <button onClick={onAdd}>
                     <Icon name="add" />
-                    Add a server
+                    {tr("Add a server")}
                 </button>
                 {current && (
                     <button data-focus="accounts:sign-out" onClick={onSignOut}>
-                        Sign out
+                        {tr("Sign out")}
                     </button>
                 )}
             </div>
@@ -197,7 +234,7 @@ export function AccountChooser({
 }
 export function Confirmation({
     question,
-    note = "The server library and other browser installations are unchanged.",
+    note,
     action,
     busy,
     error,
@@ -238,11 +275,16 @@ export function Confirmation({
             }}
         >
             <h2 id="confirm-title">{question}</h2>
-            <p>{note}</p>
+            <p>
+                {note ??
+                    tr(
+                        "The server library and other browser installations are unchanged.",
+                    )}
+            </p>
             {error && <p role="alert">{error}</p>}
             <div className="actions">
                 <button aria-disabled={busy} onClick={cancel}>
-                    Cancel
+                    {tr("Cancel")}
                 </button>
                 <button
                     aria-disabled={busy}
@@ -250,7 +292,7 @@ export function Confirmation({
                         if (!busy) onConfirm();
                     }}
                 >
-                    {busy ? "Removing…" : (action ?? "Remove")}
+                    {busy ? tr("Removing…") : (action ?? tr("Remove"))}
                 </button>
             </div>
         </dialog>
@@ -270,73 +312,159 @@ export function ServerForm({
     onSubmit: (s: string) => void;
 }) {
     const [address, setAddress] = useState(""),
-        [missing, setMissing] = useState(false);
+        [missing, setMissing] = useState(false),
+        // Asked once, where the app has an address of its own to ask.
+        [asking, setAsking] = useState(() => onRealHost(location)),
+        [own, setOwn] = useState<OwnServer>(),
+        [typing, setTyping] = useState(false);
+    useEffect(() => {
+        if (!asking) return;
+        let live = true;
+        void findOwnServer().then((found) => {
+            if (!live) return;
+            setOwn(found);
+            setAsking(false);
+        });
+        return () => {
+            live = false;
+        };
+    }, []);
+    const offered =
+            own && !remembered.some((s) => s.id === own.id) ? own : undefined,
+        // Typing is the last way in, and the first only when there is no other.
+        field = typing || (!asking && !offered && !remembered.length),
+        page = useRef<HTMLElement>(null);
+    useEffect(() => {
+        // What came late takes the focus nobody has used yet.
+        if (
+            page.current &&
+            !page.current.contains(document.activeElement) &&
+            !document.querySelector("dialog[open]")
+        )
+            page.current
+                .querySelector<HTMLElement>("[data-autofocus]")
+                ?.focus();
+    }, [asking, field]);
     return (
-        <section className="welcome">
-            <h1>Connect to Jellyfin</h1>
-            <p>Your library, on your server.</p>
+        <section className="welcome" ref={page}>
+            <Wall />
+            <h1>
+                {remembered.length
+                    ? tr("Choose your server")
+                    : offered
+                      ? tr("Your server")
+                      : tr("Connect to your server")}
+            </h1>
             {remembered.length > 0 && (
-                <section>
-                    <h2>Remembered servers</h2>
-                    {remembered.map((s) => (
-                        <button key={s.id} onClick={() => onRemembered(s)}>
-                            {serverLabel(s, remembered)}
+                <section
+                    className="server-cards"
+                    aria-label={tr("Your servers")}
+                >
+                    {remembered.map((s, i) => (
+                        <button
+                            key={s.id}
+                            data-autofocus={(!i && !typing) || undefined}
+                            onClick={() => onRemembered(s)}
+                        >
+                            <Icon name="server" />
+                            <span>
+                                {serverLabel(s, remembered)}
+                                <small>
+                                    {s.url.replace(/^https?:\/\//, "")}
+                                </small>
+                            </span>
+                            <Icon name="chevron-right" />
                         </button>
                     ))}
                 </section>
             )}
-            <form
-                noValidate
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!address.trim()) {
-                        setMissing(true);
-                        document.getElementById("server")?.focus();
-                        return;
-                    }
-                    if (!busy) onSubmit(address);
-                }}
-            >
-                <label htmlFor="server">Server address</label>
-                <input
-                    data-autofocus
-                    id="server"
-                    inputMode="url"
-                    autoComplete="url"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    placeholder="https://jellyfin.example.com"
-                    aria-required="true"
-                    aria-invalid={missing || undefined}
-                    value={address}
-                    onChange={(e) => {
-                        setAddress(e.target.value);
-                        if (e.target.value.trim()) setMissing(false);
+            {offered && (
+                <section
+                    className="server-cards"
+                    aria-label={tr("Your server")}
+                >
+                    {remembered.length > 0 && <h2>{tr("Your server")}</h2>}
+                    <button
+                        data-autofocus={
+                            (!remembered.length && !typing) || undefined
+                        }
+                        aria-disabled={busy}
+                        onClick={() => {
+                            if (!busy) onSubmit(offered.url);
+                        }}
+                    >
+                        <Icon name="server" />
+                        <span>
+                            {offered.name}
+                            <small>
+                                {offered.url.replace(/^https?:\/\//, "")}
+                            </small>
+                        </span>
+                        <Icon name="chevron-right" />
+                    </button>
+                </section>
+            )}
+            {asking && !field && !remembered.length && (
+                <p role="status">{tr("Looking for your server…")}</p>
+            )}
+            {field ? (
+                <form
+                    noValidate
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!address.trim()) {
+                            setMissing(true);
+                            document.getElementById("server")?.focus();
+                            return;
+                        }
+                        if (!busy) onSubmit(address);
                     }}
-                    aria-describedby={
-                        missing ? "server-missing server-help" : "server-help"
-                    }
-                />
-                {missing && (
-                    <p id="server-missing" className="field-error" role="alert">
-                        Type your server's address, like jellyfin.example.com.
-                    </p>
-                )}
-                <p id="server-help" className="muted">
-                    Use the address you open Jellyfin with, including the port
-                    and any path after it, for example http://myserver:8096.
-                    Browsers can't search your network for servers
-                    {remembered.length
-                        ? ", so type it or choose a remembered server above."
-                        : ", so type it here."}
-                </p>
-                <button className="primary" aria-disabled={busy}>
-                    {busy ? "Connecting…" : "Connect to server →"}
+                >
+                    <label htmlFor="server" className="sr-only">
+                        {tr("Server address")}
+                    </label>
+                    <input
+                        data-autofocus
+                        id="server"
+                        inputMode="url"
+                        autoComplete="url"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        placeholder={tr("Server address")}
+                        aria-required="true"
+                        aria-invalid={missing || undefined}
+                        value={address}
+                        onChange={(e) => {
+                            setAddress(e.target.value);
+                            if (e.target.value.trim()) setMissing(false);
+                        }}
+                        aria-describedby={
+                            missing ? "server-missing" : undefined
+                        }
+                    />
+                    {missing && (
+                        <p
+                            id="server-missing"
+                            className="field-error"
+                            role="alert"
+                        >
+                            {tr(
+                                "Type your server's address, like jellyfin.example.com.",
+                            )}
+                        </p>
+                    )}
+                    <button className="primary" aria-disabled={busy}>
+                        {busy ? tr("Connecting…") : tr("Connect")}
+                    </button>
+                </form>
+            ) : (
+                <button className="link" onClick={() => setTyping(true)}>
+                    {tr("Type an address")}
                 </button>
-            </form>
+            )}
             {onAccounts && (
                 <button className="secondary" onClick={onAccounts}>
-                    Remembered accounts
+                    {tr("Remembered accounts")}
                 </button>
             )}
         </section>
@@ -345,12 +473,14 @@ export function ServerForm({
 export function SignIn({
     client,
     label = client.server.name,
+    accounts,
     initialUsername = "",
     onAccount,
     onError,
     onBack,
 }: {
     client: Jellyfin;
+    accounts?: Account[];
     label?: string;
     initialUsername?: string;
     onAccount: (a: Account) => void;
@@ -363,16 +493,9 @@ export function SignIn({
         [shown, setShown] = useState(false),
         [busy, setBusy] = useState(false),
         [users, setUsers] = useState<{ Id: string; Name: string }[]>([]),
-        [quick, setQuick] = useState(() => {
-            try {
-                return (
-                    sessionStorage.getItem("pictureshow.quick-open") ===
-                    client.server.id
-                );
-            } catch {
-                return false;
-            }
-        }),
+        [way, setWay] = useState<"code" | "password">(),
+        /** The code opened by itself, so Back leaves sign-in from there. */
+        [own, setOwn] = useState(false),
         [code, setCode] = useState(""),
         [announcement, setAnnouncement] = useState(""),
         [enabled, setEnabled] = useState<boolean>(),
@@ -397,17 +520,42 @@ export function SignIn({
                 }
             })(),
         );
-    const key = "pictureshow.quick." + client.server.id;
+    const key = "pictureshow.quick." + client.server.id,
+        quick = way === "code",
+        setQuick = (on: boolean) => {
+            setOwn(false);
+            setWay(on ? "code" : "password");
+        };
+    useEffect(() => {
+        // The code comes first: nobody has to type. A server that doesn't say whether it has them gets the form.
+        if (way || enabled === undefined) return;
+        setOwn(enabled);
+        setWay(enabled ? "code" : "password");
+    }, [way, enabled]);
+    useEffect(() => {
+        const late = setTimeout(
+            () => setEnabled((known) => known ?? false),
+            4000,
+        );
+        return () => clearTimeout(late);
+    }, []);
+    const page = useRef<HTMLElement>(null);
+    useEffect(() => {
+        if (way && !page.current?.contains(document.activeElement))
+            page.current
+                ?.querySelector<HTMLElement>("[data-autofocus]")
+                ?.focus();
+    }, [way]);
     useEffect(() => {
         alive.current = true;
-        Promise.allSettled([
-            client.request<boolean>("QuickConnect/Enabled"),
-            client.request<{ Id: string; Name: string }[]>("Users/Public"),
-        ]).then(([q, u]) => {
-            if (!alive.current) return;
-            setEnabled(q.status === "fulfilled" ? q.value : false);
-            if (u.status === "fulfilled") setUsers(u.value);
-        });
+        client.request<boolean>("QuickConnect/Enabled").then(
+            (on) => alive.current && setEnabled(on),
+            () => alive.current && setEnabled(false),
+        );
+        client.request<{ Id: string; Name: string }[]>("Users/Public").then(
+            (all) => alive.current && setUsers(all),
+            () => {},
+        );
         return () => {
             alive.current = false;
         };
@@ -421,9 +569,8 @@ export function SignIn({
             ) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                if (quick) {
+                if (quick && !own) {
                     setQuick(false);
-                    sessionStorage.removeItem("pictureshow.quick-open");
                 } else {
                     sessionStorage.removeItem(key);
                     onBack();
@@ -432,12 +579,11 @@ export function SignIn({
         };
         window.addEventListener("keydown", back, true);
         return () => window.removeEventListener("keydown", back, true);
-    }, [quick, onBack]);
+    }, [quick, own, onBack]);
     useEffect(() => {
         if (!quick) return;
         let cancelled = false,
             timer: ReturnType<typeof setTimeout>;
-        sessionStorage.setItem("pictureshow.quick-open", client.server.id);
         async function poll() {
             try {
                 let pending = JSON.parse(sessionStorage.getItem(key) ?? "null");
@@ -451,7 +597,9 @@ export function SignIn({
                     };
                     if (!/^\d{6}$/.test(pending.Code) || !pending.Secret)
                         throw Error(
-                            "The server returned an invalid Quick Connect code.",
+                            tr(
+                                "The server returned an invalid Quick Connect code.",
+                            ),
                         );
                     sessionStorage.setItem(key, JSON.stringify(pending));
                 }
@@ -478,7 +626,6 @@ export function SignIn({
                     );
                     if (cancelled) return;
                     sessionStorage.removeItem(key);
-                    sessionStorage.removeItem("pictureshow.quick-open");
                     onAccount(client.accept(dto));
                     return;
                 }
@@ -496,7 +643,7 @@ export function SignIn({
                     setQuickError(
                         e instanceof Error
                             ? e.message
-                            : "Quick Connect could not connect.",
+                            : tr("Quick Connect could not connect."),
                     );
             }
         }
@@ -506,29 +653,42 @@ export function SignIn({
             clearTimeout(timer);
         };
     }, [quick, retry, client.server.id]);
-    const spoken = announcement;
+    const spoken = announcement,
+        passwordInstead = (
+            <button
+                className="secondary"
+                data-autofocus
+                onClick={() => {
+                    setQuick(false);
+                }}
+            >
+                {tr("Use a password")}
+            </button>
+        );
     return (
-        <section className="signin">
-            <p className="eyebrow">{label}</p>
-            <h1>Welcome back.</h1>
-            {quick ? (
+        <section className="signin" ref={page}>
+            <Wall server={client.server} accounts={accounts} />
+            <h1>{tr("Sign in")}</h1>
+            <p className="eyebrow">
+                {quick && initialUsername
+                    ? `${initialUsername} · ${label}`
+                    : label}
+            </p>
+            {!way ? (
+                passwordInstead
+            ) : quick ? (
                 <>
-                    <h2>Quick Connect</h2>
-                    <p>
-                        Approve this code on a device that's already signed in
-                        to this server:
-                    </p>
                     <div className="quick-code">
                         <output
                             aria-live="off"
-                            className="code"
+                            className={code ? "code" : undefined}
                             aria-label={
                                 code
                                     ? code.split("").join(" ")
-                                    : "Getting a code"
+                                    : tr("Getting a code")
                             }
                         >
-                            {code || "Getting a code…"}
+                            {code || tr("Getting a code…")}
                         </output>
                         {code && (
                             <ApprovalQR
@@ -537,32 +697,31 @@ export function SignIn({
                             />
                         )}
                     </div>
-                    <ul className="quick-steps">
-                        <li>
-                            In a Jellyfin app where you're signed in, open your
-                            profile or Settings, choose Quick Connect, and enter
-                            the code.
-                        </li>
-                        <li>
-                            Or, in any web browser, go to your Jellyfin server's
-                            own website at {client.server.url}, sign in there,
-                            then choose your user icon → Quick Connect.
-                        </li>
-                    </ul>
-                    <p className="muted">
-                        In Pictureshow, choose Settings → Account → Approve a TV
-                        sign-in.
+                    <p>
+                        {tr(
+                            "Enter this code where you are signed in already: in Pictureshow under Settings → Account, in another Jellyfin app under your profile, or at {server}.",
+                            { server: client.server.url },
+                        )}
                     </p>
                     <p className="sr-only" role="status">
                         {spoken
-                            ? `${renewed ? "New code. The old code expired. " : ""}${spoken}`
+                            ? renewed
+                                ? // For translators: spoken aloud to a screen reader; {code} is the six digits separated by spaces.
+                                  tr("New code. The old code expired. {code}", {
+                                      code: spoken,
+                                  })
+                                : spoken
                             : ""}
                     </p>
-                    <p>
-                        {renewed
-                            ? "The previous code expired. Use the new code."
-                            : "Waiting for approval."}
-                    </p>
+                    {!quickError && (
+                        <p>
+                            {renewed
+                                ? tr(
+                                      "The previous code expired. Use the new code.",
+                                  )
+                                : tr("Waiting for approval.")}
+                        </p>
+                    )}
                     {quickError && (
                         <div role="alert">
                             <p>{quickError}</p>
@@ -572,19 +731,11 @@ export function SignIn({
                                     setRetry((x) => x + 1);
                                 }}
                             >
-                                Retry Quick Connect
+                                {tr("Retry Quick Connect")}
                             </button>
                         </div>
                     )}
-                    <button
-                        data-autofocus
-                        onClick={() => {
-                            setQuick(false);
-                            sessionStorage.removeItem("pictureshow.quick-open");
-                        }}
-                    >
-                        Back to password
-                    </button>
+                    {passwordInstead}
                 </>
             ) : (
                 <>
@@ -610,9 +761,6 @@ export function SignIn({
                                     onAccount(a);
                                     setPassword("");
                                     sessionStorage.removeItem(key);
-                                    sessionStorage.removeItem(
-                                        "pictureshow.quick-open",
-                                    );
                                 }
                             } catch (e) {
                                 if (alive.current) {
@@ -631,10 +779,13 @@ export function SignIn({
                             }
                         }}
                     >
-                        <label htmlFor="username">Username</label>
+                        <label htmlFor="username" className="sr-only">
+                            {tr("Username")}
+                        </label>
                         <input
-                            data-autofocus
+                            data-autofocus={!initialUsername || undefined}
                             id="username"
+                            placeholder={tr("Username")}
                             autoComplete="username"
                             autoCapitalize="none"
                             enterKeyHint="next"
@@ -663,12 +814,18 @@ export function SignIn({
                                 className="field-error"
                                 role="alert"
                             >
-                                Enter your username.
+                                {tr("Enter your username.")}
                             </p>
                         )}
                         {picked !== undefined && picked === username && (
                             <p className="signing-in-as" id="signing-in-as">
-                                Signing in as <strong>{picked}</strong>
+                                {withStrong(
+                                    tr("Signing in as {name}", {
+                                        name: "\u0000",
+                                    }),
+                                    "\u0000",
+                                    picked,
+                                )}
                                 {" · "}
                                 <button
                                     type="button"
@@ -681,14 +838,18 @@ export function SignIn({
                                             ?.focus();
                                     }}
                                 >
-                                    Not you?
+                                    {tr("Not you?")}
                                 </button>
                             </p>
                         )}
-                        <label htmlFor="password">Password</label>
+                        <label htmlFor="password" className="sr-only">
+                            {tr("Password")}
+                        </label>
                         <div className="password-field">
                             <input
+                                data-autofocus={!!initialUsername || undefined}
                                 id="password"
+                                placeholder={tr("Password")}
                                 type={shown ? "text" : "password"}
                                 autoComplete="current-password"
                                 enterKeyHint="go"
@@ -714,15 +875,17 @@ export function SignIn({
                                 type="button"
                                 aria-pressed={shown}
                                 aria-label={
-                                    shown ? "Hide password" : "Show password"
+                                    shown
+                                        ? tr("Hide password")
+                                        : tr("Show password")
                                 }
                                 onClick={() => setShown(!shown)}
                             >
-                                {shown ? "Hide" : "Show"}
+                                <Icon name="eye" />
                             </button>
                         </div>
                         <button className="primary" aria-disabled={busy}>
-                            {busy ? "Signing in…" : "Sign in"}
+                            {busy ? tr("Signing in…") : tr("Sign in")}
                         </button>
                     </form>
                     {enabled ? (
@@ -735,18 +898,18 @@ export function SignIn({
                                 setQuickError("");
                             }}
                         >
-                            Use Quick Connect
+                            {tr("Quick Connect")}
                         </button>
                     ) : (
                         <p className="muted">
                             {enabled === undefined
-                                ? "Checking Quick Connect…"
-                                : "Quick Connect is unavailable. Sign in with your username and password."}
+                                ? ""
+                                : tr("Quick Connect is off on this server.")}
                         </p>
                     )}
                     {users.length > 0 && (
                         <section className="user-picker">
-                            <h2>Or choose your name</h2>
+                            <h2>{tr("Or choose your name")}</h2>
                             <div className="actions">
                                 {(allUsers || users.length <= 8
                                     ? users
@@ -775,6 +938,7 @@ export function SignIn({
                                 {users.length > 8 && !allUsers && (
                                     <button
                                         type="button"
+                                        // Not shown: CSS class names.
                                         className="link show-all"
                                         onClick={() => {
                                             // This button goes away; keep focus where the
@@ -782,12 +946,17 @@ export function SignIn({
                                             flushSync(() => setAllUsers(true));
                                             document
                                                 .querySelector<HTMLElement>(
+                                                    // Not shown: CSS selector.
                                                     ".user-picker button[data-user-index='8']",
                                                 )
                                                 ?.focus();
                                         }}
                                     >
-                                        Show all {users.length} users
+                                        {trn(
+                                            users.length,
+                                            "Show {n} user",
+                                            "Show all {n} users",
+                                        )}
                                     </button>
                                 )}
                             </div>
@@ -796,6 +965,18 @@ export function SignIn({
                 </>
             )}
         </section>
+    );
+}
+
+function withStrong(text: string, marker: string, value: string) {
+    const at = text.indexOf(marker);
+    if (at < 0) return text;
+    return (
+        <>
+            {text.slice(0, at)}
+            <strong>{value}</strong>
+            {text.slice(at + marker.length)}
+        </>
     );
 }
 
@@ -809,7 +990,7 @@ function ApprovalQR({ server, code }: { server: string; code: string }) {
     return (
         <svg
             role="img"
-            aria-label="Scan to approve with Quick Connect"
+            aria-label={tr("Scan to approve with Quick Connect")}
             viewBox={"0 0 " + size + " " + size}
             shapeRendering="crispEdges"
         >

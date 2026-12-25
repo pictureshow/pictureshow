@@ -5,42 +5,54 @@ package app.pictureshow
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.DetailMediaFacts
+import app.pictureshow.core.MediaItem
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 
-private val FactChipShape = RoundedCornerShape(6.dp)
-private val FactChipFill = Color(0x2EFFFFFF)
-private val FactChipBorder = Color(0x40FFFFFF)
-private val FactChipText = Color(0xFFE8EBF2)
+private val FactChipShape = RoundedCornerShape(TvLook.pictureRadius)
+private val FactChipFill = DarkLook.quietButton
+private val FactChipBorder = DarkLook.track
+private val FactChipText = DarkLook.text
 
 /**
- * CAT-05a on TV: the file's facts as one row of quiet chips under the metadata line. Format badges (1080p, HEVC, SDR,
+ * CAT-05a on TV: the file's facts as one row of quiet chips in About. Format badges (1080p, HEVC, SDR,
  * Atmos) keep their width; the audio and subtitle chips share what is left ([factsTrackWidths]) and end in an ellipsis
  * rather than wrap, so the header's height never depends on a track title. One node for a reader, read in the same order.
  */
@@ -67,7 +79,7 @@ internal fun DetailFactsRow(facts: DetailMediaFacts, modifier: Modifier = Modifi
                 )
             }
         },
-        modifier = modifier.fillMaxWidth(.72f).testTag("detail:facts").clearAndSetSemantics { contentDescription = spoken }
+        modifier = modifier.fillMaxWidth().testTag("detail:facts").clearAndSetSemantics { contentDescription = spoken }
     ) { measurables, constraints ->
         val gap = 8.dp.roundToPx()
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
@@ -108,15 +120,6 @@ internal fun factsTrackWidths(first: Int, second: Int, room: Int): Pair<Int, Int
     }
 }
 
-/**
- * The facts row's height with nothing in it, for an episode whose file facts are still being read: the row arriving
- * would otherwise push the overview and the actions down under the viewer's eyes.
- */
-@Composable
-internal fun DetailFactsRowSpace() {
-    Box(Modifier.alpha(0f).clearAndSetSemantics {}.testTag("detail:facts-space")) { FactChip("HD", bold = true) }
-}
-
 @Composable
 private fun FactChip(text: String, bold: Boolean = false, icon: ImageVector? = null, tag: String? = null) {
     Row(
@@ -132,7 +135,7 @@ private fun FactChip(text: String, bold: Boolean = false, icon: ImageVector? = n
         icon?.let { Icon(it, contentDescription = null, tint = FactChipText, modifier = Modifier.size(14.dp)) }
         Text(
             text,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium),
+            style = MaterialTheme.typography.labelMedium,
             color = FactChipText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -141,23 +144,49 @@ private fun FactChip(text: String, bold: Boolean = false, icon: ImageVector? = n
 }
 
 /**
- * CAT-05b: the Resume pill's progress, the cards' 4 dp rounded bar along the bottom of the pill. [fraction] in 0..1.
- * Drawn inside the pill's rounded ends so it reads as part of the button. Dark, not the cards' light accent: the Resume
- * pill is light whether focused or not, and the accent would vanish on it.
+ * The foot of a title page: what the top has no room for. The tagline, who made it, its genres, when it would end if it
+ * started now, and the file. There is nothing to press; it takes the remote so the page can be read to its end.
  */
 @Composable
-internal fun PillProgress(fraction: Float, inset: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .padding(horizontal = inset)
-            .fillMaxWidth()
-            .height(4.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Color(0x33101420))
-            .testTag("detail:play-progress")
+internal fun DetailAbout(item: MediaItem, facts: DetailMediaFacts, endsAt: Long?, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.focusable()
+            .drawBehind {
+                if (!focused) return@drawBehind
+                val out = 12.dp.toPx()
+                val corner = CornerRadius(TvLook.panelRadius.toPx())
+                val room = Size(size.width + out * 2, size.height + out * 2)
+                drawRoundRect(DarkLook.quietButton, Offset(-out, -out), room, corner)
+                drawRoundRect(DarkLook.focus, Offset(-out, -out), room, corner, Stroke(TvLook.focusRingWidth.toPx()))
+            }
+            .semantics(mergeDescendants = true) {}.testTag("detail:about"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(Color(0xFF10131C))
-        )
+        Text("About", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 4.dp).semantics { heading() })
+        app.pictureshow.core.detailTagline(item)?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(max = 600.dp).testTag("detail:tagline"))
+        }
+        val quiet = MaterialTheme.typography.bodyMedium
+        app.pictureshow.core.detailCreditsChoices(item.people).firstOrNull()?.let {
+            Text(
+                it,
+                style = quiet,
+                color = DarkLook.second,
+                maxLines = 2,
+                modifier = Modifier.widthIn(max = 600.dp).testTag("detail:credits")
+            )
+        }
+        item.genres.takeIf { it.isNotEmpty() }?.let {
+            Text(
+                it.joinToString(" · "),
+                style = quiet,
+                color = DarkLook.second,
+                maxLines = 2,
+                modifier = Modifier.widthIn(max = 600.dp).testTag("detail:genres")
+            )
+        }
+        endsAt?.let { Text(endsAtLabel(it), style = quiet, color = DarkLook.second, modifier = Modifier.testTag("detail:ends-at")) }
+        DetailFactsRow(facts, Modifier.padding(top = 4.dp))
     }
 }

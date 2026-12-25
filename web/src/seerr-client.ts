@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import type { Account, Jellyfin } from "@pictureshow/core";
+import { tr, type Account, type Jellyfin } from "@pictureshow/core";
 import { accountKey, readSaved } from "./accounts";
 import {
     encodeSeerrQuery,
@@ -19,25 +19,41 @@ import {
     type SeerrUser,
 } from "../core/src/seerr";
 
-const messages: Record<SeerrError, string> = {
-    ADDRESS: "Enter the address of your Seerr server.",
-    UNREACHABLE:
-        "Can't reach Seerr. Check the address and whether the server allows this browser to connect.",
-    PASSWORD: "Check your Jellyfin name and password.",
-    API_KEY: "Check the Seerr API key.",
-    EXPIRED: "Sign in to Seerr again.",
-    PERMISSION: "You don't have permission to request this title.",
-    QUOTA: "You've reached your request limit.",
-    ALREADY_REQUESTED: "This has already been requested or is available.",
-    BLOCKED: "This title is blocked on your request server.",
-    NOT_LINKED: "Your Jellyfin account isn't linked in Seerr.",
-    SERVER: "Seerr couldn't complete this request.",
-    STORAGE:
-        "Couldn't open secure storage. Use HTTPS and allow this site to store data.",
-};
+function errorMessage(reason: SeerrError): string {
+    switch (reason) {
+        case "ADDRESS":
+            return tr("Enter the address of your Seerr server.");
+        case "UNREACHABLE":
+            return tr(
+                "Can't reach Seerr. Check the address and whether the server allows this browser to connect.",
+            );
+        case "PASSWORD":
+            return tr("Check your Jellyfin name and password.");
+        case "API_KEY":
+            return tr("Check the Seerr API key.");
+        case "EXPIRED":
+            return tr("Sign in to Seerr again.");
+        case "PERMISSION":
+            return tr("You don't have permission to request this title.");
+        case "QUOTA":
+            return tr("You've reached your request limit.");
+        case "ALREADY_REQUESTED":
+            return tr("This has already been requested or is available.");
+        case "BLOCKED":
+            return tr("This title is blocked on your request server.");
+        case "NOT_LINKED":
+            return tr("Your Jellyfin account isn't linked in Seerr.");
+        case "SERVER":
+            return tr("Seerr couldn't complete this request.");
+        case "STORAGE":
+            return tr(
+                "Couldn't open secure storage. Use HTTPS and allow this site to store data.",
+            );
+    }
+}
 class RequestError extends Error {
     constructor(readonly reason: SeerrError) {
-        super(messages[reason]);
+        super(errorMessage(reason));
     }
 }
 
@@ -253,7 +269,9 @@ export class RequestsClient {
         } catch {
             if (path === "request" && body)
                 throw new Error(
-                    "Seerr didn't answer. Check My requests before trying again.",
+                    tr(
+                        "Seerr didn't answer. Check My requests before trying again.",
+                    ),
                 );
             throw new RequestError("UNREACHABLE");
         }
@@ -297,7 +315,9 @@ export class RequestsClient {
                     throw new RequestError("EXPIRED");
                 if (["EXPIRED", "PERMISSION"].includes(error.reason))
                     throw new Error(
-                        "Seerr couldn't keep you signed in. Allow cookies for Seerr or use an API key.",
+                        tr(
+                            "Seerr couldn't keep you signed in. Allow cookies for Seerr or use an API key.",
+                        ),
                     );
             }
             throw error;
@@ -466,12 +486,12 @@ export class RequestsClient {
                 const title = await this.detail(r.type, id).catch(() => ({
                     id,
                     mediaType: r.type,
-                    title: "Request #" + r.id,
+                    // For translators: fallback label for a Seerr request when its title could not be loaded.
+                    title: tr("Request #{id}", { id: r.id }),
                 }));
-                const status = seerrRequestDisplay(r);
                 return {
                     title,
-                    status: status[0] + status.slice(1).toLowerCase(),
+                    status: seerrRequestDisplay(r),
                 };
             }),
         );
@@ -490,7 +510,8 @@ export class RequestsClient {
             return this.call("request", payload);
         }
         const selectable = seerrSelectableSeasons(title);
-        if (!seasons.length) throw new Error("Choose a season to request.");
+        if (!seasons.length)
+            throw new Error(tr("Choose a season to request."));
         if (seasons.some((s) => !selectable.includes(s)))
             throw new RequestError("ALREADY_REQUESTED");
         return this.call("request", {

@@ -24,11 +24,13 @@ import {
     photoRequest,
     photoStep,
     similarItems,
+    placeholderTint,
+    secondBackdrop,
     trailerChoices,
-    trailerThumbnail,
     missing,
 } from "../core/src/discovery";
 import { runtimeLabel } from "../core/src/catalog-presentation";
+import { Icon } from "./icons";
 import { Lengths } from "./title-parts";
 type Props = {
     client: Jellyfin;
@@ -131,14 +133,42 @@ export function Chapters({ client, item, navigate, ready }: Props) {
         </section>
     );
 }
+/**
+ * A trailer's picture: a file on the server has its own; an online one shows the title's second backdrop, else a tint.
+ * The play mark stands in the middle of each (CAT-30a).
+ */
+function TrailerArt({
+    client,
+    item,
+    file,
+}: Pick<Props, "client" | "item"> & { file?: CatalogItem }) {
+    const own = file?.ImageTags?.Primary?.trim(),
+        second = secondBackdrop(item);
+    const path = artworkWithheld(item)
+        ? undefined
+        : file
+          ? own &&
+            `Items/${encode(file.Id)}/Images/Primary?tag=${encode(own)}&maxWidth=640&quality=85`
+          : second &&
+            `Items/${encode(item.Id)}/Images/Backdrop/1?tag=${encode(second)}&maxWidth=640&quality=85`;
+    return (
+        <span
+            className="chapter-art trailer-art"
+            aria-hidden="true"
+            style={{ backgroundImage: placeholderTint(item.Id) }}
+        >
+            {path && <PrivateImage client={client} path={path} lazy />}
+            <Icon name="play" />
+        </span>
+    );
+}
 export function DiscoveryRows({
     client,
     item,
     navigate,
     onError,
     ready,
-    onTrailers,
-}: Props & { onTrailers: (v: boolean) => void }) {
+}: Props) {
     const [state, setState] = useState<{
             local: CatalogItem[];
             extra: CatalogItem[];
@@ -183,9 +213,6 @@ export function DiscoveryRows({
         state?.local ?? [],
         item.RemoteTrailers ?? [],
     );
-    useEffect(() => {
-        onTrailers(trailers.length > 0);
-    }, [trailers.length, onTrailers]);
     return (
         <>
             {!!trailers.length && (
@@ -194,7 +221,6 @@ export function DiscoveryRows({
                     <div className="chapter-strip">
                         {trailers.map((t) => {
                             if (t.url) {
-                                const thumb = trailerThumbnail(t.url);
                                 return (
                                     <a
                                         key={t.key}
@@ -203,14 +229,10 @@ export function DiscoveryRows({
                                         target="_blank"
                                         rel="noopener noreferrer"
                                     >
-                                        {thumb && !artworkWithheld(item) && (
-                                            <img
-                                                loading="lazy"
-                                                referrerPolicy="no-referrer"
-                                                alt=""
-                                                src={thumb}
-                                            />
-                                        )}{" "}
+                                        <TrailerArt
+                                            client={client}
+                                            item={item}
+                                        />
                                         {t.title}
                                     </a>
                                 );
@@ -232,6 +254,13 @@ export function DiscoveryRows({
                                             });
                                     }}
                                 >
+                                    <TrailerArt
+                                        client={client}
+                                        item={item}
+                                        file={state?.local.find(
+                                            (i) => i.Id === t.itemId,
+                                        )}
+                                    />
                                     {t.title}
                                 </button>
                             );

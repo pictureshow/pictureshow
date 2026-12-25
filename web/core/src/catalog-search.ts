@@ -7,10 +7,10 @@ export const searchKinds = [
     { kind: "EPISODES", type: "Episode", title: "Episodes" },
     { kind: "PEOPLE", type: "Person", title: "People" },
     { kind: "COLLECTIONS", type: "BoxSet", title: "Collections" },
+    { kind: "PLAYLISTS", type: "Playlist", title: "Playlists" },
     { kind: "ALBUMS", type: "MusicAlbum", title: "Albums" },
     { kind: "ARTISTS", type: "MusicArtist", title: "Artists" },
     { kind: "SONGS", type: "Audio", title: "Songs" },
-    { kind: "PLAYLISTS", type: "Playlist", title: "Playlists" },
 ];
 export const normalizeSearch = (value: string) =>
     value.trim().slice(0, 200).trimEnd();
@@ -32,7 +32,6 @@ export function searchRequest(kind: string, term: string) {
     if (type) q.includeItemTypes = type;
     if (kind === "COLLECTIONS") q.fields += ",Settings";
     if (kind === "SONGS") q.fields += ",SortName,ParentId";
-    if (kind === "PLAYLISTS") q.mediaTypes = "Audio";
     return { path: "Items", query: q };
 }
 const forms = (text: string) => {
@@ -62,7 +61,7 @@ export function searchGroupOrder(
         // An episode counts one tier lower: one nearly always begins with the
         // words typed, and "dragon" buried "How to Train Your Dragon" under them.
         ranks.set(group.type, [
-            fixed < 0 ? 2 : fixed < 5 ? 0 : 1,
+            fixed < 0 ? 2 : fixed < 6 ? 0 : 1,
             group.type === "Episode" ? Math.min(tier + 1, 2) : tier,
             fixed,
         ]);
@@ -78,7 +77,8 @@ const typeKinds = {
     Shows: ["SHOWS"],
     Episodes: ["EPISODES"],
     People: ["PEOPLE"],
-    Music: ["ALBUMS", "ARTISTS", "SONGS", "PLAYLISTS"],
+    Playlists: ["PLAYLISTS"],
+    Music: ["ALBUMS", "ARTISTS", "SONGS"],
 } as const;
 export type SearchType = keyof typeof typeKinds;
 const holds = (type: SearchType, kind: string) =>

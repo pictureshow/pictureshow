@@ -658,10 +658,10 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
                 .click();
             await asked;
             if (outcome === "sends no picture") {
-                // Data arrives, and nothing can be shown from it: the file's own fault.
+                // Data arrives, and the browser never finds out what the file is: the file's own fault, after 45 seconds.
                 await page.clock.runFor(15000);
                 expect(f.negotiations).toHaveLength(1);
-                for (let second = 0; second < 12; second++) {
+                for (let second = 0; second < 50; second++) {
                     await page
                         .locator("video")
                         .evaluate((v) =>
@@ -690,7 +690,7 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
             }
             await page.clock.runFor(20000);
             await expect(
-                page.getByText("Waiting for the server to send this title."),
+                page.getByText("The server is slow to answer. Still trying…"),
             ).toBeVisible();
             if (outcome === "never answers") {
                 await page.clock.runFor(27000);
@@ -712,7 +712,7 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
                     )
                     .toBe(1);
                 await expect(
-                    page.getByText("Waiting for the server"),
+                    page.getByText("The server is slow to answer."),
                 ).toHaveCount(0);
             }
             // Sleeping disks are no reason to convert the picture.
@@ -726,7 +726,13 @@ test("failed completion Stop retries its frozen report then advances once", asyn
     page,
 }) => {
     const f = await creditsEpisode(page, false);
-    const bodies: any[] = [];
+    const bodies: any[] = [],
+        saved: any[] = [];
+    await page.route(/\/UserItems\/episode\/UserData/, async (route) => {
+        if (route.request().method() === "POST")
+            saved.push(route.request().postDataJSON());
+        await route.fallback();
+    });
     await page.route(
         "https://jellyfin.example/Sessions/Playing/Stopped",
         async (route) => {
@@ -751,9 +757,10 @@ test("failed completion Stop retries its frozen report then advances once", asyn
     await expect(
         page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
-    expect(bodies).toHaveLength(3);
+    // Try again saves the place itself: a second Stop would count the viewing twice.
+    expect(bodies).toHaveLength(2);
     expect(bodies[1]).toEqual(bodies[0]);
-    expect(bodies[2]).toEqual(bodies[0]);
+    expect(saved).toHaveLength(1);
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 

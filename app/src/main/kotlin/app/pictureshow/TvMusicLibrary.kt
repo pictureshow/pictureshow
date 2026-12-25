@@ -56,12 +56,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.JUMP_LETTERS
@@ -76,6 +73,9 @@ import app.pictureshow.core.music.musicHasLetters
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.trackArtistLine
 import app.pictureshow.core.music.trackIsAvailable
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.launch
 
 private const val RECOMMENDED = "RECOMMENDED"
@@ -135,7 +135,7 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MusicHeading(state.library.name, style = MusicType.title("", 32.sp))
+                MusicHeading(state.library.name, style = TvPageName)
                 val said = trouble ?: state.message ?: shelf?.total?.let { shelfCount(shelf.section, it) }.orEmpty()
                 Text(
                     said,
@@ -263,19 +263,8 @@ private fun HeaderPill(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0x24FFFFFF),
-            contentColor = Color.White,
-            focusedContainerColor = MusicFocus,
-            focusedContentColor = MusicInk,
-            pressedContainerColor = MusicFocus,
-            pressedContentColor = MusicInk,
-            disabledContainerColor = Color(0x14FFFFFF),
-            disabledContentColor = Color.White.copy(alpha = .5f)
-        ),
-        modifier = Modifier.testTag(tag).semantics { contentDescription = description }
+        modifier = Modifier.testTag(tag).semantics { contentDescription = description },
+        shape = CircleShape
     ) {
         Row(
             Modifier.heightIn(min = 38.dp).padding(horizontal = 15.dp),
@@ -440,12 +429,15 @@ private fun MusicLibrarySong(song: MediaItem?, account: Account, ui: MusicUi, mo
         lead = { color ->
             Box(Modifier.padding(end = 14.dp)) {
                 if (song == null) {
-                    Box(Modifier.size(42.dp).background(Color.White.copy(alpha = .06f), RoundedCornerShape(6.dp)))
+                    Box(Modifier.size(42.dp).background(DarkLook.quietButton, RoundedCornerShape(TvLook.pictureRadius)))
                 } else {
                     MusicCover(imageUrl(account.server, song, 160), song.album ?: song.name, 42.dp)
                 }
                 if (lit) {
-                    Box(Modifier.size(42.dp).background(MusicInk.copy(alpha = .66f), RoundedCornerShape(6.dp)), Alignment.Center) {
+                    Box(
+                        Modifier.size(42.dp).background(MusicInk.copy(alpha = .66f), RoundedCornerShape(TvLook.pictureRadius)),
+                        Alignment.Center
+                    ) {
                         MusicBars(sounding, if (color == MusicInk) Color.White else color, size = 22.dp)
                     }
                 }

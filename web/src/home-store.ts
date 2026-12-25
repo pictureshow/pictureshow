@@ -219,6 +219,9 @@ function sessionFor(client: Jellyfin) {
     }
     return session;
 }
+/** As far as this browser knows them; a page that shows them follows them with the hook. */
+export const homePreferences = (client: Jellyfin) =>
+    sessionFor(client).snapshot().prefs;
 export const changeHomePreferences = (
     client: Jellyfin,
     transform: (p: Required<HomePreferences>) => HomePreferences,

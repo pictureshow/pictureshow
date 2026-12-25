@@ -103,6 +103,13 @@ export function episodeTitle(i: FamilyItem) {
         ? i.Name.slice(match[0].length).trim() || i.Name
         : i.Name;
 }
+/** CAT-06b: an episode where its season is named already: "4. Code of Honor"; one numbered by date is its title alone. */
+export function numberedEpisodeTitle(i: FamilyItem) {
+    const n = i.IndexNumber;
+    return n != null && n > 0 && n < 1000 && episodeCode(i) != null
+        ? `${n}. ${episodeTitle(i)}`
+        : episodeTitle(i);
+}
 export function seriesYears(i: FamilyItem) {
     const start = i.ProductionYear ?? iso(i.PremiereDate)?.y;
     if (!start) return null;
@@ -290,8 +297,11 @@ export function primaryLabel(
     finished = false,
 ) {
     const base = playLabel(i, target, finished);
-    if (!target || missing(i) || target.Type !== "Episode") return base;
+    if (!target || missing(i) || base === "Play again") return base;
     const left = timeLeft(target);
+    if (!["Series", "Season"].includes(i.Type))
+        return left ? `Resume · ${left}` : base;
+    if (target.Type !== "Episode") return base;
     if (i.Type === "Season")
         return [
             (target.UserData?.PlaybackPositionTicks ?? 0) > 0
@@ -433,8 +443,8 @@ export function actionSlots(o: ActionOptions) {
         return [];
     const slots = [{ target: "primary", presentation: "primary" }];
     if (!o.isMissing && !o.playsAgain && (o.hasProgress || o.playbackReturn))
-        slots.push({ target: "from-start", presentation: "secondary-pill" });
-    const actions = ["favorite"];
+        slots.push({ target: "from-start", presentation: "icon" });
+    const actions = ["played", "favorite"];
     if (!o.isMissing && !o.pending) {
         if (o.canDownload) actions.push("download");
         if (
@@ -447,14 +457,13 @@ export function actionSlots(o: ActionOptions) {
         if (o.canShuffle && o.itemType === "Series") actions.push("shuffle");
     }
     return slots.concat(
-        [...actions, "played"].map((target) => ({
-            target,
-            presentation: "icon",
-        })),
+        actions.map((target) => ({ target, presentation: "icon" })),
     );
 }
 
-export function catalogAnnouncement(item: FamilyItem & PresentationItem): string {
+export function catalogAnnouncement(
+    item: FamilyItem & PresentationItem,
+): string {
     const parts: string[] = [];
     const episode = item.Type === "Episode";
     const dated = episode && episodeCode(item) == null;
@@ -467,7 +476,8 @@ export function catalogAnnouncement(item: FamilyItem & PresentationItem): string
         } else {
             if (item.ParentIndexNumber != null)
                 parts.push(`Season ${item.ParentIndexNumber}`);
-            if (item.IndexNumber != null) parts.push(`Episode ${item.IndexNumber}`);
+            if (item.IndexNumber != null)
+                parts.push(`Episode ${item.IndexNumber}`);
         }
     }
     if (!(dated && aired != null) && item.ProductionYear != null) {
@@ -544,7 +554,8 @@ export function mediaBadges(source?: BadgeMediaSource | null): string[] {
     }
     if (audio) {
         const layout = (audio.ChannelLayout ?? "").toLowerCase();
-        if (layout.startsWith("7.1") || audio.Channels === 8) badges.push("7.1");
+        if (layout.startsWith("7.1") || audio.Channels === 8)
+            badges.push("7.1");
         else if (layout.startsWith("5.1") || audio.Channels === 6)
             badges.push("5.1");
         const format = audio.AudioSpatialFormat;

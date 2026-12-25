@@ -1,3 +1,4 @@
+import { Waiting } from "./waiting";
 import { EditHome } from "./edit-home";
 import { useHomePreferences } from "./home-store";
 import { MusicQuality } from "./music";
@@ -12,10 +13,30 @@ import React, {
     useSyncExternalStore,
 } from "react";
 import { Icon, type IconName } from "./icons";
-import { Jellyfin, encode } from "@pictureshow/core";
+import { Backdrop } from "./backdrop";
+import { TitleName } from "./title-logo";
+import { imageOf } from "./title-parts";
+import { imagePath, PrivateImage, type CatalogItem } from "./catalog-base";
+import { heroArt } from "../core/src/catalog-presentation";
+import {
+    Jellyfin,
+    Words,
+    counted,
+    decimal,
+    encode,
+    tr,
+    trIn,
+    trn,
+} from "@pictureshow/core";
 import { countdownChoices, watchingChoices } from "../core/src/continuation";
 import { resumeSteps } from "../core/src/playback-tuning";
-import { qualityChoices, qualityLabel } from "../core/src/player-quality";
+import { qualityChoices } from "../core/src/player-quality";
+import {
+    chooseLanguage,
+    chosenLanguage,
+    spokenLanguages,
+    useLanguage,
+} from "./language";
 import { languageOption } from "../core/src/track-language";
 import { CaptionEditor } from "./caption-style";
 import {
@@ -193,21 +214,81 @@ export function readPreferences(): Preferences {
         keepControls: v.keepControls === true,
     };
 }
-const languages = [
-    ["", "No preference"],
-    ["eng", "English"],
-    ["spa", "Spanish"],
-    ["fra", "French"],
-    ["deu", "German"],
-    ["jpn", "Japanese"],
-    ["zho", "Chinese"],
-    ["kor", "Korean"],
-    ["por", "Portuguese"],
-    ["ita", "Italian"],
-    ["rus", "Russian"],
-    ["ara", "Arabic"],
-    ["hin", "Hindi"],
-];
+const languageCodes = [
+    "",
+    "eng",
+    "spa",
+    "fra",
+    "deu",
+    "jpn",
+    "zho",
+    "kor",
+    "por",
+    "ita",
+    "rus",
+    "ara",
+    "hin",
+] as const;
+
+function preferenceLanguageLabel(code: string): string {
+    if (!code) return tr("No preference");
+    const locale = Words.locale;
+    try {
+        const tag = new Intl.Locale(code).language;
+        const name = new Intl.DisplayNames([locale], {
+            type: "language",
+        }).of(tag);
+        if (name) {
+            const first = Array.from(name)[0] ?? "";
+            return Words.given(
+                first.toLocaleUpperCase(locale) + name.slice(first.length),
+            );
+        }
+    } catch {
+        /* Fall back to the code when the browser has no name for it. */
+    }
+    return code;
+}
+
+/** A language in its own words, so whoever needs it can find it. */
+function languageName(tag: string): string {
+    if (tag === Words.TEST) return tr("Test language");
+    if (tag === Words.TEST_RIGHT_TO_LEFT) {
+        return tr("Test language, right to left");
+    }
+    try {
+        const own = new Intl.DisplayNames([tag], { type: "language" }).of(tag);
+        if (own) {
+            const first = Array.from(own)[0] ?? "";
+            return first.toLocaleUpperCase(tag) + own.slice(first.length);
+        }
+    } catch {
+        /* Fall back to the tag when the browser has no name for it. */
+    }
+    return tag;
+}
+
+/** Not shown while English is the only language there is. */
+function LanguageRow() {
+    useLanguage();
+    const available = spokenLanguages();
+    if (available.length < 2) return null;
+    return (
+        <ChoiceRow
+            label={tr("Language")}
+            focus="setting:language"
+            value={chosenLanguage() ?? ""}
+            options={[
+                ["", tr("Same as the rest of this device")],
+                ...available.map((tag): [string, string] => [
+                    tag,
+                    languageName(tag),
+                ]),
+            ]}
+            onChange={(v) => void chooseLanguage(v || null)}
+        />
+    );
+}
 export function Settings({
     forgot,
     client,
@@ -254,7 +335,7 @@ export function Settings({
     const account = client.account!,
         // SHELL-01: a machine id is no name, and one server needs none.
         serverName = displayServer(account.server, readSaved().servers),
-        seconds = (n: number) => n + " seconds";
+        seconds = (n: number) => trn(n, "{n} second", "{n} seconds");
     const [config, setConfig] = useState<Record<string, unknown>>(),
         [error, setError] = useState(""),
         // A failed read of the server preferences, shown where they would be.
@@ -284,7 +365,7 @@ export function Settings({
                     setLoadError(
                         e instanceof Error
                             ? e.message
-                            : "Your language settings could not be loaded.",
+                            : tr("Your language settings could not be loaded."),
                     );
                     onError(e);
                 }
@@ -320,7 +401,7 @@ export function Settings({
                 setError(
                     e instanceof Error
                         ? e.message
-                        : "Could not save preference.",
+                        : tr("Could not save preference."),
                 );
                 onError(e);
             }
@@ -343,7 +424,9 @@ export function Settings({
             setError("");
         } catch {
             setError(
-                "This browser could not save your preference. Your previous choice is still active.",
+                tr(
+                    "This browser could not save your preference. Your previous choice is still active.",
+                ),
             );
         }
     }
@@ -351,30 +434,24 @@ export function Settings({
         // SET-09: a failed read says so where the settings would be, with
         // its Retry, instead of a Loading label that never finishes.
         <div role="alert" className="setting-load-error">
-            <p>Your language settings could not be loaded.</p>
+            <p>{tr("Your language settings could not be loaded.")}</p>
             <p className="muted">{loadError}</p>
             <button
                 data-focus="settings:languages-retry"
                 onClick={() => setAttempt((x) => x + 1)}
             >
-                Retry loading languages
+                {tr("Retry loading languages")}
             </button>
         </div>
     ) : (
-        <p role="status">Loading your language settings…</p>
+        <Waiting as="lines">{tr("Loading your language settings…")}</Waiting>
     );
     // The server's own settings for this viewer, saved with every other field untouched.
-    const serverSwitch = (
-        name: string,
-        label: string,
-        caption: string,
-        fallback: boolean,
-    ) => (
+    const serverSwitch = (name: string, label: string, fallback: boolean) => (
         <SwitchRow
             key={name}
             label={label}
             captionId={"server-" + name}
-            caption={caption}
             focus={"setting:" + name}
             busy={busy}
             checked={
@@ -389,15 +466,21 @@ export function Settings({
         account: () => (
             <>
                 <p className="muted">
-                    Signed in as {account.user.Name}
-                    {serverName ? " on " + serverName : ""}
+                    {serverName
+                        ? tr("Signed in as {user} on {server}", {
+                              user: account.user.Name,
+                              server: serverName,
+                          })
+                        : tr("Signed in as {user}", {
+                              user: account.user.Name,
+                          })}
                 </p>
                 <button
                     className="ps-choice"
                     data-focus="settings:accounts"
                     onClick={() => navigate({ kind: "accounts" })}
                 >
-                    Switch user
+                    {tr("Switch user")}
                     <Icon name="chevron-right" />
                 </button>
                 <ProfileSettings client={client} forgot={forgot} />
@@ -407,13 +490,13 @@ export function Settings({
                     onClick={() => navigate({ kind: "accounts" })}
                 >
                     <span className="choice-copy">
-                        Your server
+                        {tr("Your server")}
                         <small>
                             {[
                                 serverName,
                                 account.server.url,
                                 account.server.version &&
-                                    "Jellyfin " + account.server.version,
+                                    "Jellyfin" + " " + account.server.version,
                             ]
                                 .filter(Boolean)
                                 .join(" · ")}
@@ -426,13 +509,15 @@ export function Settings({
                     data-focus="settings:sign-out"
                     onClick={() => leave(true)}
                 >
-                    Sign out
+                    {tr("Sign out")}
                 </button>
                 {leaving && (
                     <Confirmation
-                        question={`Sign out of ${account.user.Name}?`}
-                        note="You'll need the password to sign in again."
-                        action="Sign out"
+                        question={tr("Sign out of {user}?", {
+                            user: account.user.Name,
+                        })}
+                        note={tr("You'll need the password to sign in again.")}
+                        action={tr("Sign out")}
                         busy={false}
                         error=""
                         onCancel={() => leave(false)}
@@ -449,18 +534,26 @@ export function Settings({
                     data-focus="settings:edit-home"
                     onClick={() => edit(true)}
                 >
-                    <span className="choice-copy">
-                        Edit Home
-                        <small>Choose the rows on Home and their order.</small>
-                    </span>
+                    <span className="choice-name">{tr("Edit Home")}</span>
                     <span>
                         {!ready
-                            ? "Loading…"
+                            ? tr("Loading…")
                             : prefs.pins.length || prefs.hidden.length
-                              ? prefs.pins.length +
-                                " pinned · " +
-                                prefs.hidden.length +
-                                " hidden"
+                              ? // For translators: count of rows pinned on the Home page.
+                                trn(
+                                    prefs.pins.length,
+                                    "{n} pinned",
+                                    "{n} pinned",
+                                    { n: counted(prefs.pins.length) },
+                                ) +
+                                " · " +
+                                // For translators: count of rows hidden from the Home page.
+                                trn(
+                                    prefs.hidden.length,
+                                    "{n} hidden",
+                                    "{n} hidden",
+                                    { n: counted(prefs.hidden.length) },
+                                )
                               : ""}
                     </span>
                     <Icon name="chevron-right" />
@@ -469,13 +562,8 @@ export function Settings({
                     <EditHome client={client} close={() => edit(false)} />
                 )}
                 <SwitchRow
-                    label="Separate Next up row"
+                    label={tr("Separate Next up row")}
                     captionId="home-separate"
-                    caption={
-                        prefs.mergeWatching
-                            ? "Next episodes follow what you're watching in one Continue watching row on Home."
-                            : "Next up has its own row on Home."
-                    }
                     focus="setting:separate-next-up"
                     busy={!ready}
                     checked={!prefs.mergeWatching}
@@ -484,33 +572,34 @@ export function Settings({
                     }
                 />
                 <ChoiceRow
-                    label="Open libraries on"
+                    label={tr("Open libraries on")}
                     focus="setting:library-opens"
                     value={value.libraryOpens}
                     options={[
-                        ["Recommended", "Recommended"],
-                        ["All", "All titles"],
-                        ["LastUsed", "Where I left it"],
+                        ["Recommended", tr("Recommended")],
+                        ["All", tr("All titles")],
+                        ["LastUsed", tr("Where I left it")],
                     ]}
                     onChange={(v) =>
                         patch("libraryOpens", v as Preferences["libraryOpens"])
                     }
                 />
                 <ChoiceRow
-                    label="Drop shows from Next up"
-                    help="Clears out shows you gave up on. Watch one again and it comes back."
+                    label={tr("Drop shows I stopped watching")}
                     focus="setting:next-up-days"
                     busy={!ready}
                     value={prefs.nextUp.days ?? "never"}
                     options={nextUpDays.map((n) => [
                         n ?? "never",
                         n === null
-                            ? "Never"
-                            : n === 30
-                              ? "After a month without watching"
-                              : n === 365
-                                ? "After a year without watching"
-                                : `After ${n / 30} months without watching`,
+                            ? tr("Never")
+                            : n === 365
+                              ? tr("After a year without watching")
+                              : trn(
+                                    n / 30,
+                                    "After a month without watching",
+                                    "After {n} months without watching",
+                                ),
                     ])}
                     onChange={(v) =>
                         change((p) => ({
@@ -523,9 +612,8 @@ export function Settings({
                     }
                 />
                 <SwitchRow
-                    label="Next up for shows you watch again"
+                    label={tr("Offer the next episode of shows I rewatch")}
                     captionId="home-rewatches"
-                    caption="Offers the next episode of a show you've finished and started over."
                     focus="setting:rewatches"
                     busy={!ready}
                     checked={prefs.nextUp.rewatches}
@@ -540,14 +628,12 @@ export function Settings({
                     <>
                         {serverSwitch(
                             "HidePlayedInLatest",
-                            "Hide watched from Latest",
-                            "In every Jellyfin app you use.",
+                            tr("Hide watched from Latest"),
                             true,
                         )}
                         {serverSwitch(
                             "DisplayMissingEpisodes",
-                            "Show missing episodes",
-                            "Lists the episodes your server doesn't have yet.",
+                            tr("Show missing episodes"),
                             false,
                         )}
                     </>
@@ -558,57 +644,52 @@ export function Settings({
         ),
         appearance: () => (
             <>
+                <LookNow client={client} value={value} />
                 <ChoiceRow
-                    label="Theme"
-                    help="Videos always play on black."
+                    label={tr("Theme")}
                     focus="setting:theme"
                     value={value.theme}
                     options={[
-                        ["System", "Same as the rest of this device"],
-                        ["Light", "Light"],
-                        ["Dark", "Dark"],
+                        ["System", tr("Same as the rest of this device")],
+                        ["Light", tr("Light")],
+                        ["Dark", tr("Dark")],
                     ]}
                     onChange={(v) => patch("theme", v as Preferences["theme"])}
                 />
+                <LanguageRow />
                 <SwitchRow
-                    label="Artwork behind titles"
+                    label={tr("Show pictures behind titles")}
                     captionId="appearance-artwork"
-                    caption="The large picture behind a film or show."
                     checked={value.showArtwork}
                     onChange={(v) => patch("showArtwork", v)}
                 />
                 <SwitchRow
-                    label="Title logos"
+                    label={tr("Show title logos")}
                     captionId="appearance-logo"
-                    caption="Shows a title's own lettering when it has any. Off writes the name out."
                     checked={value.showLogo}
                     onChange={(v) => patch("showLogo", v)}
                 />
                 <SwitchRow
-                    label="Ticks and counts on posters"
+                    label={tr("Show ticks and counts on posters")}
                     captionId="appearance-marks"
-                    caption="Marks what you've watched and how many episodes are left."
                     checked={value.showMarks}
                     onChange={(v) => patch("showMarks", v)}
                 />
                 <SwitchRow
-                    label="Less motion"
+                    label={tr("Less motion")}
                     captionId="appearance-motion"
-                    caption="Pages and pictures change at once instead of sliding and fading."
                     checked={value.lessMotion}
                     onChange={(v) => patch("lessMotion", v)}
                 />
                 <SwitchRow
-                    label="Theme music"
+                    label={tr("Play theme music on title pages")}
                     captionId="appearance-music"
-                    caption="Plays a show's or film's theme quietly on its page, if your server has it."
                     checked={value.themeMusic}
                     onChange={(v) => patch("themeMusic", v)}
                 />
                 <SwitchRow
-                    label="Clock"
+                    label={tr("Show the clock on Home")}
                     captionId="appearance-clock"
-                    caption="Shows the time beside the featured title on Home."
                     checked={value.showClock}
                     onChange={(v) => patch("showClock", v)}
                 />
@@ -616,17 +697,22 @@ export function Settings({
         ),
         playback: () => (
             <>
-                <h3>Quality</h3>
+                <h3>{trIn("video or sound", "Quality")}</h3>
                 <ChoiceRow
-                    label="At home"
-                    help="On the same network as your server."
+                    label={tr("At home")}
                     focus="setting:bitrate"
                     value={value.bitrateMbps ?? "auto"}
                     options={[
-                        ["auto", "Auto · up to 200 Mbps"],
+                        ["auto", tr("Auto · up to 200 Mbps")],
                         ...qualityChoices
                             .filter((v) => v !== null)
-                            .map((v) => [v, v + " Mbps"] as [number, string]),
+                            .map(
+                                (v) =>
+                                    [v, tr("{n} Mbps", { n: v })] as [
+                                        number,
+                                        string,
+                                    ],
+                            ),
                     ]}
                     onChange={(v) =>
                         patch("bitrateMbps", v === "auto" ? null : Number(v))
@@ -634,23 +720,21 @@ export function Settings({
                 />
                 {(
                     [
-                        ["remoteBitrateMbps", "Away from home", undefined],
-                        [
-                            "meteredBitrateMbps",
-                            "On mobile data",
-                            "Choose a lower number to use less data. Also for a hotspot.",
-                        ],
+                        ["remoteBitrateMbps", tr("Away from home")],
+                        ["meteredBitrateMbps", tr("On mobile data")],
                     ] as const
-                ).map(([key, label, help]) => (
+                ).map(([key, label]) => (
                     <ChoiceRow
                         key={key}
                         label={label}
-                        help={help}
                         focus={"setting:" + key}
                         value={value[key] ?? "auto"}
                         options={qualityChoices.map((n) => [
                             n ?? "auto",
-                            qualityLabel(n),
+                            n === null
+                                ? // For translators: the video quality the app picks by itself.
+                                  tr("Auto")
+                                : tr("{n} Mbps", { n }),
                         ])}
                         onChange={(v) =>
                             patch(key, v === "auto" ? null : Number(v))
@@ -658,23 +742,26 @@ export function Settings({
                     />
                 ))}
                 <SwitchRow
-                    label="Lower quality when it's slow"
+                    label={tr(
+                        "Lower the quality when the connection is slow",
+                    )}
                     captionId="quality-adjust-help"
-                    caption="Keeps playing instead of stopping to load."
                     checked={value.autoAdjustQuality}
                     onChange={(v) => patch("autoAdjustQuality", v)}
                 />
                 <label className="choice-row">
                     <span className="switch-copy">
-                        <span className="switch-text">Music quality</span>
+                        <span className="switch-text">
+                            {tr("Music quality")}
+                        </span>
                     </span>
                     <MusicQuality />
                 </label>
-                <h3>Controls</h3>
+                <h3>{tr("Controls")}</h3>
                 {(
                     [
-                        ["skipBackSeconds", "Skip back"],
-                        ["skipForwardSeconds", "Skip forward"],
+                        ["skipBackSeconds", tr("Skip back")],
+                        ["skipForwardSeconds", tr("Skip forward")],
                     ] as const
                 ).map(([key, label]) => (
                     <ChoiceRow
@@ -688,13 +775,12 @@ export function Settings({
                 ))}
                 {!touchOnly() && (
                     <ChoiceRow
-                        label="Left and Right keys"
-                        help="While nothing is over the picture."
+                        label={tr("Left and Right keys")}
                         focus="setting:arrows"
                         value={value.arrows}
                         options={[
-                            ["Skip", "Skip"],
-                            ["ShowControls", "Show controls"],
+                            ["Skip", trIn("arrow keys", "Skip")],
+                            ["ShowControls", tr("Show controls")],
                         ]}
                         onChange={(v) =>
                             patch("arrows", v as Preferences["arrows"])
@@ -702,24 +788,19 @@ export function Settings({
                     />
                 )}
                 <ChoiceRow
-                    label="Hide controls after"
+                    label={tr("Hide controls after")}
                     focus="setting:controls-time"
-                    help={
-                        value.keepControls
-                            ? "Useful with a screen reader."
-                            : undefined
-                    }
                     value={
                         value.keepControls
                             ? "never"
                             : (value.controlsSeconds ?? "auto")
                     }
                     options={[
-                        ["auto", "Automatic"],
+                        ["auto", tr("Automatic")],
                         ...controlsSeconds.map(
                             (n) => [n, seconds(n)] as [number, string],
                         ),
-                        ["never", "Never"],
+                        ["never", tr("Never")],
                     ]}
                     onChange={(v) =>
                         patchAll({
@@ -729,91 +810,82 @@ export function Settings({
                     }
                 />
                 <ChoiceRow
-                    label="Usual speed"
-                    help="Every film and episode starts at this speed."
+                    label={tr("Usual speed")}
                     focus="setting:speed"
                     value={value.defaultSpeed}
                     options={playbackSpeeds.map((n) => [
                         n,
-                        n === 1 ? "Normal" : n + "×",
+                        n === 1
+                            ? trIn("speed", "Normal")
+                            : tr("{speed}×", { speed: decimal(n, 2) }),
                     ])}
                     onChange={(v) => patch("defaultSpeed", Number(v))}
                 />
-                <h3>Starting and ending</h3>
+                <h3>{tr("Starting and ending")}</h3>
                 <ChoiceRow
-                    label="Go back a little when resuming"
+                    label={tr("Go back a little when resuming")}
                     focus="setting:rewind"
                     value={value.rewindSeconds}
                     options={resumeSteps.map((n) => [
                         n,
-                        n ? n + " seconds" : "Off",
+                        n ? seconds(n) : tr("Off"),
                     ])}
                     onChange={(v) => patch("rewindSeconds", Number(v))}
                 />
                 <ChoiceRow
-                    label="When the credits start"
-                    help={
-                        value.postCredits === "NextEpisode"
-                            ? "The next episode starts during the credits, unless you cancel it."
-                            : "Plays any scenes after the credits before the next episode starts."
-                    }
+                    label={tr("When the credits start")}
                     focus="setting:credits"
                     value={value.postCredits}
                     options={[
-                        ["KeepScenes", "Play to the end"],
-                        ["NextEpisode", "Next episode"],
+                        ["KeepScenes", tr("Play to the end")],
+                        ["NextEpisode", tr("Next episode")],
                     ]}
                     onChange={(v) =>
                         patch("postCredits", v as Preferences["postCredits"])
                     }
                 />
                 <ChoiceRow
-                    label="Countdown to the next episode"
-                    help={
-                        value.countdownSeconds
-                            ? undefined
-                            : "Waits for you to choose Play next."
-                    }
+                    label={tr("Countdown to the next episode")}
                     focus="setting:countdown"
                     value={value.countdownSeconds}
                     options={countdownChoices.map((n) => [
                         n,
-                        n ? n + " seconds" : "Off",
+                        n ? seconds(n) : tr("Off"),
                     ])}
                     onChange={(v) => patch("countdownSeconds", Number(v))}
                 />
                 <SwitchRow
-                    label="Ask before playing the next episode"
+                    label={tr("Ask before playing the next episode")}
                     focus="setting:next-episode-ask"
                     captionId="screen-reader-caption"
-                    caption="Useful with a screen reader: the next episode waits until you press Play now."
                     checked={value.screenReader}
                     onChange={(v) => patch("screenReader", v)}
                 />
                 <ChoiceRow
-                    label="Ask if I'm still watching"
+                    label={tr("Ask if I'm still watching")}
                     focus="setting:still-watching"
                     value={value.stillWatchingEpisodes}
                     options={watchingChoices.map((n) => [
                         n,
                         n
-                            ? "After " +
-                              n +
-                              " episodes or " +
-                              n * 30 +
-                              " minutes"
-                            : "Off",
+                            ? trn(
+                                  n,
+                                  "After {n} episode or {minutes} minutes",
+                                  "After {n} episodes or {minutes} minutes",
+                                  { n, minutes: n * 30 },
+                              )
+                            : tr("Off"),
                     ])}
                     onChange={(v) => patch("stillWatchingEpisodes", Number(v))}
                 />
-                <h3>Skip intros and ads</h3>
+                <h3>{tr("Skip intros and ads")}</h3>
                 {(
                     [
-                        ["Intro", "Intros"],
-                        ["Recap", "Recaps"],
-                        ["Preview", "Previews"],
-                        ["Commercial", "Ads"],
-                        ["Outro", "Credits"],
+                        ["Intro", tr("Intros")],
+                        ["Recap", tr("Recaps")],
+                        ["Preview", tr("Previews")],
+                        ["Commercial", tr("Ads")],
+                        ["Outro", tr("Credits")],
                     ] as const
                 ).map(([kind, label]) => (
                     <ChoiceRow
@@ -822,9 +894,9 @@ export function Settings({
                         focus={"setting:skip-" + kind}
                         value={value.segments[kind]}
                         options={[
-                            ["Ask", "Show a Skip button"],
-                            ["Auto", "Skip"],
-                            ["Off", "Play"],
+                            ["Ask", tr("Show a Skip button")],
+                            ["Auto", tr("Skip")],
+                            ["Off", tr("Play")],
                         ]}
                         onChange={(v) =>
                             patch("segments", {
@@ -838,7 +910,7 @@ export function Settings({
         ),
         subtitles: () => (
             <>
-                <h3>Subtitle size and look</h3>
+                <h3>{tr("Subtitle size and look")}</h3>
                 <CaptionEditor
                     value={value}
                     change={(v) => {
@@ -850,22 +922,27 @@ export function Settings({
                             );
                             onChange(next);
                         } catch {
-                            setError("Could not save subtitle settings.");
+                            setError(tr("Could not save subtitle settings."));
                         }
                     }}
                 />
-                <h3>Languages</h3>
-                <p className="muted">
-                    These follow your account to every Jellyfin app.
-                </p>
+                <h3>{tr("Languages")}</h3>
                 {!config || loadError ? (
                     loading
                 ) : (
                     <div aria-busy={busy} className="setting-rows">
-                        {[
-                            ["AudioLanguagePreference", "Spoken language"],
-                            ["SubtitleLanguagePreference", "Subtitle language"],
-                        ].map(([key, label]) => (
+                        {(
+                            [
+                                [
+                                    "AudioLanguagePreference",
+                                    tr("Spoken language"),
+                                ],
+                                [
+                                    "SubtitleLanguagePreference",
+                                    tr("Subtitle language"),
+                                ],
+                            ] as const
+                        ).map(([key, label]) => (
                             <ChoiceRow
                                 key={key}
                                 label={label}
@@ -873,65 +950,55 @@ export function Settings({
                                 focus={"setting:" + key}
                                 value={languageOption(
                                     String(config[key] ?? ""),
-                                    languages.map(([code]) => code),
+                                    [...languageCodes],
                                 )}
-                                options={languages as [string, string][]}
+                                options={languageCodes.map((code) => [
+                                    code,
+                                    preferenceLanguageLabel(code),
+                                ])}
                                 onChange={(v) => void save(key, v)}
                             />
                         ))}
                         <ChoiceRow
-                            label="Show subtitles"
+                            label={tr("Show subtitles")}
                             busy={busy}
                             focus="setting:SubtitleMode"
-                            help={
-                                {
-                                    Default:
-                                        "Subtitles the file marks to show by themselves.",
-                                    OnlyForced:
-                                        "Only the lines the film expects you to need.",
-                                    Smart: "When the sound isn't in your spoken language.",
-                                }[String(config.SubtitleMode ?? "Default")]
-                            }
                             value={String(config.SubtitleMode ?? "Default")}
                             options={[
-                                ["Default", "As the file says"],
-                                ["Always", "Always"],
-                                ["OnlyForced", "Only foreign parts"],
-                                ["None", "Never"],
-                                ["Smart", "When I don't speak it"],
+                                ["Default", tr("As the file says")],
+                                ["Always", tr("Always")],
+                                ["OnlyForced", tr("Only foreign parts")],
+                                ["None", tr("Never")],
+                                ["Smart", tr("When I don't speak it")],
                             ]}
                             onChange={(v) => void save("SubtitleMode", v)}
                         />
                         {serverSwitch(
                             "PlayDefaultAudioTrack",
-                            "Use the file's main audio",
-                            "Off looks for your spoken language first.",
+                            tr("Use the file's main audio"),
                             true,
                         )}
                         {serverSwitch(
                             "RememberAudioSelections",
-                            "Remember the audio I pick",
-                            "For the title, and for a show's next episodes.",
+                            tr("Remember the audio I pick"),
                             true,
                         )}
                         {serverSwitch(
                             "RememberSubtitleSelections",
-                            "Remember the subtitles I pick",
-                            "For the title, and for a show's next episodes.",
+                            tr("Remember the subtitles I pick"),
                             true,
                         )}
                     </div>
                 )}
-                <h3>Subtitles that can't be shown here</h3>
+                <h3>{tr("Subtitles that can't be shown here")}</h3>
                 <ChoiceRow
-                    label="Draw subtitles into the video"
-                    help="The server draws them, so they keep their original look."
+                    label={tr("Draw subtitles into the video")}
                     focus="setting:burn-in"
                     value={value.subtitleBurnIn}
                     options={[
-                        ["Automatic", "Automatic"],
-                        ["ImageOnly", "Image subtitles"],
-                        ["Always", "Always"],
+                        ["Automatic", tr("Automatic")],
+                        ["ImageOnly", tr("Image subtitles")],
+                        ["Always", tr("Always")],
                     ]}
                     onChange={(v) =>
                         patch(
@@ -947,28 +1014,22 @@ export function Settings({
             // no passthrough to switch on or off; say so instead.
             <>
                 <ChoiceRow
-                    label="Dialogue boost"
-                    help={
-                        {
-                            Off: "Clearer speech, and loud and quiet parts closer together.",
-                            Dialogue: "Lifts voices above music and effects.",
-                            Night: "Evens out loud and quiet parts for late evenings.",
-                        }[value.dialogueBoost]
-                    }
+                    label={tr("Dialogue boost")}
                     focus="setting:dialogue-boost"
                     value={value.dialogueBoost}
                     options={[
-                        ["Off", "Off"],
-                        ["Dialogue", "Clear dialogue"],
-                        ["Night", "Night mode"],
+                        ["Off", tr("Off")],
+                        ["Dialogue", tr("Clear dialogue")],
+                        ["Night", tr("Night mode")],
                     ]}
                     onChange={(v) => patch("dialogueBoost", v as DialogueMode)}
                 />
                 <div className="setting-readonly" id="passthrough-row">
-                    <span className="switch-text">Audio passthrough</span>
+                    <span className="switch-text">
+                        {tr("Audio passthrough")}
+                    </span>
                     <span className="muted">
-                        Not available in browsers. The browser decodes the sound
-                        itself.
+                        {tr("Not available in browsers")}
                     </span>
                 </div>
             </>
@@ -987,61 +1048,43 @@ export function Settings({
                     data-focus="settings:troubleshooting"
                     onClick={() => setTrouble(true)}
                 >
-                    <span className="choice-copy">
-                        Playback troubleshooting
-                        <small>
-                            Try these when a video won't play, stutters or has
-                            no sound.
-                        </small>
+                    <span className="choice-name">
+                        {tr("Playback troubleshooting")}
                     </span>
                     <Icon name="chevron-right" />
                 </button>
                 {trouble && (
                     <Sheet
-                        title="Playback troubleshooting"
+                        title={tr("Playback troubleshooting")}
                         close={() => setTrouble(false)}
                     >
                         <Troubleshooting value={value} patch={patch} />
                     </Sheet>
                 )}
                 <SwitchRow
-                    label="Say when a video is converted"
+                    label={tr("Say when a video is converted")}
                     focus="setting:conversion-notice"
                     captionId="conversion-notice-caption"
-                    caption="A short note when your server has to change a video for this browser, and how to avoid it."
                     checked={value.conversionNotice}
                     onChange={(v) => patch("conversionNotice", v)}
                 />
                 {(
                     [
-                        [
-                            "device",
-                            "What this browser can play",
-                            "A report to share when you ask for help.",
-                        ],
-                        ["support", "Support Pictureshow", undefined],
-                        ["about", "About Pictureshow", undefined],
+                        ["device", tr("What this browser can play")],
+                        ["support", tr("Support Pictureshow")],
+                        ["about", tr("About Pictureshow")],
                     ] as const
-                ).map(([kind, label, help]) => (
+                ).map(([kind, label]) => (
                     <button
                         key={kind}
                         className="ps-choice"
                         data-focus={"settings:" + kind}
-                        aria-describedby={help && "settings-help-" + kind}
                         onClick={() => navigate({ kind })}
                     >
-                        <span className="choice-copy">
-                            {label}
-                            {help && (
-                                <small
-                                    id={"settings-help-" + kind}
-                                    aria-hidden="true"
-                                >
-                                    {help}
-                                </small>
-                            )}
-                        </span>
-                        {kind === "about" && <span>Version {version}</span>}
+                        <span className="choice-name">{label}</span>
+                        {kind === "about" && (
+                            <span>{tr("Version {version}", { version })}</span>
+                        )}
                         <Icon name="chevron-right" />
                     </button>
                 ))}
@@ -1055,7 +1098,7 @@ export function Settings({
             data-page={!wide && shown ? "group" : undefined}
         >
             <h1 tabIndex={-1} data-autofocus>
-                {!wide && shown ? shown.title : "Settings"}
+                {!wide && shown ? groupTitle(shown.id) : tr("Settings")}
             </h1>
             {error && (
                 <div role="alert">
@@ -1070,16 +1113,18 @@ export function Settings({
                                 : setAttempt((x) => x + 1)
                         }
                     >
-                        Retry preferences
+                        {tr("Retry preferences")}
                     </button>
                 </div>
             )}
             {(wide || !shown) && (
-                <nav className="settings-groups" aria-label="Settings sections">
+                <nav
+                    className="settings-groups"
+                    aria-label={tr("Settings sections")}
+                >
                     {groups.map((g) => (
                         <button
                             key={g.id}
-                            aria-describedby={"settings-inside-" + g.id}
                             aria-current={
                                 wide && g.id === open ? "true" : undefined
                             }
@@ -1118,15 +1163,7 @@ export function Settings({
                             }
                         >
                             <Icon name={g.icon} />
-                            <span>
-                                {g.title}
-                                <small
-                                    id={"settings-inside-" + g.id}
-                                    aria-hidden="true"
-                                >
-                                    {g.inside}
-                                </small>
-                            </span>
+                            <span>{groupTitle(g.id)}</span>
                             <Icon name="chevron-right" />
                         </button>
                     ))}
@@ -1134,9 +1171,9 @@ export function Settings({
             )}
             {shown && (
                 <div className="setting-list" data-lines key={shown.id}>
-                    {wide && <h2>{shown.title}</h2>}
+                    {wide && <h2>{groupTitle(shown.id)}</h2>}
                     {content[shown.id]()}
-                    {busy && <p role="status">Saving…</p>}
+                    {busy && <p role="status">{tr("Saving…")}</p>}
                 </div>
             )}
         </section>
@@ -1145,7 +1182,74 @@ export function Settings({
 
 /** A phone or tablet with nothing but its screen has no Left and Right keys. */
 const touchOnly = () =>
+    // Not shown: CSS media query.
     matchMedia("(hover: none) and (pointer: coarse)").matches;
+
+/** What the choices below do, on a title of the viewer's own. */
+function LookNow({ client, value }: { client: Jellyfin; value: Preferences }) {
+    const [item, setItem] = useState<CatalogItem>();
+    useEffect(() => {
+        let live = true;
+        client
+            .catalog<{ Items: CatalogItem[] }>(
+                "Items?" +
+                    new URLSearchParams({
+                        includeItemTypes: "Movie,Series",
+                        imageTypes: "Backdrop",
+                        recursive: "true",
+                        sortBy: "DatePlayed,DateCreated",
+                        sortOrder: "Descending",
+                        limit: "12",
+                    }),
+            )
+            .then(
+                ({ Items }) =>
+                    live &&
+                    setItem(Items.find((i) => i.ImageTags?.Logo) ?? Items[0]),
+                () => {},
+            );
+        return () => {
+            live = false;
+        };
+    }, [client]);
+    if (!item) return null;
+    const art = heroArt(item),
+        poster = imagePath(item, 240);
+    return (
+        <div className="look-now" aria-hidden="true">
+            {value.showArtwork && art.backdrop && (
+                <Backdrop
+                    client={client}
+                    path={imageOf(art.backdrop, 1280)}
+                    words=".look-now-words"
+                />
+            )}
+            <div className="look-now-words">
+                <div className="title-place">
+                    <TitleName
+                        client={client}
+                        logo={value.showLogo ? art.logo : undefined}
+                        name={item.Name}
+                        level={2}
+                    />
+                </div>
+                <p className="facts">
+                    {[item.ProductionYear, item.OfficialRating]
+                        .filter(Boolean)
+                        .join(" · ")}
+                </p>
+            </div>
+            {poster && (
+                <span className="catalog-art">
+                    <PrivateImage client={client} path={poster} />
+                    <span className="catalog-badges" data-watched>
+                        <Icon name="check" />
+                    </span>
+                </span>
+            )}
+        </div>
+    );
+}
 
 /** SET-32: what other devices and the server call this browser. */
 function DeviceName() {
@@ -1158,15 +1262,12 @@ function DeviceName() {
                 data-focus="settings:device-name"
                 onClick={() => type(name)}
             >
-                <span className="choice-copy">
-                    Name of this browser
-                    <small>What other devices and your server see.</small>
-                </span>
+                <span className="choice-name">{tr("Name of this browser")}</span>
                 <span>{name}</span>
             </button>
             {typed !== undefined && (
                 <Sheet
-                    title="Name of this browser"
+                    title={tr("Name of this browser")}
                     close={() => type(undefined)}
                 >
                     <form
@@ -1178,7 +1279,10 @@ function DeviceName() {
                         }}
                     >
                         <label>
-                            Name
+                            {
+                                // For translators: label for the text field where the viewer names this browser.
+                                tr("Name")
+                            }
                             <input
                                 data-first
                                 onFocus={(e) => e.target.select()}
@@ -1189,12 +1293,27 @@ function DeviceName() {
                                 onChange={(e) => type(e.target.value)}
                             />
                         </label>
-                        <button className="primary">Save</button>
+                        <button className="primary">{tr("Save")}</button>
                     </form>
                 </Sheet>
             )}
         </>
     );
+}
+
+function convertChoiceLabel(choice: Preferences["convert"]): string {
+    switch (choice) {
+        case "WhenNeeded":
+            return tr("Only when needed");
+        case "FourK":
+            return tr("4K videos");
+        case "Av1":
+            return tr("AV1 videos");
+        case "FourKAndAv1":
+            return tr("4K and AV1 videos");
+        case "Everything":
+            return tr("Every video");
+    }
 }
 
 /** SET-34: what to try when a video won't play well here. The player and its decoder are the browser's own. */
@@ -1208,47 +1327,28 @@ function Troubleshooting({
     return (
         <div className="setting-list" data-lines>
             <SwitchRow
-                label="Play files as they are"
+                label={tr("Play files as they are")}
                 captionId="trouble-originals"
-                caption="Off asks your server to repack every video first."
                 focus="setting:play-originals"
                 checked={value.playOriginals}
                 onChange={(v) => patch("playOriginals", v)}
             />
             <ChoiceRow
-                label="Convert on the server"
-                help={
-                    value.convert.startsWith("FourK")
-                        ? "4K plays in Full HD. It makes your server work harder."
-                        : "For videos that stutter here. It makes your server work harder."
-                }
+                label={tr("Convert on the server")}
                 focus="setting:convert"
                 value={value.convert}
                 options={convertChoices.map((choice) => [
                     choice,
-                    {
-                        WhenNeeded: "Only when needed",
-                        FourK: "4K videos",
-                        Av1: "AV1 videos",
-                        FourKAndAv1: "4K and AV1 videos",
-                        Everything: "Every video",
-                    }[choice],
+                    convertChoiceLabel(choice),
                 ])}
                 onChange={(v) => patch("convert", v as Preferences["convert"])}
             />
             <ChoiceRow
-                label="Convert to"
-                help={
-                    {
-                        Automatic: undefined,
-                        H264: "Works almost everywhere.",
-                        Hevc: "Looks better on a slow connection, if this browser can play it and your server can make it.",
-                    }[value.convertedFormat]
-                }
+                label={tr("Convert to")}
                 focus="setting:convert-to"
                 value={value.convertedFormat}
                 options={[
-                    ["Automatic", "Automatic"],
+                    ["Automatic", tr("Automatic")],
                     ["H264", "H.264"],
                     ["Hevc", "HEVC"],
                 ]}
@@ -1270,59 +1370,62 @@ function Troubleshooting({
 const groups = [
     {
         id: "account",
-        title: "Account",
-        inside: "Switch user, PIN, sign out",
         icon: "person",
     },
     {
         id: "home",
-        title: "Home",
-        inside: "Rows, Next up, Latest",
         icon: "home",
     },
     {
         id: "appearance",
-        title: "Appearance",
-        inside: "Theme, logos, ticks, motion",
         icon: "palette",
     },
     {
         id: "playback",
-        title: "Playback",
-        inside: "Quality, mobile data, skipping, what plays next",
         icon: "play-outline",
     },
     {
         id: "subtitles",
-        title: "Subtitles & languages",
-        inside: "Size and look, spoken language",
         icon: "cc",
     },
     {
         id: "sound",
-        title: "Sound & picture",
-        inside: "Dialogue boost",
-        icon: "audio",
+        icon: "sound",
     },
     {
         id: "devices",
-        title: "Devices & services",
-        inside: "Name, who can control this browser, requests",
         icon: "cast",
     },
     {
         id: "help",
-        title: "Help & about",
-        inside: "Fix playback problems, support, version",
         icon: "info",
     },
 ] as const satisfies readonly {
     id: string;
-    title: string;
-    inside: string;
     icon: IconName;
 }[];
 type GroupId = (typeof groups)[number]["id"];
+function groupTitle(id: GroupId): string {
+    switch (id) {
+        case "account":
+            return tr("Account");
+        case "home":
+            // For translators: the app's first page, with the viewer's own rows.
+            return tr("Home");
+        case "appearance":
+            return tr("Appearance");
+        case "playback":
+            return tr("Playback");
+        case "subtitles":
+            return tr("Subtitles & languages");
+        case "sound":
+            return tr("Sound & picture");
+        case "devices":
+            return tr("Devices & services");
+        case "help":
+            return tr("Help & about");
+    }
+}
 const openKey = "pictureshow.settings-group";
 function lastGroup(): GroupId {
     try {
