@@ -64,18 +64,18 @@ internal fun desktopSegmentAction(extras: DesktopPlayerExtras, positionMs: Long,
 }
 
 /** The Skip button's words, as on Android. */
-internal fun desktopSkipLabel(type: SegmentType): String = "Skip " + when (type) {
-    SegmentType.Intro -> "intro"
-    SegmentType.Outro -> "credits"
-    SegmentType.Recap -> "recap"
-    SegmentType.Preview -> "preview"
-    SegmentType.Commercial -> "commercial"
-    SegmentType.Unknown -> "segment"
+internal fun desktopSkipLabel(type: SegmentType): String = when (type) {
+    SegmentType.Intro -> tr("Skip intro")
+    SegmentType.Outro -> tr("Skip credits")
+    SegmentType.Recap -> tr("Skip recap")
+    SegmentType.Preview -> tr("Skip preview")
+    SegmentType.Commercial -> tr("Skip commercial")
+    SegmentType.Unknown -> tr("Skip segment")
 }
 
 /** PLAY-13: one row per chapter, "Name · 12:34" (unnamed chapters are numbered). */
 internal fun desktopChapterLabel(chapter: Chapter, index: Int): String =
-    "${chapter.name.trim().ifEmpty { "Chapter ${index + 1}" }} · ${clock(chapter.startMs / 1000.0)}"
+    "${chapter.name.trim().ifEmpty { tr("Chapter {n}", "n" to index + 1) }} · ${clock(chapter.startMs / 1000.0)}"
 
 /** The chapter playing now: the last one that has started. */
 internal fun desktopCurrentChapter(chapters: List<Chapter>, positionMs: Long): Int =
@@ -138,6 +138,7 @@ internal fun desktopMpvOptions(prefs: PlaybackPreferences): List<Pair<String, St
         SubtitleBackground.System -> {}
     }
     mpvColor(style.foreground, style.textOpacity)?.let { add("sub-color" to it) }
+        // Not shown: stored subtitle color name.
         ?: if (style.textOpacity != 100) add("sub-color" to mpvColor("White", style.textOpacity)!!) else Unit
     when (style.edge) {
         "None" -> add("sub-border-size" to "0")
@@ -177,6 +178,7 @@ internal class DesktopViewerInput(private val now: () -> Long = { System.nanoTim
     @Volatile var automaticAdvances = 0; private set
     fun input() { last = now(); automaticAdvances = 0 }
     fun automaticallyAdvanced() { automaticAdvances++ }
+    fun idleMs(): Long = (now() - last).coerceAtLeast(0) / 1_000_000L
     fun due(policy: StillWatching): Boolean = stillWatchingDue(policy, automaticAdvances + 1, (now() - last).coerceAtLeast(0) / 60_000_000_000L)
 }
 
@@ -208,6 +210,7 @@ internal class DesktopPlayerExtrasLoader(private val http: HttpClient, private v
     /** One trickplay sheet's JPEG bytes, or null. Same origin as the server, with the viewer's token. */
     suspend fun sheet(account: Account, itemId: String, mediaSourceId: String, width: Int, sheet: Int): ByteArray? = runCatching {
         val response = http.get(trickplaySheetUrl(account.server, itemId, mediaSourceId, width, sheet)) {
+            // Not shown: HTTP header name.
             header("Authorization", AuthorizationHeader.build(identity.forAccount(account), account.accessToken))
         }
         if (response.status.isSuccess()) response.readRawBytes() else null

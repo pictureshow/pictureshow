@@ -187,8 +187,8 @@ class DesktopPlayerExtrasControllerTest {
                 answer.countDown()
                 val p = c.await { it.playback?.ready == true && it.playback.extras.qualityMbps == 4 }.playback!!
                 assertEquals(2, p.subtitleIndex)
-                assertEquals(17.25, players.last().openedAt)
-                assertEquals(37.25, players.last().seeks.single(), 0.6)
+                assertEquals(37.25, players.last().openedAt!!, 0.6)
+                assertTrue(players.last().seeks.isEmpty())
                 assertEquals(1.5f, players.last().speeds.last())
             }
         }
@@ -334,6 +334,7 @@ class DesktopPlayerExtrasControllerTest {
                 c.await { it.error != null }
                 c.stopPlayback(); poll { f.stops.size == 1 }
                 assertTrue("\"PositionTicks\":450000000" in f.stops.single(), f.stops.single())
+                assertEquals(f.stops.toList(), f.placedStops, "the server keeps no place from a stop that failed")
             }
         }
     }
@@ -667,6 +668,26 @@ class DesktopPlayerExtrasControllerTest {
                 delay(6000)
                 assertEquals("e1", c.state.value.playback?.item?.id, "Cancel lets the credits play on")
                 assertNull(c.state.value.playback!!.extras.creditsSecondsLeft)
+            }
+        }
+    }
+
+    /** PLAY-18. The credits begin at 50 of 60 seconds, too early for the server to call the episode watched by itself. */
+    @Test fun nextAtTheCreditsCompletesTheEpisodeAndBeforeThemKeepsItsPlace(): Unit = runBlocking {
+        for ((place, completed) in listOf(20.0 to 0, 51.0 to 1)) Fixture().use { f ->
+            f.segments = """{"Items":[$outro]}"""
+            val engines = CopyOnWriteArrayList<Engine>()
+            DesktopController(directory(), playbackFactory = { Engine().also { engines += it } }).use { c ->
+                c.login(f)
+                c.playback { it.copy(tuning = it.tuning.copy(postCredits = PostCredits.NextEpisode, nextEpisodeCountdownSeconds = 0)) }
+                c.play(MediaItem("e1", "Episode 1", "Episode", seriesId = "show", seasonId = "season"))
+                c.await { it.playback?.ready == true && it.playback?.nextEpisode != null && it.playback?.extras?.segments?.isNotEmpty() == true }
+                engines.first().position = place
+                c.await { (it.playback?.positionSeconds ?: 0.0) >= place }
+                c.nextEpisode()
+                c.await { it.playback?.item?.id == "e2" && it.playback?.ready == true }
+                assertEquals(completed, f.requests.count { it == "/UserPlayedItems/e1" }, "Next at $place seconds")
+                assertTrue("\"PositionTicks\":${(place / 10).toInt()}" in f.stops.single(), "the stop says where it really was: ${f.stops}")
             }
         }
     }

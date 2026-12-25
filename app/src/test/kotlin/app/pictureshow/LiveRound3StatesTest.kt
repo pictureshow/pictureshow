@@ -314,7 +314,7 @@ class LiveRound3StatesTest {
             }
         }
         val card = compose.onNodeWithTag("touch:card:destination:live-tv").assertIsDisplayed()
-        assertEquals(20.dp, card.getUnclippedBoundsInRoot().left)
+        assertEquals(16.dp, card.getUnclippedBoundsInRoot().left)
         card.performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.runOnIdle {
             assertEquals(1, live)

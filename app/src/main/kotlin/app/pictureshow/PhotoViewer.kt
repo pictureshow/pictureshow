@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,8 +62,14 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.SLIDESHOW_SECONDS
+import app.pictureshow.core.counted
 import app.pictureshow.core.photoImageUrl
 import app.pictureshow.core.photoStep
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.look.CircularProgressIndicator
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,7 +115,7 @@ class PhotoViewerViewModel(
 fun PhotoViewer(account: Account, viewModel: PhotoViewerViewModel, tv: Boolean, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (state.loading) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(PlayerLook.shade), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
         BackHandler(onBack = onBack)
@@ -171,7 +176,7 @@ fun PhotoViewer(account: Account, viewModel: PhotoViewerViewModel, tv: Boolean, 
     val maxHeight = window.height.coerceIn(360, 2160)
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black)
+        Modifier.fillMaxSize().background(PlayerLook.shade)
             .focusRequester(focus)
             .onPreviewKeyEvent { event ->
                 // Back with the menu open closes it here: left to the system, the first Back only took focus off the
@@ -229,20 +234,24 @@ fun PhotoViewer(account: Account, viewModel: PhotoViewerViewModel, tv: Boolean, 
         AnimatedVisibility(controls || buttons, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart)) {
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
+                    .background(Brush.verticalGradient(listOf(PlayerLook.shade.copy(alpha = .80f), Color.Transparent)))
                     .then(if (tv) Modifier.padding(horizontal = 48.dp, vertical = 27.dp) else Modifier.safeDrawingPadding().padding(16.dp))
             ) {
-                Text(current?.name.orEmpty(), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text(current?.name.orEmpty(), style = MaterialTheme.typography.titleLarge, color = DarkLook.text)
                 Text(
-                    "${pager.currentPage + 1} of ${photos.size}" + if (slideshow) " · Slideshow, every $seconds seconds" else "",
+                    listOfNotNull(
+                        // For translators: which photo of how many: "3 of 27".
+                        tr("{n} of {total}", "n" to counted(pager.currentPage + 1), "total" to counted(photos.size)),
+                        trn(seconds, "Slideshow, every {n} second", "Slideshow, every {n} seconds").takeIf { slideshow }
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFDDDDDD),
+                    color = DarkLook.second,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
                 if (tv && !menu) {
                     Text(
-                        "Left and Right change photo · OK for slideshow",
-                        color = Color(0xFFBBBBBB),
+                        tr("Left and Right change photo · OK for slideshow"),
+                        color = DarkLook.second,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -251,16 +260,16 @@ fun PhotoViewer(account: Account, viewModel: PhotoViewerViewModel, tv: Boolean, 
         AnimatedVisibility(buttons, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
             Row(
                 Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, PlayerLook.shade.copy(alpha = .80f))))
                     .then(if (tv) Modifier.padding(horizontal = 48.dp, vertical = 27.dp) else Modifier.safeDrawingPadding().padding(16.dp)),
                 horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!tv) {
-                    TextButton(onClick = onBack) { Text("Back", color = Color.White) }
+                    TextButton(onClick = onBack) { Text(tr("Back"), color = DarkLook.text) }
                 }
                 PhotoControl(
-                    if (slideshow) "Pause slideshow" else "Start slideshow",
+                    if (slideshow) tr("Pause slideshow") else tr("Start slideshow"),
                     tv,
                     Modifier.focusRequester(firstControl)
                 ) {
@@ -270,11 +279,11 @@ fun PhotoViewer(account: Account, viewModel: PhotoViewerViewModel, tv: Boolean, 
                     if (tv && slideshow) menu = false
                 }
                 PhotoControl(
-                    "Every $seconds seconds",
+                    trn(seconds, "Every {n} second", "Every {n} seconds"),
                     tv,
                     Modifier.semantics {
                         contentDescription =
-                            "Slideshow speed, every $seconds seconds"
+                            trn(seconds, "Slideshow speed, every {n} second", "Slideshow speed, every {n} seconds")
                     }
                 ) {
                     touched++
@@ -288,8 +297,8 @@ fun PhotoViewer(account: Account, viewModel: PhotoViewerViewModel, tv: Boolean, 
 @Composable
 private fun PhotoControl(label: String, tv: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     if (tv) {
-        androidx.tv.material3.Button(onClick = onClick, modifier = modifier) { androidx.tv.material3.Text(label) }
+        app.pictureshow.tv.Button(onClick = onClick, modifier = modifier) { androidx.tv.material3.Text(label) }
     } else {
-        TextButton(onClick = onClick, modifier = modifier) { Text(label, color = Color.White) }
+        TextButton(onClick = onClick, modifier = modifier) { Text(label, color = DarkLook.text) }
     }
 }

@@ -3,6 +3,8 @@
  */
 package app.pictureshow.core.livetv
 
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
 import kotlin.time.Instant
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -13,8 +15,11 @@ fun liveInstant(value: String?): Long? = value?.let { runCatching { Instant.pars
 
 /** Exact half-open overlap. UTC parsing also handles the two distinct occurrences of a DST repeated hour. */
 fun guidePrograms(programs: List<LiveProgram>, allowedChannels: Set<String>, startUtc: String, endUtc: String): List<LiveProgram> {
+    // Not shown: a mistake in the code that asks.
     val start = requireNotNull(liveInstant(startUtc)) { "Guide start must be a UTC instant." }
+    // Not shown: a mistake in the code that asks.
     val end = requireNotNull(liveInstant(endUtc)) { "Guide end must be a UTC instant." }
+    // Not shown: a mistake in the code that asks.
     require(end > start && end - start <= 86_400_000) { "Guide windows must be positive and at most 24 hours." }
     return programs.filter {
         val from = liveInstant(it.startDate)
@@ -105,25 +110,25 @@ fun timerDraft(defaults: LiveSchedule, program: LiveProgram, series: Boolean): L
 /** Only explicit dirty fields change; missing provider capabilities are not invented by an editor. */
 fun editSchedule(original: LiveSchedule, edits: JsonObject, series: Boolean): LiveSchedule {
     val allowed = if (series) seriesEdits else timerEdits
-    require(edits.keys.all { it in allowed && it in original.fields }) { "The provider does not support one of these fields." }
+    require(edits.keys.all { it in allowed && it in original.fields }) { tr("The provider does not support one of these fields.") }
     edits.forEach { (key, value) ->
         if (key in timerEdits || key == "KeepUpTo") {
             val number = (value as? JsonPrimitive)?.content?.toIntOrNull()
-            require(number != null && (key == "Priority" || number >= 0)) { "Padding and retention must be nonnegative integers." }
+            require(number != null && (key == "Priority" || number >= 0)) { tr("These recording settings can't be used.") }
         }
         if (key in setOf("RecordAnyTime", "RecordAnyChannel", "RecordNewOnly", "SkipEpisodesInLibrary")) {
-            require((value as? JsonPrimitive)?.booleanOrNull != null) { "Recording options must be booleans." }
+            require((value as? JsonPrimitive)?.booleanOrNull != null) { tr("These recording settings can't be used.") }
         }
         if (key == "Days") {
             val days = value as? JsonArray
             val names = days?.map { (it as? JsonPrimitive)?.content }
             require(names != null && names.isNotEmpty() && names.distinct().size == names.size && names.all { it in WEEKDAYS }) {
-                "Select at least one valid day without duplicates."
+                tr("Select at least one valid day without duplicates.")
             }
         }
         if (key == "KeepUntil") {
             require((value as? JsonPrimitive)?.content in setOf("UntilDeleted", "UntilSpaceNeeded", "UntilWatched", "UntilDate")) {
-                "Unknown retention option."
+                tr("Unknown retention option.")
             }
         }
     }
@@ -131,14 +136,15 @@ fun editSchedule(original: LiveSchedule, edits: JsonObject, series: Boolean): Li
 }
 
 fun recordingStatus(status: String): String = when (status) {
-    "New" -> "Scheduled"
-    "InProgress" -> "Recording"
-    "Completed" -> "Completed"
-    "Cancelled" -> "Cancelled"
-    "ConflictedOk" -> "Overlaps"
-    "ConflictedNotOk" -> "Won’t record"
-    "Error" -> "Failed"
-    else -> "Unknown status ($status)"
+    // For translators: these say how a planned TV recording stands, beside its name.
+    "New" -> trIn("a TV recording", "Scheduled")
+    "InProgress" -> trIn("a TV recording", "Recording")
+    "Completed" -> trIn("a TV recording", "Completed")
+    "Cancelled" -> trIn("a TV recording", "Cancelled")
+    "ConflictedOk" -> trIn("a TV recording", "Overlaps")
+    "ConflictedNotOk" -> tr("Won’t record")
+    "Error" -> trIn("a TV recording", "Failed")
+    else -> tr("Unknown status ({status})", "status" to status)
 }
 
 /**
@@ -149,13 +155,15 @@ fun recordingStatus(status: String): String = when (status) {
 fun liveGuidePreviewLine(program: LiveProgram, channelName: String?, nowEpochMillis: Long): String {
     val start = liveInstant(program.startDate)
     val end = liveInstant(program.endDate)
-    val lead = when {
-        start == null || end == null -> "On"
-        nowEpochMillis < start -> "Later on"
-        nowEpochMillis >= end -> "Earlier on"
-        else -> "Now on"
+    val channel = "channel" to (channelName?.takeIf(String::isNotBlank) ?: return program.name)
+    val name = "program" to program.name
+    return when {
+        // For translators: a TV channel and what it shows: "On Channel 4: News".
+        start == null || end == null -> tr("On {channel}: {program}", channel, name)
+        nowEpochMillis < start -> tr("Later on {channel}: {program}", channel, name)
+        nowEpochMillis >= end -> tr("Earlier on {channel}: {program}", channel, name)
+        else -> tr("Now on {channel}: {program}", channel, name)
     }
-    return channelName?.takeIf(String::isNotBlank)?.let { "$lead $it: ${program.name}" } ?: program.name
 }
 
 /** LIVE-11: one minute before a guide snapshot stops being fresh. */

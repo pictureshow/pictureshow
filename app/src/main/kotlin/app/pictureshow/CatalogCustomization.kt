@@ -39,14 +39,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -115,12 +111,17 @@ import app.pictureshow.core.isHomeRowVisible
 import app.pictureshow.core.moveHomeRow
 import app.pictureshow.core.namedPickerChoices
 import app.pictureshow.core.namedPickerFocusTarget
-import app.pictureshow.core.nextUpSeriesHint
 import app.pictureshow.core.offerRestoreAllSeries
 import app.pictureshow.core.resetHomeLayout
 import app.pictureshow.core.summary
 import app.pictureshow.core.toggleHomeRowVisibility
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import app.pictureshow.core.withWatchState
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.RadioButton
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.TopAppBar
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -186,7 +187,7 @@ private fun CatalogEditor(
                                     Text(title)
                                 }, navigationIcon = {
                                     IconButton(onClick = close, modifier = Modifier.testTag("catalog:back")) {
-                                        Icon(touchActionIcon("back"), "Back")
+                                        Icon(touchActionIcon("back"), tr("Back"))
                                     }
                                 })
                                 search?.let {
@@ -245,7 +246,7 @@ private fun HomeSaveProgress(state: CatalogHomeState) {
             "progress"
         ) {
             Text(
-                "Saving layout…",
+                tr("Saving layout…"),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium
@@ -274,7 +275,7 @@ private fun HomeSaveFailure(state: CatalogHomeState, retry: () -> Unit) {
                     Modifier.testTag("home:retry-save"),
                     colors = ButtonDefaults.textButtonColors(contentColor = foreground)
                 ) {
-                    Text("Retry")
+                    Text(tr("Retry"))
                 }
             }
         ) { Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
@@ -290,7 +291,7 @@ private fun HomeSaveFailure(state: CatalogHomeState, retry: () -> Unit) {
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium
             )
-            CatalogCommand("Retry", retry, Modifier.testTag("home:retry-save"))
+            CatalogCommand(tr("Retry"), retry, Modifier.testTag("home:retry-save"))
         }
     }
 }
@@ -315,10 +316,8 @@ private fun <T> CatalogChoiceRow(
             label,
             modifier,
             enabled = enabled,
-            pickerTitle = if (title ==
-                "Genre"
-            ) {
-                "Choose a genre"
+            pickerTitle = if (title == tr("Genre")) {
+                tr("Choose a genre")
             } else {
                 title
             },
@@ -334,10 +333,8 @@ private fun <T> CatalogChoiceRow(
         )
         if (choosing) {
             CatalogChoicePicker(
-                if (title ==
-                    "Genre"
-                ) {
-                    "Choose a genre"
+                if (title == tr("Genre")) {
+                    tr("Choose a genre")
                 } else {
                     title
                 },
@@ -408,7 +405,7 @@ private fun CatalogToggleRow(
             modifier = modifier.clickable(enabled = enabled, role = Role.Switch) { change(!checked) }.semantics {
                 toggleableState =
                     if (checked) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off
-                stateDescription = if (checked) "On" else "Off"
+                stateDescription = if (checked) tr("On") else tr("Off")
             }
         )
     }
@@ -437,29 +434,15 @@ private fun CatalogCommand(
 ) {
     if (usesTvInterface(LocalContext.current)) {
         if (primary) {
-            androidx.tv.material3.Button(
+            app.pictureshow.tv.Button(
                 onClick = action,
                 modifier = modifier.heightIn(min = 48.dp),
-                enabled = enabled,
-                colors = androidx.tv.material3.ButtonDefaults.colors(
-                    containerColor = androidx.compose.ui.graphics.Color.White,
-                    contentColor = CatalogBackground,
-                    focusedContainerColor = androidx.compose.ui.graphics.Color.White,
-                    focusedContentColor = CatalogBackground,
-                    pressedContainerColor = androidx.compose.ui.graphics.Color(0xFFE8EBF3),
-                    pressedContentColor = CatalogBackground
-                ),
-                border = androidx.tv.material3.ButtonDefaults.border(
-                    focusedBorder = androidx.tv.material3.Border(
-                        androidx.compose.foundation.BorderStroke(3.dp, SelectedSeasonOutline),
-                        inset = (-3).dp
-                    )
-                )
+                enabled = enabled
             ) {
                 androidx.tv.material3.Text(title)
             }
         } else {
-            androidx.tv.material3.OutlinedButton(onClick = action, modifier = modifier.heightIn(min = 48.dp), enabled = enabled) {
+            app.pictureshow.tv.Button(onClick = action, modifier = modifier.heightIn(min = 48.dp), enabled = enabled) {
                 androidx.tv.material3.Text(title)
             }
         }
@@ -499,7 +482,7 @@ private fun <T> CatalogChoicePicker(
                         .semantics {
                             this.selected = selected
                             role = Role.RadioButton
-                            stateDescription = if (selected) "Selected" else ""
+                            stateDescription = if (selected) tr("Selected") else ""
                         }
                         .clickable {
                             select(values[i])
@@ -527,11 +510,11 @@ internal fun CatalogSortPicker(
     var orderTouched by remember { mutableStateOf(false) }
     val selectedIndex = sorts.indexOfFirst { it.first == sortBy }.coerceAtLeast(0)
     val first = remember { FocusRequester() }
-    TvSettingsPanel("Sort", close, first) {
+    TvSettingsPanel(tr("Sort"), close, first) {
         if (app.pictureshow.core.sortHasDirection(sortBy)) {
-            val orderLabel = if (descending) "Descending" else "Ascending"
+            val orderLabel = if (descending) tr("Descending") else tr("Ascending")
             TvSettingsRow(
-                title = "Order",
+                title = tr("Order"),
                 supportingText = null,
                 valueLabel = orderLabel,
                 modifier = Modifier.testTag("sort:direction"),
@@ -573,14 +556,10 @@ internal fun CatalogSortPicker(
                     close()
                 },
                 trailing = {
-                    androidx.tv.material3.RadioButton(
+                    app.pictureshow.tv.RadioButton(
                         selected,
                         onClick = null,
-                        modifier = Modifier.testTag("tv-settings:radio:$index").clearAndSetSemantics {},
-                        colors = androidx.tv.material3.RadioButtonDefaults.colors(
-                            selectedColor = androidx.tv.material3.LocalContentColor.current,
-                            unselectedColor = androidx.tv.material3.LocalContentColor.current
-                        )
+                        modifier = Modifier.testTag("tv-settings:radio:$index").clearAndSetSemantics {}
                     )
                 }
             )
@@ -618,14 +597,14 @@ internal fun HomeCustomization(
     // HOME-27: the editor lists rows in Home's own default order, Latest before Libraries.
     val defaults =
         listOf(
-            "resume" to "Continue watching",
-            "nextup" to "Next up",
-            "watching" to "Continue watching and next up"
+            "resume" to tr("Continue watching"),
+            "nextup" to tr("Next up"),
+            "watching" to tr("Continue watching and next up")
         ) +
             state.libraries
                 .filter { it.collectionType in listOf("movies", "tvshows") }
-                .map { "latest:${it.id}" to "Latest in ${it.name}" } +
-            listOf("libraries" to "Libraries")
+                .map { "latest:${it.id}" to tr("Latest in {library}", "library" to it.name) } +
+            listOf("libraries" to tr("Libraries"))
     val enabledOptional = OPTIONAL_HOME_ROWS.filter { it.first in preferences.optionalRows }
     val known = (
         defaults + enabledOptional +
@@ -644,7 +623,7 @@ internal fun HomeCustomization(
         draftOrder = null
     }
     CatalogEditor(
-        "Edit Home",
+        tr("Edit Home"),
         {
             if (moving != null) {
                 moving = null
@@ -666,7 +645,7 @@ internal fun HomeCustomization(
         },
         footer = if (tv && savePresentation == "failure") ({ HomeSaveFailure(state) { change { it } } }) else null
     ) {
-        item("rows-heading") { CatalogSection("Rows", first = true) }
+        item("rows-heading") { CatalogSection(tr("Rows"), first = true) }
         items(rows, key = { it }) { key ->
             val index = rows.indexOf(key)
             HomeReorderRow(
@@ -715,10 +694,10 @@ internal fun HomeCustomization(
                 bodyModifier = if (index == 0) Modifier.focusRequester(first) else Modifier
             )
         }
-        item("display-heading") { CatalogSection("Display") }
+        item("display-heading") { CatalogSection(tr("Display")) }
         item("combine") {
             CatalogToggleRow(
-                "Separate Next up row",
+                tr("Separate Next up row"),
                 !preferences.mergeWatching,
                 Modifier.testTag("home:combine"),
                 enabled = !state.saving && moving == null
@@ -727,20 +706,21 @@ internal fun HomeCustomization(
             }
         }
         item("landing") {
-            val values = listOf("home" to "Home", "libraries" to "Libraries") + state.libraries.map { "library:${it.id}" to it.name }
+            val values =
+                listOf("home" to tr("Home"), "libraries" to tr("Libraries")) + state.libraries.map { "library:${it.id}" to it.name }
             CatalogChoiceRow(
-                "Open the app on",
+                tr("Open the app on"),
                 preferences.landing,
                 values.map { it.first },
                 { key ->
                     values.firstOrNull { it.first == key }?.second
-                        ?: "Home"
+                        ?: tr("Home")
                 },
                 Modifier.testTag("home:landing"),
                 enabled = !state.saving
             ) { value -> change { it.copy(landing = value) } }
         }
-        item("personal-heading") { CatalogSection("Personal rows") }
+        item("personal-heading") { CatalogSection(tr("Personal rows")) }
         items(OPTIONAL_HOME_ROWS, key = { "optional:${it.first}" }) { (key, label) ->
             val enabled = isHomeRowVisible(key, preferences)
             CatalogToggleRow(
@@ -752,14 +732,14 @@ internal fun HomeCustomization(
                 change { toggleHomeRowVisibility(it, key) }
             }
         }
-        item("add-heading") { CatalogSection("Add a row") }
+        item("add-heading") { CatalogSection(tr("Add a row")) }
         items(HomePinKind.entries) { kind ->
             val label = when (kind) {
-                HomePinKind.COLLECTION -> "Add a collection"
-                HomePinKind.PLAYLIST -> "Add a playlist"
-                HomePinKind.FAVORITES -> "Add favorites"
-                HomePinKind.GENRE -> "Add a genre"
-                HomePinKind.STUDIO -> "Add a studio"
+                HomePinKind.COLLECTION -> tr("Add a collection")
+                HomePinKind.PLAYLIST -> tr("Add a playlist")
+                HomePinKind.FAVORITES -> tr("Add favorites")
+                HomePinKind.GENRE -> tr("Add a genre")
+                HomePinKind.STUDIO -> tr("Add a studio")
             }
             CatalogActionRow(label, {
                 if (kind == HomePinKind.FAVORITES) {
@@ -769,32 +749,31 @@ internal fun HomeCustomization(
                 }
             }, enabled = !state.saving)
         }
-        item("next-heading") { CatalogSection("Next up") }
+        item("next-heading") { CatalogSection(tr("Next up")) }
         val episodes = state.availableRows.firstOrNull {
             it.key == "nextup"
         }?.items.orEmpty().filter { it.seriesId != null }.distinctBy { it.seriesId }
-        if (episodes.isEmpty() && preferences.hiddenSeries.isEmpty()) item { CatalogBody("No series in Next up.") }
+        if (episodes.isEmpty() && preferences.hiddenSeries.isEmpty()) item { CatalogBody(tr("No series in Next up.")) }
         items(episodes, key = { "hide:${it.seriesId}" }) { episode ->
             val id = requireNotNull(episode.seriesId)
             CatalogToggleRow(
                 episode.seriesName ?: episode.name,
                 id !in preferences.hiddenSeries,
                 Modifier.testTag("home:nextup:$id"),
-                enabled = !state.saving,
-                supportingText = nextUpSeriesHint(id !in preferences.hiddenSeries)
+                enabled = !state.saving
             ) { show ->
                 change { it.copy(hiddenSeries = if (show) it.hiddenSeries - id else it.hiddenSeries + id) }
             }
         }
         if (offerRestoreAllSeries(preferences.hiddenSeries, episodes.mapNotNull { it.seriesId }.toSet())) {
             item {
-                CatalogCommand("Restore all removed series", { change { it.copy(hiddenSeries = emptySet()) } }, enabled = !state.saving)
+                CatalogCommand(tr("Restore all removed series"), { change { it.copy(hiddenSeries = emptySet()) } }, enabled = !state.saving)
             }
         }
-        item("reset-heading") { CatalogSection("Layout") }
+        item("reset-heading") { CatalogSection(tr("Layout")) }
         item {
             CatalogActionRow(
-                "Restore default layout",
+                tr("Restore default layout"),
                 { confirmingReset = true },
                 Modifier.focusRequester(resetOpener).testTag("home:reset-opener"),
                 enabled = !state.saving && moving == null
@@ -839,27 +818,27 @@ internal fun HomeCustomization(
 
 @Composable
 internal fun HomeLayoutResetConfirmation(confirm: () -> Unit, close: () -> Unit) {
-    val body = "Restore your Home rows and the page the app opens on. Library display choices stay as they are."
+    val body = tr("Restore your Home rows and the page the app opens on. Library display choices stay as they are.")
     if (!usesTvInterface(LocalContext.current)) {
         AlertDialog(
             onDismissRequest = close,
-            title = { Text("Restore default layout?") },
+            title = { Text(tr("Restore default layout?")) },
             text = { Text(body) },
-            dismissButton = { TextButton(close, Modifier.testTag("home:reset-cancel")) { Text("Cancel") } },
-            confirmButton = { TextButton(confirm, Modifier.testTag("home:reset-confirm")) { Text("Restore") } }
+            dismissButton = { TextButton(close, Modifier.testTag("home:reset-cancel")) { Text(tr("Cancel")) } },
+            confirmButton = { TextButton(confirm, Modifier.testTag("home:reset-confirm")) { Text(tr("Restore")) } }
         )
         return
     }
     val first = remember { FocusRequester() }
-    CatalogEditor("Restore default layout?", close, first) {
+    CatalogEditor(tr("Restore default layout?"), close, first) {
         item { CatalogBody(body) }
         item {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                CatalogCommand("Restore", confirm, Modifier.testTag("home:reset-confirm"), primary = true)
-                CatalogCommand("Cancel", close, Modifier.focusRequester(first).testTag("home:reset-cancel"))
+                CatalogCommand(tr("Restore"), confirm, Modifier.testTag("home:reset-confirm"), primary = true)
+                CatalogCommand(tr("Cancel"), close, Modifier.focusRequester(first).testTag("home:reset-cancel"))
             }
         }
     }
@@ -944,13 +923,13 @@ internal fun NamedCatalogPicker(
     val focusAny = focusTarget == "any"
     val searchField = remember { FocusRequester() }
     val title = when (kind) {
-        "BoxSet" -> "Choose a collection"
-        "Playlist" -> "Choose a playlist"
-        "Genres" -> "Choose a genre"
-        "Studios" -> "Choose a studio"
-        "Persons" -> "Choose a person"
-        "Tags" -> "Choose a tag"
-        else -> "Choose a row"
+        "BoxSet" -> tr("Choose a collection")
+        "Playlist" -> tr("Choose a playlist")
+        "Genres" -> tr("Choose a genre")
+        "Studios" -> tr("Choose a studio")
+        "Persons" -> tr("Choose a person")
+        "Tags" -> tr("Choose a tag")
+        else -> tr("Choose a row")
     }
     val initialFocus = if (tv) {
         when (focusTarget) {
@@ -965,7 +944,7 @@ internal fun NamedCatalogPicker(
         OutlinedTextField(
             query,
             { query = it.take(200) },
-            label = { Text("Find by name") },
+            label = { Text(tr("Find by name")) },
             modifier = Modifier.fillMaxWidth().padding(
                 bottom = if (tv) 8.dp else 0.dp
             ).testTag("catalog:query").focusRequester(if (tv) searchField else first),
@@ -991,7 +970,7 @@ internal fun NamedCatalogPicker(
             item("search") {
                 if (!searchEditing) {
                     TvSettingsActionRow(
-                        "Find by name",
+                        tr("Find by name"),
                         Modifier.focusRequester(first).testTag("catalog:search"),
                         supportingText = query.ifBlank {
                             null
@@ -1004,12 +983,12 @@ internal fun NamedCatalogPicker(
                 }
             }
         }
-        if (loading) item("loading") { CatalogBody("Loading choices…") }
+        if (loading) item("loading") { CatalogBody(tr("Loading choices…")) }
         error?.let {
             item("error") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CatalogBody(it)
-                    CatalogCommand("Retry", { retry++ })
+                    CatalogCommand(tr("Retry"), { retry++ })
                 }
             }
         }
@@ -1017,7 +996,18 @@ internal fun NamedCatalogPicker(
             error == null &&
             choices.isEmpty()
         ) {
-            item("empty") { CatalogBody(if (requested.isBlank()) "No choices available" else "No matches for “$requested”") }
+            item("empty") {
+                CatalogBody(
+                    if (requested.isBlank()) {
+                        tr("No choices available")
+                    } else {
+                        tr(
+                            "No matches for “{text}”",
+                            "text" to requested
+                        )
+                    }
+                )
+            }
         }
         if (selectAny != null) {
             item("any-choice") {
@@ -1026,15 +1016,15 @@ internal fun NamedCatalogPicker(
                     .semantics {
                         selected = checked
                         role = Role.RadioButton
-                        stateDescription = if (checked) "Selected" else ""
+                        stateDescription = if (checked) tr("Selected") else ""
                     }
                 if (tv) {
-                    TvSettingsRow("Any", null, modifier, selected = checked, onClick = selectAny, trailing = {
+                    TvSettingsRow(tr("Any"), null, modifier, selected = checked, onClick = selectAny, trailing = {
                         TvSettingsRadioIndicator(checked)
                     })
                 } else {
                     ListItem(headlineContent = {
-                        Text("Any")
+                        Text(tr("Any"))
                     }, trailingContent = { RadioButton(checked, onClick = null) }, modifier = modifier.clickable(onClick = selectAny))
                 }
             }
@@ -1057,7 +1047,7 @@ internal fun NamedCatalogPicker(
                     role = if (pickingHomeRows) Role.Button else Role.RadioButton
                     stateDescription =
                         if (checked) {
-                            if (pickingHomeRows) "On your home" else "Selected"
+                            if (pickingHomeRows) tr("On your home") else tr("Selected")
                         } else {
                             ""
                         }
@@ -1095,11 +1085,11 @@ internal fun NamedCatalogPicker(
                 )
             }
         }
-        if (page > 0) item { CatalogCommand("Previous choices", { page = (page - 60).coerceAtLeast(0) }, enabled = !loading) }
+        if (page > 0) item { CatalogCommand(tr("Previous choices"), { page = (page - 60).coerceAtLeast(0) }, enabled = !loading) }
         if (page + pageChoices.size < total &&
             pageChoices.isNotEmpty()
         ) {
-            item { CatalogCommand("More choices", { page += 60 }, enabled = !loading) }
+            item { CatalogCommand(tr("More choices"), { page += 60 }, enabled = !loading) }
         }
     }
     LaunchedEffect(searchEditing) {
@@ -1154,10 +1144,10 @@ private fun CatalogYearPicker(year: Int?, years: List<Int>, select: (Int?) -> Un
     val decades = years.map { it / 10 * 10 }.distinct().sortedDescending()
     if (decade == null) {
         CatalogChoicePicker(
-            "Choose a decade",
+            tr("Choose a decade"),
             year?.let { it / 10 * 10 },
             listOf(null) + decades,
-            { it?.let { start -> "$start–${start + 9}" } ?: "Any year" },
+            { it?.let { start -> "$start–${start + 9}" } ?: tr("Any year") },
             { value ->
                 if (value == null) {
                     select(null)
@@ -1171,7 +1161,7 @@ private fun CatalogYearPicker(year: Int?, years: List<Int>, select: (Int?) -> Un
         BackHandler { close() }
     } else {
         CatalogChoicePicker(
-            "Choose a year",
+            tr("Choose a year"),
             year,
             years.filter { it / 10 * 10 == decade }.sortedDescending().map { it as Int? },
             { it.toString() },
@@ -1208,9 +1198,9 @@ internal fun LibraryFilterEditor(
     var loading by remember(service, cacheKey) { mutableStateOf(cached == null) }
     var error by remember(service, cacheKey) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    var personLabel by remember { mutableStateOf(draft.personName ?: "Selected person") }
+    var personLabel by remember { mutableStateOf(draft.personName ?: tr("Selected person")) }
     LaunchedEffect(state.account.key, state.parent.id, draft.personId) {
-        personLabel = draft.personName ?: "Selected person"
+        personLabel = draft.personName ?: tr("Selected person")
         draft.personId?.let { id ->
             val parent = service.item(state.account, state.parent.id)
             val result = if (parent is ClientResult.Success) service.item(state.account, id) else parent
@@ -1252,37 +1242,39 @@ internal fun LibraryFilterEditor(
         matching = latestCount(draft)
     }
     val shows = state.parent.collectionType == "tvshows"
-    CatalogEditor("Filter", close, first, footer = {
+    CatalogEditor(tr("Filter"), close, first, footer = {
         // Large type puts Clear all under the answer instead of squeezing it to nothing.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             CatalogCommand(filterResultLabel(matching, state.parent.collectionType, draft.active), {
                 apply(draft.copy(personName = personLabel.takeIf { draft.personId != null }))
                 close()
             }, Modifier.testTag("filters:apply"), primary = true)
-            CatalogCommand("Clear all", { draft = LibraryFilters() }, Modifier.testTag("filters:clear"))
+            CatalogCommand(tr("Clear all"), { draft = LibraryFilters() }, Modifier.testTag("filters:clear"))
         }
     }) {
         item {
             CatalogChoiceRow(
-                "Watched or not",
+                tr("Watched or not"),
                 WatchState.of(draft),
                 WatchState.entries,
                 WatchState::label,
                 Modifier.focusRequester(first).testTag("filters:watch-state")
             ) { draft = draft.withWatchState(it.key, it != WatchState.Any) }
         }
-        item { CatalogToggleRow("Favorites", draft.favorite, Modifier.testTag("filters:favorites")) { draft = draft.copy(favorite = it) } }
+        item {
+            CatalogToggleRow(tr("Favorites"), draft.favorite, Modifier.testTag("filters:favorites")) { draft = draft.copy(favorite = it) }
+        }
         if (shows) {
             item {
                 CatalogChoiceRow(
-                    "Still being made",
+                    tr("Still being made"),
                     draft.status,
                     listOf(null) + SeriesStatus.entries,
                     {
                         when (it) {
-                            null -> "Any"
-                            SeriesStatus.Continuing -> "Still running"
-                            SeriesStatus.Ended -> "Ended"
+                            null -> tr("Any")
+                            SeriesStatus.Continuing -> tr("Still running")
+                            SeriesStatus.Ended -> tr("Ended")
                         }
                     },
                     Modifier.testTag("filters:status")
@@ -1291,16 +1283,16 @@ internal fun LibraryFilterEditor(
         }
         item {
             CatalogChoiceRow(
-                "Genre",
+                tr("Genre"),
                 draft.genre,
                 listOf(null) + facets.genres.distinct(),
-                { it ?: "Any" },
+                { it ?: tr("Any") },
                 Modifier.testTag("filters:genre"),
                 enabled = error == null
             ) { draft = draft.copy(genre = it) }
         }
         item {
-            CatalogPickerRow("Studio", draft.studio ?: "Any", Modifier.testTag("filters:studio")) { done ->
+            CatalogPickerRow(tr("Studio"), draft.studio ?: tr("Any"), Modifier.testTag("filters:studio")) { done ->
                 NamedCatalogPicker(state.account, service, "Studios", state.parent.id, {
                     draft = draft.copy(studio = it.name)
                     done()
@@ -1313,7 +1305,7 @@ internal fun LibraryFilterEditor(
         if (facets.tags.isNotEmpty()) {
             item {
                 val tags = remember(service, facets.tags) { TagChoices(service, facets.tags) }
-                CatalogPickerRow("Tag", draft.tag ?: "Any", Modifier.testTag("filters:tag")) { done ->
+                CatalogPickerRow(tr("Tag"), draft.tag ?: tr("Any"), Modifier.testTag("filters:tag")) { done ->
                     NamedCatalogPicker(state.account, tags, "Tags", state.parent.id, {
                         draft = draft.copy(tag = it.name)
                         done()
@@ -1326,8 +1318,8 @@ internal fun LibraryFilterEditor(
         }
         item {
             CatalogPickerRow(
-                "Year",
-                draft.year?.toString() ?: "Any",
+                tr("Year"),
+                draft.year?.toString() ?: tr("Any"),
                 Modifier.testTag("filters:year"),
                 enabled = error == null
             ) { done ->
@@ -1336,40 +1328,52 @@ internal fun LibraryFilterEditor(
         }
         item {
             CatalogChoiceRow(
-                "Age rating",
+                tr("Age rating"),
                 draft.officialRating,
                 listOf(null) + facets.ratings.distinct(),
-                { it ?: "Any" },
+                { it ?: tr("Any") },
                 Modifier.testTag("filters:rating"),
                 enabled = error == null
             ) { draft = draft.copy(officialRating = it) }
         }
         item {
             val widths = if (shows) listOf(VideoResolution.ANY, VideoResolution.HD, VideoResolution.UHD) else VideoResolution.entries
-            fun words(value: VideoResolution) = if (shows && value == VideoResolution.HD) "HD or better" else value.summary()
-            CatalogChoiceRow("Picture quality", draft.resolution, widths, ::words, Modifier.testTag("filters:resolution")) {
+            fun words(value: VideoResolution) = if (shows && value == VideoResolution.HD) tr("HD or better") else value.summary()
+            CatalogChoiceRow(tr("Picture quality"), draft.resolution, widths, ::words, Modifier.testTag("filters:resolution")) {
                 draft = draft.copy(resolution = it)
             }
         }
-        languageChoice("Audio language", "filters:audio", languages.audio, draft.audio) { draft = draft.copy(audio = it) }
-        languageChoice("Subtitle language", "filters:subtitles", languages.subtitles, draft.subtitles) {
+        languageChoice(tr("Audio language"), "filters:audio", languages.audio, draft.audio) { draft = draft.copy(audio = it) }
+        languageChoice(tr("Subtitle language"), "filters:subtitles", languages.subtitles, draft.subtitles) {
             draft = draft.copy(subtitles = it)
         }
         item {
-            CatalogToggleRow("Has subtitles", draft.hasSubtitles, Modifier.testTag("filters:has-subtitles")) {
+            CatalogToggleRow(tr("Has subtitles"), draft.hasSubtitles, Modifier.testTag("filters:has-subtitles")) {
                 draft = draft.copy(hasSubtitles = it)
             }
         }
         item {
-            CatalogToggleRow("Has a trailer", draft.hasTrailer, Modifier.testTag("filters:has-trailer")) {
+            CatalogToggleRow(tr("Has a trailer"), draft.hasTrailer, Modifier.testTag("filters:has-trailer")) {
                 draft = draft.copy(hasTrailer = it)
             }
         }
         item {
-            CatalogToggleRow("Has extras", draft.hasExtras, Modifier.testTag("filters:has-extras")) { draft = draft.copy(hasExtras = it) }
+            CatalogToggleRow(tr("Has extras"), draft.hasExtras, Modifier.testTag("filters:has-extras")) {
+                draft = draft.copy(hasExtras = it)
+            }
         }
         item {
-            CatalogPickerRow("Person", if (draft.personId == null) "Any" else personLabel, Modifier.testTag("filters:person")) { done ->
+            CatalogPickerRow(
+                tr("Person"),
+                if (draft.personId ==
+                    null
+                ) {
+                    tr("Any")
+                } else {
+                    personLabel
+                },
+                Modifier.testTag("filters:person")
+            ) { done ->
                 NamedCatalogPicker(state.account, service, "Persons", state.parent.id, {
                     draft = draft.copy(personId = it.id, personName = it.name)
                     personLabel = it.name
@@ -1380,12 +1384,12 @@ internal fun LibraryFilterEditor(
                 })
             }
         }
-        if (loading) item { CatalogBody("Loading choices…") }
+        if (loading) item { CatalogBody(tr("Loading choices…")) }
         error?.let {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CatalogBody(it)
-                    CatalogCommand("Retry", { retry++ })
+                    CatalogCommand(tr("Retry"), { retry++ })
                 }
             }
         }
@@ -1393,11 +1397,14 @@ internal fun LibraryFilterEditor(
 }
 
 /** One choice: a title is in one of these states at a time. */
-private enum class WatchState(val key: String, val label: String) {
-    Any("", "Any"),
-    Unwatched("unwatched", "Unwatched"),
-    InProgress("in-progress", "In progress"),
-    Watched("watched", "Watched");
+private enum class WatchState(val key: String, private val words: () -> String) {
+    Any("", { tr("Any") }),
+    Unwatched("unwatched", { tr("Unwatched") }),
+    InProgress("in-progress", { tr("In progress") }),
+    Watched("watched", { tr("Watched") });
+
+    /** Read as it is shown: the language can change while the app runs. */
+    val label get() = words()
 
     companion object {
         fun of(filters: LibraryFilters) = when {
@@ -1421,7 +1428,7 @@ private fun LazyListScope.languageChoice(
     if (languages.isEmpty() && chosen == null) return
     item(tag) {
         val values = (listOf(null, chosen) + languages).distinct()
-        CatalogChoiceRow(title, chosen, values, { it?.name ?: "Any" }, Modifier.testTag(tag), change = pick)
+        CatalogChoiceRow(title, chosen, values, { it?.name ?: tr("Any") }, Modifier.testTag(tag), change = pick)
     }
 }
 
@@ -1443,15 +1450,25 @@ private class TagChoices(service: CatalogService, tags: List<String>) : CatalogS
 
 /** "Show 51 movies" on the button that shows them. */
 internal fun filterResultLabel(matching: Int?, collectionType: String?, filtered: Boolean): String {
-    val many = when (collectionType) {
-        "movies" -> "movies"
-        "tvshows" -> "shows"
-        else -> "titles"
-    }
-    return when (matching) {
-        null -> "Show results"
-        0 -> "No $many match"
-        1 -> "Show 1 ${many.dropLast(1)}"
-        else -> "Show ${if (filtered) "" else "all "}${java.text.NumberFormat.getIntegerInstance().format(matching)} $many"
+    if (matching == null) return tr("Show results")
+    val count = "count" to java.text.NumberFormat.getIntegerInstance().format(matching)
+    return when (collectionType) {
+        "movies" -> when {
+            matching == 0 -> tr("No movies match")
+            filtered || matching == 1 -> trn(matching, "Show {count} movie", "Show {count} movies", count)
+            else -> trn(matching, "Show all {count} movie", "Show all {count} movies", count)
+        }
+
+        "tvshows" -> when {
+            matching == 0 -> tr("No shows match")
+            filtered || matching == 1 -> trn(matching, "Show {count} show", "Show {count} shows", count)
+            else -> trn(matching, "Show all {count} show", "Show all {count} shows", count)
+        }
+
+        else -> when {
+            matching == 0 -> tr("No titles match")
+            filtered || matching == 1 -> trn(matching, "Show {count} title", "Show {count} titles", count)
+            else -> trn(matching, "Show all {count} title", "Show all {count} titles", count)
+        }
     }
 }

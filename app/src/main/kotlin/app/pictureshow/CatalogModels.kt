@@ -13,9 +13,11 @@ import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.Words
 import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.readHomeWatchingEvidence
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +40,9 @@ import kotlinx.coroutines.selects.select
 /** Shared across an account's back stack so detail changes immediately reach existing screens. */
 class CatalogSession(val service: CatalogService, private val accounts: AccountStore, private val onRefresh: () -> Unit = {}) {
     val homePreferences = app.pictureshow.core.HomePreferencesStore(service, accounts)
+
+    /** The viewer marked this title or took it out of Continue watching: a place kept for it on disk is over too. */
+    internal var onPlaceReplaced: (itemId: String) -> Unit = {}
 
     /** HOME-12: the show dates kept from the last launch. They only speed Home up, so a failed read or write is nothing. */
     internal suspend fun showWatched(account: Account): Map<String, String> = try {
@@ -112,6 +117,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     ) {
         reportChoiceRevisions.getOrPut(itemId to report) { playedChoiceRevisions[itemId] ?: 0L }
         val affected = relatedIds + itemId
+        if (stop != null) lastStops[itemId] = stop else lastStops.remove(itemId)
         pendingReports = pendingReports + ((itemId to report) to affected)
         unresolvedPlayback = unresolvedPlayback + affected
         mutableChanges.update {
@@ -122,6 +128,34 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
             )
         }
     }
+
+    /**
+     * Where this device's player last stopped each title, until something newer is known. A page kept from before that viewing
+     * still has the older place, or none.
+     */
+    private val lastStops = mutableMapOf<String, app.pictureshow.core.ReportedStop>()
+
+    /** PLAY-62: [item] as a Play press must take it, however old the card it was pressed on is. */
+    internal fun newest(item: MediaItem): MediaItem {
+        val stop = lastStops[item.id] ?: return item
+        return item.copy(userData = app.pictureshow.core.detailDisplayedUserData(item.userData, stop, reportPending = true))
+    }
+
+    internal fun lastStopTicks(itemId: String): Long? = lastStops[itemId]?.let { if (it.ended) 0 else it.positionTicks }
+
+    /** PLAY-62: the place of a stop the server hasn't taken yet: until then its own answer is an older one. */
+    internal fun stopIsOnItsWay(itemId: String): Boolean = changes.value.let { itemId in it.pendingPlayback && itemId in it.reported }
+
+    /** The server has the stop, or something newer than it: from here on its answer counts. */
+    internal fun stopSettled(itemId: String) {
+        if (itemId in changes.value.pendingPlayback || itemId !in changes.value.unconfirmed) return
+        lastStops.remove(itemId)
+        mutableChanges.update { it.copy(unconfirmed = it.unconfirmed - itemId, reported = it.reported - itemId) }
+    }
+
+    internal fun unsavedStopMs(itemId: String): Long? = changes.value.let { now ->
+        now.reported[itemId]?.takeIf { itemId in now.pendingPlayback || itemId in now.unconfirmed }
+    }?.let { if (it.ended) 0 else it.positionTicks / 10_000 }
 
     /** What a page shows for [item] while its report is on its way; the server's own answer once it has landed. */
     internal fun displayed(item: MediaItem, changes: Changes = this.changes.value): MediaItem {
@@ -174,6 +208,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     internal fun playbackRead(itemId: String) {
         if (itemId !in changes.value.pendingPlayback) {
             unresolvedPlayback = unresolvedPlayback - itemId
+            if (itemId !in changes.value.unconfirmed) lastStops.remove(itemId)
         }
         settleCompletionIntent(itemId, freshRead = true)
     }
@@ -217,6 +252,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         // opened details cannot show pre-completion state while their fresh server read is pending.
         val confirmed = completedUsers
         completedUsers = emptyMap()
+        lastStops.keys.removeAll(confirmed.keys)
         val settled = confirmed.keys.filter { it !in pending && activeCompletions[it].isNullOrEmpty() }.toSet()
         unresolvedPlayback = unresolvedPlayback - settled
         settled.forEach(completionIntentOwners::remove)
@@ -234,15 +270,20 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         }
     }
 
-    fun changed(item: MediaItem) {
+    /** [placeStands]: only the heart moved, so a stop the server hasn't taken yet is still the newest place. */
+    fun changed(item: MediaItem, placeStands: Boolean = false) {
+        if (!placeStands) {
+            lastStops.remove(item.id)
+            onPlaceReplaced(item.id)
+        }
         onRefresh()
         mutableChanges.update {
             it.copy(
                 revision = it.revision + 1,
                 users = it.users + (item.id to item.userData),
                 userRevisions = it.userRevisions + (item.id to it.revision + 1),
-                unconfirmed = it.unconfirmed - item.id,
-                reported = if (item.id in it.unconfirmed) it.reported - item.id else it.reported
+                unconfirmed = if (placeStands) it.unconfirmed else it.unconfirmed - item.id,
+                reported = if (item.id in it.unconfirmed && !placeStands) it.reported - item.id else it.reported
             )
         }
     }
@@ -261,6 +302,8 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
             ).mapTo(mutableSetOf()) { app.pictureshow.core.normalizedItemId(it) }
         val accepted = items.filterKeys { id -> app.pictureshow.core.normalizedItemId(id) !in settling }
         if (accepted.isEmpty()) return
+        val newer = accepted.keys.mapTo(mutableSetOf()) { app.pictureshow.core.normalizedItemId(it) }
+        lastStops.keys.removeAll { app.pictureshow.core.normalizedItemId(it) in newer }
         onRefresh()
         mutableChanges.update {
             // The server saying something newer about an unconfirmed stop (its outbox synced, or another device) ends it.
@@ -335,7 +378,7 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         removal.seriesId?.let { series ->
             val kept = homePreferences.change(account) { it.copy(putAway = it.putAway + (series to removal.lastWatched.orEmpty())) }
             if (series !in kept.preferences.putAway) {
-                return ClientResult.Failure(ClientError(ErrorKind.SERVER, "Couldn’t remove it. Try again."))
+                return ClientResult.Failure(ClientError(ErrorKind.SERVER, tr("Couldn’t remove it. Try again.")))
             }
         }
         val after = removal.positionTicks?.let { place ->
@@ -351,14 +394,18 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         return ClientResult.Success(item.copy(userData = after))
     }
 
-    /** Restores the place and the show. A title started again since, here or on another device, keeps its newer place. */
+    /**
+     * Restores the place and the show. A title with a newer place, or finished since, here or on another device, stays as it is
+     * now: see [app.pictureshow.core.watchedSince]. One only started for a moment gets its old place back.
+     */
     internal suspend fun putBackInWatching(account: Account, item: MediaItem): ClientResult<MediaItem> {
         val before = takenOut.value[account.key to item.id] ?: return ClientResult.Success(item)
         val now = when (val read = call(account) { item(account, item.id) }) {
             is ClientResult.Failure -> return read
             is ClientResult.Success -> read.value.userData
         }
-        val after = before.userData.playbackPositionTicks.takeIf { it > 0 && now.playbackPositionTicks <= 0 }?.let { place ->
+        val untouched = now.playbackPositionTicks <= 0 && !app.pictureshow.core.watchedSince(before.userData, now)
+        val after = before.userData.playbackPositionTicks.takeIf { it > 0 && untouched }?.let { place ->
             when (val answer = call(account) { resumePoint(account, item.id, place) }) {
                 is ClientResult.Failure -> return answer
                 is ClientResult.Success -> answer.value
@@ -521,6 +568,26 @@ private fun app.pictureshow.core.KeptHome.asState() = CatalogHomeState(
 /** The same row with more cards after the ones on screen: nothing the viewer sees moves. */
 private fun HomeRow.onlyAddsTo(shown: HomeRow) = items.size > shown.items.size && items.subList(0, shown.items.size) == shown.items
 
+private val ClientResult<*>.unreached get() = this is ClientResult.Failure && error.kind == app.pictureshow.core.ErrorKind.NETWORK
+
+/** HOME-09: a shelf whose own read got no answer stays as it was, where it was, among those that did. */
+private fun List<HomeRow>.keeping(shown: List<HomeRow>, unanswered: Set<String>): List<HomeRow> {
+    if (unanswered.isEmpty()) return this
+    val result = toMutableList()
+    shown.forEachIndexed { place, row ->
+        if (row.key !in unanswered || row.items.isEmpty()) return@forEachIndexed
+        val at = result.indexOfFirst { it.key == row.key }
+        if (at >= 0) result[at] = row else result.add(place.coerceAtMost(result.size), row)
+    }
+    return result
+}
+
+/** What an older page still has to show under [preferences]: a shelf hidden meanwhile, or merged into another, is gone. */
+private fun List<HomeRow>.stillShown(preferences: app.pictureshow.core.HomePreferences) = filter { row ->
+    app.pictureshow.core.isHomeRowVisible(row.key, preferences) &&
+        if (preferences.mergeWatching) row.key != "resume" && row.key != "nextup" else row.key != "watching"
+}
+
 internal fun catalogUnreachable(results: List<ClientResult<*>>): Boolean =
     results.any { it is ClientResult.Failure && it.error.kind == app.pictureshow.core.ErrorKind.NETWORK }
 
@@ -678,6 +745,7 @@ class CatalogHomeViewModel internal constructor(
             async {
                 val ancestors = session.call(account) {
                     (this as? app.pictureshow.core.SearchService)?.searchAncestors(account, id)
+                        // Not shown: only whether the read worked counts.
                         ?: ClientResult.Failure(app.pictureshow.core.ClientError(app.pictureshow.core.ErrorKind.SERVER, "No library"))
                 }
                 (ancestors as? ClientResult.Success)?.value?.let { app.pictureshow.core.searchLibraryName(it, libraries) }
@@ -706,6 +774,8 @@ class CatalogHomeViewModel internal constructor(
     private fun reload(pulled: Boolean) {
         job?.cancel()
         job = viewModelScope.launch {
+            // The language its rows are named in: a page that changed language on the way isn't kept.
+            val language = Words.language
             // A read that replaces a pulled one still answers that pull.
             mutableState.update {
                 it.copy(loading = it.rows.isEmpty(), error = null, unreachable = false, refreshing = pulled || it.refreshing)
@@ -825,8 +895,15 @@ class CatalogHomeViewModel internal constructor(
                 reads.forEach { it.await() }
                 StartupProbe.mark("home:answered")
                 val rows = answered().first
+                val unanswered = buildSet {
+                    if (resume.await().unreached || next.await().unreached) addAll(listOf("watching", "resume", "nextup"))
+                    latest.forEach { (id, read) -> if (read.await().unreached) add("latest:$id") }
+                    sourceReads.forEach { (key, read) -> if (read.await().unreached) add(key) }
+                    if (views.unreached) state.value.rows.filter { it.library || it.key.startsWith("latest:") }.forEach { add(it.key) }
+                }
                 val customized =
                     namedLibraries(app.pictureshow.core.customizedHome(rows, preferences.preferences, dated(evidence)), libraries)
+                        .keeping(state.value.rows.stillShown(preferences.preferences), unanswered)
                 StartupProbe.mark("home:named")
                 currentCoroutineContext().ensureActive()
                 val failures = listOf(views, resume.await(), next.await()) + latest.values.map { it.await() } +
@@ -865,7 +942,7 @@ class CatalogHomeViewModel internal constructor(
                         settling = false,
                         refreshing = false,
                         rows = when {
-                            keepRows -> it.rows
+                            keepRows -> it.rows.stillShown(preferences.preferences)
                             held != null -> published.toMutableList().apply {
                                 val index = indexOfFirst { row -> row.key == "watching" }
                                 if (index >= 0) {
@@ -890,6 +967,7 @@ class CatalogHomeViewModel internal constructor(
                 }
                 var fullest = customized
                 if (!unreachable) {
+                    sendKeptPlaces()
                     // HOME-32: a show watched again is an ordinary show from then on.
                     val back = app.pictureshow.core.showsWatchedAgain(rows, preferences.preferences, dated(evidence))
                     if (back.isNotEmpty()) session.homePreferences.change(account) { it.copy(putAway = it.putAway - back) }
@@ -926,7 +1004,9 @@ class CatalogHomeViewModel internal constructor(
                         }
                     }
                     // A Home that is missing its main reads isn't one to open on.
-                    if (listOf(views, resume.await(), next.await()).none { it is ClientResult.Failure }) {
+                    if (language == Words.language &&
+                        listOf(views, resume.await(), next.await()).none { it is ClientResult.Failure }
+                    ) {
                         keep?.keep(
                             account,
                             app.pictureshow.core.keptHome(
@@ -1320,8 +1400,14 @@ data class CatalogDetailState(
      * CAT-06b: full reads of the episodes the Season page's header has described, by id, for the file facts an episode
      * list doesn't carry. Decoration only: the list's own entries stay authoritative for watch state.
      */
-    val episodeDetails: Map<String, MediaItem> = emptyMap()
-)
+    val episodeDetails: Map<String, MediaItem> = emptyMap(),
+    /** How many times a whole season or show was marked here: the page then names the episode that comes next, afresh. */
+    val wholeMarks: Int = 0
+) {
+    /** The season whose episodes the page shows. */
+    val shownSeason: MediaItem?
+        get() = seasons.firstOrNull { it.id == selectedSeasonId } ?: item?.takeIf { it.type == "Season" }
+}
 
 class CatalogDetailViewModel(
     private val account: Account,
@@ -1501,7 +1587,7 @@ class CatalogDetailViewModel(
             mutableState.update {
                 it.copy(
                     loading = false,
-                    error = "The server took too long to respond. Try again.",
+                    error = tr("The server took too long to respond. Try again."),
                     readFailed = true,
                     readUnreachable = true,
                     readSucceeded = false
@@ -1599,6 +1685,8 @@ class CatalogDetailViewModel(
                         // A show opens on the season the viewer is in, the one its next episode belongs to.
                         val selected = state.value.seasons.firstOrNull { it.id == state.value.selectedSeasonId }
                             ?: state.value.seasons.firstOrNull { it.id == state.value.nextUp.firstOrNull()?.seasonId }
+                            // Specials come first or last; a show nobody is in the middle of starts at its first numbered season.
+                            ?: state.value.seasons.firstOrNull { (it.indexNumber ?: 0) > 0 }
                             ?: state.value.seasons.firstOrNull()
                         if (selected !=
                             null
@@ -1665,7 +1753,7 @@ class CatalogDetailViewModel(
         seasonJob = viewModelScope.launch {
             val seriesId = if (original.type == "Series") original.id else season.seriesId
             if (seriesId == null) {
-                readFailure("This season has no series information.")
+                readFailure(tr("This season has no series information."))
                 return@launch
             }
             detailTiming("episodes-start")
@@ -1731,7 +1819,7 @@ class CatalogDetailViewModel(
         }
         action = viewModelScope.launch {
             val result = session.call(account) {
-                if (watched) played(account, episode.id, !old.played) else favorite(account, episode.id, !old.isFavorite)
+                if (watched) played(account, episode.id, !old.played, markedNow()) else favorite(account, episode.id, !old.isFavorite)
             }
             when (result) {
                 is ClientResult.Failure -> mutableState.update {
@@ -1739,7 +1827,7 @@ class CatalogDetailViewModel(
                 }
                 is ClientResult.Success -> {
                     mutableState.update { it.copy(episodes = withEpisode(it.episodes, result.value), busy = false) }
-                    session.changed(episode.copy(userData = result.value))
+                    session.changed(episode.copy(userData = result.value), placeStands = !watched)
                 }
             }
         }
@@ -1760,17 +1848,29 @@ class CatalogDetailViewModel(
         }
         action = viewModelScope.launch {
             val result = session.call(account) {
-                if (watched) played(account, item.id, !old.played) else favorite(account, item.id, !old.isFavorite)
+                if (watched) played(account, item.id, !old.played, markedNow()) else favorite(account, item.id, !old.isFavorite)
             }
             when (result) {
                 is ClientResult.Failure -> mutableState.update { it.copy(item = item, busy = false, error = result.error.message) }
                 is ClientResult.Success -> {
                     val updated = item.copy(userData = result.value)
                     mutableState.update { it.copy(item = updated, busy = false) }
-                    session.changed(updated)
+                    session.changed(updated, placeStands = !watched)
+                    // Marking a whole show changes the marks of the episodes on its page too.
+                    if (watched && updated.type == "Series") {
+                        state.value.shownSeason?.let { shown -> loadSeason(shown, preserveError = true, retainRows = true) }
+                    }
+                    if (watched && updated.type in setOf("Series", "Season")) wholeMarked(updated.seriesId ?: updated.id)
                 }
             }
         }
+    }
+
+    /** CAT-06b: a show's page marks one of its seasons, from its More menu. */
+    fun season(season: MediaItem, watched: Boolean) {
+        if (action?.isActive == true || state.value.loading || state.value.playbackPending) return
+        if (watched && season.isEmptyContainer) return
+        mutateSibling(season, watched)
     }
 
     private fun mutateSibling(sibling: MediaItem, watched: Boolean) {
@@ -1783,7 +1883,7 @@ class CatalogDetailViewModel(
         }
         action = viewModelScope.launch {
             val result = session.call(account) {
-                if (watched) played(account, sibling.id, !old.played) else favorite(account, sibling.id, !old.isFavorite)
+                if (watched) played(account, sibling.id, !old.played, markedNow()) else favorite(account, sibling.id, !old.isFavorite)
             }
             when (result) {
                 is ClientResult.Failure -> mutableState.update {
@@ -1791,14 +1891,25 @@ class CatalogDetailViewModel(
                 }
                 is ClientResult.Success -> {
                     mutableState.update { it.copy(seasons = withSibling(it.seasons, result.value), busy = false) }
-                    session.changed(sibling.copy(userData = result.value))
+                    session.changed(sibling.copy(userData = result.value), placeStands = !watched)
                     // Marking a whole season changes its episodes' marks too.
-                    if (watched) state.value.seasons.firstOrNull { it.id == sibling.id }?.let(::season)
+                    if (watched) {
+                        state.value.seasons.firstOrNull { it.id == sibling.id }?.let(::season)
+                        wholeMarked(sibling.seriesId ?: original.id)
+                    }
                 }
             }
         }
     }
+
+    /** What the show plays next is another episode now; the page names it once the server has said which. */
+    private fun wholeMarked(seriesId: String) {
+        viewModelScope.launch {
+            val next = (session.call(account) { nextUp(account, seriesId) } as? ClientResult.Success)?.value?.items
+            mutableState.update { it.copy(nextUp = next?.map(session::displayed) ?: it.nextUp, wholeMarks = it.wholeMarks + 1) }
+        }
+    }
 }
 
-internal const val SHUFFLE_NOTHING = "No episodes of this show are ready to play."
-internal const val SHUFFLE_FAILED = "Couldn't reach the server to shuffle. Try again."
+internal val SHUFFLE_NOTHING get() = tr("No episodes of this show are ready to play.")
+internal val SHUFFLE_FAILED get() = tr("Couldn't reach the server to shuffle. Try again.")

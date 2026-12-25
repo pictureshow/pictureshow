@@ -6,17 +6,31 @@ package app.pictureshow.core.music
 import app.pictureshow.core.ClientError
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.tr
 import kotlinx.serialization.Serializable
 
 /** The browse tabs of a music library, in the order MUS-01 names them. */
-enum class MusicSection(val title: String) {
-    ALBUMS("Albums"),
-    ALBUM_ARTISTS("Album artists"),
-    ARTISTS("Artists"),
-    SONGS("Songs"),
-    GENRES("Genres"),
-    PLAYLISTS("Playlists"),
-    FAVORITES("Favorites")
+enum class MusicSection {
+    ALBUMS,
+    ALBUM_ARTISTS,
+    ARTISTS,
+    SONGS,
+    GENRES,
+    PLAYLISTS,
+    FAVORITES;
+
+    /** The tab's name. */
+    val title: String
+        get() = when (this) {
+            ALBUMS -> tr("Albums")
+            // For translators: the artists albums are filed under, unlike "Artists", which also has guests on a song.
+            ALBUM_ARTISTS -> tr("Album artists")
+            ARTISTS -> tr("Artists")
+            SONGS -> tr("Songs")
+            GENRES -> tr("Genres")
+            PLAYLISTS -> tr("Playlists")
+            FAVORITES -> tr("Favorites")
+        }
 }
 
 /** The credit an artist page reads: album artist and contributing artist stay distinct (MUS-01). */

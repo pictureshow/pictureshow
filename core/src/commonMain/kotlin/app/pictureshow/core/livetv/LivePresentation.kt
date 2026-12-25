@@ -6,6 +6,7 @@ package app.pictureshow.core.livetv
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.episodeLabel
 import app.pictureshow.core.runtimeLabel
+import app.pictureshow.core.tr
 
 /** Time placement is shared; native clients choose their own pixel sizes and components. */
 data class LiveGuideCell(val program: LiveProgram, val startFraction: Float, val widthFraction: Float, val lane: Int)
@@ -32,16 +33,47 @@ fun liveGuideInitialFocus(cells: List<LiveGuideCell>, now: Long): String? = cell
     ?: cells.firstOrNull { liveInstant(it.program.startDate)?.let { start -> start > now } == true }?.program?.id
     ?: cells.lastOrNull()?.program?.id
 
-/** Invalid intervals or a failed/cancelled current timer never claim a recording is in progress. */
+/** The groups of the schedule list, by name; [liveScheduleGroupLabel] says one to the viewer. */
+object LiveScheduleGroups {
+    // Not shown: names for the code.
+    const val OTHER = "Other schedules"
+
+    // Not shown: names for the code.
+    const val PAST = "Past"
+
+    // Not shown: names for the code.
+    const val UPCOMING = "Upcoming"
+
+    // Not shown: names for the code.
+    const val NOW = "Recording now"
+
+    // Not shown: names for the code.
+    const val SERIES = "Series rules"
+}
+
+/** What the viewer reads above a group of the schedule list. */
+fun liveScheduleGroupLabel(group: String): String = when (group) {
+    LiveScheduleGroups.NOW -> tr("Recording now")
+    // For translators: a heading above TV recordings that haven't started.
+    LiveScheduleGroups.UPCOMING -> tr("Upcoming")
+    // For translators: a heading above rules that record every episode of a series.
+    LiveScheduleGroups.SERIES -> tr("Series rules")
+    LiveScheduleGroups.OTHER -> tr("Other schedules")
+    // For translators: a heading above TV recordings that are over.
+    LiveScheduleGroups.PAST -> tr("Past")
+    else -> group
+}
+
+/** One of [LiveScheduleGroups]. Invalid intervals or a failed/cancelled current timer never claim a recording is in progress. */
 fun liveScheduleGroup(schedule: LiveSchedule, now: Long): String {
     val start = liveInstant(schedule.startDate)
     val end = liveInstant(schedule.endDate)
     return when {
-        start == null || end == null || end <= start -> "Other schedules"
-        end <= now -> "Past"
-        start > now -> "Upcoming"
-        schedule.status in listOf("New", "InProgress") -> "Recording now"
-        else -> "Other schedules"
+        start == null || end == null || end <= start -> LiveScheduleGroups.OTHER
+        end <= now -> LiveScheduleGroups.PAST
+        start > now -> LiveScheduleGroups.UPCOMING
+        schedule.status in listOf("New", "InProgress") -> LiveScheduleGroups.NOW
+        else -> LiveScheduleGroups.OTHER
     }
 }
 
@@ -58,7 +90,9 @@ fun liveGuideTextWindow(cellX: Float, cellWidth: Float, viewportStart: Float, vi
 /** Recording identity and provider-reported growth are shared; clients supply native date/clock formatting. */
 fun liveRecordingTitle(item: MediaItem): String =
     item.episodeTitle?.takeIf(String::isNotBlank) ?: item.name.takeIf { it.isNotBlank() && it != item.seriesName }
-        ?: recordingEpisode(item) ?: "Recording"
+        ?: recordingEpisode(item)
+        // For translators: stands where a TV recording's own name would.
+        ?: tr("Recording")
 
 fun liveRecordingMetadata(item: MediaItem, day: (Long) -> String, clock: (Long) -> String): String {
     val start = liveInstant(item.recordingStartDate)
@@ -67,7 +101,7 @@ fun liveRecordingMetadata(item: MediaItem, day: (Long) -> String, clock: (Long) 
     return listOfNotNull(
         recordingEpisode(item)?.takeUnless { it == liveRecordingTitle(item) },
         if (growing && start != null && end != null && end > start) {
-            "Ends ${clock(end)}"
+            tr("Ends {time}", "time" to clock(end))
         } else {
             start?.let { "${day(it)} · ${clock(it)}" }
         },

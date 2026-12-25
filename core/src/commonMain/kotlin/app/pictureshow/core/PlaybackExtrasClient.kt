@@ -72,7 +72,9 @@ class PlaybackExtrasClient(client: HttpClient, identity: ClientIdentity, private
         return when (val result = catalog.request<ItemPage>(account, path, parameters)) {
             is ClientResult.Failure -> {
                 diagnostic(
+                    // Not shown: for the log.
                     "nextEpisode current=${item.id.encodeURLParameter()} request=GET $request " +
+                        // Not shown: for the log.
                         "returned=unavailable chosen=none error=${result.error.kind}"
                 )
                 result
@@ -87,7 +89,9 @@ class PlaybackExtrasClient(client: HttpClient, identity: ClientIdentity, private
                 }
                 val returned = items.joinToString(",", "[", "]") { it.id.encodeURLParameter() }
                 diagnostic(
+                    // Not shown: for the log.
                     "nextEpisode current=${item.id.encodeURLParameter()} request=GET $request " +
+                        // Not shown: for the log.
                         "returned=$returned chosen=${next?.id?.encodeURLParameter() ?: "none"}"
                 )
                 ClientResult.Success(next)
