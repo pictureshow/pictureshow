@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
@@ -15,6 +14,8 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.seerr.SeerrConfig
 import app.pictureshow.core.seerr.seerrSearchOffers
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -45,14 +46,14 @@ internal fun rememberSeerrOffers(account: Account, search: SearchState): SeerrOf
     val library = search.rows.flatMap { it.items }.map { it.name to it.productionYear }
     val offers = remember(seerr.results, library) { seerrSearchOffers(seerr.results, library) }
     if (seerr.searched != term || offers.isEmpty()) return NoSeerrOffers
-    val movie = stringResource(R.string.seerr_movie)
-    val series = stringResource(R.string.seerr_series)
+    val movie = tr("Movie")
+    val series = trIn("one title", "Series")
     val items = offers.map(::seerrCardItem)
     val captions = offers.zip(items).associate { (title, item) ->
         item.id to listOf(title.year, if (title.mediaType == "tv") series else movie).filter(String::isNotBlank).joinToString(" · ")
     }
     val posters = offers.zip(items).associate { (title, item) -> item.id to title.poster.orEmpty() }
-    val row = HomeRow(SEERR_SEARCH_ROW, stringResource(R.string.seerr_not_in_library), items, captions = captions)
+    val row = HomeRow(SEERR_SEARCH_ROW, tr("Not in your library"), items, captions = captions)
     // Library rows keep the server's art (null); a Seerr card without a poster gets none rather than a server request.
     return SeerrOffers(listOf(row)) { posters[it.id] }
 }

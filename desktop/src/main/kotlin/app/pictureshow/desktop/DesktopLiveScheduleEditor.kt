@@ -3,6 +3,7 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.look.FilterChip
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -12,31 +13,100 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import app.pictureshow.core.Words
+import app.pictureshow.core.commas
 import app.pictureshow.core.livetv.*
+import app.pictureshow.core.locale
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.serialization.json.*
 
+// Not shown: the server's names for the days.
 private val Weekdays = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+// Not shown: server field names.
 private val Numbers = setOf("PrePaddingSeconds", "PostPaddingSeconds", "Priority", "KeepUpTo")
+private fun liveDayName(day: String): String =
+    Words.given(DayOfWeek.valueOf(day.uppercase(Locale.ROOT)).getDisplayName(TextStyle.FULL, Words.locale))
+private fun liveDayShortName(day: String): String =
+    Words.given(DayOfWeek.valueOf(day.uppercase(Locale.ROOT)).getDisplayName(TextStyle.SHORT, Words.locale))
 private fun days(value: Set<String>) = when (value) {
-    Weekdays.toSet() -> "Every day"
-    Weekdays.take(5).toSet() -> "Weekdays"
-    Weekdays.takeLast(2).toSet() -> "Weekends"
-    else -> Weekdays.filter { it in value }.joinToString().ifEmpty { "No days selected" }
+    Weekdays.toSet() -> tr("Every day")
+    Weekdays.take(5).toSet() -> tr("Weekdays")
+    Weekdays.takeLast(2).toSet() -> tr("Weekends")
+    else -> commas(Weekdays.filter { it in value }.map(::liveDayName)).ifEmpty { tr("No days selected") }
 }
-private class LiveOption(val key: String, val label: String, val choices: List<Pair<JsonPrimitive, String>>, val other: (JsonPrimitive?) -> String = { "Provider setting" })
+private class LiveOption(val key: String, val label: String, val choices: List<Pair<JsonPrimitive, String>>, val other: (JsonPrimitive?) -> String = { tr("Provider setting") })
 private fun flag(key: String, label: String, on: String, off: String, onFirst: Boolean) =
     LiveOption(key, label, listOf(JsonPrimitive(true) to on, JsonPrimitive(false) to off).let { if (onFirst) it else it.reversed() })
-private val Padding = listOf(0, 1, 2, 5, 10, 15).map { JsonPrimitive(it * 60) to if (it == 0) "Off" else "$it min" }
-private fun paddingWords(value: JsonPrimitive?) = (value?.intOrNull ?: 0).let { if (it % 60 == 0) "${it / 60} min" else "$it seconds" }
-private val OnceOptions = listOf(LiveOption("PrePaddingSeconds", "Start early", Padding, ::paddingWords), LiveOption("PostPaddingSeconds", "End late", Padding, ::paddingWords))
-private val SeriesOptions = listOf(
-    flag("RecordNewOnly", "Record", "New episodes", "All episodes", true), flag("RecordAnyChannel", "Channel", "Any channel", "This channel", false),
-    flag("RecordAnyTime", "Time", "Any time", "This time", false), flag("SkipEpisodesInLibrary", "Episodes in library", "Skip", "Record", true),
-    LiveOption("KeepUpTo", "Keep", listOf(0, 1, 3, 5, 10).map { JsonPrimitive(it) to if (it == 0) "All" else "Latest $it" }) { "Latest ${it?.content}" },
-    LiveOption("KeepUntil", "Delete", listOf(JsonPrimitive("UntilDeleted") to "Never", JsonPrimitive("UntilSpaceNeeded") to "When space is needed")) {
-        when (it?.contentOrNull) { "UntilWatched" -> "After watching"; "UntilDate" -> "On the scheduled date"; else -> "Provider setting" }
-    })
-private val Priority = LiveOption("Priority", "Priority", listOf("Lowest", "Low", "Normal", "High", "Highest").mapIndexed { i, name -> JsonPrimitive(i - 2) to name })
+private fun paddingChoices() = listOf(0, 1, 2, 5, 10, 15).map { JsonPrimitive(it * 60) to if (it == 0) trIn("start early or end late", "Off") else tr("{n} min", "n" to it) }
+private fun paddingWords(value: JsonPrimitive?) = (value?.intOrNull ?: 0).let { if (it % 60 == 0) tr("{n} min", "n" to it / 60) else trn(it, "{n} second", "{n} seconds") }
+private fun onceOptions() = listOf(LiveOption("PrePaddingSeconds", tr("Start early"), paddingChoices(), ::paddingWords), LiveOption("PostPaddingSeconds", tr("End late"), paddingChoices(), ::paddingWords))
+private fun seriesOptions() = listOf(
+    flag(
+        "RecordNewOnly",
+        // For translators: names the choice below it, which episodes to record: "New episodes" or "All episodes".
+        trIn("which episodes", "Record"),
+        tr("New episodes"),
+        tr("All episodes"),
+        true
+    ),
+    flag(
+        "RecordAnyChannel",
+        // For translators: names the choice beside it: "This channel" or "Any channel".
+        tr("Channel"),
+        tr("Any channel"),
+        tr("This channel"),
+        false
+    ),
+    flag(
+        "RecordAnyTime",
+        // For translators: names the choice beside it: "This time" or "Any time".
+        tr("Time"),
+        tr("Any time"),
+        tr("This time"),
+        false
+    ),
+    flag("SkipEpisodesInLibrary", tr("Episodes in library"), trIn("episodes in library", "Skip"), trIn("episodes in library", "Record"), true),
+    LiveOption(
+        "KeepUpTo",
+        // For translators: names the choice beside it, how many recordings to keep: "All" or "Latest 5".
+        tr("Keep"),
+        listOf(0, 1, 3, 5, 10).map {
+            JsonPrimitive(it) to if (it == 0) {
+                trIn("recordings to keep", "All")
+            } else {
+                // For translators: how many recordings of a series to keep: the newest five.
+                tr("Latest {n}", "n" to it)
+            }
+        }
+    ) {
+        // For translators: how many recordings of a series to keep: the newest five.
+        tr("Latest {n}", "n" to it?.content)
+    },
+    LiveOption(
+        "KeepUntil",
+        // For translators: names the choice beside it, when a recording is deleted: "Never", "After watching".
+        trIn("when a recording is deleted", "Delete"),
+        listOf(JsonPrimitive("UntilDeleted") to tr("Never"), JsonPrimitive("UntilSpaceNeeded") to tr("When space is needed"))
+    ) {
+        when (it?.contentOrNull) { "UntilWatched" -> tr("After watching"); "UntilDate" -> tr("On the scheduled date"); else -> tr("Provider setting") }
+    }
+)
+private fun priorityOption() = LiveOption(
+    "Priority",
+    tr("Priority"),
+    listOf(
+        -2 to trIn("recording priority", "Lowest"),
+        -1 to trIn("recording priority", "Low"),
+        0 to trIn("recording priority", "Normal"),
+        1 to trIn("recording priority", "High"),
+        2 to trIn("recording priority", "Highest")
+    ).map { (value, name) -> JsonPrimitive(value) to name }
+)
 
 /** Edit only provider-supplied fields; review is a separate deliberate step before the core submits anything. */
 @Composable
@@ -66,57 +136,58 @@ internal fun DesktopLiveScheduleEditor(original: LiveSchedule, series: Boolean, 
         }
     }
     DesktopDialog(onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (review) if (existing) "Review changes" else "Review recording" else if (series) "Record series" else "Record once") },
+        title = { Text(if (review) if (existing) tr("Review changes") else tr("Review recording") else if (series) tr("Record series") else tr("Record once")) },
         text = { Column(Modifier.widthIn(min = 380.dp).heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (review) 12.dp else 4.dp)) {
             Text(original.name, style = MaterialTheme.typography.titleMedium)
-            Text("${original.channelName ?: "Selected channel"} · ${liveRange(original.startDate, original.endDate)}", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val channel = original.channelName ?: tr("Selected channel")
+            Text("$channel · ${liveRange(original.startDate, original.endDate)}", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (review) Text(when {
-                existing && series -> "Updates this series rule. Completed recordings are kept."
-                existing -> "Updates this scheduled airing. Completed recordings are kept."
-                series -> "Creates a series rule using the options below. The server decides which airings can be recorded."
-                else -> "Records this airing once."
+                existing && series -> tr("Updates this series rule. Completed recordings are kept.")
+                existing -> tr("Updates this scheduled airing. Completed recordings are kept.")
+                series -> tr("Creates a series rule using the options below. The server decides which airings can be recorded.")
+                else -> tr("Records this airing once.")
             })
-            OnceOptions.forEach { option(it) }
+            onceOptions().forEach { option(it) }
             if (series) {
-                SeriesOptions.forEach { option(it) }
+                seriesOptions().forEach { option(it) }
                 if ("Days" in original.fields) {
                     val selected = (values["Days"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet().orEmpty()
-                    if (review) ReviewOption("Days", days(selected), edited("Days"))
+                    if (review) ReviewOption(tr("Days"), days(selected), edited("Days"))
                     else {
-                        Text("Days", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                        Text(tr("Days"), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Weekdays.forEach { day ->
                                 FilterChip(day in selected, { val next = if (day in selected) selected - day else selected + day; edits = edits + ("Days" to JsonArray(next.map(::JsonPrimitive))) },
-                                    label = { Text(day.take(3)) }, enabled = !busy, modifier = Modifier.controlFocus().semantics { contentDescription = day })
+                                    label = { Text(liveDayShortName(day)) }, enabled = !busy, modifier = Modifier.controlFocus().semantics { contentDescription = liveDayName(day) })
                             }
                         }
                     }
                 }
             }
             if ("Priority" in original.fields) {
-                if (more || review) option(Priority)
-                else TextButton({ more = true }, Modifier.controlFocus().probe("live:editor:more")) { Text("More options") }
+                if (more || review) option(priorityOption())
+                else TextButton({ more = true }, Modifier.controlFocus().probe("live:editor:more")) { Text(tr("More options")) }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (!fresh && !busy) {
-                Text("Refresh Live TV before saving. Your options remain here for review.")
+                Text(tr("Refresh Live TV before saving. Your options remain here for review."))
                 TextButton(onRefresh, enabled = !refreshing, modifier = Modifier.controlFocus().probe("live:editor:refresh")) {
-                    Text(if (refreshing) "Refreshing…" else "Refresh Live TV")
+                    Text(if (refreshing) tr("Refreshing…") else tr("Refresh Live TV"))
                 }
             }
-            Text("Some options depend on your server.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Some options depend on your server."), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } },
         dismissButton = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onDismiss, enabled = !busy, modifier = Modifier.controlFocus().probe("live:editor:cancel")) { Text("Cancel") }
-            if (review) TextButton({ review = false }, enabled = !busy, modifier = Modifier.controlFocus()) { Text("Edit options") }
+            TextButton(onDismiss, enabled = !busy, modifier = Modifier.controlFocus().probe("live:editor:cancel")) { Text(tr("Cancel")) }
+            if (review) TextButton({ review = false }, enabled = !busy, modifier = Modifier.controlFocus()) { Text(tr("Edit options")) }
         } },
         confirmButton = {
             Button({
                 runCatching { editSchedule(original, JsonObject(edits), series) }
                     .onSuccess { draft -> error = null; if (review) onSave(draft) else review = true }
-                    .onFailure { error = "Select at least one day." }
+                    .onFailure { error = tr("Select at least one day.") }
             }, enabled = !busy && (!review || fresh && (!existing || changed)), modifier = Modifier.controlFocus().probe(if (review) "live:editor:confirm" else "live:editor:review")) {
-                Text(if (busy) "Saving…" else if (!review) if (existing && !changed) "Review schedule" else "Review recording" else if (existing) "Save changes" else "Confirm recording")
+                Text(if (busy) tr("Saving…") else if (!review) if (existing && !changed) tr("Review schedule") else tr("Review recording") else if (existing) tr("Save changes") else tr("Confirm recording"))
             }
         })
 }

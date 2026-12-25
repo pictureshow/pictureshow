@@ -72,4 +72,20 @@ class KeptHomeTest {
         assertNull(decodeKeptHome("", account))
         assertNull(decodeKeptHome("$KEPT_HOME_FORMAT\n{\"rows\":3}", account))
     }
+
+    @Test fun aHomeInAnotherLanguageIsIgnored() {
+        val english = assertNotNull(encodeKeptHome(assertNotNull(kept(listOf(watching))), account))
+        assertFalse("language" in english, "A Home kept before there were languages reads the same, as English")
+        try {
+            Words.use(Words.TEST)
+            assertNull(decodeKeptHome(english, account))
+            val other = assertNotNull(encodeKeptHome(assertNotNull(kept(listOf(watching))), account))
+            assertNotNull(decodeKeptHome(other, account))
+            Words.use(Words.ENGLISH)
+            assertNull(decodeKeptHome(other, account))
+            assertNotNull(decodeKeptHome(english, account))
+        } finally {
+            Words.use(Words.ENGLISH)
+        }
+    }
 }

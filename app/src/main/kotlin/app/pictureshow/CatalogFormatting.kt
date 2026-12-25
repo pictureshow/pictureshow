@@ -6,13 +6,17 @@ package app.pictureshow
 import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.LibraryTab
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.Words
 import app.pictureshow.core.constraintKeys
 import app.pictureshow.core.constraintLabel
 import app.pictureshow.core.filteredEmptyLabel
+import app.pictureshow.core.locale
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import java.text.NumberFormat
 import java.util.Locale
 
-internal fun communityRatingLabel(rating: Double, locale: Locale = Locale.getDefault()): String {
+internal fun communityRatingLabel(rating: Double, locale: Locale = Words.locale): String {
     val formatter = NumberFormat.getNumberInstance(locale).apply {
         minimumFractionDigits = 1
         maximumFractionDigits = 1
@@ -32,35 +36,48 @@ internal fun itemCountLabel(total: Int, parent: MediaItem? = null, shown: String
             parent.collectionType in setOf("photos", "homevideos", "folders") ||
                 parent.type in setOf("Folder", "Playlist", "PhotoAlbum")
             )
-    val noun = when {
-        kind == LibraryTab.GENRES -> "genre"
-        kind == LibraryTab.COLLECTIONS || parent?.collectionType == "boxsets" -> "collection"
-        parent?.collectionType == "playlists" -> "playlist"
-        mixed -> "item"
-        else -> "title"
+    val n = "n" to if (total == 1) "1" else shown
+    return when {
+        kind == LibraryTab.GENRES -> trn(total, "{n} genre", "{n} genres", n)
+        kind == LibraryTab.COLLECTIONS || parent?.collectionType == "boxsets" -> trn(total, "{n} collection", "{n} collections", n)
+        parent?.collectionType == "playlists" -> trn(total, "{n} playlist", "{n} playlists", n)
+        // For translators: counts what is on a page that mixes films, folders, photos and more.
+        mixed -> trn(total, "{n} item", "{n} items", n)
+        // For translators: counts films and shows.
+        else -> trn(total, "{n} title", "{n} titles", n)
     }
-    return if (total == 1) "1 $noun" else "$shown ${noun}s"
 }
 
 internal fun emptyGridLabel(parent: MediaItem, filters: LibraryFilters = LibraryFilters()): String = if (filters.active) {
     filteredEmptyLabel(parent.collectionType)
 } else {
     when (parent.type) {
-        "CollectionFolder", "UserView" -> "This library is empty. Items appear here when your server adds them."
-        "BoxSet" -> "This collection is empty."
-        "Playlist" -> "This playlist is empty."
-        "Folder" -> "This folder is empty."
-        else -> "Nothing here yet."
+        "CollectionFolder", "UserView" -> tr("This library is empty. Items appear here when your server adds them.")
+        "BoxSet" -> tr("This collection is empty.")
+        "Playlist" -> tr("This playlist is empty.")
+        "Folder" -> tr("This folder is empty.")
+        else -> tr("Nothing here yet.")
     }
+}
+
+/** The picture over [emptyGridLabel]; the names [tvIcon] knows. */
+internal fun emptyGridIcon(parent: MediaItem): String = when {
+    parent.type == "Playlist" -> "playlist"
+    parent.type == "BoxSet" -> "collection"
+    parent.collectionType == "movies" -> "movies"
+    parent.collectionType == "tvshows" -> "shows"
+    parent.collectionType == "music" -> "music"
+    else -> "libraries"
 }
 
 internal fun filterChipLabel(filters: LibraryFilters): String = filters.constraintKeys().size.let {
     if (it ==
         0
     ) {
-        "Filter"
+        tr("Filter")
     } else {
-        "Filter ($it)"
+        // For translators: {n} is how many filters are on.
+        tr("Filter ({n})", "n" to it)
     }
 }
 

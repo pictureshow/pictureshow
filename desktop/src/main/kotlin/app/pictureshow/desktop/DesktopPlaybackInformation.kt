@@ -4,6 +4,8 @@
 package app.pictureshow.desktop
 
 import app.pictureshow.core.playback.*
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import kotlinx.serialization.json.*
 
 /** Only allowlisted mpv properties enter UI state; never URLs, filenames or arbitrary log lines. */
@@ -60,32 +62,37 @@ internal fun playbackInfoSections(p: DesktopPlaybackState, qualityMbps: Int?): L
     val video = source.mediaStreams.firstOrNull { it.type == MediaStreamType.Video }
     val audio = source.mediaStreams.firstOrNull { it.type == MediaStreamType.Audio && it.index == p.audioIndex }
     val f = p.received
+    // Not shown: core tells the devices apart by it.
     val explanation = PlaybackInformation.explanation(p.decision, p.subtitleIndex, "this computer", qualityMbps, PlaybackInformation.codec(video?.codec))
-    fun number(n: Int?, suffix: String) = n?.takeIf { it > 0 }?.let { "$it $suffix" } ?: "Not reported"
+    fun channels(n: Int?) = n?.takeIf { it > 0 }?.let { trn(it, "{n} channel", "{n} channels") } ?: tr("Not reported")
+    fun sampleRate(n: Int?) = n?.takeIf { it > 0 }?.let { tr("{n} Hz", "n" to it) } ?: tr("Not reported")
     return buildList {
         add(PlaybackInfoSection(explanation.method, listOf(explanation.summary) + explanation.remedies))
-        if (p.decision.method == PlayMethod.Transcode) add(PlaybackInfoSection(explanation.heading ?: "Why the server converts", PlaybackInformation.reasons(p.decision, qualityMbps)))
-        add(PlaybackInfoSection("Display output", listOf(PlaybackFormatInformation.display(f.transfer, f.output)),
-            note = "Reported by the operating system and mpv, not measured from the screen."))
-        add(PlaybackInfoSection("Source · server metadata", fields = listOf(
-            "Container" to PlaybackInformation.codec(source.container),
-            "Total bitrate" to PlaybackInformation.bitrate(source.bitrate),
-            "Video" to "${PlaybackInformation.codec(video?.codec)} · ${PlaybackInformation.resolution(video?.width, video?.height)}",
-            "Source range" to PlaybackFormatInformation.range(video?.videoRangeType, video?.dvProfile),
-            "Video bitrate" to PlaybackInformation.bitrate(video?.bitRate),
-            "Profile" to PlaybackFormatInformation.profile(video?.profile),
-            "Audio" to if (p.audioIndex < 0) "Off" else "${PlaybackInformation.codec(audio?.codec)} · ${number(audio?.channels, "channels")} · ${PlaybackInformation.bitrate(audio?.bitRate)}",
-            "Subtitles" to PlaybackInformation.subtitle(source, p.subtitleIndex)
+        if (p.decision.method == PlayMethod.Transcode) add(PlaybackInfoSection(explanation.heading ?: tr("Why the server converts"), PlaybackInformation.reasons(p.decision, qualityMbps)))
+        add(PlaybackInfoSection(tr("Display output"), listOf(PlaybackFormatInformation.display(f.transfer, f.output)),
+            note = tr("Reported by the operating system and mpv, not measured from the screen.")))
+        add(PlaybackInfoSection(tr("Source · server metadata"), fields = listOf(
+            tr("Container") to PlaybackInformation.codec(source.container),
+            tr("Total bitrate") to PlaybackInformation.bitrate(source.bitrate),
+            tr("Video") to "${PlaybackInformation.codec(video?.codec)} · ${PlaybackInformation.resolution(video?.width, video?.height)}",
+            tr("Source range") to PlaybackFormatInformation.range(video?.videoRangeType, video?.dvProfile),
+            tr("Video bitrate") to PlaybackInformation.bitrate(video?.bitRate),
+            // For translators: the video codec profile, such as High or Main 10.
+            tr("Profile") to PlaybackFormatInformation.profile(video?.profile),
+            tr("Audio") to if (p.audioIndex < 0) tr("Off") else "${PlaybackInformation.codec(audio?.codec)} · ${channels(audio?.channels)} · ${PlaybackInformation.bitrate(audio?.bitRate)}",
+            tr("Subtitles") to PlaybackInformation.subtitle(source, p.subtitleIndex)
         ), note = if (p.decision.method == PlayMethod.DirectPlay) null else
-            "Server metadata may describe the converted stream. Received formats below come from mpv."))
-        add(PlaybackInfoSection("Received by this computer", fields = listOf(
-            "Video" to "${PlaybackInformation.codec(f.videoCodec)} · ${PlaybackInformation.resolution(f.width, f.height)}",
-            "Range" to PlaybackFormatInformation.transfer(f.transfer),
-            "Primaries" to PlaybackInformation.codec(f.primaries),
-            "Frame format" to (mpvInfoToken(f.pixelFormat) ?: "Not reported"),
-            "Audio" to if (p.audioIndex < 0) "Off" else "${PlaybackInformation.codec(f.audioCodec)} · ${number(f.audioChannels, "channels")} · ${number(f.audioSampleRate, "Hz")}",
-            "Video decoder" to PlaybackFormatInformation.decoder(f.hwdec),
-            "Audio decoder" to if (p.audioIndex < 0) "Off" else mpvInfoToken(f.audioDecoder)?.let { "mpv · $it" } ?: "Not reported"
+            tr("Server metadata may describe the converted stream. Received formats below come from mpv.")))
+        add(PlaybackInfoSection(tr("Received by this computer"), fields = listOf(
+            tr("Video") to "${PlaybackInformation.codec(f.videoCodec)} · ${PlaybackInformation.resolution(f.width, f.height)}",
+            // For translators: dynamic range of the video, such as SDR or HDR.
+            tr("Range") to PlaybackFormatInformation.transfer(f.transfer),
+            // For translators: color primaries of the video, such as BT.709 or BT.2020.
+            tr("Primaries") to PlaybackInformation.codec(f.primaries),
+            tr("Frame format") to (mpvInfoToken(f.pixelFormat) ?: tr("Not reported")),
+            tr("Audio") to if (p.audioIndex < 0) tr("Off") else "${PlaybackInformation.codec(f.audioCodec)} · ${channels(f.audioChannels)} · ${sampleRate(f.audioSampleRate)}",
+            tr("Video decoder") to PlaybackFormatInformation.decoder(f.hwdec),
+            tr("Audio decoder") to if (p.audioIndex < 0) tr("Off") else mpvInfoToken(f.audioDecoder)?.let { "mpv · $it" } ?: tr("Not reported")
         )))
     }
 }

@@ -103,14 +103,20 @@ class UserConfigurationClient(private val http: HttpClient, private val identity
             }
             when (response.status.value) {
                 in 200..299 -> ClientResult.Success(decode(response.bodyAsText()))
-                401 -> failure(ErrorKind.INVALID_CREDENTIALS, "This sign-in has expired. Sign in again.")
-                else -> failure(ErrorKind.SERVER, "Could not save or read playback preferences (${response.status.value}). Try again.")
+                401 -> failure(ErrorKind.INVALID_CREDENTIALS, tr("This sign-in has expired. Sign in again."))
+                else -> failure(
+                    ErrorKind.SERVER,
+                    tr(
+                        "Could not save or read playback preferences ({status}). Try again.",
+                        "status" to response.status.value
+                    )
+                )
             }
-        } ?: failure(ErrorKind.NETWORK, "The server took too long to respond. Try again.")
+        } ?: failure(ErrorKind.NETWORK, tr("The server took too long to respond. Try again."))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        failure(ErrorKind.NETWORK, "Could not read or save playback preferences. Check your connection and try again.")
+        failure(ErrorKind.NETWORK, tr("Could not read or save playback preferences. Check your connection and try again."))
     }
 
     private fun failure(kind: ErrorKind, message: String) = ClientResult.Failure(ClientError(kind, message))

@@ -36,9 +36,13 @@ class CorpusVectorsTest {
                     "frame-rate-match",
                     "picture-band",
                     "playback-engine",
+                    // Hdr10BaseVectorsTest executes PLAY-68.
+                    "hdr10-base",
                     "playback-settings-layout",
                     "playback-settings",
                     "playback-start",
+                    // WhoAnswersVectorsTest executes AUTH-25.
+                    "who-answers",
                     "player-quality",
                     "quality-auto-floor",
                     "playback-info-reasons",
@@ -50,10 +54,13 @@ class CorpusVectorsTest {
                     "subtitle-timing",
                     // SeerrVectorsTest executes the Seerr request rules.
                     "seerr",
+                    // JoinExchangeVectorsTest executes JOIN-04, how a new device proves a code or a QR.
+                    "join-exchange",
                     // HomeHeroVectorsTest executes HOME-20..23.
                     "home-hero",
                     // HeroSwitchVectorsTest executes HOME-29, a hero that changes as one unit.
                     "hero-switch",
+                    "whole-picture",
                     // ShellVectorsTest executes SHELL-01 server display names.
                     "shell",
                     // DetailActionsVectorsTest executes CAT-05/06 TV detail action order.

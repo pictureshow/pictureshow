@@ -129,7 +129,7 @@ internal class OfflineDownloadsView(
     val conflicts: Map<String, OfflineConflict>,
     val network: OfflineNetwork
 ) {
-    fun conflictTitle(itemId: String): String = library.manifest.entries.firstOrNull { it.itemId == itemId }?.labels?.title ?: "A download"
+    fun conflictTitle(itemId: String): String? = library.manifest.entries.firstOrNull { it.itemId == itemId }?.labels?.title
 }
 
 @Composable
@@ -165,8 +165,10 @@ internal fun rememberOfflineDownloads(
     val places by produceState(emptyMap<String, Long>(), store, items, settled, conflicts) {
         value = withContext(Dispatchers.IO) { store.resumeTicks(items) }
     }
+    // A streamed title's stop is kept in the same place, and has no download here to speak of.
+    val shown = conflicts.filterKeys(items::contains)
     val sections = offlineSections(library, network, tv, controller.open, places, away[account.key].orEmpty())
-    return OfflineDownloadsView(controller, library, sections, conflicts, network)
+    return OfflineDownloadsView(controller, library, sections, shown, network)
 }
 
 /** One preview's choices. Held apart from its screens so TV and touch can't drift on what gets downloaded. */
@@ -182,6 +184,8 @@ internal class OfflinePreviewController(
     var audio by mutableStateOf(emptySet<Int>())
     var subtitles by mutableStateOf(emptySet<Int>())
     var cellular by mutableStateOf(false)
+
+    /** Kept with the download; [offlineWarningText] says it. */
     var warning by mutableStateOf<String?>(null)
     var started by mutableStateOf(false)
 
@@ -292,7 +296,7 @@ internal suspend fun offlineApiFor(context: Context, identity: DeviceIdentitySto
     ClientIdentity(deviceDisplayName(context), identity.getOrCreate(), BuildConfig.VERSION_NAME)
 )
 
-/** Asks the normal decision whether this device could play the original as it is (OFF-02). Null when it can, or unknown. */
+/** Asks the normal decision whether this device could play the original as it is (OFF-02): [OFFLINE_MAY_NOT_PLAY], or null when it can. */
 private suspend fun offlineOriginalWarning(
     context: Context,
     http: HttpClient,
@@ -319,7 +323,7 @@ private suspend fun offlineOriginalWarning(
         ) {
             null
         } else {
-            "This device may not play the original without the server converting it. It might not play once you're offline."
+            OFFLINE_MAY_NOT_PLAY
         }
     } finally {
         probe.close()

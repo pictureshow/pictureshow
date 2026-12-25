@@ -53,6 +53,7 @@ class DesktopStartWaitTest {
                 "/slow" in x.requestURI.path -> { asked.countDown(); answer.await(); x.sendResponseHeaders(200, 5); x.responseBody.write("hello".toByteArray()) }
                 "/whole" in x.requestURI.path -> { x.sendResponseHeaders(200, 5); x.responseBody.write("hello".toByteArray()) }
                 "/past" in x.requestURI.path -> x.sendResponseHeaders(416, -1)
+                "/drop" in x.requestURI.path -> Unit
                 "/half" in x.requestURI.path -> { x.sendResponseHeaders(200, 5_000_000); x.responseBody.write(ByteArray(200_000)); x.responseBody.flush() }
                 else -> x.sendResponseHeaders(503, -1)
             }
@@ -75,6 +76,11 @@ class DesktopStartWaitTest {
                 ask("gone"); assertTrue(proxy.cut)
                 answer.countDown(); older.join()
                 assertTrue(proxy.cut, "an answer to what was asked before says nothing about now")
+                assertFalse(proxy.lineBroke, "a proxy said that the server is away")
+                ask("drop"); assertTrue(proxy.cut && proxy.lineBroke, "taken, and hung up without a word")
+                ask("whole"); assertFalse(proxy.lineBroke)
+                server.stop(0)
+                ask("whole"); assertTrue(proxy.cut); assertFalse(proxy.lineBroke, "nobody is there")
             }
         } finally { server.stop(0) }
     }
@@ -93,7 +99,7 @@ class DesktopStartWaitTest {
                 val began = System.nanoTime()
                 val got = runCatching { URI(proxy.url()).toURL().openStream().use { it.readBytes() } }
                 assertTrue(got.isFailure || got.getOrThrow().size < 5_000_000)
-                assertTrue((System.nanoTime() - began) / 1_000_000 < 5_000); assertTrue(proxy.cut)
+                assertTrue((System.nanoTime() - began) / 1_000_000 < 5_000); assertTrue(proxy.cut); assertFalse(proxy.lineBroke)
             }
         } finally { over.countDown(); server.stop(0) }
     }

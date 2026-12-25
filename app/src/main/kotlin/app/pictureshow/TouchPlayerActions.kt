@@ -18,15 +18,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -35,6 +32,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.Slider
 
 internal fun touchLiveSliderAvailable(window: app.pictureshow.core.playback.ObservedLiveWindow?, expired: Boolean): Boolean =
     window != null && window.canTimeShift && !expired
@@ -45,10 +47,10 @@ internal const val LIVE_SEEK_SCRIM_ALPHA = .4f
 @Composable
 internal fun touchPlayerToggleColors(live: Boolean): androidx.compose.material3.IconButtonColors = if (live) {
     IconButtonDefaults.filledIconButtonColors(
-        containerColor = Color.Black.copy(alpha = LIVE_SEEK_SCRIM_ALPHA),
-        contentColor = Color.White,
-        disabledContainerColor = Color.Black.copy(alpha = LIVE_SEEK_SCRIM_ALPHA),
-        disabledContentColor = Color.White.copy(alpha = LIVE_SEEK_DISABLED_ALPHA)
+        containerColor = PlayerLook.shade.copy(alpha = LIVE_SEEK_SCRIM_ALPHA),
+        contentColor = DarkLook.text,
+        disabledContainerColor = PlayerLook.shade.copy(alpha = LIVE_SEEK_SCRIM_ALPHA),
+        disabledContentColor = DarkLook.text.copy(alpha = LIVE_SEEK_DISABLED_ALPHA)
     )
 } else {
     IconButtonDefaults.filledIconButtonColors()
@@ -74,7 +76,7 @@ internal fun PlayerIconButton(
         modifier.size(size)
             .then(
                 if (liveSeek || videoSeekBacking) {
-                    Modifier.background(Color.Black.copy(alpha = LIVE_SEEK_SCRIM_ALPHA), CircleShape)
+                    Modifier.background(PlayerLook.shade.copy(alpha = LIVE_SEEK_SCRIM_ALPHA), CircleShape)
                 } else {
                     Modifier
                 }
@@ -86,8 +88,8 @@ internal fun PlayerIconButton(
         enabled = enabled,
         colors = if (liveSeek || videoSeekBacking) {
             IconButtonDefaults.iconButtonColors(
-                contentColor = Color.White,
-                disabledContentColor = Color.White.copy(alpha = LIVE_SEEK_DISABLED_ALPHA)
+                contentColor = DarkLook.text,
+                disabledContentColor = DarkLook.text.copy(alpha = LIVE_SEEK_DISABLED_ALPHA)
             )
         } else {
             IconButtonDefaults.iconButtonColors()
@@ -130,7 +132,7 @@ internal fun TouchLivePlayerTimeline(host: PlaybackHostState, ui: TouchControlsS
             host.liveWindow?.behindLiveMs(ui.scrubMs ?: host.position)
         )
     }
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = MaterialTheme.colorScheme.tertiary
     Column(Modifier.semantics { testTagsAsResourceId = true }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             Modifier.fillMaxWidth().testTag("touch:live-position"),
@@ -152,7 +154,7 @@ internal fun TouchLivePlayerTimeline(host: PlaybackHostState, ui: TouchControlsS
                     },
                     track = { LivePlayerTrack(window, position, accent, expired = host.liveBufferExpired) },
                     modifier = Modifier.weight(1f).testTag("touch:scrubber").semantics {
-                        contentDescription = "Live playback position"
+                        contentDescription = tr("Live playback position")
                         stateDescription = spoken
                     }
                 )
@@ -163,12 +165,12 @@ internal fun TouchLivePlayerTimeline(host: PlaybackHostState, ui: TouchControlsS
                 if (atEdge && !paused) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("touch:go-live")
-                            .semantics(mergeDescendants = true) { contentDescription = "Live" },
+                            .semantics(mergeDescendants = true) { contentDescription = tr("Live") },
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Canvas(Modifier.size(6.dp).clearAndSetSemantics {}) { drawCircle(Color(0xFFFF6B6B)) }
-                        Text("Live", color = Color.White, modifier = Modifier.clearAndSetSemantics {})
+                        Canvas(Modifier.size(6.dp).clearAndSetSemantics {}) { drawCircle(DarkLook.error) }
+                        Text(tr("Live"), color = DarkLook.text, modifier = Modifier.clearAndSetSemantics {})
                     }
                 } else {
                     OutlinedButton(
@@ -178,23 +180,23 @@ internal fun TouchLivePlayerTimeline(host: PlaybackHostState, ui: TouchControlsS
                         },
                         enabled = window?.goLivePosition() != null,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("touch:go-live")
-                    ) { Text("Go live") }
+                    ) { Text(tr("Go live")) }
                 }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 readout.status,
-                color = Color.White.copy(alpha = .8f),
+                color = DarkLook.second,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("touch:live-status").clearAndSetSemantics {
-                    contentDescription = "Live playback status"
+                    contentDescription = tr("Live playback status")
                     stateDescription = spoken
                 }
             )
             Text(
                 readout.clock,
-                color = Color.White,
+                color = DarkLook.text,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.testTag("touch:behind-live").clearAndSetSemantics {}
             )

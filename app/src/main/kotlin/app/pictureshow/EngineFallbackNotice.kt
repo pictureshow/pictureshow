@@ -9,19 +9,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvType
+import app.pictureshow.ui.look.PanelShape
 import kotlinx.coroutines.delay
 
 /** PLAY-61's notice, word for word on every platform with a second engine. */
-internal const val ENGINE_FALLBACK_NOTICE = "MPV couldn't decode this video on this device; playing with the built-in player"
+internal val ENGINE_FALLBACK_NOTICE get() = tr("MPV couldn't decode this video on this device; playing with the built-in player")
 internal const val ENGINE_FALLBACK_NOTICE_MS = 8_000L
 
 /**
@@ -30,16 +32,28 @@ internal const val ENGINE_FALLBACK_NOTICE_MS = 8_000L
  */
 @Composable
 internal fun EngineFallbackNotice(host: PlaybackHostState, shown: Boolean, modifier: Modifier = Modifier, large: Boolean = true) {
-    if (!host.engineFallbackNotice || !shown) return
-    LaunchedEffect(Unit) {
+    if (!shown) return
+    if (host.engineFallbackNotice) {
+        PlayerNotice(ENGINE_FALLBACK_NOTICE, "player:engine-fallback-notice", modifier, large) { host.engineFallbackNotice = false }
+        return
+    }
+    // BROWSE-06: a list whose rest couldn't be read says so once, on the last title it has.
+    val list = LocalPlayingList.current?.takeIf { it.cutShort } ?: return
+    val last = remember(list.titles, host.item.id) { list.after(host.item.id) == null }
+    if (last) PlayerNotice(LIST_CUT_SHORT, "player:list-cut-short", modifier, large) { list.cutShort = false }
+}
+
+@Composable
+private fun PlayerNotice(text: String, tag: String, modifier: Modifier, large: Boolean, onSaid: () -> Unit) {
+    LaunchedEffect(tag) {
         delay(ENGINE_FALLBACK_NOTICE_MS)
-        host.engineFallbackNotice = false
+        onSaid()
     }
     BasicText(
-        ENGINE_FALLBACK_NOTICE,
-        modifier.widthIn(max = 560.dp).testTag("player:engine-fallback-notice")
+        text,
+        modifier.widthIn(max = 560.dp).testTag(tag)
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .background(Color(0xE610131C)).padding(20.dp),
-        style = TextStyle(color = Color.White, fontSize = if (large) 20.sp else 16.sp)
+            .background(DarkLook.panel, PanelShape).padding(20.dp),
+        style = (if (large) TvType.rowHeading else TvType.body).copy(color = DarkLook.text)
     )
 }

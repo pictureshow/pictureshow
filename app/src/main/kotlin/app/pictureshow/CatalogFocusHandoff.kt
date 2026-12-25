@@ -82,7 +82,9 @@ internal fun rememberCatalogFocusHandoff(returning: Boolean, target: String?, in
                 Log.d(
                     "CatalogFocus",
                     "handoff=${if (confirmed == true) "acknowledged" else "timeout"} elapsedMs=${SystemClock.uptimeMillis() - started} " +
+                        // Not shown: for the log.
                         "provider=$providerAvailable node=$nodeAvailable visible=$visible clickable=$clickable " +
+                        // Not shown: for the log.
                         "textMatch=$textMatches descriptionMatch=$descriptionMatches inputFocused=$inputFocused frames=$frames"
                 )
             }

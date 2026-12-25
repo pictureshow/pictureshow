@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -33,7 +35,9 @@ internal class PlayerTrackMenuPreparation(val sourceId: String?, val mediaStream
         internal set
 }
 
-internal const val NEEDS_CONNECTION = "needs a connection"
+internal val NEEDS_CONNECTION: String
+    // For translators: after a track's name, when a download doesn't hold it: "English · needs a connection".
+    get() = tr("needs a connection")
 
 /**
  * PLAY-32: the language order each chooser leads with. Subtitles: the preferred subtitle language, then the preferred
@@ -74,7 +78,7 @@ internal fun preparePlayerTrackMenus(
             stream.index to if (stream.index in needed) "${labels[i]} · $NEEDS_CONNECTION" else labels[i]
         }
         // PLAY-08: with no tracks at all there is nothing to turn off; the panel says so instead (T-10).
-        val off = if (type == MediaStreamType.Subtitle && rows.isNotEmpty()) listOf(-1 to "Off") else emptyList()
+        val off = if (type == MediaStreamType.Subtitle && rows.isNotEmpty()) listOf(-1 to trIn("subtitles", "Off")) else emptyList()
         return PlayerTrackMenu(streams, off + rows, needed, app.pictureshow.core.playback.trackMenuEmptyNotice(type, rows.size))
     }
     return PlayerTrackMenus(menu(MediaStreamType.Audio), menu(MediaStreamType.Subtitle))

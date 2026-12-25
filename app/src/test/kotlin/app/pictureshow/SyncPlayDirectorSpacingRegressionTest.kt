@@ -125,7 +125,7 @@ class SyncPlayDirectorSpacingRegressionTest {
                 notice = SyncNotice(SyncNoticeKind.LEFT, SyncNoticeTone.INFO)
             )
         )
-        compose.onNodeWithText("You left the group. This device is paused.").assertIsDisplayed()
+        compose.onNodeWithText("You left the group. This TV is paused.").assertIsDisplayed()
         compose.onNodeWithTag("sync:name").assertIsFocused().assertIsDisplayed()
         val notice = compose.onNodeWithTag("sync:status").getUnclippedBoundsInRoot()
         val name = compose.onNodeWithTag("sync:name").getUnclippedBoundsInRoot()
