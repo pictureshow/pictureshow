@@ -162,7 +162,7 @@ test("Quick Connect says where to approve the code, including Pictureshow Settin
     await expect(page_).toContainText("https://jellyfin.example");
     await expect(page_).toContainText("Quick Connect");
     await expect(page_).not.toContainText("Settings → Quick Connect");
-    await expect(page_).toContainText("Approve a TV sign-in");
+    await expect(page_).toContainText("Enter a Quick Connect code");
     await expect(
         page_.getByRole("img", { name: /Scan to approve/ }),
     ).toBeVisible();

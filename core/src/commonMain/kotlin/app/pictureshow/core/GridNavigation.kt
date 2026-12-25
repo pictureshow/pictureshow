@@ -61,18 +61,22 @@ fun gridHoldRelease(index: Int, columns: Int, count: Int, pageFailed: Boolean = 
 const val GRID_HOLD_CAP_MILLIS = 1_500L
 
 /** The sorts a library grid offers, by Jellyfin's `SortBy` name, in viewer order (View 05 / CAT-04). */
-val GridSorts: List<Pair<String, String>> = listOf(
-    "SortName" to "Name",
-    "DateCreated" to "Date added",
-    "PremiereDate" to "Release date",
-    "DatePlayed" to "Date played",
-    "CommunityRating" to "Community rating",
-    "CriticRating" to "Critic rating",
-    "OfficialRating" to "Parental rating",
-    "Runtime" to "Runtime",
-    "PlayCount" to "Play count",
-    "Random" to "Random"
-)
+val GridSorts: List<Pair<String, String>>
+    get() = listOf(
+        // For translators: a way to sort a library: by name.
+        "SortName" to tr("Name"),
+        "DateCreated" to tr("Date added"),
+        "PremiereDate" to tr("Release date"),
+        "DatePlayed" to tr("Date played"),
+        "CommunityRating" to tr("Community rating"),
+        "CriticRating" to tr("Critic rating"),
+        "OfficialRating" to tr("Parental rating"),
+        // For translators: a way to sort a library: by length.
+        "Runtime" to tr("Runtime"),
+        "PlayCount" to tr("Play count"),
+        // For translators: a way to sort a library: in no order.
+        "Random" to tr("Random")
+    )
 
 /** Whether a sort field has a meaningful ascending/descending direction (`Random` does not). */
 fun sortHasDirection(sortBy: String): Boolean = sortBy.isNotBlank() && sortBy != "Random"
@@ -89,10 +93,13 @@ fun gridPositionLabel(focusedIndex: Int, total: Int): String? =
 
 /** The chips' own words for the sort in force. An unknown sort reads as the first; Random has no direction. */
 fun gridStripDetail(sortBy: String, descending: Boolean): String {
-    val match = GridSorts.firstOrNull { it.first == sortBy }
-    val key = match?.first ?: GridSorts.first().first
-    val title = match?.second ?: GridSorts.first().second
-    return if (!sortHasDirection(key)) title else "$title, ${if (descending) "descending" else "ascending"}"
+    val sorts = GridSorts
+    val (key, title) = sorts.firstOrNull { it.first == sortBy } ?: sorts.first()
+    return when {
+        !sortHasDirection(key) -> title
+        descending -> tr("{sort}, descending", "sort" to title)
+        else -> tr("{sort}, ascending", "sort" to title)
+    }
 }
 
 /** Above this system font size a card's title has no line limit, so a card can be taller than the room under a fixed head. */

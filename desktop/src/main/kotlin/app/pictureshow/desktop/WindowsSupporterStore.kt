@@ -92,6 +92,7 @@ internal fun windowsSupporterStore(owner: Window): StoreKitBridge? {
             val response = AtomicReference<String>()
             val callback = WindowsStoreReplyCallback { response.set(it.toString()) }
             native.ps_windows_store_request(command, ownerHandle, WString(product), callback)
+            // Not shown: internal store error caught by StoreSupporter.
             checkNotNull(response.get()) { "The Microsoft Store did not return a result." }
         }
     }

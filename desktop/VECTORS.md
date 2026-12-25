@@ -54,6 +54,7 @@ Snapshot 2026-11-13 after merging main `81f73948`: all 45 shared JSON contracts 
 | `playback-settings-layout.json` | 7 | `ReferenceParityVectorsTest` |
 | `playback-settings.json` | 68 | `PlaybackSettingsVectorsTest` |
 | `playback-start.json` | 30 | `FrameRateMatchVectorsTest` |
+| `who-answers.json` | 11 | `WhoAnswersVectorsTest` |
 | `player-quality.json` | 14 | `PlaybackQualityPresentationVectorsTest` |
 | `settings-presentation.json` | 65 | `SettingsPresentationVectorsTest` |
 | `play-choice.json` | 32 | `PlayChoiceVectorsTest` |

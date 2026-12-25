@@ -70,7 +70,6 @@ class SearchClientTest {
                                         else -> cardFields
                                     }
                                 )
-                            if (kind == SearchKind.PLAYLISTS) expected += "mediaTypes" to "Audio"
                         }
                     }
                     assertEquals(expected, request.url.parameters.entries().associate { it.key to it.value.single() })

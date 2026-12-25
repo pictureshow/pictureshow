@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import app.pictureshow.core.Account
 import app.pictureshow.core.livetv.LiveChannel
 import app.pictureshow.core.livetv.LiveProgram
+import app.pictureshow.core.tr
 import kotlin.math.abs
 
 /** Already-visible programmes keep their position; reveal a clipped edge by the shortest distance. */
@@ -44,7 +45,7 @@ internal fun LiveGuide(
     restore: Boolean,
     onFocus: (String) -> Unit,
     guideUnavailable: Boolean = false,
-    channelHeader: @Composable () -> Unit = { LiveText("Channel", tv, small = true) },
+    channelHeader: @Composable () -> Unit = { LiveText(tr("Channel"), tv, small = true) },
     onOpen: (LiveProgram) -> Unit
 ) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides GuideBringIntoView) {

@@ -4,9 +4,10 @@
 package app.pictureshow.desktop
 
 import app.pictureshow.core.playback.*
+import app.pictureshow.core.tr
 
-internal const val OPENING_VIDEO = "Opening video…"
-internal const val LOWERING_QUALITY = "The connection is slow. Lowering the quality…"
+internal val OPENING_VIDEO: String get() = tr("Opening video…")
+internal val LOWERING_QUALITY: String get() = tr("The connection is slow. Lowering the quality…")
 
 /** What came in from the server for the title since the last look, and how long the reads for it waited. */
 data class DesktopArrived(val bytes: Long, val nanos: Long) {

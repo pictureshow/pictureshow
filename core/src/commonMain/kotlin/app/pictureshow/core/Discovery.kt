@@ -66,9 +66,9 @@ fun youTubeVideoId(url: String): String? {
 fun trailerChoices(local: List<MediaItem>, remote: List<RemoteTrailer>): List<TrailerChoice> {
     val choices = mutableListOf<TrailerChoice>()
     var untitled = 0
-    fun fallbackTitle(): String = (++untitled).let { if (it == 1) "Trailer" else "Trailer $it" }
+    fun fallbackTitle(): String = (++untitled).let { if (it == 1) tr("Trailer") else tr("Trailer {n}", "n" to it) }
     local.filterNot { it.isMissing }.distinctBy { it.id }.forEach { item ->
-        val title = item.name.takeIf { it.isNotBlank() && it != "Untitled" } ?: fallbackTitle()
+        val title = item.name.takeUnless(::isUntitled) ?: fallbackTitle()
         choices += TrailerChoice("local:${item.id}", title, item = item)
     }
     val seen = mutableSetOf<String>()
@@ -88,14 +88,20 @@ private val EXTRA_ORDER = listOf("BehindTheScenes", "Featurette", "Interview", "
 
 /** What the Extras row says under a special feature (CAT-31). Null for types that are not extras to watch. */
 fun extraLabel(extraType: String?): String? = when (extraType ?: "Unknown") {
-    "BehindTheScenes" -> "Behind the scenes"
-    "Featurette" -> "Featurette"
-    "Interview" -> "Interview"
-    "DeletedScene" -> "Deleted scene"
-    "Scene" -> "Scene"
-    "Short" -> "Short"
-    "Clip" -> "Clip"
-    "Unknown" -> "Extra"
+    // For translators: a kind of bonus video, on its card.
+    "BehindTheScenes" -> tr("Behind the scenes")
+    // For translators: a short film about the film, on its card.
+    "Featurette" -> tr("Featurette")
+    "Interview" -> tr("Interview")
+    "DeletedScene" -> tr("Deleted scene")
+    // For translators: a kind of bonus video, on its card.
+    "Scene" -> tr("Scene")
+    // For translators: a short film.
+    "Short" -> tr("Short")
+    // For translators: a piece of video.
+    "Clip" -> tr("Clip")
+    // For translators: a bonus video of no particular kind.
+    "Unknown" -> tr("Extra")
     else -> null
 }
 

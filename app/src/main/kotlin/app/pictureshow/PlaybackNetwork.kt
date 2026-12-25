@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import app.pictureshow.core.playback.PlaybackNetwork
 import app.pictureshow.core.playback.PlaybackNetworkPolicy
+import app.pictureshow.core.tr
 import java.net.InetAddress
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
@@ -167,9 +168,9 @@ internal fun playbackNextTriggerMs(durationMs: Long, segments: List<app.pictures
     app.pictureshow.core.nextEpisodeTriggerMs(durationMs, segments, earlyNext)
 
 internal fun qualityBitrateLabel(cap: Int): String = if (cap < 1_000) {
-    "<1 kbps"
+    tr("<1 kbps")
 } else if (cap % 1_000_000 == 0) {
-    "${cap / 1_000_000} Mbps"
+    tr("{n} Mbps", "n" to cap / 1_000_000)
 } else {
-    "${cap / 1_000} kbps"
+    tr("{n} kbps", "n" to cap / 1_000)
 }

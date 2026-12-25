@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,21 +74,23 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.playback.SeekSteps
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,7 +139,7 @@ internal fun TvMusicNow(
     val row = ui.current
     if (row == null) {
         Box(Modifier.fillMaxSize().background(MusicInk), contentAlignment = Alignment.Center) {
-            Text("Nothing is playing.", style = MusicType.line, color = Color.White)
+            Text(tr("Nothing is playing."), style = MusicType.line, color = DarkLook.text)
         }
         return
     }
@@ -283,7 +284,7 @@ internal fun TvMusicNow(
                 )
             }
         }
-        if (!queueOpen) BrowseClockOverlay()
+        if (!queueOpen) BrowseClockOverlay(scrim = true)
         // Beside the words the song's name has the width the queue leaves it, and as many lines as it needs.
         val beside = lyricsOpen && !queueOpen
         val small = queueOpen || beside
@@ -305,8 +306,8 @@ internal fun TvMusicNow(
                     Text(
                         track.title,
                         Modifier.testTag("music:now:title").semantics { heading() },
-                        style = MusicType.title(track.title, if (small) 30.sp else 36.sp),
-                        color = Color.White,
+                        style = MusicType.title(track.title, small),
+                        color = DarkLook.text,
                         maxLines = if (beside) {
                             8
                         } else if (track.title.length > 52) {
@@ -317,7 +318,7 @@ internal fun TvMusicNow(
                         overflow = TextOverflow.Ellipsis
                     )
                     track.artist?.takeIf(String::isNotBlank)?.let {
-                        Text(it, style = MusicType.line, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(it, style = MusicType.line, color = DarkLook.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     track.album?.takeIf(String::isNotBlank)?.let {
                         Text(it, style = MusicType.facts, color = MusicSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -388,11 +389,8 @@ internal fun TvMusicNow(
             MusicQueuePanel(
                 host,
                 ui,
-                onClear = {
-                    host.clearUpcoming()
-                    note = "Cleared what was up next."
-                    queueOpen = false
-                },
+                open = queueOpen,
+                onClear = host::clearUpcoming,
                 onClose = { queueOpen = false }
             )
         }
@@ -442,20 +440,20 @@ internal fun musicSongActions(
 ): List<MusicPageAction> = buildList {
     track.albumId?.let { album ->
         add(
-            MusicPageAction("Go to album", "music:now:album", true) {
+            MusicPageAction(tr("Go to album"), "music:now:album", true) {
                 onOpen(MediaItem(id = album, name = track.album.orEmpty(), type = "MusicAlbum", albumArtist = track.artist), null)
             }
         )
     }
     track.artistId?.let { artist ->
         add(
-            MusicPageAction("Go to artist", "music:now:artist", true) {
+            MusicPageAction(tr("Go to artist"), "music:now:artist", true) {
                 onOpen(MediaItem(id = artist, name = track.artist.orEmpty(), type = "MusicArtist"), ArtistRole.ARTIST)
             }
         )
     }
-    add(MusicPageAction("Add to playlist", "music:now:playlist", true, onPlaylist))
-    add(MusicPageAction("Stop the music", "music:stop", true, onStop))
+    add(MusicPageAction(tr("Add to playlist"), "music:now:playlist", true, onPlaylist))
+    add(MusicPageAction(tr("Stop the music"), "music:stop", true, onStop))
 }
 
 /** The song after this one, as it will really come: the same one under Repeat this song, the first again under Repeat all. */
@@ -469,11 +467,15 @@ private fun NextSong(ui: MusicUi, modifier: Modifier) {
         else -> null
     } ?: return
     Column(modifier.padding(start = 24.dp).widthIn(max = 260.dp).testTag("music:next-song"), horizontalAlignment = Alignment.End) {
-        Text(if (queue.repeat == "one") "Repeating" else "Next", style = MusicType.facts, color = MusicSoft)
+        Text(
+            if (queue.repeat == "one") tr("Repeating") else trIn("the song after this one", "Next"),
+            style = MusicType.facts,
+            color = MusicSoft
+        )
         Text(
             next.track.title,
             style = MusicType.song,
-            color = Color.White,
+            color = DarkLook.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End
@@ -602,7 +604,7 @@ private fun MusicControls(
             if (heart != null && !narrow) {
                 MusicIconButton(
                     tvIcon(if (heart.on == true) "heart" else "heart-outline"),
-                    if (heart.on == true) "Remove from favorites" else "Add to favorites",
+                    if (heart.on == true) tr("Remove from favorites") else tr("Add to favorites"),
                     "music:now:favorite",
                     heart.toggle,
                     modifier = Modifier.mark(marks, "music:now:favorite"),
@@ -612,7 +614,7 @@ private fun MusicControls(
             }
             MusicIconButton(
                 tvIcon("shuffle"),
-                if (shuffled) "Shuffle on" else "Shuffle off",
+                if (shuffled) tr("Shuffle on") else tr("Shuffle off"),
                 "music:shuffle-mode",
                 host::toggleShuffle,
                 on = shuffled,
@@ -627,7 +629,7 @@ private fun MusicControls(
         ) {
             MusicIconButton(
                 syncIcon("previous"),
-                "Previous",
+                tr("Previous"),
                 "music:previous",
                 host::previous,
                 modifier = Modifier.mark(marks, "music:previous"),
@@ -637,19 +639,9 @@ private fun MusicControls(
             Surface(
                 onClick = host::toggle,
                 modifier = Modifier.musicRing().size(56.dp).then(Modifier.mark(marks, "music:toggle")).testTag("music:toggle").semantics {
-                    contentDescription = if (sounding) "Pause" else "Play"
+                    contentDescription = if (sounding) tr("Pause") else tr("Play")
                 },
-                shape = ClickableSurfaceDefaults.shape(CircleShape),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.White.copy(alpha = .24f),
-                    contentColor = Color.White,
-                    focusedContainerColor = Color.White,
-                    focusedContentColor = MusicInk,
-                    pressedContainerColor = Color.White,
-                    pressedContentColor = MusicInk
-                ),
-                border = ClickableSurfaceDefaults.border(focusedBorder = Border.None)
+                shape = CircleShape
             ) {
                 Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
                     Icon(syncIcon(if (sounding) "pause" else "play"), null, Modifier.size(30.dp))
@@ -657,7 +649,7 @@ private fun MusicControls(
             }
             MusicIconButton(
                 syncIcon("next"),
-                "Next",
+                tr("Next"),
                 "music:next",
                 host::next,
                 modifier = Modifier.mark(marks, "music:next"),
@@ -671,9 +663,9 @@ private fun MusicControls(
             MusicIconButton(
                 tvIcon(if (repeat == "one") "repeat-one" else "repeat"),
                 when (repeat) {
-                    "one" -> "Repeat this song"
-                    "all" -> "Repeat all"
-                    else -> "Repeat off"
+                    "one" -> tr("Repeat this song")
+                    "all" -> tr("Repeat all")
+                    else -> tr("Repeat off")
                 },
                 "music:repeat",
                 host::cycleRepeat,
@@ -684,16 +676,18 @@ private fun MusicControls(
             if (!narrow) {
                 MusicIconButton(
                     tvIcon("lyrics"),
-                    "Lyrics",
+                    tr("Lyrics"),
                     "music:now:lyrics",
                     onLyrics,
                     on = lyrics,
-                    modifier = Modifier.mark(marks, "music:now:lyrics").semantics { stateDescription = if (lyrics) "On" else "Off" },
+                    modifier = Modifier.mark(marks, "music:now:lyrics").semantics {
+                        stateDescription = if (lyrics) tr("On") else tr("Off")
+                    },
                     filled = false
                 )
                 MusicIconButton(
                     tvIcon("queue"),
-                    "Up next",
+                    tr("Up next"),
                     "music:now:queue",
                     onQueue,
                     modifier = Modifier.mark(marks, "music:now:queue"),
@@ -701,7 +695,7 @@ private fun MusicControls(
                 )
                 MusicIconButton(
                     tvIcon("more"),
-                    "More",
+                    tr("More"),
                     "music:now:more",
                     onMenu,
                     modifier = Modifier.mark(marks, "music:now:more"),
@@ -720,20 +714,27 @@ private fun BoxScope.MusicNote(text: String?, modifier: Modifier) {
     AnimatedVisibility(text != null, modifier, enter = fadeIn(), exit = fadeOut()) {
         Text(
             last,
-            Modifier.widthIn(max = 560.dp).background(Color(0xF0161A26), RoundedCornerShape(12.dp))
+            Modifier.widthIn(max = 560.dp).background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius))
                 .padding(horizontal = 18.dp, vertical = 12.dp).testTag("music:note").semantics { liveRegion = LiveRegionMode.Polite },
             style = MusicType.facts,
-            color = Color.White
+            color = DarkLook.text
         )
     }
 }
+
+private const val MUSIC_UNDO = "undo"
+
+/** The song at [place] in the panel, which holds one more row while Undo stands at [undoAt]. */
+private fun musicRow(place: Int, undoAt: Int?): Int = if (undoAt != null && place > undoAt) place - 1 else place
+
+internal fun clearedWords(cleared: MusicCleared): String = trn(cleared.coming.size, "Cleared {n} song", "Cleared {n} songs")
 
 /**
  * What plays next, over the player's right side. Only the song with focus shows Move and Remove. Move picks the song
  * up: Up and Down carry it, OK puts it down, Back puts it back. Back or Left closes the panel.
  */
 @Composable
-private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, onClose: () -> Unit) {
+private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, open: Boolean, onClear: () -> Unit, onClose: () -> Unit) {
     val list = rememberLazyListState()
     var lift by remember { mutableStateOf<MusicLift?>(null) }
     val rows = ui.upNext.withLift(lift, MusicRow::entry)
@@ -754,7 +755,7 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
             lift = moved.copy(dropped = true)
             host.move(moved.entry, base() + moved.index)
         }
-        spoken = "Now ${moved.index + 1} of ${rows.size}"
+        spoken = tr("Now {n} of {total}", "n" to moved.index + 1, "total" to rows.size)
     }
     fun leaveFor(entry: String) {
         val index = rows.indexOfFirst { it.entry == entry }
@@ -772,13 +773,50 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
             lift = null
         }
     }
+    // Undo stands where the song was. It goes with the panel, and while a song is carried.
+    val removed = ui.removed.takeIf { lift == null }
+    val cleared = ui.cleared.takeIf { lift == null }
+    val undo = remember { FocusRequester() }
+    var back by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.DisposableEffect(host) { onDispose { host.forgetRemoved() } }
+    // A song put back takes the remote: it stands where the pressed Undo was.
+    LaunchedEffect(back, rows.any { it.entry == back }) {
+        val entry = back ?: return@LaunchedEffect
+        if (rows.none { it.entry == entry }) {
+            // It couldn't be put back; the remote goes to the first song instead, below.
+            delay(2_000)
+            back = null
+            return@LaunchedEffect
+        }
+        repeat(12) {
+            withFrameNanos { }
+            if (focus[entry]?.requestIfAttached() == true) {
+                back = null
+                return@LaunchedEffect
+            }
+        }
+        back = null
+    }
     // The song with focus can start playing and leave the list: the remote goes to what's first now.
-    LaunchedEffect(inside, rows.firstOrNull()?.entry) {
-        if (inside) return@LaunchedEffect
+    LaunchedEffect(cleared != null) {
+        if (cleared == null) return@LaunchedEffect
+        repeat(12) {
+            withFrameNanos { }
+            if (undo.requestIfAttached()) return@LaunchedEffect
+        }
+    }
+    // Sliding out, the panel lets the remote go to the controls and doesn't take it back; held, it went to the seek bar at the end.
+    LaunchedEffect(inside, rows.firstOrNull()?.entry, back, open) {
+        if (inside || back != null || !open) return@LaunchedEffect
         repeat(12) {
             withFrameNanos { }
             val first = rows.getOrNull(list.firstVisibleItemIndex) ?: rows.firstOrNull()
-            if ((if (first == null) empty else focus[first.entry])?.requestIfAttached() == true) return@LaunchedEffect
+            val to = when {
+                cleared != null -> undo
+                first == null -> empty
+                else -> focus[first.entry]
+            }
+            if (to?.requestIfAttached() == true) return@LaunchedEffect
         }
     }
     BackHandler(enabled = lift?.dropped == false) {
@@ -787,7 +825,7 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
     }
     Column(
         Modifier.fillMaxHeight().width(MusicQueueWidth).background(MusicPanel).testTag("music:queue")
-            .semantics { paneTitle = "Up next" }
+            .semantics { paneTitle = tr("Up next") }
             .onFocusChanged { inside = it.hasFocus }
             .musicLiftKeys(
                 { lift },
@@ -795,11 +833,11 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
                 onMove = { to ->
                     hold()
                     lift = lift?.copy(index = to)
-                    spoken = "${to + 1} of ${rows.size}"
+                    spoken = placeOf(to, rows.size)
                 },
-                onDrop = ::drop
+                onDrop = { drop() }
             )
-            .focusProperties { onExit = { cancelFocusChange() } }.focusGroup()
+            .focusProperties { onExit = { if (open) cancelFocusChange() } }.focusGroup()
     ) {
         LaunchedEffect(lift?.index) {
             val at = lift?.index ?: return@LaunchedEffect
@@ -814,22 +852,13 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
             Modifier.fillMaxWidth().padding(start = 30.dp, end = 24.dp, top = 26.dp, bottom = 8.dp).height(46.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MusicHeading(if (lift?.dropped == false) "Move with Up and Down" else "Up next", Modifier.weight(1f))
+            MusicHeading(if (lift?.dropped == false) tr("Move with Up and Down") else tr("Up next"), Modifier.weight(1f))
             if (rows.isNotEmpty() && lift == null) {
                 Surface(
                     onClick = onClear,
-                    shape = ClickableSurfaceDefaults.shape(CircleShape),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = Color(0x2EFFFFFF),
-                        contentColor = Color.White,
-                        focusedContainerColor = MusicFocus,
-                        focusedContentColor = MusicInk,
-                        pressedContainerColor = MusicFocus,
-                        pressedContentColor = MusicInk
-                    ),
-                    modifier = Modifier.testTag("music:clear-upcoming").semantics { contentDescription = "Clear up next" }
-                ) { Text("Clear", Modifier.padding(horizontal = 20.dp, vertical = 9.dp), style = MusicType.songDetail) }
+                    modifier = Modifier.testTag("music:clear-upcoming").semantics { contentDescription = tr("Clear up next") },
+                    shape = CircleShape
+                ) { Text(tr("Clear"), Modifier.padding(horizontal = 20.dp, vertical = 9.dp), style = MusicType.songDetail) }
             }
         }
         Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }.semantics { if (spoken.isNotEmpty()) contentDescription = spoken })
@@ -841,8 +870,8 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
                 }.focusable(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Nothing after this song.", style = MusicType.song, color = Color.White)
-                Text("Hold OK on any song or album to put it here.", style = MusicType.songDetail, color = MusicSoft)
+                Text(tr("Nothing after this song."), style = MusicType.song, color = DarkLook.text)
+                Text(tr("Hold OK on any song or album to put it here."), style = MusicType.songDetail, color = MusicSoft)
             }
         }
         LazyColumn(
@@ -851,7 +880,53 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
             contentPadding = PaddingValues(start = 16.dp, end = 24.dp, top = 6.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            itemsIndexed(rows, key = { _, it -> it.entry }) { index, upcoming ->
+            val undoAt = if (cleared != null) 0 else removed?.place(ui)?.coerceIn(0, rows.size)
+            items(
+                rows.size + (if (undoAt == null) 0 else 1),
+                key = { if (it == undoAt) MUSIC_UNDO else rows[musicRow(it, undoAt)].entry }
+            ) { place ->
+                if (place == undoAt && cleared != null) {
+                    MusicSongRow(
+                        title = tr("Undo"),
+                        tag = "music:queue:undo",
+                        below = clearedWords(cleared),
+                        belowAlways = true,
+                        label = trn(cleared.coming.size, "Undo. Cleared {n} song.", "Undo. Cleared {n} songs."),
+                        onClick = {
+                            back = cleared.coming.first()
+                            spoken = tr("Up next is back.")
+                            host.putBackCleared()
+                        },
+                        modifier = Modifier.focusRequester(undo).onPreviewKeyEvent {
+                            if (it.key == Key.DirectionLeft && it.type == KeyEventType.KeyDown) onClose()
+                            it.key == Key.DirectionLeft
+                        },
+                        outer = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                    )
+                    return@items
+                }
+                if (place == undoAt && removed != null) {
+                    MusicSongRow(
+                        title = tr("Undo"),
+                        tag = "music:queue:undo",
+                        below = tr("Removed {title}", "title" to removed.row.track.title),
+                        belowAlways = true,
+                        label = tr("Undo. Puts {title} back.", "title" to removed.row.track.title),
+                        onClick = {
+                            back = removed.row.entry
+                            spoken = tr("{title} is back.", "title" to removed.row.track.title)
+                            host.putBack()
+                        },
+                        modifier = Modifier.onPreviewKeyEvent {
+                            if (it.key == Key.DirectionLeft && it.type == KeyEventType.KeyDown) onClose()
+                            it.key == Key.DirectionLeft
+                        },
+                        outer = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                    )
+                    return@items
+                }
+                val index = musicRow(place, undoAt)
+                val upcoming = rows[index]
                 val entry = upcoming.entry
                 val requester = remember { FocusRequester() }
                 androidx.compose.runtime.DisposableEffect(entry) {
@@ -860,6 +935,7 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
                 }
                 val lifted = lift?.entry == entry && lift?.dropped == false
                 val remove = {
+                    spoken = tr("Removed {title}. Undo is where it was.", "title" to upcoming.track.title)
                     leaveFor(entry)
                     host.remove(entry)
                 }
@@ -880,13 +956,13 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
                     },
                     outer = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                     actions = listOf(
-                        MusicRowAction(tvIcon("move"), "Move ${upcoming.track.title}", "music:queue:move:$entry") {
+                        MusicRowAction(tvIcon("move"), tr("Move {name}", "name" to upcoming.track.title), "music:queue:move:$entry") {
                             lift = MusicLift(entry, index)
-                            spoken = "Moving. Up and Down carry it, OK puts it down."
+                            spoken = tr("Moving. Up and Down carry it, OK puts it down.")
                         },
                         MusicRowAction(
                             touchActionIcon("close"),
-                            "Remove ${upcoming.track.title}",
+                            tr("Remove {name}", "name" to upcoming.track.title),
                             "music:queue:remove:$entry",
                             run = remove
                         )
@@ -896,10 +972,10 @@ private fun MusicQueuePanel(host: MusicHost, ui: MusicUi, onClear: () -> Unit, o
                             host.move(entry, base() + to)
                             true
                         }
-                        if (index > 0) add(step("Move up", index - 1))
-                        if (index < rows.lastIndex) add(step("Move down", index + 1))
+                        if (index > 0) add(step(tr("Move up"), index - 1))
+                        if (index < rows.lastIndex) add(step(tr("Move down"), index + 1))
                         add(
-                            CustomAccessibilityAction("Remove") {
+                            CustomAccessibilityAction(tr("Remove")) {
                                 remove()
                                 true
                             }

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "suite": "who-answers",
+  "about": "Who answers at a saved address? Before a sign-in goes to an address without encryption, the address says which server it is: once per network, for everyone who waits. An id is public, so this protects from a stranger's machine that happens to stand there, not from one that copies the id.",
+  "ask": { "jellyfin": "GET /System/Info/Public, Id" },
+  "rules": [
+    "The question carries no sign-in, no name and no device id, and follows no redirect.",
+    "Everyone who wants the same server on the same network while a question is open waits for that one answer.",
+    "Only a good answer is kept, until the network changes. After a bad one the next request asks again.",
+    "An answer to a question asked on the network before counts for nothing: ask again.",
+    "Whoever gives up waiting doesn't end the question for the others.",
+    "Pages and music kept on the device never wait for the question.",
+    "A song or cover that is opened again or continued asks like any other request."
+  ],
+  "cases": [
+    { "id": "who-answers.at-home", "name": "at home", "address": "http://192.0.2.7:8096", "saved": "home",
+      "steps": [ { "request": { "answers": "home" }, "asked": 1, "signInSent": true }, { "request": {}, "asked": 0, "signInSent": true } ] },
+    { "id": "who-answers.twelve-at-once", "name": "twelve at once", "address": "http://192.0.2.7:8096", "saved": "home",
+      "steps": [ { "request": { "answers": "home", "atOnce": 12 }, "asked": 1, "signInSent": true } ] },
+    { "id": "who-answers.another-network-somebody-elses-server", "name": "another network, somebody else's server", "address": "http://192.0.2.7:8096", "saved": "home",
+      "steps": [ { "request": { "answers": "home" }, "asked": 1, "signInSent": true }, { "network": "changes" },
+                 { "request": { "answers": "other" }, "asked": 1, "signInSent": false, "says": "another server answers" },
+                 { "request": { "answers": "other" }, "asked": 1, "signInSent": false, "says": "another server answers" },
+                 { "network": "changes" }, { "request": { "answers": "home" }, "asked": 1, "signInSent": true } ] },
+    { "id": "who-answers.another-network-a-machine-with-a-web-page", "name": "another network, a machine with a web page", "address": "http://192.0.2.7:8096", "saved": "home",
+      "steps": [ { "request": { "answers": "a page without an id" }, "asked": 1, "signInSent": false, "says": "can't reach your server" } ] },
+    { "id": "who-answers.nothing-answers", "name": "nothing answers", "address": "http://192.0.2.7:8096", "saved": "home",
+      "steps": [ { "request": { "answers": "nothing" }, "asked": 1, "signInSent": false, "says": "can't reach your server" } ] },
+    { "id": "who-answers.the-network-changes-while-the-question-is-open", "name": "the network changes while the question is open", "address": "http://192.0.2.7:8096", "saved": "home",
+      "steps": [ { "request": { "answers": "home, after the network has changed; then other" }, "asked": 2, "signInSent": false, "says": "another server answers" } ] },
+    { "id": "who-answers.connecting-counts", "name": "connecting counts", "address": "http://192.0.2.7:8096", "saved": "home",
+      "steps": [ { "connected": "home" }, { "request": {}, "asked": 0, "signInSent": true } ] },
+    { "id": "who-answers.https-is-never-asked", "name": "https is never asked", "address": "https://media.example.com", "saved": "home",
+      "steps": [ { "request": {}, "asked": 0, "signInSent": true }, { "network": "changes" }, { "request": {}, "asked": 0, "signInSent": true } ] },
+    { "id": "who-answers.a-server-that-never-told-its-id", "name": "a server that never told its id", "address": "http://192.0.2.7:8096", "saved": null,
+      "steps": [ { "request": {}, "asked": 0, "signInSent": true } ] },
+    { "id": "who-answers.a-password-typed-just-now-goes-where-the-person-says", "name": "a password typed just now goes where the person says", "address": "http://192.0.2.7:8096", "saved": "home",
+      "steps": [ { "signIn": { "typed": true, "answers": "other" }, "asked": 0, "signInSent": true } ] },
+    { "id": "who-answers.the-saved-password-that-stands-in-the-form", "name": "the saved password that stands in the form", "address": "http://192.0.2.7:8096", "saved": "home",
+      "steps": [ { "signIn": { "typed": false, "answers": "other" }, "asked": 1, "signInSent": false, "says": "another server answers; the password field is empty" } ] }
+  ]
+}

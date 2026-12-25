@@ -21,6 +21,9 @@ import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import app.pictureshow.core.cast.CastSenderHost
+import app.pictureshow.core.cast.MS_TO_TICKS
+import app.pictureshow.core.tr
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -50,19 +53,19 @@ internal class MusicPlaybackService : MediaSessionService() {
                     listOf(
                         CommandButton.Builder(
                             CommandButton.ICON_SKIP_BACK_10
-                        ).setPlayerCommand(Player.COMMAND_SEEK_BACK).setDisplayName(getString(R.string.cast_back)).build(),
+                        ).setPlayerCommand(Player.COMMAND_SEEK_BACK).setDisplayName(tr("Back 10 seconds")).build(),
                         CommandButton.Builder(
                             CommandButton.ICON_SKIP_FORWARD_30
-                        ).setPlayerCommand(Player.COMMAND_SEEK_FORWARD).setDisplayName(getString(R.string.cast_forward)).build(),
+                        ).setPlayerCommand(Player.COMMAND_SEEK_FORWARD).setDisplayName(tr("Forward 30 seconds")).build(),
                         CommandButton.Builder(CommandButton.ICON_STOP)
-                            .setPlayerCommand(Player.COMMAND_STOP).setDisplayName(getString(R.string.cast_stop)).build()
+                            .setPlayerCommand(Player.COMMAND_STOP).setDisplayName(tr("Stop casting")).build()
                     )
                 )
                 .build()
             castPlayer = player
             castSession = session
             remoteScope.launch {
-                sender.state.takeWhile { it.cast?.owner?.phase == "active" && it.cast.link == "connected" }.collect {
+                sender.state.takeWhile { it.cast?.owner?.phase == "active" && it.cast?.link == "connected" }.collect {
                     player.refresh()
                 }
                 removeSession(session)

@@ -54,7 +54,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,6 +66,9 @@ import app.pictureshow.core.imageUrl
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.music.trackArtistLine
 import app.pictureshow.core.music.trackIsAvailable
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
 import coil3.compose.AsyncImage
 
 /** The music screens' own marks, drawn like the app's other line icons. Anything else comes from those. */
@@ -174,7 +176,7 @@ internal fun MusicIconButton(
         enabled = enabled,
         modifier = modifier.size(target).semantics { state?.let { stateDescription = it } }
     ) {
-        val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        val tint = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
         Icon(remember(icon) { musicIcon(icon) }, label, Modifier.size(size), tint = if (enabled) tint else tint.copy(alpha = 0.38f))
     }
 }
@@ -223,7 +225,7 @@ private fun MissingCover(seed: String, label: String?, icon: String) {
                 remember(icon) { musicIcon(icon) },
                 null,
                 Modifier.align(Alignment.Center).size(maxWidth * 0.45f),
-                tint = Color.White.copy(alpha = 0.85f)
+                tint = DarkLook.second
             )
         } else {
             // Printed on the cover, so it is sized to the cover and not to the viewer's text: the name itself is beside it.
@@ -231,10 +233,9 @@ private fun MissingCover(seed: String, label: String?, icon: String) {
             Text(
                 label,
                 Modifier.align(Alignment.BottomStart).padding(maxWidth * 0.08f),
-                color = Color.White,
+                color = DarkLook.text,
                 fontSize = size,
                 lineHeight = size * 1.2f,
-                fontWeight = FontWeight.Bold,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis
             )
@@ -262,7 +263,7 @@ internal fun MusicItemCover(
 
 /** Three bars where the playing song's number was. They move only while it sounds. */
 @Composable
-internal fun MusicPlayingBars(moving: Boolean, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+internal fun MusicPlayingBars(moving: Boolean, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.tertiary) {
     val still = listOf(0.45f, 1f, 0.65f)
     val heights = if (moving) {
         val beat = rememberInfiniteTransition(label = "bars")
@@ -311,30 +312,39 @@ internal fun TouchMusicSongRow(
     val track = remember(item) { account.musicTrack(item) }
     val actions = buildList {
         if (available) {
-            add("Play next" to { host.playNext(account, listOf(track)) })
-            add("Add to queue" to { host.append(account, listOf(track)) })
-            add("Add to playlist" to { picking = true })
-            onFavorite?.let { add((if (item.userData.isFavorite) "Remove from favorites" else "Add to favorites") to it) }
+            add(MusicPageAction(tr("Play next"), "music:song:next", true) { host.playNext(account, listOf(track)) })
+            add(MusicPageAction(tr("Add to queue"), "music:song:queue", true) { host.append(account, listOf(track)) })
+            add(MusicPageAction(tr("Add to playlist"), "music:song:playlist", true) { picking = true })
+            onFavorite?.let {
+                val label = if (item.userData.isFavorite) tr("Remove from favorites") else tr("Add to favorites")
+                add(MusicPageAction(label, "music:song:favorite", true, it))
+            }
         }
-        item.albumId?.takeIf { !inAlbum }?.let { add("Go to album" to { onOpen(albumOf(item, it), null) }) }
+        item.albumId?.takeIf { !inAlbum }?.let {
+            add(MusicPageAction(tr("Go to album"), "music:song:album", true) { onOpen(albumOf(item, it), null) })
+        }
         item.artistItems.firstOrNull()?.takeIf { it.id.isNotBlank() }?.let { artist ->
-            add("Go to artist" to { onOpen(MediaItem(id = artist.id, name = artist.name, type = "MusicArtist"), ArtistRole.ARTIST) })
+            add(
+                MusicPageAction(tr("Go to artist"), "music:song:artist", true) {
+                    onOpen(MediaItem(id = artist.id, name = artist.name, type = "MusicArtist"), ArtistRole.ARTIST)
+                }
+            )
         }
     }
-    val lit = MaterialTheme.colorScheme.primary
+    val lit = MaterialTheme.colorScheme.tertiary
     Row(
         modifier.fillMaxWidth().background(if (current) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
             .heightIn(min = 56.dp)
-            .clickable(enabled = available, onClickLabel = "Play", onClick = onPlay)
+            .clickable(enabled = available, onClickLabel = tr("Play"), onClick = onPlay)
             .testTag("music:track:${item.playlistItemId ?: item.id}").semantics {
-                customActions = (actions + edits.map { it.label to it.run }).map { (name, run) ->
+                customActions = (actions.map { it.label to it.run } + edits.map { it.label to it.run }).map { (name, run) ->
                     CustomAccessibilityAction(name) {
                         run()
                         true
                     }
                 }
-                if (!available) stateDescription = "Not available"
-                if (current) stateDescription = if (ui.sounding) "Playing" else "Paused"
+                if (!available) stateDescription = tr("Not available")
+                if (current) stateDescription = if (ui.sounding) tr("Playing") else tr("Paused")
             }
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -343,7 +353,7 @@ internal fun TouchMusicSongRow(
             Box(Modifier.padding(end = 14.dp), contentAlignment = Alignment.Center) {
                 MusicItemCover(item, account, Modifier.size(44.dp).testTag("music:art:${item.id}"))
                 if (current) {
-                    Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.6f)))
+                    Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(PlayerLook.shade.copy(alpha = 0.6f)))
                     MusicPlayingBars(ui.sounding)
                 }
             }
@@ -362,14 +372,13 @@ internal fun TouchMusicSongRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (current) FontWeight.Bold else null,
                 color = when {
                     current -> lit
                     available -> MaterialTheme.colorScheme.onSurface
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
             )
-            val line = listOfNotNull(trackArtistLine(item, pageArtist), if (available) null else "Not available").joinToString(", ")
+            val line = listOfNotNull(trackArtistLine(item, pageArtist), if (available) null else tr("Not available")).joinToString(", ")
             if (line.isNotBlank()) {
                 Text(
                     line,
@@ -385,7 +394,7 @@ internal fun TouchMusicSongRow(
                 MusicIconButton(
                     edit.icon,
                     edit.label,
-                    Modifier.testTag("music:edit:${edit.label}:${item.playlistItemId}"),
+                    Modifier.testTag("music:edit:${edit.name}:${item.playlistItemId}"),
                     size = 20.dp,
                     enabled = edit.enabled,
                     onClick = edit.run
@@ -401,15 +410,17 @@ internal fun TouchMusicSongRow(
                     textAlign = TextAlign.End
                 )
             }
-            MusicMenuButton("More for ${item.name}", Modifier.testTag("music:menu:${item.id}"), enabled = actions.isNotEmpty()) {
-                actions.map { (name, run) -> MusicPageAction(name, "music:song:$name", true, run) }
-            }
+            MusicMenuButton(
+                tr("More for {name}", "name" to item.name),
+                Modifier.testTag("music:menu:${item.id}"),
+                enabled = actions.isNotEmpty()
+            ) { actions }
         }
     }
     if (picking) TouchPlaylistPicker(account, listOf(item.id)) { picking = false }
 }
 
-internal data class MusicRowEdit(val label: String, val icon: String, val enabled: Boolean, val run: () -> Unit)
+internal data class MusicRowEdit(val name: String, val label: String, val icon: String, val enabled: Boolean, val run: () -> Unit)
 
 internal fun albumOf(item: MediaItem, album: String) = MediaItem(
     id = album,
@@ -463,13 +474,13 @@ internal fun MusicDiscButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = modifier.size(48.dp).drawBehind { drawCircle(Color.Black.copy(alpha = 0.48f * fade())) }
+        modifier = modifier.size(48.dp).drawBehind { drawCircle(PlayerLook.shade.copy(alpha = 0.48f * fade())) }
     ) {
         Icon(
             remember(icon) { musicIcon(icon) },
             label,
             Modifier.size(24.dp),
-            tint = if (on) MaterialTheme.colorScheme.primary else Color.White
+            tint = if (on) MaterialTheme.colorScheme.tertiary else DarkLook.text
         )
     }
 }

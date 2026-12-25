@@ -13,12 +13,16 @@ import androidx.lifecycle.viewModelScope
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.Server
 import app.pictureshow.core.TrailerChoice
 import app.pictureshow.core.detailDiscoveryReads
 import app.pictureshow.core.extraLabel
 import app.pictureshow.core.moreLikeThis
 import app.pictureshow.core.runtimeLabel
+import app.pictureshow.core.secondBackdropUrl
 import app.pictureshow.core.specialFeatureExtras
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
 import app.pictureshow.core.trailerChoices
 import app.pictureshow.core.trailerThumbnailUrl
 import kotlinx.coroutines.async
@@ -75,7 +79,7 @@ data class DiscoveryEntry(
     val subtitle: String?,
     val trailer: TrailerChoice? = null,
     val play: MediaItem? = null,
-    /** Art from outside the server: an online trailer's own thumbnail, or "" for none (the card's named tint, CAT-30a). */
+    /** Art that isn't the card's own: for an online trailer the title's second backdrop, or "" for its named tint (CAT-30a). */
     val artworkUrl: String? = null
 )
 
@@ -85,6 +89,8 @@ internal val DISCOVERY_SECTIONS = setOf("season", "trailers", "extras", "similar
 
 private const val FOLLOWING_EPISODES = 20
 
+private const val TRAILER_PICTURE_WIDTH = 640
+
 /**
  * CAT-36: an episode's page leads on to its show and to the episodes after it. The show's card comes first and needs no
  * read of its own, so the row is there with the page and the episodes join it on the right, moving nothing.
@@ -93,7 +99,7 @@ internal fun moreFromSeason(episode: MediaItem, following: List<MediaItem>): Dis
     val seriesId = episode.seriesId?.takeIf { it.isNotBlank() && episode.type == "Episode" } ?: return null
     val series = MediaItem(
         id = seriesId,
-        name = episode.seriesName?.takeIf(String::isNotBlank) ?: "Show",
+        name = episode.seriesName?.takeIf(String::isNotBlank) ?: trIn("a television show", "Show"),
         type = "Series",
         // Without a wide picture of the show, its poster stands in, cropped.
         imageTags = listOfNotNull(episode.seriesPrimaryImageTag?.takeIf(String::isNotBlank)?.let { "Primary" to it }).toMap(),
@@ -101,11 +107,14 @@ internal fun moreFromSeason(episode: MediaItem, following: List<MediaItem>): Dis
         parentBackdropImageTags = episode.parentBackdropImageTags.takeIf { episode.parentBackdropItemId == seriesId }.orEmpty()
     )
     val title = when (val season = episode.parentIndexNumber) {
-        null -> "More from this show"
-        0 -> "More specials"
-        else -> if (season >= 1900) "More from $season" else "More from Season $season"
+        null -> tr("More from this show")
+        // For translators: a heading over more special episodes of a show, those outside its seasons.
+        0 -> tr("More specials")
+        // For translators: {season} is a year, for a show whose seasons are years.
+        else -> if (season >= 1900) tr("More from {season}", "season" to season) else tr("More from Season {n}", "n" to season)
     }
-    return DiscoveryRow("season", title, true, listOf(DiscoveryEntry(series, "All episodes")) + following.map { DiscoveryEntry(it, null) })
+    val show = DiscoveryEntry(series, tr("All episodes"))
+    return DiscoveryRow("season", title, true, listOf(show) + following.map { DiscoveryEntry(it, null) })
 }
 
 /** A video with no art of its own borrows the title's backdrop, so a trailer or extra never shows an empty card. */
@@ -117,12 +126,13 @@ private fun MediaItem.withTitleArt(title: MediaItem): MediaItem =
     }
 
 private fun trailerSource(choice: TrailerChoice): String = when {
-    choice.item != null -> listOf("Trailer", runtimeLabel(choice.item?.runTimeTicks)).filter(String::isNotBlank).joinToString(" · ")
+    choice.item != null -> listOf(tr("Trailer"), runtimeLabel(choice.item?.runTimeTicks)).filter(String::isNotBlank).joinToString(" · ")
     choice.youTubeId != null -> "YouTube"
-    else -> choice.url?.let { runCatching { it.toUri().host?.removePrefix("www.") }.getOrNull() } ?: "Online"
+    // For translators: where a trailer is: on the internet, not on the server.
+    else -> choice.url?.let { runCatching { it.toUri().host?.removePrefix("www.") }.getOrNull() } ?: tr("Online")
 }
 
-fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState): List<DiscoveryRow> {
+fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState, server: Server): List<DiscoveryRow> {
     if (title == null) return emptyList()
     val reads = detailDiscoveryReads(title.type)
     return buildList {
@@ -133,13 +143,17 @@ fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState): List<Discover
                 add(
                     DiscoveryRow(
                         "trailers",
-                        if (choices.size == 1) "Trailer" else "Trailers",
+                        if (choices.size == 1) tr("Trailer") else tr("Trailers"),
                         true,
                         choices.map { choice ->
-                            // CAT-30a: a trailer shows its own picture (a YouTube trailer's thumbnail), never the title's
-                            // backdrop, which made every trailer card look like the page behind it; with none, its named tint.
+                            // CAT-30a: a trailer on the server shows its own picture. An online one asks nobody else for one: it
+                            // shows the title's second backdrop, never the first, which is behind the page, or its named tint.
                             val card = choice.item ?: MediaItem(id = choice.key, name = choice.title, type = "Trailer")
-                            val art = if (choice.item != null) null else choice.url?.let(::trailerThumbnailUrl).orEmpty()
+                            val art = if (choice.item != null) {
+                                null
+                            } else {
+                                choice.url?.let(::trailerThumbnailUrl) ?: secondBackdropUrl(server, title, TRAILER_PICTURE_WIDTH).orEmpty()
+                            }
                             DiscoveryEntry(card, trailerSource(choice), trailer = choice, play = choice.item, artworkUrl = art)
                         }
                     )
@@ -151,7 +165,8 @@ fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState): List<Discover
             add(
                 DiscoveryRow(
                     "extras",
-                    "Extras",
+                    // For translators: a heading: deleted scenes, interviews and other videos that come with a film.
+                    tr("Extras"),
                     true,
                     extras.map { extra ->
                         val line = listOfNotNull(extraLabel(extra.extraType), runtimeLabel(extra.runTimeTicks).takeIf(String::isNotBlank))
@@ -162,7 +177,7 @@ fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState): List<Discover
         }
         val similar = moreLikeThis(title, state.similar)
         if (reads.similar && similar.isNotEmpty()) {
-            add(DiscoveryRow("similar", "More like this", false, similar.map { DiscoveryEntry(it, null) }))
+            add(DiscoveryRow("similar", tr("More like this"), false, similar.map { DiscoveryEntry(it, null) }))
         }
     }
 }
@@ -191,8 +206,12 @@ fun openRemoteTrailer(context: Context, choice: TrailerChoice) {
         } catch (_: SecurityException) {
         }
     }
-    val where = if (choice.youTubeId != null) "YouTube" else "a web browser"
-    Toast.makeText(context, "This trailer is online. Install $where on this device to watch it.", Toast.LENGTH_LONG).show()
+    val help = if (choice.youTubeId != null) {
+        tr("This trailer is online. Install YouTube on this device to watch it.")
+    } else {
+        tr("This trailer is online. Install a web browser on this device to watch it.")
+    }
+    Toast.makeText(context, help, Toast.LENGTH_LONG).show()
 }
 
 /**
