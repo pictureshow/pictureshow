@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
@@ -308,7 +309,7 @@ class TouchDetailPendingTest {
         val page = Page(pending())
         page.tap("on-tv")
         page.tap("on-tv")
-        assertEquals("Play on TV requested", page.label("on-tv"))
+        compose.onNodeWithTag("touch:detail:on-tv").assertContentDescriptionEquals("Play on TV requested")
         compose.onNodeWithTag("touch:detail:primary").assertIsNotEnabled()
         assertTrue(page.remote.isEmpty())
         page.state = fresh(resumable)
@@ -331,48 +332,44 @@ class TouchDetailPendingTest {
         compose.onNodeWithTag("touch:detail:from-start").assertExists()
     }
 
-    // A tablet has the phone's page: Play, then one row of icons, held to the left instead of stretched across.
+    // A tablet has the phone's buttons on one line: Play, then the round ones.
     private fun assertTabletActions() {
         Page(fresh(resumable))
         val primary = compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot()
-        val icons = listOf("played", "favorite", "on-tv").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot() }
+        val icons = listOf("played", "favorite", "from-start").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot() }
         assertEquals(1, icons.map { it.top }.distinct().size, icons.toString())
-        assertTrue(primary.bottom <= icons.first().top)
-        val start = compose.onNodeWithTag("touch:detail:from-start").getBoundsInRoot()
-        assertEquals(500f, start.right.value, 1f)
-        assertEquals(start.right.value, icons.last().right.value, 1f)
+        assertEquals(primary.top.value, icons.first().top.value, 1f)
+        assertTrue(primary.right <= icons.first().left)
     }
 
     @Config(qualifiers = "w760dp-h1000dp-port-xhdpi")
     @Test
-    fun anUprightTabletHasThePhonesActions() = assertTabletActions()
+    fun anUprightTabletHasTheActionsOnOneLine() = assertTabletActions()
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     @Test
-    fun aTabletHeldSidewaysHasThePhonesActions() = assertTabletActions()
+    fun aTabletHeldSidewaysHasTheActionsOnOneLine() = assertTabletActions()
 
     // Turned, a phone keeps its icon row: the page has one design either way up.
     @Config(qualifiers = "w914dp-h411dp-land-xxhdpi")
     @Test
     fun aLandscapePhoneKeepsItsIconsInOneRow() {
         Page(fresh(resumable))
-        val tops = listOf("played", "favorite", "on-tv").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot().top }
+        val tops = listOf("played", "favorite", "from-start").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot().top }
         assertEquals(1, tops.distinct().size, tops.toString())
         assertTrue(compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot().bottom <= tops.first())
     }
 
-    // Catalog B1, as picked 2026-12-17: Play's line, then one row of icons.
+    // Play's line, then one row of round buttons; Play on TV is always in the page's top corner.
     @Test fun playOnTvIsOneTapFromThePage() {
         val page = Page(fresh(resumable))
         val primary = compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot()
-        val start = compose.onNodeWithTag("touch:detail:from-start").getBoundsInRoot()
         val played = compose.onNodeWithTag("touch:detail:played").getBoundsInRoot()
         val favorite = compose.onNodeWithTag("touch:detail:favorite").getBoundsInRoot()
         val tv = compose.onNodeWithTag("touch:detail:on-tv").getBoundsInRoot()
-        assertEquals(primary.top, start.top)
         assertEquals(played.top, favorite.top)
-        assertEquals(played.top, tv.top)
         assertTrue(primary.bottom <= played.top)
+        assertTrue(tv.bottom <= primary.top)
         page.tap("on-tv")
         assertEquals(listOf("tv:film"), page.remote)
     }

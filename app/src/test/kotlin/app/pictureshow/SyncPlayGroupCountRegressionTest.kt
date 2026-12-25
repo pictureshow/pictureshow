@@ -36,10 +36,11 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.IntSize
+import app.pictureshow.core.counted
 import app.pictureshow.core.sync.SyncNavigationAuthority
 import app.pictureshow.core.sync.parseSyncQueue
+import app.pictureshow.core.trn
 import java.io.File
-import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -132,12 +133,7 @@ class SyncPlayGroupCountRegressionTest {
             val count = step.getValue("count").jsonPrimitive.int
             val countText = step.getValue("countText").jsonPrimitive.content
             assertEquals(count, people.size, "Actual fixture snapshot must match its independently expected count")
-            val locale = compose.activity.resources.configuration.locales[0]
-            val localized = compose.activity.resources.getQuantityString(
-                R.plurals.sync_people_watching,
-                count,
-                NumberFormat.getIntegerInstance(locale).format(count)
-            )
+            val localized = trn(count, "{n} person watching", "{n} people watching", "n" to counted(count))
             assertEquals(countText, localized, "The profile must use the native localized quantity text")
             val summary = compose.onNodeWithText(countText).assertIsDisplayed()
             val bounds = summary.getUnclippedBoundsInRoot()
@@ -323,7 +319,7 @@ class SyncPlayGroupCountRegressionTest {
         )
     }
 
-    private fun joinedText(resource: Int) = compose.onNodeWithText(compose.activity.getString(resource), useUnmergedTree = true)
+    private fun joinedText(words: String) = compose.onNodeWithText(words, useUnmergedTree = true)
 
     private fun joinedPhoneFooter(expected: JsonObject): Rect {
         val tolerance = expected.getValue("geometryToleranceNativePx").jsonPrimitive.float
@@ -333,7 +329,7 @@ class SyncPlayGroupCountRegressionTest {
         assertEquals(48f, minimumHit)
         assertEquals(8f, gap)
         val footer = joinedNativeBounds(compose.onNodeWithTag("sync:touch-footer").assertIsDisplayed())
-        val caption = joinedNativeBounds(joinedText(R.string.sync_leave_explanation).assertIsDisplayed())
+        val caption = joinedNativeBounds(joinedText("Leaving pauses this device.").assertIsDisplayed())
         val leave = compose.onNodeWithTag("sync:leave").assertIsDisplayed()
         val leaveBox = joinedNativeBounds(leave)
         val hit = leave.fetchSemanticsNode().touchBoundsInRoot
@@ -356,13 +352,13 @@ class SyncPlayGroupCountRegressionTest {
         val state = launchJoinedGeometry(false, input)
         val footer = joinedPhoneFooter(expected)
         listOf("sync:previous", "sync:play", "sync:pause", "sync:next").forEach { compose.onNodeWithTag(it).assertDoesNotExist() }
-        assertEquals(expected.getValue("scopeHeading").jsonPrimitive.content, compose.activity.getString(R.string.sync_group_playback))
+        assertEquals(expected.getValue("scopeHeading").jsonPrimitive.content, "Group playback")
         assertEquals(
             expected.getValue("scopeExplanation").jsonPrimitive.content,
-            compose.activity.getString(R.string.sync_group_playback_scope)
+            "Changes here apply to everyone."
         )
-        val heading = joinedText(R.string.sync_group_playback).assertExists()
-        val explanation = joinedText(R.string.sync_group_playback_scope).assertExists()
+        val heading = joinedText("Group playback").assertExists()
+        val explanation = joinedText("Changes here apply to everyone.").assertExists()
         heading.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         listOf(heading, explanation).forEach { node ->
             val config = node.fetchSemanticsNode().config
@@ -372,16 +368,16 @@ class SyncPlayGroupCountRegressionTest {
                 "Scope is passive context"
             )
         }
-        val repeat = joinedText(R.string.sync_repeat)
+        val repeat = joinedText("Repeat")
         val shuffle = compose.onNodeWithTag("sync:shuffle")
         val sections = mapOf(
-            "queue" to joinedText(R.string.sync_queue),
+            "queue" to joinedText("Group queue"),
             "scope-heading" to heading,
             "scope-helper" to explanation,
             "repeat-title" to repeat,
             "repeat-control" to compose.onNodeWithTag("sync:repeat:RepeatNone"),
             "shuffle" to shuffle,
-            "people" to joinedText(R.string.sync_people)
+            "people" to joinedText("People watching")
         )
         val readingOrder = expected.getValue("readingOrder").jsonArray.map { sections.getValue(it.jsonPrimitive.content) }
         readingOrder.zipWithNext().forEach { (before, after) ->

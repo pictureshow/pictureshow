@@ -6,6 +6,10 @@
 
 package app.pictureshow.desktop
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.geometry.Offset
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.CircularProgressIndicator
 import androidx.compose.foundation.*
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.rememberScrollbarAdapter
@@ -54,7 +58,12 @@ import java.util.concurrent.ConcurrentHashMap
 /** Geometry of real controls, used by the finite Robot smoke driver, never by normal input handling. */
 internal val LocalDesktopPage = staticCompositionLocalOf { "" }
 internal val LocalModalOpen = staticCompositionLocalOf { false }
+/** Whether the keyboard is in the side menu. */
+private fun inMenu() = DesktopUiProbe.focus.any { (tag, focused) -> focused && tag.startsWith("nav:") }
+
 object DesktopUiProbe {
+    /** The side menu's entry for the page that is open. */
+    @Volatile internal var chosenNav: String? = null
     internal val owners = DesktopControlOwners()
     val bounds = ConcurrentHashMap<String, androidx.compose.ui.geometry.Rect>()
     val focus = ConcurrentHashMap<String, Boolean>()
@@ -92,14 +101,14 @@ fun Modifier.probe(tag: String): Modifier = composed {
 internal fun Modifier.focusOutline(): Modifier {
     var focused by remember { mutableStateOf(false) }
     val drawRing = focused && DesktopInputMode.keyboard && !LocalModalOpen.current
-    return onFocusChanged { focused = it.hasFocus }.border(if (drawRing) 2.dp else 0.dp, if (drawRing) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(12.dp))
+    return onFocusChanged { focused = it.hasFocus }.border(if (drawRing) 2.dp else 0.dp, if (drawRing) app.pictureshow.ui.LocalLook.current.keyboardRing else Color.Transparent, RoundedCornerShape(12.dp))
 }
 
 /** A focus ring outside the control fill stays visible on primary and tonal controls. */
 @Composable
 internal fun Modifier.controlFocus(shape: Shape = RoundedCornerShape(50), allowInModal: Boolean = false, enabled: Boolean = true, insetRing: Boolean = false): Modifier {
     var focused by remember { mutableStateOf(false) }
-    val color = MaterialTheme.colorScheme.primary
+    val color = app.pictureshow.ui.LocalLook.current.keyboardRing
     val modalOpen = LocalModalOpen.current
     return onFocusChanged { focused = it.isFocused }.drawWithContent {
         drawContent()
@@ -116,10 +125,6 @@ internal fun Modifier.controlFocus(shape: Shape = RoundedCornerShape(50), allowI
 @Composable
 internal fun Modifier.menuItemFocus(): Modifier = padding(horizontal = 4.dp)
     .controlFocus(RoundedCornerShape(6.dp), allowInModal = true, insetRing = true)
-
-/** Behind the window's own buttons and Back where a picture reaches the top edge: a picture may have their colour. */
-@Composable
-private fun topShade(wash: Color) = remember(wash) { Brush.verticalGradient(0f to wash.copy(alpha = 0x99 / 255f), .34f to wash.copy(alpha = 0x7A / 255f), .7f to wash.copy(alpha = 0x24 / 255f), 1f to wash.copy(alpha = 0f)) }
 
 @Composable
 internal fun ShortcutRow(keys: String, action: String) {
@@ -187,6 +192,10 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
         if (modal != null) DesktopUiProbe.requestFocus[modal]?.requestFocus()
         else modalReturnFocus?.let { DesktopUiProbe.requestFocus[it]?.requestFocus(); modalReturnFocus = null }
     }
+    // AUTH-16/18: while the viewer's PIN is asked, nothing of that viewer composes, and a question left open is over.
+    val pinGate by controller.pins.state.collectAsState()
+    val locked = pinGate.gate != null && pinGate.gate?.key == state.account?.key
+    LaunchedEffect(locked) { if (locked) { remove = null; signOut = null; cardMenus.open = null } }
     DesktopTheme(state.settings.look, state.route) {
         val density = LocalDensity.current
         CompositionLocalProvider(
@@ -221,21 +230,27 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                 if (e.type != KeyEventType.KeyDown && typed == null) return@windowFallbackKeys false
                 val press = ShellKeyPress(e.key, e.isCtrlPressed, e.isMetaPressed, e.isAltPressed, e.isShiftPressed, typed)
                 if (typed != null && typed != '?') return@windowFallbackKeys false
-                val action = shellFallbackAction(press, state.route, DesktopUiProbe.focus.any { (tag, focused) -> focused && tag != "player-surface" }, fullscreen, macShortcuts, state.account != null, music = musicUi.visible)
+                val onCast = state.route == DesktopRoute.Cast
+                val action = shellFallbackAction(press, state.route, DesktopUiProbe.focus.any { (tag, focused) -> focused && tag != "player-surface" }, fullscreen, macShortcuts, state.account != null, music = musicUi.visible || controller.casting?.plays() == true)
                     ?: return@windowFallbackKeys false
                 when (action) {
                     ShellAction.ExitFullscreen -> onFullscreen()
                     ShellAction.Back -> controller.back()
                     ShellAction.Fullscreen -> onFullscreen()
-                    ShellAction.TogglePlay -> controller.playerToggle()
-                    ShellAction.ToggleMusic -> if (e.key != Key.MediaPlayPause || !controller.musicPanel.registered) controller.music.toggle()
-                    ShellAction.SeekBack -> controller.seekBy(-state.settings.playback.tuning.skipBackMs / 1000.0)
-                    ShellAction.SeekForward -> controller.seekBy(state.settings.playback.tuning.skipForwardMs / 1000.0)
+                    ShellAction.TogglePlay -> if (onCast) controller.casting?.toggle() else controller.playerToggle()
+                    ShellAction.ToggleMusic -> if (controller.casting?.plays() == true) controller.casting?.toggle() else if (e.key != Key.MediaPlayPause || !controller.musicPanel.registered) controller.music.toggle()
+                    ShellAction.Mute -> controller.casting?.mute()
+                    ShellAction.SeekBack -> if (onCast) controller.casting?.seekBy(-10) else controller.seekBy(-state.settings.playback.tuning.skipBackMs / 1000.0)
+                    ShellAction.SeekForward -> if (onCast) controller.casting?.seekBy(30) else controller.seekBy(state.settings.playback.tuning.skipForwardMs / 1000.0)
                     ShellAction.Help -> { modalReturnFocus = DesktopUiProbe.focus.entries.firstOrNull { it.value }?.key; help = true }
                     ShellAction.Search -> controller.search()
                     ShellAction.Settings -> if (state.route != DesktopRoute.Settings) controller.settings()
-                    ShellAction.Left -> focus.moveFocus(FocusDirection.Left)
-                    ShellAction.Right -> focus.moveFocus(FocusDirection.Right)
+                    // Left of the page's first control stands the menu. Opened it lies over the page, so Right goes back to where the page was left.
+                    ShellAction.Left -> if (!inMenu() && !focus.moveFocus(FocusDirection.Left)) DesktopUiProbe.chosenNav?.let { DesktopUiProbe.requestFocus[it] }?.requestFocus()
+                    ShellAction.Right -> {
+                        val back = if (inMenu()) DesktopUiProbe.lastFocus[pageKey]?.let { DesktopUiProbe.requestFocus[it] } else null
+                        if (back?.let { runCatching { it.requestFocus() }.getOrDefault(false) } != true) focus.moveFocus(FocusDirection.Right)
+                    }
                     ShellAction.Up -> focus.moveFocus(FocusDirection.Up)
                     ShellAction.Down -> focus.moveFocus(FocusDirection.Down)
                 }
@@ -243,8 +258,10 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
             } }
             CompositionLocalProvider(LocalDesktopMenus provides menus, LocalCardMenus provides cardMenus.takeIf { state.account != null }, LocalModalOpen provides (help || remove != null || signOut != null || desktopAccountsModalOpen(controller))) {
             Column(Modifier.fillMaxSize().background(if (state.route == DesktopRoute.Player) Color.Transparent else MaterialTheme.colorScheme.background)
-                .pointerInput(Unit) { awaitPointerEventScope { while (true) {
-                    val press = awaitPointerEvent(PointerEventPass.Initial).takeIf { it.type == PointerEventType.Press } ?: continue
+                .pointerInput(Unit) { awaitPointerEventScope { var last: Offset? = null; while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.firstOrNull()?.position?.let { DesktopInputMode.moved = it != last; last = it }
+                    val press = event.takeIf { it.type == PointerEventType.Press } ?: continue
                     DesktopInputMode.keyboard = false
                     // The mouse's own Back button goes where the Back arrow does.
                     if (press.button == PointerButton.Back) {
@@ -252,15 +269,12 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                         if (!menus.escape() && !help && remove == null && signOut == null && desktopOffersBack(controller.state.value)) controller.back()
                     }
                 } } }) {
-                // AUTH-16/18: while the viewer's PIN is asked, nothing of that viewer composes.
-                val pinGate by controller.pins.state.collectAsState()
-                if (pinGate.gate != null && pinGate.gate?.key == state.account?.key) DesktopPinGate(controller, Modifier.weight(1f)) else
+                if (locked) DesktopPinGate(controller, Modifier.weight(1f)) else
                 Row(Modifier.weight(1f).directionalFence()) {
                     val rail = sidebarAccount != null && state.route !in DESKTOP_NO_SIDEBAR
                     if (rail) {
                         DesktopSidebar(
                             account = sidebarAccount,
-                            compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < SIDEBAR_NARROW_BELOW * fontScale.coerceIn(1f, 1.5f) },
                             libraries = state.sidebarLibraries(),
                             root = state.root,
                             onHome = controller::homePressed,
@@ -291,16 +305,15 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                             end = if (macChrome || player) 0.dp else 148.dp,
                             back = controller::back.takeIf { desktopOffersBack(state) }, fullscreen = fullscreen
                         )
-                        CompositionLocalProvider(LocalWindowEdges provides edges, LocalPageInset provides pageInset(maxWidth)) {
+                        CompositionLocalProvider(LocalWindowEdges provides edges, LocalPageInset provides pageInset(maxWidth), LocalMenuWidth provides if (rail) MENU_WIDTH else 0.dp) {
                             if (!art && !player) chrome { Spacer(Modifier.fillMaxWidth().height(HEADER_HEIGHT)) }
-                            Box(Modifier.fillMaxSize().padding(top = if (art || ownHeader || player) 0.dp else HEADER_HEIGHT)) {
+                            Box(Modifier.fillMaxSize().padding(top = if (art || ownHeader || player) 0.dp else HEADER_HEIGHT).then(if (player) Modifier else Modifier.pageEnters(pageKey))) {
                                 savedPages.SaveableStateProvider(pageKey) {
                                     CompositionLocalProvider(LocalDesktopPage provides pageKey) {
                                         when (state.route) {
-                                            DesktopRoute.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                                            DesktopRoute.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Pictureshow", style = MaterialTheme.typography.headlineLarge, color = app.pictureshow.ui.LocalLook.current.quiet) }
                                             DesktopRoute.Servers -> ServerPage(state, controller)
                                             DesktopRoute.SignIn -> SignInPage(state, controller)
-                                            DesktopRoute.QuickConnect -> QuickConnectPage(state, controller)
                                             DesktopRoute.Accounts -> AccountsPage(state, controller, onRemove = { a -> modalReturnFocus = "remove:${a.key}"; remove = a })
                                             DesktopRoute.Home -> HomePage(state, controller)
                                             DesktopRoute.Search -> SearchPage(state, controller)
@@ -321,41 +334,45 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                                             DesktopRoute.Downloads -> DesktopDownloadsPage(controller)
                                             DesktopRoute.WatchTogether -> DesktopWatchTogetherPage(controller)
                                             DesktopRoute.Remote -> DesktopRemotePage(controller)
+                                            DesktopRoute.Cast -> DesktopCastPage(controller)
                                         }
                                     }
                                 }
                             }
-                            if (art && !macChrome) Box(Modifier.fillMaxWidth().height(112.dp).background(topShade(Wash)))
                             if (!ownHeader && !player && state.route != DesktopRoute.Photo) Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(start = edges.start + LocalPageInset.current - 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 edges.back?.let { BackButton(it, overArt = art) }
                                 if (art) Box(Modifier.weight(1f)) { chrome { Spacer(Modifier.fillMaxWidth().height(40.dp)) } }
                             }
                         }
                         if (!player) Row(Modifier.align(Alignment.TopEnd).height(HEADER_HEIGHT).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) { windowControls() }
-                        if (state.busy && state.route != DesktopRoute.Search && !player && (state.route != DesktopRoute.Home || state.homeRows.isEmpty()))
-                            LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp).semantics { contentDescription = "Loading" }, trackColor = Color.Transparent)
+                        if (state.busy && state.route != DesktopRoute.Search && !player && state.route != DesktopRoute.Home && (state.route != DesktopRoute.Library || isTitleList(state.library)))
+                            LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp).semantics { contentDescription = tr("Loading") }, trackColor = Color.Transparent)
+                        if (!player) controller.joinNotice.collectAsState().value?.let { JoinNoticeBar(it, Modifier.align(Alignment.BottomCenter)) { controller.joinNotice.value = null } }
                         state.error?.takeIf { state.errorKind != ErrorKind.INVALID_CREDENTIALS && !player && state.route != DesktopRoute.Servers }?.let { error ->
-                            val retry = state.route == DesktopRoute.Loading || (state.errorKind in setOf(ErrorKind.NETWORK, ErrorKind.SERVER) && state.route in setOf(DesktopRoute.Servers, DesktopRoute.Home, DesktopRoute.Library, DesktopRoute.Detail, DesktopRoute.Person, DesktopRoute.QuickConnect))
-                            val form = state.route in setOf(DesktopRoute.Loading, DesktopRoute.Servers, DesktopRoute.SignIn, DesktopRoute.QuickConnect)
+                            val retry = state.route == DesktopRoute.Loading || (state.errorKind in setOf(ErrorKind.NETWORK, ErrorKind.SERVER) && state.route in setOf(DesktopRoute.Servers, DesktopRoute.Home, DesktopRoute.Library, DesktopRoute.Detail, DesktopRoute.Person))
+                            val form = state.route in setOf(DesktopRoute.Loading, DesktopRoute.Servers, DesktopRoute.SignIn)
                             DesktopErrorBar(error, controller::retry.takeIf { retry }, !state.busy, if (form) Modifier.align(Alignment.TopCenter).padding(top = HEADER_HEIGHT - 24.dp) else Modifier.align(Alignment.BottomCenter))
                         }
                     }
                 }
                 // MUS-03/04: music keeps playing while browsing; the bar stays put under every page but the player and Now playing.
-                if (state.account != null && state.route !in setOf(DesktopRoute.Player, DesktopRoute.MusicNow, DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Servers)) DesktopMusicMiniBar(controller)
-                if (state.account != null && state.route != DesktopRoute.Player) DesktopTogetherBar(controller)
+                if (!locked && state.account != null && state.route !in setOf(DesktopRoute.Player, DesktopRoute.MusicNow, DesktopRoute.Cast, DesktopRoute.SignIn, DesktopRoute.Servers) && !castsMusic(controller)) DesktopMusicMiniBar(controller)
+                if (!locked && state.account != null && state.route !in setOf(DesktopRoute.Player, DesktopRoute.Cast)) DesktopCastBar(controller)
+                if (!locked && state.account != null && state.route != DesktopRoute.Player) DesktopTogetherBar(controller)
             }
             val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-            musicUi.prompt?.let { DesktopMusicReplacePrompt(controller, it) }
+            if (!locked) musicUi.prompt?.let { DesktopMusicReplacePrompt(controller, it) }
+            if (!locked && state.account != null) DesktopCastQuestions(controller)
             if (help) DesktopShortcutsDialog(macShortcuts, macChrome, (windowHeight - 64.dp).coerceAtLeast(240.dp)) { help = false }
             signOut?.let { a ->
                 SignOutConfirmation(a.user.name, onCancel = { signOut = null }, onConfirm = {
                     modalReturnFocus = null; signOut = null; controller.signOut()
                 })
             }
+            if (!locked) controller.showMark.collectAsState().value?.let { ShowMarkDialog(it, controller::answerAboutShow) }
             remove?.let { a ->
-                DesktopDialog(onDismissRequest = { remove = null }, title = { Text("Remove ${a.user.name}?") }, text = { Text("${a.user.name} will be removed from this computer. You can sign in again any time.") }, dismissButton = { TextButton(onClick = { remove = null }, modifier = Modifier.controlFocus(allowInModal = true).probe("remove-cancel")) { Text("Cancel") } }, confirmButton = { TextButton(onClick = { modalReturnFocus = null; remove = null; controller.removeAccount(a.key) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.controlFocus(allowInModal = true).probe("remove-confirm")) { Text("Remove account") } }) }
-            DesktopCardMenuHost(cardMenus, state.account, controller)
+                DesktopDialog(onDismissRequest = { remove = null }, title = { Text(tr("Remove {user}?", "user" to a.user.name)) }, text = { Text(tr("{user} will be removed from this computer. You can sign in again any time.", "user" to a.user.name)) }, dismissButton = { TextButton(onClick = { remove = null }, modifier = Modifier.controlFocus(allowInModal = true).probe("remove-cancel")) { Text(tr("Cancel")) } }, confirmButton = { TextButton(onClick = { modalReturnFocus = null; remove = null; controller.removeAccount(a.key) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.controlFocus(allowInModal = true).probe("remove-confirm")) { Text(tr("Remove account")) } }) }
+            if (!locked) DesktopCardMenuHost(cardMenus, state.account, controller)
             DesktopPinDialogs(controller)
             }
         } }
@@ -363,7 +380,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
 }
 
 /** Pages with the whole window to themselves. */
-private val DESKTOP_NO_SIDEBAR = setOf(DesktopRoute.Photo, DesktopRoute.Player, DesktopRoute.MusicNow, DesktopRoute.MusicItem, DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Accounts, DesktopRoute.Servers, DesktopRoute.Loading)
+private val DESKTOP_NO_SIDEBAR = setOf(DesktopRoute.Photo, DesktopRoute.Player, DesktopRoute.MusicNow, DesktopRoute.MusicItem, DesktopRoute.SignIn, DesktopRoute.Accounts, DesktopRoute.Servers, DesktopRoute.Loading)
 @Composable
 internal fun desktopScrollbars() = ScrollbarStyle(
     minimalHeight = 32.dp, thickness = 8.dp, shape = RoundedCornerShape(4.dp), hoverDurationMillis = 300,
@@ -372,7 +389,7 @@ internal fun desktopScrollbars() = ScrollbarStyle(
 
 private val DESKTOP_ART_PAGES = setOf(DesktopRoute.Home, DesktopRoute.Detail, DesktopRoute.Photo, DesktopRoute.MusicItem, DesktopRoute.MusicNow)
 /** Pages that draw their own first line with [PageHeader]; the others get the way back above them. */
-private val DESKTOP_HEADER_PAGES = setOf(DesktopRoute.About, DesktopRoute.Licenses, DesktopRoute.License, DesktopRoute.Supporter, DesktopRoute.ThisComputer, DesktopRoute.Library, DesktopRoute.Settings, DesktopRoute.MusicLibrary, DesktopRoute.Search, DesktopRoute.Person, DesktopRoute.HomeEditor, DesktopRoute.Requests, DesktopRoute.SeerrTitle, DesktopRoute.Downloads, DesktopRoute.LiveTv, DesktopRoute.WatchTogether, DesktopRoute.Remote)
+private val DESKTOP_HEADER_PAGES = setOf(DesktopRoute.About, DesktopRoute.Licenses, DesktopRoute.License, DesktopRoute.Supporter, DesktopRoute.ThisComputer, DesktopRoute.Library, DesktopRoute.Settings, DesktopRoute.MusicLibrary, DesktopRoute.Search, DesktopRoute.Person, DesktopRoute.HomeEditor, DesktopRoute.Requests, DesktopRoute.SeerrTitle, DesktopRoute.Downloads, DesktopRoute.LiveTv, DesktopRoute.WatchTogether, DesktopRoute.Remote, DesktopRoute.Cast)
 
 /** Every page but the ones the side bar starts from, and the account picker while someone is signed in (CAT-01a). */
 internal fun desktopOffersBack(state: DesktopState): Boolean = when (state.route) {
@@ -388,7 +405,7 @@ private fun DesktopErrorBar(message: String, retry: (() -> Unit)?, enabled: Bool
         shadowElevation = 8.dp, border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = .45f))) {
         Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(message, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium)
-            retry?.let { TextButton(it, Modifier.controlFocus().probe("retry"), enabled = enabled) { Text("Try again") } } ?: Spacer(Modifier.width(4.dp))
+            retry?.let { TextButton(it, Modifier.controlFocus().probe("retry"), enabled = enabled) { Text(tr("Try again")) } } ?: Spacer(Modifier.width(4.dp))
         }
     }
 }
@@ -397,17 +414,27 @@ internal data class ShortcutSection(val title: String, val rows: List<Pair<Strin
 
 /** The ? sheet. The playback rows are the PLAY-29 set; the player page owns M and the volume keys. */
 internal fun desktopShortcutSheet(mac: Boolean, macChrome: Boolean): List<ShortcutSection> = listOf(
-    ShortcutSection("Anywhere", listOf(
-        (if (mac) "Tab / ⇧Tab" else "Tab / Shift+Tab") to "Move between controls and rows",
-        "↑ ↓ ← →" to "Move within a row; browse menus",
-        "Enter / Space" to "Activate focused control",
-        "Esc" to "Close a dialog, exit fullscreen, or go back",
-        (if (mac) "⌘," else "Ctrl+,") to "Settings",
-        (if (macChrome) "⌃⌘F" else "F11 / Alt+Enter") to "Fullscreen",
-        "?" to "This list"
+    ShortcutSection(tr("Anywhere"), listOf(
+        // For translators: keyboard keys.
+        (if (mac) tr("Tab / ⇧Tab") else tr("Tab / Shift+Tab")) to
+            tr("Move between controls and rows"),
+        "↑ ↓ ← →" to tr("Move within a row; browse menus"),
+        // For translators: keyboard keys.
+        tr("Enter / Space") to
+            tr("Activate focused control"),
+        "Esc" to tr("Close a dialog, leave full screen, or go back"),
+        (if (mac) "⌘," else tr("Ctrl+,")) to
+            tr("Settings"),
+        // For translators: keyboard keys.
+        (if (macChrome) "⌃⌘F" else tr("F11 / Alt+Enter")) to
+            tr("Full screen"),
+        "?" to tr("This list")
     )),
-    ShortcutSection("Browsing", listOf((if (mac) "⌘F" else "Ctrl+F") to "Search your libraries"), note = "Search opens with the field focused. Down enters results; Escape goes back. Unavailable during playback."),
-    ShortcutSection("During playback", PLAYER_SHORTCUT_ROWS.filterNot { it.first == "?" }, note = "Space and the arrows act on the video when no button has focus. Playback actions are also in the control bar.")
+    ShortcutSection(tr("Browsing"), listOf(
+        (if (mac) "⌘F" else tr("Ctrl+F")) to
+            tr("Search your libraries")
+    ), note = tr("Search opens with the field focused. Down enters results; Escape goes back. Unavailable during playback.")),
+    ShortcutSection(tr("During playback"), PLAYER_SHORTCUT_ROWS.filterNot { it.first == "?" }, note = tr("Space and the arrows act on the video when no button has focus. Playback actions are also in the control bar."))
 )
 
 /** Arrow keys never leave this group (D-7); Tab and Shift+Tab still do. */
@@ -424,11 +451,18 @@ internal fun DesktopUtility(label: String, glyph: androidx.compose.ui.graphics.v
 
 @Composable
 internal fun InlineTextAction(label: String, tag: String, onClick: () -> Unit, enabled: Boolean = true) {
-    TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 0.dp), modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe(tag)) { Text(label) }
+    TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.outsetSides(10.dp).controlFocus().heightIn(min = 48.dp).probe(tag)) { Text(label) }
+}
+
+/** The words stand in line with what is above them; the highlight reaches [by] past them on both sides. */
+private fun Modifier.outsetSides(by: androidx.compose.ui.unit.Dp) = layout { measurable, constraints ->
+    val side = by.roundToPx()
+    val placeable = measurable.measure(if (constraints.hasBoundedWidth) constraints.copy(maxWidth = constraints.maxWidth + 2 * side, minWidth = 0) else constraints)
+    layout((placeable.width - 2 * side).coerceAtLeast(0), placeable.height) { placeable.place(-side, 0) }
 }
 
 internal fun shortTrackLabel(stream: app.pictureshow.core.playback.MediaStream): String =
-    trackLanguage(stream.language) ?: trackLabel(stream).substringBefore(" · ").ifBlank { "Track ${stream.index + 1}" }
+    trackLanguage(stream.language) ?: trackLabel(stream).substringBefore(" · ").ifBlank { tr("Track {n}", "n" to stream.index + 1) }
 
 /** Entry focus applies after loading and after pointer navigation, without stealing focus during an edit. */
 @Composable
@@ -471,8 +505,8 @@ internal fun destructiveEntryTarget(tag: String): Boolean = tag == "sign-out" ||
 
 internal fun desktopEntryTarget(state: DesktopState): String? = when(state.route) {
     // AUTH-01: the last server, else the first one known here, else the address.
-    DesktopRoute.Servers -> (state.rememberedServers.firstOrNull { it.id == state.server?.id } ?: state.rememberedServers.firstOrNull())?.let { "server:${it.id}" } ?: "server-address"
-    DesktopRoute.SignIn -> "username"
+    DesktopRoute.Servers -> (state.rememberedServers.firstOrNull { it.id == state.server?.id } ?: state.rememberedServers.firstOrNull())?.let { "server:${it.id}" } ?: state.discovered.firstOrNull()?.let { "server:${it.id}" } ?: "type-address"
+    DesktopRoute.SignIn -> if (DesktopUiProbe.bounds.containsKey("use-password")) "use-password" else "username"
     // The page's first control, so Settings opens at its top (pilot 172), not scrolled to Video quality.
     DesktopRoute.Settings -> "jump:Account"
     DesktopRoute.LiveTv -> "live:tab:Channels"
@@ -491,23 +525,34 @@ internal fun desktopEntryTarget(state: DesktopState): String? = when(state.route
     DesktopRoute.MusicNow -> "music:now:toggle"
     DesktopRoute.WatchTogether -> "together-refresh"
     DesktopRoute.Remote -> "remote-disconnect"
+    DesktopRoute.Cast -> "cast:toggle"
     else -> desktopAccountsEntryTarget(state)
+}
+
+@Composable
+internal fun ShowMarkDialog(ask: DesktopController.ShowMark, answer: (Boolean) -> Unit) {
+    val watched = !ask.show.isWatched
+    DesktopDialog(onDismissRequest = { answer(false) }, modifier = Modifier.probe("show-mark"),
+        title = { Text(if (watched) tr("Mark all of {show} watched?", "show" to ask.show.name) else tr("Mark all of {show} unwatched?", "show" to ask.show.name)) },
+        text = ask.episodes?.let { n -> { Text(trn(n, "{n} episode", "{n} episodes")) } },
+        dismissButton = { TextButton({ answer(false) }, Modifier.controlFocus(allowInModal = true).probe("show-mark:no")) { Text(tr("Cancel")) } },
+        confirmButton = { TextButton({ answer(true) }, Modifier.controlFocus(allowInModal = true).probe("show-mark:yes")) { Text(if (watched) tr("Mark watched") else tr("Mark unwatched")) } })
 }
 
 @Composable
 internal fun SignOutConfirmation(name: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
     val cancelFocus = remember { FocusRequester() }
-    DesktopDialog(onDismissRequest = onCancel, title = { Text("Sign out of $name?") },
+    DesktopDialog(onDismissRequest = onCancel, title = { Text(tr("Sign out of {user}?", "user" to name)) },
         text = { Text(SIGN_OUT_CONSEQUENCE_COPY) },
-        dismissButton = { TextButton(onCancel, Modifier.focusRequester(cancelFocus).controlFocus(allowInModal = true).probe("sign-out-cancel")) { Text("Cancel") } },
-        confirmButton = { TextButton(onConfirm, Modifier.controlFocus(allowInModal = true).probe("sign-out-confirm")) { Text("Sign out") } })
+        dismissButton = { TextButton(onCancel, Modifier.focusRequester(cancelFocus).controlFocus(allowInModal = true).probe("sign-out-cancel")) { Text(tr("Cancel")) } },
+        confirmButton = { TextButton(onConfirm, Modifier.controlFocus(allowInModal = true).probe("sign-out-confirm")) { Text(tr("Sign out")) } })
     LaunchedEffect(Unit) { withFrameNanos { }; cancelFocus.requestFocus() }
 }
 
 @Composable
 internal fun DesktopShortcutsDialog(mac: Boolean, macChrome: Boolean, maxHeight: Dp, onDismiss: () -> Unit) {
     DesktopDialog(onDismissRequest = onDismiss, modifier = Modifier.heightIn(max = maxHeight).probe("help-dialog"),
-        title = { Text("Keyboard shortcuts") }, text = {
+        title = { Text(tr("Keyboard shortcuts")) }, text = {
             val sheet = rememberScrollState()
             Box(Modifier.heightIn(max = (maxHeight - 160.dp).coerceAtLeast(80.dp))) {
                 Column(Modifier.verticalScroll(sheet).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -520,5 +565,5 @@ internal fun DesktopShortcutsDialog(mac: Boolean, macChrome: Boolean, maxHeight:
                 }
                 VerticalScrollbar(rememberScrollbarAdapter(sheet), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
-        }, confirmButton = { TextButton(onDismiss, Modifier.controlFocus(allowInModal = true).probe("help-close")) { Text("Close") } })
+        }, confirmButton = { TextButton(onDismiss, Modifier.controlFocus(allowInModal = true).probe("help-close")) { Text(tr("Close")) } })
 }

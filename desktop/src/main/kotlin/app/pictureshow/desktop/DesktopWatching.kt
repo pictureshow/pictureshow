@@ -8,12 +8,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-internal const val REMOVE_FROM_WATCHING = "Remove from Continue watching"
-internal const val PUT_BACK_IN_WATCHING = "Put back in Continue watching"
+internal val REMOVE_FROM_WATCHING get() = tr("Remove from Continue watching")
+internal val PUT_BACK_IN_WATCHING get() = tr("Put back in Continue watching")
 
 /** An episode takes its show with it, so the note says when the show is back. */
-internal fun removedNote(item: MediaItem): String = "Removed from Continue watching." +
-    item.seriesName?.takeIf { item.type == "Episode" && it.isNotBlank() }?.let { " $it comes back when you watch it again." }.orEmpty()
+internal fun removedNote(item: MediaItem): String = item.seriesName?.takeIf { item.type == "Episode" && it.isNotBlank() }
+    ?.let { tr("Removed from Continue watching. {show} comes back when you watch it again.", "show" to it) }
+    ?: tr("Removed from Continue watching.")
 
 /**
  * HOME-32: takes titles out of Continue watching and puts them back. [takenOut] holds each as it was, by viewer and title:
@@ -47,7 +48,7 @@ internal class DesktopWatching(private val client: CatalogService, private val p
         // The show first: with only the place forgotten, its next episode would stand where this one was.
         removal.seriesId?.let { series ->
             val kept = preferences.change(account) { it.copy(putAway = it.putAway + (series to removal.lastWatched.orEmpty())) }
-            if (series !in kept.preferences.putAway) return ClientResult.Failure(ClientError(ErrorKind.SERVER, "Couldn’t remove it. Try again."))
+            if (series !in kept.preferences.putAway) return ClientResult.Failure(ClientError(ErrorKind.SERVER, tr("Couldn’t remove it. Try again.")))
         }
         val after = removal.positionTicks?.let { place ->
             when (val answer = client.resumePoint(account, item.id, place)) {
@@ -62,14 +63,15 @@ internal class DesktopWatching(private val client: CatalogService, private val p
         return ClientResult.Success(item.copy(userData = after))
     }
 
-    /** Restores the place and the show. A title started again since, here or on another device, keeps its newer place. */
+    /** Restores the place and the show. A title with a newer place, or finished since ([watchedSince]), stays as it is; one only started for a moment gets its old place back. */
     suspend fun putBack(account: Account, item: MediaItem): ClientResult<MediaItem> {
         val before = takenOut.value[account.key to item.id] ?: return ClientResult.Success(item)
         val now = when (val read = client.item(account, item.id)) {
             is ClientResult.Failure -> return read
             is ClientResult.Success -> read.value.userData
         }
-        val after = before.userData.playbackPositionTicks.takeIf { it > 0 && now.playbackPositionTicks <= 0 }?.let { place ->
+        val untouched = now.playbackPositionTicks <= 0 && !watchedSince(before.userData, now)
+        val after = before.userData.playbackPositionTicks.takeIf { it > 0 && untouched }?.let { place ->
             when (val answer = client.resumePoint(account, item.id, place)) {
                 is ClientResult.Failure -> return answer
                 is ClientResult.Success -> answer.value
@@ -97,6 +99,7 @@ internal fun DesktopController.watchingChanged(item: MediaItem, out: Boolean) {
         else row.copy(items = row.items.filterNot { it.id == item.id || item.seriesId != null && it.seriesId == item.seriesId }).takeIf { it.items.isNotEmpty() }
     }, catalog = s.catalog.copy(pendingWatching = null))
     if (out) {
+        mutable.value.account?.let { forgetPlace(it, item.id) }
         updateState(::without)
         // Home as Back shows it, before it has read itself again.
         synchronized(history) { history.replaceAll { if (it.route == DesktopRoute.Home) without(it) else it } }

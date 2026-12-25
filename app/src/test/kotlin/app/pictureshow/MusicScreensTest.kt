@@ -37,6 +37,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -305,6 +306,22 @@ class MusicScreensTest {
         waitFor(listOf("c", "d"))
     }
 
+    @Test fun tvQueuePutsARemovedSongBackWhereItWas() {
+        queueOf("a", "b", "c", "d")
+        openTvQueue()
+        val song = host.state.value.upNext[1].entry
+        val before = host.state.value.queue!!.order
+        compose.onNodeWithTag("music:queue:$song").requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:queue:remove:$song").requestFocus().performSemanticsAction(SemanticsActions.OnClick)
+        until { host.state.value.queue?.order == before - song }
+        compose.onNodeWithTag("music:queue:undo").requestFocus().performSemanticsAction(SemanticsActions.OnClick)
+        until { host.state.value.queue?.order == before }
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:queue:undo").assertDoesNotExist()
+        compose.onNodeWithTag("music:queue:$song").assertIsFocused()
+    }
+
     @Test fun tvQueueRowJumps() {
         queueOf("a", "b", "c")
         openTvQueue()
@@ -332,6 +349,38 @@ class MusicScreensTest {
         waitFor(listOf("b", "d"))
     }
 
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    @Test
+    fun touchQueuePutsASwipedSongBackToStay() {
+        queueOf("a", "b", "c", "d")
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        compose.onNodeWithTag("music:foot").performSemanticsAction(SemanticsActions.OnClick)
+        val song = host.state.value.upNext[1].entry
+        val before = host.state.value.queue!!.order
+        compose.onNodeWithTag("music:queue:$song").performTouchInput { swipeLeft() }
+        until { host.state.value.queue?.order == before - song }
+        compose.onNodeWithTag("music:queue:undo").performSemanticsAction(SemanticsActions.OnClick)
+        until { host.state.value.queue?.order == before }
+        compose.onNodeWithTag("music:queue:$song").assertExists()
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(before, host.state.value.queue?.order) }
+        compose.onNodeWithTag("music:queue:undo").assertDoesNotExist()
+    }
+
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    @Test
+    fun touchQueuePutsAClearedListBack() {
+        queueOf("a", "b", "c", "d")
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        compose.onNodeWithTag("music:foot").performSemanticsAction(SemanticsActions.OnClick)
+        val before = host.state.value.queue!!.order
+        compose.onNodeWithTag("music:clear-upcoming").performSemanticsAction(SemanticsActions.OnClick)
+        until { host.state.value.queue?.order == before.take(1) }
+        compose.onNodeWithTag("music:queue:undo").performSemanticsAction(SemanticsActions.OnClick)
+        until { host.state.value.queue?.order == before }
+        compose.onNodeWithTag("music:queue:undo").assertDoesNotExist()
+    }
+
     private fun editablePlaylist(music: MusicModelsTest.FakeMusic): MusicDetailViewModel {
         music.playlist = mutableListOf(
             MediaItem(id = "a", name = "Title a", type = "Audio", playlistItemId = "e1", indexNumber = 7),
@@ -356,14 +405,14 @@ class MusicScreensTest {
         compose.onNodeWithTag("music:detail").performScrollToNode(hasTestTag("music:edit"))
         compose.onNodeWithTag("music:edit").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
-        compose.onNodeWithTag("music:detail").performScrollToNode(hasTestTag("music:edit:Move down:e1"))
+        compose.onNodeWithTag("music:detail").performScrollToNode(hasTestTag("music:edit:down:e1"))
         compose.onNodeWithText("1").assertExists()
         compose.onNodeWithText("2").assertExists()
         compose.onNodeWithText("7").assertDoesNotExist()
         val row = compose.onNodeWithTag("music:track:e1").getUnclippedBoundsInRoot()
-        val edit = compose.onNodeWithTag("music:edit:Move down:e1").getUnclippedBoundsInRoot()
+        val edit = compose.onNodeWithTag("music:edit:down:e1").getUnclippedBoundsInRoot()
         assertTrue(edit.top >= row.bottom, "The row's changes sit beneath it: $edit under $row")
-        compose.onNodeWithTag("music:edit:Move down:e1").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("music:edit:down:e1").performSemanticsAction(SemanticsActions.OnClick)
         until { music.writes == listOf("move e1 1") }
     }
 
@@ -413,13 +462,13 @@ class MusicScreensTest {
         compose.onNodeWithTag("music:edit-songs").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose.onNodeWithTag("music:detail:list").performScrollToNode(hasTestTag("music:track:e1"))
-        compose.onNodeWithTag("music:edit:Move up:e1", useUnmergedTree = true).assertIsNotEnabled()
+        compose.onNodeWithTag("music:edit:up:e1", useUnmergedTree = true).assertIsNotEnabled()
         compose.onNodeWithText("7").assertDoesNotExist()
-        compose.onNodeWithTag("music:edit:Move down:e1", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("music:edit:down:e1", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         until { music.writes == listOf("move e1 1") }
         compose.onNodeWithTag("music:edit").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
-        compose.onNodeWithTag("music:edit:Move down:e1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("music:edit:down:e1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     /** On TV a playlist is played until the viewer asks to change it; then a song is carried and the server told once. */

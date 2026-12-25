@@ -43,11 +43,13 @@ internal fun CreditsCard(p: DesktopPlaybackState, c: DesktopController) {
     val left = p.extras.creditsSecondsLeft ?: return
     val next = p.nextEpisode ?: return
     PlayerPanel(Modifier.probe("credits-card")) {
-        Text("Up next · Playing in $left s", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // For translators: seconds until the next episode starts automatically.
+        val countdown = tr("Playing in {n} s", "n" to left)
+        Text(tr("Up next") + " · $countdown", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(nextLine(next), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = c::nextEpisode, modifier = Modifier.controlFocus().heightIn(min = 44.dp).probe("credits-play-now")) { Text("Play now") }
-            QuietButton("Cancel", "credits-cancel", c::cancelCreditsCountdown)
+            Button(onClick = c::nextEpisode, modifier = Modifier.controlFocus().heightIn(min = 44.dp).probe("credits-play-now")) { Text(tr("Play now")) }
+            QuietButton(tr("Cancel"), "credits-cancel", c::cancelCreditsCountdown)
         }
     }
 }
@@ -58,17 +60,18 @@ internal fun StillWatchingCard(end: DesktopEndCard, c: DesktopController) {
     val next = end.next ?: return
     LaunchedEffect(next.id) { withFrameNanos { }; DesktopUiProbe.requestFocus["still-watching-continue"]?.let { runCatching { it.requestFocus() } } }
     PlayerPanel(Modifier.width(440.dp).probe("still-watching")) {
-        Text("Are you still watching?", Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, style = MaterialTheme.typography.titleLarge)
-        Text("Next: ${nextLine(next)}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("Are you still watching?"), Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, style = MaterialTheme.typography.titleLarge)
+        Text(tr("Next: {title}", "title" to nextLine(next)), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = c::continueWatching, modifier = Modifier.controlFocus().heightIn(min = 44.dp).probe("still-watching-continue")) { Text("Keep watching") }
-            QuietButton("Stop", "still-watching-stop", c::stopPlayback)
+            Button(onClick = c::continueWatching, modifier = Modifier.controlFocus().heightIn(min = 44.dp).probe("still-watching-continue")) { Text(tr("Keep watching")) }
+            QuietButton(tr("Stop"), "still-watching-stop", c::stopPlayback)
         }
     }
 }
 
 /** SUB-DL is offered for server titles of these types (not Live TV). */
 internal fun subtitleDownloadOffered(p: DesktopPlaybackState) =
+    // Not shown: server item types.
     !p.isLiveChannel && !p.decision.isLive && p.item.type in setOf("Movie", "Episode", "Video", "MusicVideo")
 
 /**
@@ -101,7 +104,8 @@ internal fun SeekPreviewFrame(image: ImageBitmap?, info: TrickplayInfo?, tile: T
     DesktopHoverOver({ anchor, window, own -> trickplayFramePosition(anchor, window, x, trackWidth, own.width, own.height, gap) }) {
         Column(Modifier.background(SheetColor.copy(alpha = .96f), RoundedCornerShape(10.dp)).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (image != null && info != null && tile != null) Canvas(Modifier.width(240.dp).aspectRatio(info.width.toFloat() / info.height.coerceAtLeast(1)).clip(RoundedCornerShape(7.dp))
-                .semantics { contentDescription = "Preview at $words" }.probe("trickplay-preview")) {
+                // For translators: {time} is a position in the video, e.g. "12:34" or "12:34 · Opening".
+                .semantics { contentDescription = tr("Preview at {time}", "time" to words) }.probe("trickplay-preview")) {
                 drawImage(image, srcOffset = IntOffset(tile.column * info.width, tile.row * info.height), srcSize = IntSize(info.width, info.height), dstSize = IntSize(size.width.toInt(), size.height.toInt()))
             }
             Text(words, Modifier.widthIn(max = 240.dp).padding(horizontal = 10.dp, vertical = 4.dp), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)

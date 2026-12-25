@@ -25,7 +25,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -40,6 +39,9 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.chapterArtSource
 import app.pictureshow.core.chapterImageUrl
 import app.pictureshow.core.imageUrl
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
 import coil3.compose.AsyncImage
 
 /** The TV's chapters row on a phone (CAT-33): a tap plays from there. */
@@ -52,16 +54,16 @@ internal fun TouchChapterShelf(
     onPlay: (Long) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TouchCatalogHeading("Chapters", Modifier.padding(horizontal = 20.dp), section = true)
+        TouchCatalogHeading(tr("Chapters"), Modifier.padding(horizontal = touchMargin()), section = true)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
+            contentPadding = PaddingValues(horizontal = touchMargin()),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.testTag("touch:detail:chapters")
         ) {
             items(chapters, key = ChapterCard::index) { chapter ->
                 Column(
                     Modifier.width(180.dp).clip(MaterialTheme.shapes.medium)
-                        .clickable(onClickLabel = "Play from here", role = Role.Button) { onPlay(chapter.startTicks / 10_000) }
+                        .clickable(onClickLabel = tr("Play from here"), role = Role.Button) { onPlay(chapter.startTicks / 10_000) }
                         .semantics(mergeDescendants = true) {}.testTag("touch:detail:chapter:${chapter.index}"),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -107,10 +109,10 @@ private fun TouchChapterArt(title: MediaItem, chapter: ChapterCard, account: Acc
         }
         Text(
             chapter.start,
-            color = Color.White,
+            color = DarkLook.text,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                .background(Color.Black.copy(alpha = .7f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 2.dp)
+                .background(PlayerLook.shade.copy(alpha = .7f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }

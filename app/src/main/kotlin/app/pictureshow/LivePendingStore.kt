@@ -21,6 +21,7 @@ internal class LivePendingStore(context: Context) : LivePendingWrites {
     @SuppressLint("UseKtx")
     override suspend fun add(key: String) {
         withContext(Dispatchers.IO) {
+            // Not shown: it stops the write.
             check(preferences.edit().putBoolean(hash(key), true).commit()) { "Could not save recording reconciliation state." }
         }
     }
@@ -29,6 +30,7 @@ internal class LivePendingStore(context: Context) : LivePendingWrites {
     @SuppressLint("UseKtx")
     override suspend fun remove(key: String) {
         withContext(Dispatchers.IO) {
+            // Not shown: it stops the write.
             check(preferences.edit().remove(hash(key)).commit()) { "Could not clear recording reconciliation state." }
         }
     }

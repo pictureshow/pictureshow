@@ -14,7 +14,8 @@ fun seriesYears(item: MediaItem): String? {
     // A series' Status and EndDate arrive in the fields a recording also uses (same wire names).
     return when (item.recordingStatus) {
         "Ended" -> item.recordingEndDate?.let(::dateYear)?.takeIf { it > start }?.let { "$start – $it" } ?: start.toString()
-        "Continuing" -> "$start – present"
+        // For translators: a show that has run since {year} and isn't over.
+        "Continuing" -> tr("{year} – present", "year" to start)
         else -> start.toString()
     }
 }
@@ -33,20 +34,29 @@ fun personFacts(person: MediaItem, today: String): String? {
     val died = person.recordingEndDate?.let(::isoDate)
     val place = person.productionLocations.firstOrNull { it.isNotBlank() }?.trim()
     val life = when {
-        born != null && died != null -> "${longDate(born)} – ${longDate(died)} (aged ${age(born, died)})"
-        born != null -> "Born ${longDate(born)}" + (isoDate(today)?.let { " (age ${age(born, it)})" } ?: "")
-        died != null -> "Died ${longDate(died)}"
+        born != null && died != null -> trn(
+            age(born, died),
+            "{born} – {died} (aged {n})",
+            "{born} – {died} (aged {n})",
+            "born" to longDate(born),
+            "died" to longDate(died)
+        )
+        born != null -> isoDate(today)?.let {
+            trn(age(born, it), "Born {date} (age {n})", "Born {date} (age {n})", "date" to longDate(born))
+        } ?: tr("Born {date}", "date" to longDate(born))
+        died != null -> tr("Died {date}", "date" to longDate(died))
         else -> null
     }
     return listOfNotNull(life, place).joinToString(" · ").ifBlank { null }
 }
 
 /**
- * CAT-30a: the still for a trailer card. A YouTube trailer shows the video's own thumbnail (`hqdefault`, 480x360, whose
- * 16:9 middle fills a wide card); any other address has no picture of its own, so the card draws its placeholder rather
- * than borrowing the title's backdrop. Executed by `detail-family.json` (`trailer-thumbnail`).
+ * CAT-30a: the picture an online trailer's own address gives its card: none, whatever the address. Asking YouTube for a
+ * video's still would tell it which titles somebody looks at; the app contacts it only when a trailer is opened. The card
+ * shows [secondBackdropUrl] or its named tint. Executed by `detail-family.json` (`trailer-thumbnail`).
  */
-fun trailerThumbnailUrl(url: String): String? = youTubeVideoId(url)?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+@Suppress("UNUSED_PARAMETER", "FunctionOnlyReturningConstant")
+fun trailerThumbnailUrl(url: String): String? = null
 
 /** A chapter card's words (CAT-33): its name ("Chapter 3" when the file has none) and where it starts ("1:02:03"). */
 data class ChapterCard(val index: Int, val name: String, val start: String, val startTicks: Long)
@@ -80,8 +90,47 @@ fun personCredit(person: MediaPerson): String? {
 }
 
 /** A Jellyfin person type in words: "GuestStar" -> "Guest star". */
-fun personKindWords(type: String): String =
-    type.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar(Char::uppercaseChar)
+fun personKindWords(type: String): String = when (type) {
+    "Actor" -> tr("Actor")
+    "GuestStar" -> tr("Guest star")
+    // For translators: a film's director, under their name.
+    "Director" -> tr("Director")
+    "Writer" -> tr("Writer")
+    // For translators: a film's or record's producer, under their name.
+    "Producer" -> tr("Producer")
+    // For translators: who thought up a show, under their name.
+    "Creator" -> tr("Creator")
+    "Composer" -> tr("Composer")
+    // For translators: who leads an orchestra, under their name.
+    "Conductor" -> tr("Conductor")
+    "Lyricist" -> tr("Lyricist")
+    "Arranger" -> tr("Arranger")
+    // For translators: a sound engineer, under their name.
+    "Engineer" -> tr("Engineer")
+    // For translators: who mixes a record's sound, under their name.
+    "Mixer" -> tr("Mixer")
+    // For translators: who made a remix, under their name.
+    "Remixer" -> tr("Remixer")
+    "Artist" -> tr("Artist")
+    "AlbumArtist" -> tr("Album artist")
+    "Author" -> tr("Author")
+    "Illustrator" -> tr("Illustrator")
+    // For translators: who draws a comic in pencil, under their name.
+    "Penciller" -> tr("Penciller")
+    // For translators: who inks a comic's drawings, under their name.
+    "Inker" -> tr("Inker")
+    // For translators: who colors a comic, under their name.
+    "Colorist" -> tr("Colorist")
+    // For translators: who letters a comic, under their name.
+    "Letterer" -> tr("Letterer")
+    // For translators: who drew a book's or comic's cover, under their name.
+    "CoverArtist" -> tr("Cover artist")
+    // For translators: who edited a film, under their name.
+    "Editor" -> tr("Editor")
+    "Translator" -> tr("Translator")
+    // A kind newer than this app, in the server's own word.
+    else -> type.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar(Char::uppercaseChar)
+}
 
 /**
  * CAT-33: true when no chapter of [title] has a picture of its own or a trickplay frame, so the Chapters row shows
@@ -108,7 +157,7 @@ fun chapterFallbackBackdrop(title: MediaItem): ImageRef? {
 fun chapterCards(chapters: List<Chapter>): List<ChapterCard> {
     if (chapters.size < 2) return emptyList()
     return chapters.mapIndexed { index, chapter ->
-        val name = chapter.name.trim().ifBlank { "Chapter ${index + 1}" }
+        val name = chapter.name.trim().ifBlank { tr("Chapter {n}", "n" to index + 1) }
         ChapterCard(index, name, clockLabel(chapter.startTicks), chapter.startTicks.coerceAtLeast(0))
     }
 }
@@ -164,13 +213,13 @@ fun filmographyRows(items: List<MediaItem>): List<FilmographyRow> {
             imageTags = credits.firstNotNullOfOrNull { it.seriesPrimaryImageTag }?.let { mapOf("Primary" to it) }.orEmpty()
         )
     }
-    val captions = bySeries.mapValues { (_, credits) -> if (credits.size == 1) "1 episode" else "${credits.size} episodes" }
+    val captions = bySeries.mapValues { (_, credits) -> trn(credits.size, "{n} episode", "{n} episodes") }
     val known = setOf("Movie", "Series", "Episode")
     return listOf(
-        FilmographyRow("Movies", items.filter { it.type == "Movie" }),
-        FilmographyRow("Shows", series + folded, captions),
-        FilmographyRow("Episodes", episodes.filter { it.seriesId.isNullOrBlank() }),
-        FilmographyRow("More", items.filter { it.type !in known })
+        FilmographyRow(tr("Movies"), items.filter { it.type == "Movie" }),
+        FilmographyRow(tr("Shows"), series + folded, captions),
+        FilmographyRow(tr("Episodes"), episodes.filter { it.seriesId.isNullOrBlank() }),
+        FilmographyRow(trIn("other titles", "More"), items.filter { it.type !in known })
     ).map { row ->
         row.copy(
             items = row.items.sortedWith(newestFirst),
@@ -189,19 +238,32 @@ private fun isoDate(value: String): IsoDate? {
 
 private fun dateYear(value: String): Int? = isoDate(value)?.year
 
-private val LONG_MONTHS = listOf(
+private fun longDate(date: IsoDate) = longDate(date.year, date.month, date.day)
+
+private val MONTHS = listOf(
     "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"
 )
 
-private fun longDate(date: IsoDate) = "${LONG_MONTHS[date.month - 1]} ${date.day}, ${date.year}"
+/** A day the way the app's language writes it, "January 21, 1997" or, when [short], "Jan 21, 1997". */
+internal expect fun dateInWords(year: Int, month: Int, day: Int, short: Boolean): String
+
+internal fun longDate(year: Int, month: Int, day: Int): String = if (Words.language == Words.ENGLISH || Words.isTest) {
+    Words.given("${MONTHS[month - 1]} $day, $year")
+} else {
+    dateInWords(year, month, day, short = false)
+}
+
+internal fun shortDate(year: Int, month: Int, day: Int): String = if (Words.language == Words.ENGLISH || Words.isTest) {
+    Words.given("${MONTHS[month - 1].take(3)} $day, $year")
+} else {
+    dateInWords(year, month, day, short = true)
+}
 
 private fun age(from: IsoDate, to: IsoDate): Int =
     to.year - from.year - if (to.month < from.month || (to.month == from.month && to.day < from.day)) 1 else 0
 
 /** CAT-06b: when an episode first aired, "Apr 5, 2010", from its `PremiereDate`; null when the server doesn't know. */
-fun airDateLabel(item: MediaItem): String? = item.premiereDate?.let(::isoDate)?.let {
-    "${LONG_MONTHS[it.month - 1].take(3)} ${it.day}, ${it.year}"
-}
+fun airDateLabel(item: MediaItem): String? = item.premiereDate?.let(::isoDate)?.let { shortDate(it.year, it.month, it.day) }
 
 /**
  * CAT-02b: what tells an episode apart on a one-line caption. Its code ("S1 E2") when it has a meaningful one; a dated
@@ -226,6 +288,15 @@ fun episodeTitle(item: MediaItem): String {
     if (y.toInt() != premiere.year || m.toInt() != premiere.month || d.toInt() != premiere.day) return item.name
     return item.name.substring(match.range.last + 1).trim().ifBlank { item.name }
 }
+
+/** An episode's number where it means something to a viewer: not a date in disguise (`episodeCode`). */
+fun episodeNumber(item: MediaItem): Int? = item.indexNumber?.takeIf { it in 1 until 1000 && episodeCode(item) != null }
+
+/**
+ * CAT-06b: an episode where its season is named already: "4. Code of Honor"; one numbered by date is its title alone.
+ * Executed by `detail-family.json` (`numbered-episode-title`).
+ */
+fun numberedEpisodeTitle(item: MediaItem): String = listOfNotNull(episodeNumber(item)?.toString(), episodeTitle(item)).joinToString(". ")
 
 /**
  * The same rule for a file-name episode code: clip importers name a saved video "s2025.e013075 - This is FUN", and

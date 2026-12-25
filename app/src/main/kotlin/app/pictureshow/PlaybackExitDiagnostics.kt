@@ -49,7 +49,10 @@ internal fun rememberPlaybackExit(nav: NavHostController, handoff: PlaybackExitH
                 nav.navigate(itemRoute(current)) { popUpTo(below.destination.id) { inclusive = true } }
             } else {
                 // The viewer moved on in the player: the season, playlist or collection page opens where they got to.
-                if (current != null && current.id != started?.id) below?.savedStateHandle?.set(LEFT_ON, current.id)
+                if (current != null && current.id != started?.id) {
+                    below?.savedStateHandle?.set(LEFT_ON, current.id)
+                    if (current.seasonId != started?.seasonId) below?.savedStateHandle?.set(LEFT_IN, current.seasonId)
+                }
                 nav.popBackStack()
             }
             nav.currentBackStackEntry?.takeIf { it.destination.route?.substringBefore('?') == "item" }?.let { entry ->
@@ -64,9 +67,16 @@ internal fun rememberPlaybackExit(nav: NavHostController, handoff: PlaybackExitH
 }
 
 private const val LEFT_ON = "player:left-on"
+private const val LEFT_IN = "player:left-in"
 
 /** The title the viewer was on when they left the player, where it isn't the one this page started. */
 internal val LocalLeftOn = staticCompositionLocalOf<String?> { null }
+
+/** Its season, where the player went on into another one than it started in. */
+internal val LocalLeftInSeason = staticCompositionLocalOf<String?> { null }
+
+@Composable
+internal fun rememberLeftInSeason(entry: NavBackStackEntry): String? = remember(entry) { entry.savedStateHandle.remove<String>(LEFT_IN) }
 
 /** Read once: moving on this page and opening it again keeps the viewer's own place. */
 @Composable

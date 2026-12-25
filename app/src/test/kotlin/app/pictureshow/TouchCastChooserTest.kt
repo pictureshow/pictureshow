@@ -18,6 +18,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import app.pictureshow.core.cast.CHOOSER_ROUTE
+import app.pictureshow.core.cast.CastLocalMoment
+import app.pictureshow.core.cast.CastLocalOutput
+import app.pictureshow.core.cast.CastPlayItem
+import app.pictureshow.core.cast.CastPlayRequest
+import app.pictureshow.core.cast.CastRoute
+import app.pictureshow.core.cast.CastSenderHost
+import app.pictureshow.core.cast.CastUi
+import app.pictureshow.core.cast.castCapabilityMessage
+import app.pictureshow.core.cast.detachedCastSender
+import app.pictureshow.core.cast.signedInCastSender
 import app.pictureshow.core.control.CastCapability
 import app.pictureshow.core.control.RemoteTarget
 import kotlin.test.assertEquals

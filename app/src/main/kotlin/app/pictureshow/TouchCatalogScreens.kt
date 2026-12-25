@@ -8,6 +8,7 @@ package app.pictureshow
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,11 +43,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -53,18 +52,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -106,16 +100,17 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pictureshow.core.Account
+import app.pictureshow.core.DetailMediaFacts
 import app.pictureshow.core.HomeNotice
 import app.pictureshow.core.HomeNoticeKind
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.MediaPerson
 import app.pictureshow.core.constraintKeys
+import app.pictureshow.core.counted
 import app.pictureshow.core.detailReadBandText
 import app.pictureshow.core.detailRetryDescription
 import app.pictureshow.core.heroFacts
@@ -125,13 +120,40 @@ import app.pictureshow.core.isMissing
 import app.pictureshow.core.jumpLetter
 import app.pictureshow.core.missingItemLabel
 import app.pictureshow.core.runtimeLabel
+import app.pictureshow.core.sentences
 import app.pictureshow.core.showDetailEmptyState
 import app.pictureshow.core.sortDirectionLabel
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
+import app.pictureshow.ui.LocalLook
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.WideLook
+import app.pictureshow.ui.look.AssistChip
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.look.InputChip
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.TopAppBar
+import app.pictureshow.ui.titleStyle
 import kotlin.math.ceil
 import kotlinx.coroutines.launch
 
 /** TOUCH-06 and CAT-04: the same three sorts as TV, with touch's word for the first. */
-internal val TOUCH_LIBRARY_SORTS = listOf("SortName" to "Title", "DateCreated" to "Date added", "PremiereDate" to "Release date")
+internal val TOUCH_LIBRARY_SORTS: List<Pair<String, String>>
+    get() = listOf("SortName" to tr("Title"), "DateCreated" to tr("Date added"), "PremiereDate" to tr("Release date"))
+
+/** What a library tab's titles are called beside how many there are. */
+internal enum class TouchTitleNoun {
+    Movies,
+    Shows,
+    Collections;
+
+    fun count(total: Int): String = when (this) {
+        Movies -> trn(total, "{n} movie", "{n} movies", "n" to counted(total))
+        Shows -> trn(total, "{n} show", "{n} shows", "n" to counted(total))
+        Collections -> trn(total, "{n} collection", "{n} collections", "n" to counted(total))
+    }
+}
 
 @Composable
 internal fun TouchCatalogHome(
@@ -146,7 +168,7 @@ internal fun TouchCatalogHome(
     onWatchDownloads: (() -> Unit)? = null,
     onRefresh: () -> Unit = onRetry,
     onLibraries: (() -> Unit)? = null,
-    serverLabel: String = account.server.name,
+    serverLabel: String? = account.server.name,
     onSwitchUser: (() -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onHeaderSettings: (() -> Unit)? = null,
@@ -157,7 +179,9 @@ internal fun TouchCatalogHome(
     liveTv: Boolean = true,
     /** OFF-15: the viewer's downloads, a card of their own on Libraries. */
     downloads: DownloadsCard? = null,
-    onDownloads: () -> Unit = {}
+    onDownloads: () -> Unit = {},
+    /** Plays the title at the top of Home from where it stopped; null leaves the page without one. */
+    onPlay: ((MediaItem) -> Unit)? = null
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onResume() }
     HomeRefreshOnWindowFocus(onResume)
@@ -184,71 +208,98 @@ internal fun TouchCatalogHome(
         }
         return
     }
-    val notice = homeNotice(state.unreachable, state.error, rows.isNotEmpty(), onWatchDownloads != null, account.server.name)
+    val hero = if (shortWindow || onPlay == null) null else touchHomeHero(rows)
+    // The title at the top is the first of Continue watching: its row goes on from the next one.
+    val shelves = rows.mapNotNull { row ->
+        if (hero == null ||
+            !row.isWatching()
+        ) {
+            row
+        } else {
+            row.copy(items = row.items.filter { it.id != hero.id }).takeIf { it.items.isNotEmpty() }
+        }
+    }
+    val notice = homeNotice(
+        state.unreachable,
+        state.error,
+        rows.isNotEmpty(),
+        onWatchDownloads != null,
+        account.server.name,
+        rememberServerReach(state.unreachable, account.server),
+        thisDevice(touch = true)
+    )
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize()) {
+        val list = rememberLazyListState()
+        val rail = isRailTouchWindow()
+        val edge = touchMargin()
+        val pageTop = 12.dp
+        // Before the first rows come the hero's place is kept, so they arrive where they will stay.
+        val heroShown = hero != null || (state.loading && rows.isEmpty() && !shortWindow && onPlay != null)
+        if (heroShown) {
+            TouchHeroArt(hero, account, list, TOUCH_HOME_HERO, loading = hero == null, Modifier.testTag("touch:home:backdrop"))
+            TouchHeroStrip(list, TOUCH_HOME_HERO / 2)
+        }
+        val corner: @Composable RowScope.() -> Unit = {
+            if (onDevices != null) {
+                IconButton(onClick = onDevices, modifier = Modifier.testTag("touch:devices")) {
+                    Icon(
+                        touchActionIcon("cast"),
+                        contentDescription = if (devicesActive) tr("Devices, connected") else tr("Devices"),
+                        tint = if (devicesActive) MaterialTheme.colorScheme.tertiary else LocalContentColor.current
+                    )
+                }
+            }
+            if (onSwitchUser != null && onSignOut != null) {
+                TouchAccountMenu(
+                    account.user.name,
+                    serverLabel,
+                    state.busy,
+                    onSwitchUser,
+                    onSignOut,
+                    onCustomize,
+                    app.pictureshow.core.canOpenHomeEditor(state.preferencesReady)
+                )
+            }
+        }
         LazyColumn(
-            state = rememberLazyListState(),
+            state = list,
             modifier = Modifier.fillMaxSize().testTag("touch:home"),
-            contentPadding = PaddingValues(vertical = if (shortWindow) 12.dp else 20.dp),
-            verticalArrangement = Arrangement.spacedBy(if (shortWindow) 16.dp else 24.dp)
+            contentPadding = PaddingValues(top = pageTop, bottom = if (shortWindow) 12.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (shortWindow) 16.dp else TouchLook.rowToRow)
         ) {
             item(key = "heading") {
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    var homeMenu by remember { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        // One word: on a narrow phone it shrinks rather than breaking in two.
-                        BasicText(
-                            "Pictureshow",
-                            Modifier.weight(1f).semantics { heading() },
-                            style = MaterialTheme.typography.headlineMedium.copy(color = LocalContentColor.current),
-                            maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(12.sp, MaterialTheme.typography.headlineMedium.fontSize)
-                        )
-                        if (onDevices != null) {
-                            IconButton(onClick = onDevices, modifier = Modifier.testTag("touch:devices")) {
-                                Icon(
-                                    touchActionIcon("cast"),
-                                    contentDescription = if (devicesActive) "Devices, connected" else "Devices",
-                                    tint = if (devicesActive) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                                )
-                            }
+                Column(Modifier.padding(horizontal = edge), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (heroShown) {
+                        TouchHomeHero(
+                            hero,
+                            account,
+                            touchHeroLogoLine(TOUCH_HOME_LOGO + 12.dp, false, pageTop),
+                            rail,
+                            corner,
+                            inWatching = rows.any { row -> row.isWatching() && row.items.any { it.id == hero?.id } },
+                            plays = hero?.let { touchHomeHeroPlays(it, rows) },
+                            onOpen = onOpen
+                        ) {
+                            onPlay?.invoke(it)
                         }
-                        if (onSwitchUser != null && onSignOut != null) {
-                            TouchAccountMenu(account.user.name, serverLabel, state.busy, onSwitchUser, onSignOut)
-                        }
-                        if (onCustomize != null) {
-                            Box {
-                                IconButton(
-                                    enabled = app.pictureshow.core.canOpenHomeEditor(state.preferencesReady),
-                                    onClick = { if (app.pictureshow.core.canOpenHomeEditor(state.preferencesReady)) homeMenu = true },
-                                    modifier = Modifier.testTag("touch:home-menu")
-                                ) {
-                                    Icon(touchActionIcon("more"), contentDescription = "Home options")
-                                }
-                                DropdownMenu(homeMenu, { homeMenu = false }) {
-                                    DropdownMenuItem(
-                                        enabled = app.pictureshow.core.canOpenHomeEditor(state.preferencesReady),
-                                        text = { Text("Edit Home") },
-                                        onClick = {
-                                            homeMenu = false
-                                            if (app.pictureshow.core.canOpenHomeEditor(state.preferencesReady)) onCustomize()
-                                        },
-                                        modifier = Modifier.testTag("touch:customize")
-                                    )
-                                }
-                            }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.weight(1f))
+                            corner()
                         }
                     }
-                    if (!shortWindow) Text("What would you like to watch?", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (state.loading) TouchCatalogLoading("Loading your library…")
+                    if (state.loading && !heroShown) {
+                        TouchCatalogLoading(tr("Loading your library…"), Arriving.Shelves.takeIf { rows.isEmpty() })
+                    }
                     TouchHomeNotice(notice, onWatchDownloads, onRetry, state.error, onHeaderSettings)
                     if (!state.loading && rows.isEmpty() && state.error == null) {
-                        Text("Your library is ready for something new.")
-                        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh") }
+                        EmptyPage(tvIcon("libraries"), tr("There is nothing in your library yet."), tv = false) {
+                            TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Refresh")) }
+                        }
                     }
                 }
             }
-            items(rows, key = HomeRow::key) { row ->
+            items(shelves, key = HomeRow::key) { row ->
                 // HOME-10: a heading that leads somewhere is a link with a chevron; the others are plain headings.
                 val onTitle = when (val destination = homeRowDestination(row.key)) {
                     null -> null
@@ -272,6 +323,119 @@ internal fun TouchCatalogHome(
     }
 }
 
+private fun HomeRow.isWatching() = key == "watching" || key == "resume"
+
+/** What Home opens on: the title last watched, or the newest film when nothing is under way, or the first thing there is. */
+internal fun touchHomeHero(rows: List<HomeRow>): MediaItem? = rows.firstOrNull { it.isWatching() }?.items?.firstOrNull()
+    // The rows of what is new are newest first.
+    ?: rows.filter { !it.library }.flatMap(HomeRow::items).let { items ->
+        items.firstOrNull { it.type == "Movie" } ?: items.firstOrNull { it.type in PLAY_CHOICE_TYPES || it.type == "Series" }
+    }
+
+/** What the button under [hero] plays: the title, or a show's next episode where Home has it; null when it only opens the show. */
+internal fun touchHomeHeroPlays(hero: MediaItem, rows: List<HomeRow>): MediaItem? = if (hero.type in PLAY_CHOICE_TYPES) {
+    hero
+} else {
+    rows.firstOrNull { it.key == "nextup" }?.items?.firstOrNull { it.seriesId == hero.id && it.type == "Episode" }
+}
+
+private val TOUCH_HOME_HERO = 480.dp
+private val TOUCH_HOME_LOGO = 372.dp
+
+/**
+ * The top of Home on a phone and a tablet: the title to go on with over its own picture, with one button. The logo and the
+ * facts open its page, and holding them opens its menu, as on the card this stands in for (HOME-02a).
+ */
+@Composable
+private fun TouchHomeHero(
+    item: MediaItem?,
+    account: Account,
+    logoLine: Dp,
+    rail: Boolean,
+    corner: @Composable RowScope.() -> Unit,
+    /** The title stands in Continue watching, begun or not, and its menu can take it out. */
+    inWatching: Boolean,
+    plays: MediaItem?,
+    onOpen: (MediaItem) -> Unit,
+    onPlay: (MediaItem) -> Unit
+) {
+    // The logo's line, the facts and the button under it, and what is left of the picture; large text makes it taller.
+    Column(Modifier.fillMaxWidth().heightIn(min = logoLine + 92.dp)) {
+        val open = if (item == null) {
+            Modifier
+        } else {
+            Modifier.combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClickLabel = tr("Open"),
+                onLongClickLabel = tr("Options"),
+                role = Role.Button,
+                onLongClick = LocalCardMenus.current?.hold(item, inWatching)
+            ) { onOpen(item) }
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = logoLine)) {
+            // The account's circle stands on the margin; its target reaches past it.
+            Row(Modifier.align(Alignment.TopEnd).offset(x = 7.dp), verticalAlignment = Alignment.CenterVertically) { corner() }
+            if (item != null) {
+                val name = if (item.type == "Episode") item.seriesName ?: item.name else item.name
+                val logo = shownLogo(item)
+                Box(Modifier.align(Alignment.BottomStart).padding(top = 56.dp).then(open).testTag("touch:home:hero")) {
+                    if (logo != null) {
+                        TouchHeroLogo(logo, account, name, heading = true, if (rail) WideLook.logo else TouchLook.logo)
+                    } else {
+                        Text(
+                            name,
+                            style = titleStyle(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics {
+                                heading()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        if (item != null) {
+            val left = app.pictureshow.core.detailPillTimeLeft(item)
+            val facts = if (item.type == "Episode") {
+                listOfNotNull(app.pictureshow.core.episodeCode(item), app.pictureshow.core.episodeTitle(item), left)
+            } else {
+                listOfNotNull(
+                    item.productionYear?.toString(),
+                    left ?: runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
+                    item.officialRating,
+                    item.communityRating?.let(::communityRatingLabel)
+                )
+            }
+            Text(
+                touchFactsLine(facts),
+                Modifier.padding(top = 12.dp).then(open),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Button(
+                onClick = { if (plays != null) onPlay(plays) else onOpen(item) },
+                modifier = (if (rail) Modifier.widthIn(min = 200.dp) else Modifier.fillMaxWidth()).padding(top = 12.dp)
+                    .heightIn(min = TouchLook.buttonHeight).testTag("touch:home:play")
+            ) {
+                if (plays != null) {
+                    Icon(touchActionIcon("play"), contentDescription = null, modifier = Modifier.size(TouchLook.buttonIcon))
+                    Spacer(Modifier.width(TouchLook.buttonIconGap))
+                }
+                Text(
+                    when {
+                        plays == null -> tr("Open")
+                        app.pictureshow.core.detailPillTimeLeft(plays) != null -> tr("Resume")
+                        else -> tr("Play")
+                    }
+                )
+            }
+        }
+    }
+}
+
 /** The tab's one job: every library in view, with no sideways scrolling to find the last one. */
 @Composable
 private fun TouchLibrariesGrid(
@@ -288,7 +452,15 @@ private fun TouchLibrariesGrid(
 ) {
     val shortWindow = isShortTouchWindow()
     val narrowPhone = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 360.dp }
-    val notice = homeNotice(state.unreachable, state.error, libraries.isNotEmpty(), onWatchDownloads != null, account.server.name)
+    val notice = homeNotice(
+        state.unreachable,
+        state.error,
+        libraries.isNotEmpty(),
+        onWatchDownloads != null,
+        account.server.name,
+        rememberServerReach(state.unreachable, account.server),
+        thisDevice(touch = true)
+    )
     val tablet = isRailTouchWindow() && !shortWindow
     val phoneCard = if (narrowPhone) 128.dp else 148.dp
     LazyVerticalGrid(
@@ -296,25 +468,29 @@ private fun TouchLibrariesGrid(
         columns = if (tablet) TwoOrMoreAcross(cardMinimum(240.dp)) else GridCells.Adaptive(cardMinimum(phoneCard)),
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize().testTag("touch:home"),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (shortWindow) 12.dp else 20.dp),
+        contentPadding = PaddingValues(horizontal = touchMargin(), vertical = if (shortWindow) 12.dp else 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "heading", span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TouchCatalogHeading("Libraries")
-                if (state.loading) TouchCatalogLoading("Loading your library…")
+                TouchCatalogHeading(tr("Libraries"))
+                if (state.loading) {
+                    val cell = cardMinimum(if (tablet) 240.dp else phoneCard)
+                    TouchCatalogLoading(tr("Loading your library…"), Arriving.Wide.takeIf { libraries.isEmpty() }, cell)
+                }
                 TouchHomeNotice(notice, onWatchDownloads, onRetry, state.error, onHeaderSettings)
                 if (!state.loading && libraries.isEmpty() && state.error == null) {
-                    Text("No libraries are available for this account.")
-                    TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh") }
+                    EmptyPage(tvIcon("libraries"), tr("No libraries are available for this account."), tv = false) {
+                        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Refresh")) }
+                    }
                 }
             }
         }
         if (onLiveTv != null) {
             item(key = "destination:live-tv") {
                 TouchCatalogCard(
-                    MediaItem("destination:live-tv", "Live TV", type = "CollectionFolder", collectionType = "livetv"),
+                    MediaItem("destination:live-tv", tr("Live TV"), type = "CollectionFolder", collectionType = "livetv"),
                     account,
                     true,
                     onLiveTv,
@@ -372,7 +548,7 @@ internal fun TouchCatalogGrid(
     onJump: ((String) -> Unit)? = null,
     onJumpDone: () -> Unit = {},
     onShuffle: (() -> Unit)? = null,
-    noun: String? = null,
+    noun: TouchTitleNoun? = null,
     onBack: () -> Unit
 ) {
     TouchMediaGrid(
@@ -398,8 +574,8 @@ private fun TouchMediaGrid(
     onJump: ((String) -> Unit)? = null,
     onJumpDone: () -> Unit = {},
     onShuffle: (() -> Unit)? = null,
-    /** What the titles are called ("movies"), inside a page that has its own title and back button. */
-    noun: String? = null
+    /** What the titles are called, inside a page that has its own title and back button. */
+    noun: TouchTitleNoun? = null
 ) {
     val shortWindow = isShortTouchWindow()
     val grid = rememberLazyGridState()
@@ -415,16 +591,17 @@ private fun TouchMediaGrid(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // One artwork height per grid: columns round to different pixels, and an aspect ratio would inherit that wobble.
         val railWidth = if (railRoom) TOUCH_LETTER_RAIL_WIDTH - 12.dp else 0.dp
-        val artHeight = touchGridArtHeight(maxWidth - railWidth, cellMinimum, if (wide) 9f / 16f else 3f / 2f)
+        val side = touchMargin()
+        val artHeight = touchGridArtHeight(maxWidth - railWidth, cellMinimum, if (wide) 9f / 16f else 3f / 2f, side)
         Column(Modifier.fillMaxSize()) {
             if (noun == null) {
                 TopAppBar(modifier = Modifier.testTag("touch:library-appbar"), title = {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TouchCatalogHeading(state.parent.name, Modifier.weight(1f, fill = false).alignByBaseline(), section = true)
+                        TouchCatalogHeading(state.parent.name, Modifier.weight(1f, fill = false).alignByBaseline())
                         TouchCount(state, Modifier.alignByBaseline())
                     }
                 }, navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("touch:back")) { Icon(touchActionIcon("back"), "Back") }
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("touch:back")) { Icon(touchActionIcon("back"), tr("Back")) }
                 }, actions = {
                     if (onShuffle != null) TouchShuffle(state.items.isNotEmpty(), onShuffle)
                 })
@@ -435,12 +612,12 @@ private fun TouchMediaGrid(
                     state = grid,
                     modifier = Modifier.fillMaxSize().testTag("touch:grid"),
                     contentPadding = PaddingValues(
-                        start = 20.dp,
-                        end = 20.dp + railWidth,
-                        top = if (shortWindow) 12.dp else 20.dp,
+                        start = side,
+                        end = side + railWidth,
+                        top = if (shortWindow) 8.dp else 12.dp,
                         bottom = if (shortWindow) 12.dp else 20.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
@@ -456,7 +633,8 @@ private fun TouchMediaGrid(
                                         selected = state.filters.active,
                                         onClick = onFilters,
                                         modifier = Modifier.heightIn(min = 48.dp).testTag("touch:filters"),
-                                        label = { Text(filterChipLabel(state.filters)) }
+                                        label = { Text(filterChipLabel(state.filters)) },
+                                        leadingIcon = { Icon(touchActionIcon("filter"), null, Modifier.size(18.dp)) }
                                     )
                                 }
                                 if (onDisplay != null) TouchLibraryViewMenu(state.view, onDisplay)
@@ -475,7 +653,7 @@ private fun TouchMediaGrid(
                                             trailingIcon = {
                                                 Icon(
                                                     touchActionIcon("close"),
-                                                    "Remove ${filterConstraintLabel(state.filters, key)}",
+                                                    tr("Remove {filter}", "filter" to filterConstraintLabel(state.filters, key)),
                                                     Modifier.size(16.dp)
                                                 )
                                             }
@@ -485,14 +663,18 @@ private fun TouchMediaGrid(
                             }
                             state.preferenceStatus?.let { Text(it) }
                             TouchCatalogError(state.error ?: state.refreshError, onRetry)
-                            if (state.loading && state.items.isEmpty()) TouchCatalogLoading("Loading titles…")
+                            if (state.loading && state.items.isEmpty()) {
+                                val coming = if (wide) Arriving.Wide else Arriving.Posters
+                                TouchCatalogLoading(tr("Loading titles…"), if (state.list) Arriving.Rows else coming, cellMinimum)
+                            }
                             if (!state.loading && state.items.isEmpty() && state.error == null) {
-                                Text(emptyGridLabel(state.parent, state.filters))
-                                if (state.filters.active && onClearFilters != null) {
-                                    Button(
-                                        onClick = onClearFilters,
-                                        modifier = Modifier.testTag("touch:clear-filters")
-                                    ) { Text("Clear filters") }
+                                val clear = onClearFilters?.takeIf { state.filters.active }
+                                EmptyPage(tvIcon(emptyGridIcon(state.parent)), emptyGridLabel(state.parent, state.filters), tv = false) {
+                                    if (clear != null) {
+                                        Button(onClick = clear, modifier = Modifier.testTag("touch:clear-filters")) {
+                                            Text(tr("Clear filters"))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -507,7 +689,7 @@ private fun TouchMediaGrid(
                         }
                     }
                     if (state.loading && state.items.isNotEmpty()) {
-                        item(key = "progress", span = { GridItemSpan(maxLineSpan) }) { TouchCatalogLoading("Loading more titles…") }
+                        item(key = "progress", span = { GridItemSpan(maxLineSpan) }) { TouchCatalogLoading(tr("Loading more titles…")) }
                     }
                 }
                 if (railRoom && railLetters.isNotEmpty() && onJump != null) {
@@ -575,10 +757,10 @@ internal fun touchGridCellMinimum(windowWidth: Dp, wide: Boolean): Dp = when {
 
 /** How many titles there are, or how many match what's filtered. */
 @Composable
-private fun TouchCount(state: CatalogGridState, modifier: Modifier = Modifier, noun: String? = null) {
+private fun TouchCount(state: CatalogGridState, modifier: Modifier = Modifier, noun: TouchTitleNoun? = null) {
     if (state.total <= 0) return
-    val count = java.text.NumberFormat.getIntegerInstance().format(state.total)
-    val named = noun?.let { "$count ${if (state.total == 1) it.removeSuffix("s") else it}" }
+    val count = counted(state.total)
+    val named = noun?.count(state.total)
     val spoken = named ?: itemCountLabel(state.total, state.parent, count)
     Text(
         named ?: count,
@@ -590,9 +772,9 @@ private fun TouchCount(state: CatalogGridState, modifier: Modifier = Modifier, n
     )
 }
 
-/** The same cell count GridCells.Adaptive arrives at, under the grid's 20 dp margins and 12 dp gaps. */
-internal fun touchGridArtHeight(gridWidth: Dp, cellMinimum: Dp, heightPerWidth: Float): Dp {
-    val content = gridWidth - 40.dp
+/** The same cell count GridCells.Adaptive arrives at, between the grid's margins ([side]) and under its 12 dp gaps. */
+internal fun touchGridArtHeight(gridWidth: Dp, cellMinimum: Dp, heightPerWidth: Float, side: Dp = 20.dp): Dp {
+    val content = gridWidth - side * 2
     val columns = ((content + 12.dp) / (cellMinimum + 12.dp)).toInt().coerceAtLeast(1)
     val cell = (content - 12.dp * (columns - 1)) / columns
     return ceil((cell * heightPerWidth).value).dp
@@ -602,21 +784,24 @@ internal fun touchGridArtHeight(gridWidth: Dp, cellMinimum: Dp, heightPerWidth: 
 private fun TouchCatalogSort(state: CatalogGridState, onSort: (String, Boolean) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val options = TOUCH_LIBRARY_SORTS
-    val label = options.firstOrNull { it.first == state.sortBy }?.second ?: "Title"
+    val label = options.firstOrNull { it.first == state.sortBy }?.second ?: tr("Title")
     // Sort and its direction are equal in rank, so they match; the menu shows its current choice to everyone.
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             AssistChip(
                 onClick = { expanded = true },
                 modifier = Modifier.heightIn(min = 48.dp).testTag("touch:sort")
-                    .touchMenuButton(expanded, "Show sort options", sortDirectionLabel(state.descending)) { expanded = true },
+                    .touchMenuButton(expanded, tr("Show sort options"), sortDirectionLabel(state.descending)) { expanded = true },
                 label = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(label)
-                        Icon(touchActionIcon(if (state.descending) "arrow-down" else "arrow-up"), null, Modifier.size(18.dp))
+                        // Said only when it isn't the way this order usually runs.
+                        if (state.descending != app.pictureshow.core.defaultSortDescending(state.sortBy)) {
+                            Icon(touchActionIcon(if (state.descending) "arrow-down" else "arrow-up"), null, Modifier.size(18.dp))
+                        }
                     }
                 },
-                trailingIcon = { Icon(touchActionIcon("chevron-down"), contentDescription = null, modifier = Modifier.size(18.dp)) }
+                leadingIcon = { Icon(touchActionIcon("sort"), contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { (key, title) ->
@@ -633,10 +818,10 @@ private fun TouchCatalogSort(state: CatalogGridState, onSort: (String, Boolean) 
                         } else {
                             null
                         },
-                        modifier = Modifier.heightIn(min = 48.dp).semantics { stateDescription = if (current) "Selected" else "" }
+                        modifier = Modifier.heightIn(min = 48.dp).semantics { stateDescription = if (current) tr("Selected") else "" }
                     )
                 }
-                listOf(false to "Ascending", true to "Descending").forEach { (descending, title) ->
+                listOf(false to tr("Ascending"), true to tr("Descending")).forEach { (descending, title) ->
                     DropdownMenuItem(
                         text = { Text(title) },
                         onClick = {
@@ -739,11 +924,22 @@ internal fun TouchCatalogDetail(
         val sideways = rail && maxWidth > pageHeight
         // One height whatever art there is: a card can open this page before the read that names its art, and nothing may move.
         val heroHeight = if (heroPage) touchHeroHeight(maxWidth, pageHeight) else 0.dp
+        val logoLine = touchHeroLogoLine(heroHeight, sideways, pageTop)
         if (heroPage) {
-            TouchDetailHeroArt(requireNotNull(item), state.account, list, maxWidth, heroHeight, pageHeight, rail, state.loading)
-            TouchDetailHeroStrip(list, heroHeight)
+            TouchHeroArt(
+                item,
+                state.account,
+                list,
+                if (sideways) pageHeight else heroHeight,
+                state.loading,
+                Modifier.testTag("touch:detail:hero"),
+                whole = sideways
+            )
+            TouchHeroStrip(list, logoLine)
         }
-        val heroWords = if (sideways) touchDetailWordsWidth(maxWidth, pageHeight) else Dp.Unspecified
+        val edge = touchMargin()
+        // Never past the middle of the picture, where its shade ends.
+        val heroWords = if (sideways) minOf(TOUCH_SIDEWAYS_WORDS, maxWidth * TOUCH_SIDEWAYS_END - edge) else Dp.Unspecified
         val episodeList = rememberTouchEpisodes(state)
         val episodeColumns = if (maxWidth >= TOUCH_EPISODES_TWO_ACROSS) 2 else 1
         LazyColumn(
@@ -754,7 +950,7 @@ internal fun TouchCatalogDetail(
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             item(key = "body") {
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.padding(horizontal = edge), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     // A phone's actions, held either way up.
                     val phoneActions: @Composable () -> Unit = {
                         TouchDetailHeroActions(
@@ -764,22 +960,36 @@ internal fun TouchCatalogDetail(
                             findSubtitles,
                             !state.loading,
                             choice,
-                            menu
+                            menu,
+                            beside = heroPage && rail,
+                            castInCorner = heroPage
                         )
+                    }
+                    // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
+                    val summary: @Composable () -> Unit = {
+                        app.pictureshow.core.nextCardOverview(item?.overview)?.let { text ->
+                            Box(Modifier.widthIn(max = if (sideways) heroWords else 640.dp)) {
+                                TouchDetailSummary(text, if (sideways) 3 else TOUCH_SUMMARY_LINES)
+                            }
+                        }
                     }
                     if (heroPage && item != null) {
                         val show = discovery.firstOrNull { it.key == "season" }?.entries?.firstOrNull()
+                        val facts = detailFacts(item)
                         TouchDetailHeroTitle(
                             item,
                             state.account,
-                            heroHeight - pageTop,
+                            logoLine,
                             leave,
+                            if (rail) WideLook.logo else TouchLook.logo,
                             heroWords,
                             show?.let { { onDiscovery(it) } },
-                            endsAt
+                            facts.picture,
+                            page.actions.firstOrNull { it.target == "on-tv" }
                         )
-                        // On a tablet Play and the icons keep a hand's width at the left, under the title.
-                        Box(if (rail) Modifier.widthIn(max = 480.dp) else Modifier) { phoneActions() }
+                        // A sideways tablet reads like the TV: what it is about, then the buttons.
+                        if (sideways) summary()
+                        phoneActions()
                         // PLAY-17: under the actions, so the line moves none of them.
                         state.finishedLine?.let { line ->
                             Text(
@@ -797,14 +1007,13 @@ internal fun TouchCatalogDetail(
                                 startDownload
                             )
                         }
-                        // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
-                        app.pictureshow.core.nextCardOverview(item.overview)?.let { summary ->
-                            Box(if (rail) Modifier.widthIn(max = 640.dp) else Modifier) { TouchDetailSummary(summary) }
-                        }
-                        TouchDetailGenresAndAdditions(item, page.additions)
+                        // A show's page is about its episodes: what the show is about stands under them.
+                        if (!sideways && item.type != "Series") summary()
+                        TouchDetailAdditions(page.additions)
                         return@Column
                     }
                     TouchBack(leave)
+                    if (item == null && state.loading) ArrivingShapes(Arriving.Page, null, tv = false)
                     if (item != null) {
                         BoxWithConstraints {
                             val information: @Composable () -> Unit = {
@@ -812,7 +1021,6 @@ internal fun TouchCatalogDetail(
                                     Text(
                                         app.pictureshow.core.episodeTitle(item),
                                         style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                         modifier = Modifier.semantics { heading() }
                                     )
                                     if (item.type ==
@@ -820,9 +1028,9 @@ internal fun TouchCatalogDetail(
                                     ) {
                                         Text(listOfNotNull(item.seriesName, app.pictureshow.core.episodeCode(item)).joinToString(" · "))
                                     }
-                                    val facts = listOfNotNull(touchDetailFacts(item).takeIf(String::isNotBlank), endsAt)
+                                    val facts = listOfNotNull(touchDetailFacts(item).takeIf(String::isNotBlank)) + detailFacts(item).picture
                                     if (facts.isNotEmpty()) {
-                                        Text(facts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                                     }
                                     if (item.type in listOf("Movie", "Episode", "Video", "Series", "Season")) {
                                         phoneActions()
@@ -846,11 +1054,8 @@ internal fun TouchCatalogDetail(
                                             )
                                         }
                                     }
-                                    // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
-                                    app.pictureshow.core.nextCardOverview(item.overview)?.let { summary ->
-                                        Box(Modifier.widthIn(max = 640.dp)) { TouchDetailSummary(summary) }
-                                    }
-                                    TouchDetailGenresAndAdditions(item, page.additions)
+                                    summary()
+                                    TouchDetailAdditions(page.additions)
                                 }
                             }
                             if (maxWidth >= 720.dp || shortWindow && maxWidth >= 520.dp) {
@@ -885,38 +1090,7 @@ internal fun TouchCatalogDetail(
             val playing = touchDetailPlayItem(state)
             val nextUp = app.pictureshow.core.seriesNextUp(state.nextUp, playing)
             if (item?.type == "Series" && nextUp.isNotEmpty() && playing != null) {
-                item(key = "next") { TouchCatalogShelf("Next up", nextUp, state.account, true, onOpen = onOpen) }
-            }
-            if (item?.type == "Series" && state.seasons.isNotEmpty()) {
-                item(key = "seasons") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TouchCatalogHeading("Seasons", Modifier.padding(horizontal = 20.dp), section = true)
-                        val chips = rememberLazyListState()
-                        // A show opens on the viewer's own season, which can be far along the row: its chip comes into view.
-                        LaunchedEffect(state.selectedSeasonId, state.seasons.size) {
-                            val index = state.seasons.indexOfFirst { it.id == state.selectedSeasonId }
-                            val window = chips.layoutInfo
-                            val whole = window.visibleItemsInfo.any {
-                                it.index == index && it.offset >= 0 && it.offset + it.size <= window.viewportEndOffset
-                            }
-                            if (index >= 0 && !whole) chips.scrollToItem(index)
-                        }
-                        LazyRow(
-                            state = chips,
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(state.seasons, key = MediaItem::id) { season ->
-                                FilterChip(
-                                    selected = season.id == state.selectedSeasonId,
-                                    onClick = { onSeason(season) },
-                                    label = { Text(season.name) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                item(key = "next") { TouchCatalogShelf(tr("Next up"), nextUp, state.account, true, onOpen = onOpen) }
             }
             if (item?.type in listOf("Series", "Season")) {
                 // Play the chosen season: its first episode the library has and the viewer hasn't finished, resumed from its
@@ -924,7 +1098,12 @@ internal fun TouchCatalogDetail(
                 val seasonPlay = touchSeasonPlay(state)?.takeIf { (season, episode) ->
                     episode.id != playing?.id && season.id != playing?.seasonId
                 }
-                touchEpisodeList(episodeList, state.account, episodeColumns, seasonPlay, { onPlay(it, resumesOnPress(it)) }, onOpen)
+                val play = { episode: MediaItem -> onPlay(episode, resumesOnPress(episode)) }
+                val named = item?.type == "Series" && state.seasons.isNotEmpty()
+                if (named) {
+                    item(key = "seasons") { TouchSeasonHead(state.seasons, state.selectedSeasonId, onSeason, seasonPlay, play) }
+                }
+                touchEpisodeList(episodeList, state.account, episodeColumns, seasonPlay, play, onOpen, heading = !named)
             }
             if (
                 showDetailEmptyState(
@@ -936,7 +1115,34 @@ internal fun TouchCatalogDetail(
                     state.seasons.size
                 )
             ) {
-                item(key = "empty") { Text("No episodes are available.", modifier = Modifier.padding(horizontal = 20.dp)) }
+                item(key = "empty") {
+                    EmptyPage(tvIcon("shows"), tr("No episodes are available."), tv = false, Modifier.padding(horizontal = touchMargin()))
+                }
+            }
+            if (heroPage && !sideways && item?.type == "Series") {
+                app.pictureshow.core.nextCardOverview(item.overview)?.let { text ->
+                    item(key = "about-show") {
+                        Box(Modifier.padding(horizontal = edge).widthIn(max = 640.dp)) { TouchDetailSummary(text, TOUCH_SUMMARY_LINES) }
+                    }
+                }
+            }
+            // The frozen header can be a route card, which has no credits: the fresh read's credits still appear.
+            val people = (state.item ?: item)?.people.orEmpty().filter { it.id.isNotBlank() }.distinctBy(MediaPerson::id)
+            if (people.isNotEmpty()) {
+                item(key = "people") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TouchCatalogHeading(tr("Cast & crew"), Modifier.padding(horizontal = edge), section = true)
+                        LazyRow(
+                            state = rememberLazyListState(),
+                            contentPadding = PaddingValues(horizontal = edge),
+                            horizontalArrangement = Arrangement.spacedBy(TouchLook.cardGap)
+                        ) {
+                            items(people, key = MediaPerson::id) { person ->
+                                TouchPersonFace(person, state.account) { onOpen(person.touchPersonItem()) }
+                            }
+                        }
+                    }
+                }
             }
             val chaptered = item?.takeIf { it.type in PLAY_CHOICE_TYPES && onPlayAt != null && !state.loading }
             val chapters = app.pictureshow.core.chapterCards(chaptered?.chapters.orEmpty())
@@ -951,63 +1157,22 @@ internal fun TouchCatalogDetail(
                 it.key != "similar"
             }.forEach { row -> item(key = row.key) { TouchDiscoveryShelf(row, state.account, onDiscovery) } }
             // Episodes come first on every width: on a series page they are what the viewer came for.
-            // The frozen header can be a route card, which has no credits: the fresh read's credits still appear.
-            val people = (state.item ?: item)?.people.orEmpty().filter { it.id.isNotBlank() }.distinctBy(MediaPerson::id)
-            if (people.isNotEmpty()) {
-                item(key = "people") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TouchCatalogHeading("Cast & crew", Modifier.padding(horizontal = 20.dp), section = true)
-                        LazyRow(
-                            state = rememberLazyListState(),
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(people, key = MediaPerson::id) { person ->
-                                val linkedItem = person.touchPersonItem()
-                                val credit = app.pictureshow.core.personCredit(person)
-                                Card(
-                                    onClick = { onOpen(linkedItem) },
-                                    modifier = Modifier.width(136.dp).heightIn(min = 48.dp)
-                                        .testTag("touch:person:${person.id}").semantics(mergeDescendants = true) {
-                                            contentDescription = listOfNotNull(person.name, credit).joinToString(", ")
-                                        },
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-                                ) {
-                                    TouchCatalogArtwork(linkedItem, state.account, false, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-                                    Column(
-                                        Modifier.padding(12.dp).clearAndSetSemantics {},
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            person.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (credit != null) {
-                                            Text(
-                                                credit,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             discoveryShown.filter {
                 it.key == "similar"
             }.forEach { row -> item(key = row.key) { TouchDiscoveryShelf(row, state.account, onDiscovery) } }
+            if (item != null && item.type in TOUCH_PLAYABLE_DETAILS && !state.loading) {
+                item(key = "about") {
+                    TouchDetailAbout(state.item ?: item, detailFacts(item), endsAt, Modifier.padding(horizontal = edge))
+                }
+            }
         }
         // Both overlays have no layout footprint: status and failure cannot move the action under a finger.
         page.status?.let { status ->
             // Level with Back, whatever the wrap, so it reads as the page's state and not as a stray pill.
             Box(
                 // Saving or reading on its own is drawn as nothing, as on TV: it stays readable to a screen reader.
-                Modifier.align(Alignment.TopEnd).alpha(if (page.statusPassive) 0f else 1f).padding(top = pageTop, end = 20.dp)
+                Modifier.align(Alignment.TopEnd).alpha(if (page.statusPassive || item == null && state.loading) 0f else 1f)
+                    .padding(top = pageTop, end = 20.dp)
                     .heightIn(min = 48.dp).widthIn(max = maxWidth * 0.6f),
                 contentAlignment = Alignment.Center
             ) {
@@ -1019,7 +1184,7 @@ internal fun TouchCatalogDetail(
                 )
             }
         }
-        val failure = page.failure ?: page.writeFailure?.let { "Change failed. $it" }
+        val failure = page.failure ?: page.writeFailure?.let { tr("Change failed. {reason}", "reason" to it) }
         if (failure != null) {
             val retrying = page.recovery && page.retryWorking
             val retryTag = if (page.recovery) "touch:detail:retry" else "touch:detail:write-retry"
@@ -1028,7 +1193,7 @@ internal fun TouchCatalogDetail(
                 Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth().onSizeChanged { bandHeight = it.height }
                     .padding(12.dp).heightIn(max = pageHeight * 0.5f).testTag("touch:detail:recovery"),
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(TouchLook.panelRadius)
             ) {
                 Row(
                     Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
@@ -1037,7 +1202,9 @@ internal fun TouchCatalogDetail(
                 ) {
                     Text(
                         when {
-                            page.recovery && page.localPlay && !retrying -> failure.trimEnd() + " Your download still plays."
+                            page.recovery && page.localPlay && !retrying -> sentences(
+                                listOf(failure.trimEnd(), tr("Your download still plays."))
+                            )
                             page.recovery -> detailReadBandText(retrying, failure)
                             else -> failure
                         },
@@ -1047,10 +1214,10 @@ internal fun TouchCatalogDetail(
                     )
                     val retryModifier = Modifier.heightIn(min = 48.dp).testTag(retryTag).semantics {
                         if (page.recovery) {
-                            stateDescription = if (retrying) "Loading item. Please wait." else detailRetryDescription(failure)
+                            stateDescription = if (retrying) tr("Loading item. Please wait.") else detailRetryDescription(failure)
                         }
                     }
-                    val retryLabel = if (retrying) "Retrying…" else "Retry"
+                    val retryLabel = if (retrying) tr("Retrying…") else tr("Retry")
                     // A read failure has disabled Play, so Retry is the page's one primary; a write failure has Play beside it,
                     // and so does a read failure when Play uses the download.
                     if (page.recovery && !page.localPlay) {
@@ -1088,9 +1255,11 @@ private val TOUCH_PLAYABLE_DETAILS = setOf("Movie", "Episode", "Video", "Series"
 
 internal fun touchDetailFacts(item: MediaItem): String = listOfNotNull(
     item.productionYear?.toString(),
+    // A show says how many seasons it has; its rows say how long an episode is.
+    item.childCount?.takeIf { item.type == "Series" && it > 0 }?.let { trn(it, "{n} season", "{n} seasons") }
+        ?: runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
     item.officialRating,
-    item.communityRating?.let(::communityRatingLabel),
-    runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank)
+    item.communityRating?.let(::communityRatingLabel)
 ).joinToString(" · ")
 
 /** HOME-21 on Detail, by the TV's rule: from the freshest place in the title. Its words stay on one line together. */
@@ -1102,14 +1271,72 @@ internal fun touchDetailEndsAt(published: MediaItem, fresh: MediaItem?): String?
     return ends?.let { endsAtLabel(it).replace(' ', '\u00A0') }
 }
 
+/** CAT-05a: the file's facts, from the version Play opens. */
 @Composable
-private fun TouchDetailGenresAndAdditions(item: MediaItem, additions: List<String>) {
-    if (item.genres.isNotEmpty()) Text(item.genres.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (additions.isNotEmpty()) {
-        Text("More details", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        additions.forEach { Text(it) }
+private fun detailFacts(item: MediaItem): DetailMediaFacts = remember(item) {
+    app.pictureshow.core.playback.detailMediaFacts(item, java.util.Locale.getDefault().language)
+}
+
+@Composable
+private fun TouchDetailAdditions(additions: List<String>) {
+    if (additions.isEmpty()) return
+    Text(tr("More details"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+    additions.forEach { Text(it) }
+}
+
+/** The foot of a title page: its tagline, who made it, its genres, when it would end if it started now, and the file. */
+@Composable
+private fun TouchDetailAbout(item: MediaItem, facts: DetailMediaFacts, endsAt: String?, modifier: Modifier) {
+    val tagline = app.pictureshow.core.detailTagline(item)
+    val lines = listOfNotNull(
+        app.pictureshow.core.detailCreditsChoices(item.people).firstOrNull(),
+        item.genres.joinToString(" · ").takeIf(String::isNotEmpty),
+        facts.badges.joinToString(" · ").takeIf(String::isNotEmpty),
+        endsAt
+    )
+    if (tagline == null && lines.isEmpty()) return
+    Column(modifier.fillMaxWidth().testTag("touch:detail:about"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // For translators: heading over a film's or show's tagline, makers and genres.
+        TouchCatalogHeading(tr("About"), Modifier.padding(bottom = 4.dp), section = true)
+        tagline?.let { Text(it) }
+        lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
+
+/** A round face with the name and the part under it. */
+@Composable
+private fun TouchPersonFace(person: MediaPerson, account: Account, onClick: () -> Unit) {
+    val credit = app.pictureshow.core.personCredit(person)
+    Column(
+        Modifier.width(TouchLook.personWidth).clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = onClick)
+            .testTag("touch:person:${person.id}").semantics(mergeDescendants = true) {
+                contentDescription = listOfNotNull(person.name, credit).joinToString(", ")
+            },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        TouchCatalogArtwork(
+            person.touchPersonItem(),
+            account,
+            false,
+            Modifier.size(TouchLook.personWidth).clip(androidx.compose.foundation.shape.CircleShape)
+        )
+        Column(Modifier.padding(top = TouchLook.captionGap).clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(person.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (credit != null) {
+                Text(
+                    credit,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** A sideways tablet's words: past this the picture beside them is bare. */
+private val TOUCH_SIDEWAYS_WORDS = 560.dp
 
 /**
  * A phone's Play line. Play from start takes what its words need and Play the rest, so both stay on one line; every
@@ -1121,7 +1348,7 @@ internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDeta
         // At large type half a phone holds one word a line, so the two sit under each other instead.
         if (fromStart != null && maxWidth / LocalDensity.current.fontScale < TOUCH_PLAY_SIDE_BY_SIDE) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val cell = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                val cell = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 TouchDetailActionButton(primary.copy(reserve = emptyList()), cell)
                 TouchDetailActionButton(fromStart.copy(reserve = emptyList(), requested = false), cell)
             }
@@ -1129,10 +1356,14 @@ internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDeta
         }
         val half = ((maxWidth - 8.dp) / 2).coerceAtLeast(0.dp)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val cell = Modifier.fillMaxHeight().heightIn(min = 52.dp)
-            TouchDetailActionButton(primary.copy(reserve = listOf("Play when ready")), cell.weight(1f))
+            val cell = Modifier.fillMaxHeight().heightIn(min = 48.dp)
+            TouchDetailActionButton(primary.copy(reserve = listOf(TouchWording(tr("Play when ready"), tr("Play")))), cell.weight(1f))
             fromStart?.let {
-                val wordings = listOf("Play from start when ready", "Start requested", "Start unavailable")
+                val wordings = listOf(
+                    TouchWording(tr("Play from start when ready"), tr("Play from start")),
+                    TouchWording(app.pictureshow.core.detailRequestedActionLabel("from-start", true)),
+                    TouchWording(app.pictureshow.core.detailUnavailableActionLabel("from-start"))
+                )
                 TouchDetailActionButton(it.copy(reserve = wordings, requested = false), cell.widthIn(max = half))
             }
         }
@@ -1143,16 +1374,16 @@ private val TOUCH_PLAY_SIDE_BY_SIDE = 240.dp
 
 /** State on its own quiet line, so a whole grid of "when ready" matches. A reader gets the one wording, unchanged. */
 @Composable
-private fun TouchDetailWording(wording: String, modifier: Modifier = Modifier, spoken: Boolean = true) {
-    val name = wording.removeSuffix(" when ready")
+private fun TouchDetailWording(wording: TouchWording, modifier: Modifier = Modifier, spoken: Boolean = true) {
     Column(
-        modifier.clearAndSetSemantics { if (spoken) text = AnnotatedString(wording) },
+        modifier.clearAndSetSemantics { if (spoken) text = AnnotatedString(wording.text) },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(name, textAlign = TextAlign.Center)
-        if (name != wording) {
+        Text(wording.name, textAlign = TextAlign.Center)
+        if (wording.name != wording.text) {
             Text(
-                "when ready",
+                // For translators: a small second line under a button's name while the page loads: "Play", then "when ready".
+                tr("when ready"),
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
                 color = LocalContentColor.current.copy(alpha = 0.8f)
@@ -1162,7 +1393,7 @@ private fun TouchDetailWording(wording: String, modifier: Modifier = Modifier, s
 }
 
 @Composable
-private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier) {
+internal fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier, side: Dp = 8.dp) {
     val icon = action.icon ?: "check".takeIf { action.requested }
     val content: @Composable RowScope.() -> Unit = {
         // The longest wording holds the button's size, so no label moves the row.
@@ -1172,17 +1403,18 @@ private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifie
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
-                    Icon(touchActionIcon(icon), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(touchActionIcon(icon), contentDescription = null, modifier = Modifier.size(TouchLook.buttonIcon))
+                    Spacer(Modifier.width(TouchLook.buttonIconGap))
                 }
-                TouchDetailWording(action.label)
+                TouchDetailWording(TouchWording(action.label, action.waiting ?: action.label))
             }
         }
     }
     val sized = modifier.heightIn(min = 48.dp).testTag("touch:detail:${action.target}").semantics {
         action.state?.let { stateDescription = it }
     }
-    val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+    // Its two-line wait ("Play", "when ready") fits the height it has otherwise.
+    val padding = PaddingValues(horizontal = side, vertical = 5.dp)
     val disabledLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     if (action.target == "primary") {
         Button(
@@ -1199,8 +1431,6 @@ private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifie
             enabled = action.enabled,
             modifier = sized,
             contentPadding = padding,
-            border = touchOutlineBorder(action.enabled),
-            colors = ButtonDefaults.outlinedButtonColors(disabledContentColor = disabledLabel),
             content = content
         )
     }
@@ -1208,7 +1438,7 @@ private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifie
 
 /** A button that opens a menu says so: a reader hears whether it is open and what a double tap will do. */
 internal fun Modifier.touchMenuButton(expanded: Boolean, openLabel: String, statePrefix: String? = null, open: () -> Unit) = semantics {
-    stateDescription = listOfNotNull(statePrefix, if (expanded) "Expanded" else "Collapsed").joinToString(", ")
+    stateDescription = listOfNotNull(statePrefix, if (expanded) tr("Expanded") else tr("Collapsed")).joinToString(", ")
     onClick(label = openLabel) {
         open()
         true
@@ -1247,13 +1477,13 @@ internal fun TouchCatalogShelf(
     if (fromStartOnNewFirst) ShowWatchingFromStart(shelf, items.map(MediaItem::id)) else StaysAtItsStart(shelf, items.firstOrNull()?.id)
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
         if (onTitle == null) {
-            TouchCatalogHeading(title, Modifier.padding(horizontal = 20.dp), section = true)
+            TouchCatalogHeading(title, Modifier.padding(horizontal = touchMargin()), section = true)
         } else {
             // The whole row is the target, 48 dp high, as a list header with an action is.
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("touch:shelf-link:$title")
-                    .clickable(onClickLabel = "Open $title", role = Role.Button, onClick = onTitle)
-                    .padding(horizontal = 20.dp),
+                    .clickable(onClickLabel = tr("Open {title}", "title" to title), role = Role.Button, onClick = onTitle)
+                    .padding(horizontal = touchMargin()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -1265,13 +1495,13 @@ internal fun TouchCatalogShelf(
             val minimum = if (shortWindow) {
                 if (wide) 200.dp else 116.dp
             } else {
-                if (wide) 244.dp else 136.dp
+                if (wide) TouchLook.wideCardWidth else TouchLook.posterWidth
             }
             val width = touchShelfCardWidth(maxWidth, minimum, items.size)
             LazyRow(
                 modifier = Modifier.testTag("touch:shelf-row:$title"),
                 state = shelf,
-                contentPadding = PaddingValues(horizontal = TOUCH_SHELF_EDGE),
+                contentPadding = PaddingValues(horizontal = touchMargin()),
                 horizontalArrangement = Arrangement.spacedBy(TOUCH_SHELF_GAP)
             ) {
                 items(items, key = MediaItem::id) { item ->
@@ -1293,8 +1523,7 @@ internal fun TouchCatalogShelf(
     }
 }
 
-private val TOUCH_SHELF_EDGE = 20.dp
-private val TOUCH_SHELF_GAP = 12.dp
+private val TOUCH_SHELF_GAP = TouchLook.cardGap
 
 /** A tablet-wide row, where a phone's fixed card would leave the row's end empty. */
 internal val TOUCH_SHELF_ADAPTIVE = 600.dp
@@ -1306,7 +1535,7 @@ internal val TOUCH_SHELF_ADAPTIVE = 600.dp
  */
 internal fun touchShelfCardWidth(rowWidth: Dp, minimum: Dp, count: Int): Dp {
     if (rowWidth < TOUCH_SHELF_ADAPTIVE || count <= 0) return minimum
-    val usable = rowWidth - TOUCH_SHELF_EDGE * 2
+    val usable = rowWidth - TouchLook.tabletMargin * 2
     val fit = ((usable + TOUCH_SHELF_GAP) / (minimum + TOUCH_SHELF_GAP)).toInt().coerceAtLeast(1)
     if (count <= fit) {
         val filled = (usable - TOUCH_SHELF_GAP * (count - 1)) / count
@@ -1387,6 +1616,7 @@ internal fun TouchCatalogCard(
     } else {
         null
     },
+    ticks = appearance().ticks,
     onHold = if (artworkUrl == null) LocalCardMenus.current?.hold(item, watching) else null
 )
 
@@ -1416,7 +1646,9 @@ internal fun TouchCatalogHeading(title: String, modifier: Modifier = Modifier, s
     app.pictureshow.ui.CatalogHeading(title, modifier, section)
 
 @Composable
-internal fun TouchCatalogLoading(label: String) {
+internal fun TouchCatalogLoading(label: String, coming: Arriving? = null, cell: Dp? = null) {
+    // With something on the page already a line says more is on its way; an empty page shows what is coming.
+    if (coming != null) return ArrivingShapes(coming, label, tv = false, cell = cell)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1433,9 +1665,9 @@ private fun TouchDownloadsOffer(text: String, onWatchDownloads: () -> Unit, onRe
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         )
         Button(onClick = onWatchDownloads, modifier = Modifier.heightIn(min = 48.dp).testTag("home:watch-downloads")) {
-            Text("Watch downloads")
+            Text(tr("Watch downloads"))
         }
-        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("home:retry")) { Text("Retry") }
+        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("home:retry")) { Text(tr("Retry")) }
     }
 }
 
@@ -1453,9 +1685,9 @@ private fun TouchHomeNotice(
             Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onWatchDownloads != null) {
-                    TextButton(onClick = onWatchDownloads, modifier = Modifier.heightIn(min = 48.dp)) { Text("Watch downloads") }
+                    TextButton(onClick = onWatchDownloads, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Watch downloads")) }
                 }
-                TextButton(onClick = onHeaderSettings, modifier = Modifier.heightIn(min = 48.dp)) { Text("Custom headers") }
+                TextButton(onClick = onHeaderSettings, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Custom headers")) }
             }
         }
         return
@@ -1479,10 +1711,10 @@ private fun TouchHomeNotice(
                         onClick = onWatchDownloads,
                         modifier = Modifier.heightIn(min = 48.dp).testTag("home:watch-downloads")
                     ) {
-                        Text("Watch downloads")
+                        Text(tr("Watch downloads"))
                     }
                 }
-                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("home:retry")) { Text("Retry") }
+                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("home:retry")) { Text(tr("Retry")) }
             }
         }
     }
@@ -1493,27 +1725,35 @@ internal fun TouchCatalogError(message: String?, onRetry: () -> Unit) {
     if (message != null) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
+            TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Retry")) }
         }
     }
 }
 
 /** AUTH-10 on phones: who is signed in, Switch user, and Sign out after a question that starts on Cancel. */
 @Composable
-private fun TouchAccountMenu(user: String, server: String, busy: Boolean, onSwitchUser: () -> Unit, onSignOut: () -> Unit) {
+private fun TouchAccountMenu(
+    user: String,
+    server: String?,
+    busy: Boolean,
+    onSwitchUser: () -> Unit,
+    onSignOut: () -> Unit,
+    onCustomize: (() -> Unit)? = null,
+    customizeReady: Boolean = true
+) {
     var open by remember { mutableStateOf(false) }
     var confirm by rememberSaveable { mutableStateOf(false) }
     Box {
         Box(
             Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                .clickable(enabled = !busy, onClickLabel = "Account") { open = true }
-                .semantics { contentDescription = "Account: $user" }
+                .clickable(enabled = !busy, onClickLabel = tr("Account")) { open = true }
+                .semantics { contentDescription = tr("Account: {user}", "user" to user) }
                 .testTag("touch:account"),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 Modifier.size(34.dp)
-                    .background(MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape),
+                    .background(LocalLook.current.raised, androidx.compose.foundation.shape.CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1526,10 +1766,26 @@ private fun TouchAccountMenu(user: String, server: String, busy: Boolean, onSwit
         DropdownMenu(open, { open = false }) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(user, style = MaterialTheme.typography.titleMedium)
-                Text("Signed in on $server", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (server != null) {
+                    Text(tr("Signed in on {server}", "server" to server), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (onCustomize != null) {
+                DropdownMenuItem(
+                    enabled = customizeReady,
+                    text = { Text(tr("Edit Home")) },
+                    onClick = {
+                        // A screen reader can press a dimmed row: it stays open and does nothing until the layout is read.
+                        if (customizeReady) {
+                            open = false
+                            onCustomize()
+                        }
+                    },
+                    modifier = Modifier.testTag("touch:customize")
+                )
             }
             DropdownMenuItem(
-                text = { Text("Switch user") },
+                text = { Text(tr("Switch user")) },
                 onClick = {
                     open = false
                     onSwitchUser()
@@ -1537,7 +1793,7 @@ private fun TouchAccountMenu(user: String, server: String, busy: Boolean, onSwit
                 modifier = Modifier.testTag("touch:account:switch-user")
             )
             DropdownMenuItem(
-                text = { Text("Sign out") },
+                text = { Text(tr("Sign out")) },
                 enabled = !busy,
                 onClick = {
                     open = false
@@ -1560,10 +1816,10 @@ private fun TouchAccountMenu(user: String, server: String, busy: Boolean, onSwit
                         onSignOut()
                     },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("touch:confirm-sign-out")
-                ) { Text("Sign out") }
+                ) { Text(tr("Sign out")) }
             },
             dismissButton = {
-                TextButton(onClick = { confirm = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+                TextButton(onClick = { confirm = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Cancel")) }
             }
         )
     }

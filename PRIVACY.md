@@ -66,8 +66,8 @@ and can do everything you can.
   name from its own settings, and the signed-in one gives it your server's address and name, your user name and the IDs
   the server uses for both. If you saved an access key for that server, a phone or tablet gives it that too, and a TV
   does if you switch that on. The signed-in device then asks the server to approve the new device's own sign-in. If
-  Quick Connect is off on your server, or you run the server and typed no PIN on the TV, the new device asks for your
-  password instead. Your password and the signed-in device's own access token are never handed over.
+  Quick Connect is off on your server, the new device asks for your password instead. Your password and the signed-in
+  device's own access token are never handed over.
 
 To scan the code, the app uses the camera of your phone or tablet, after Android has asked you. It looks for the code on
 the device itself. No picture is stored or sent.
@@ -76,23 +76,26 @@ the device itself. No picture is stored or sent.
 
 The app keeps the address of each server you add, your user names, the access tokens, your recent searches, its playback
 settings (such as streaming quality and subtitle style), your music queue, places your server hasn't taken yet and the
-random install ID in its private storage. Access keys you add for a server and your Seerr sign-in are encrypted; the
-access tokens aren't, beyond what Android does for every app's storage; of a PIN it keeps only a scrambled form. None of
-it is included in Android backups or device transfers.
+random install ID in its private storage. The access tokens, access keys you add for a server and your Seerr sign-in are
+encrypted with a key from your device's own key store. If a device can't do that for the access tokens, they are kept as
+they are, protected only by what Android does for every app's storage. Of a PIN the app keeps only a scrambled form. None
+of it is included in Android backups or device transfers.
 
 Downloads stay on your device, or on its memory card if you choose that, until you delete them or sign out. The app
 doesn't encrypt them.
 
-Signing out deletes that account's access token, Seerr sign-in, searches, Home settings, music queue, unsent places and
-downloads. Downloads on a memory card that isn't in the device go when the app next starts with the card in. The app
-asks your server once to cancel the token; if the server can't be reached, remove the device in the server's own list.
+Signing out ends the session on the device and deletes that account's Seerr sign-in, searches, Home settings, music
+queue, unsent places and downloads. Downloads on a memory card that isn't in the device go when the app next starts with
+the card in. The app asks your server to cancel the access token and deletes it once that is done. If the server can't
+be reached, the app keeps the token, the server's address and its access keys, uses them for nothing else, and asks
+again while it runs and each time it starts. If the server never answers again, clear the app's data to delete them.
 
 Your user name, the server's address and your PIN stay, so you can sign in again. Removing the account on the first page
-deletes the name and the PIN; removing the server deletes the address and its access keys. Cached artwork and your
-choices of audio and subtitles can stay until you clear the app's data.
+deletes the name and the PIN; removing the server deletes the address and its access keys, once the server has cancelled
+the token. Cached artwork and your choices of audio and subtitles can stay until you clear the app's data.
 
 Uninstalling deletes everything the app keeps on the device, but not downloads on a memory card that isn't in it. Sign
-out first, so your server is asked to cancel the token.
+out first, while your server can be reached, so it cancels the token.
 
 The app writes technical notes about playback to your device's own log, with your server's IDs for titles. It doesn't
 send them anywhere.

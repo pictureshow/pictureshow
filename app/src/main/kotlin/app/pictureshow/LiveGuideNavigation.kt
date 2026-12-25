@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,11 +18,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.livetv.LiveChannel
 import app.pictureshow.core.livetv.LiveProgram
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.tv.Rest
+import app.pictureshow.ui.look.SegmentedButton
 import java.time.Instant
 import java.time.ZoneId
 
@@ -34,13 +36,15 @@ internal fun LiveGuideViewMode(linear: Boolean, tv: Boolean, onChange: (Boolean)
     if (tv) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LiveChip(
-                "Grid",
+                // For translators: how the TV guide is laid out: a grid of channels and times, or a plain list.
+                tr("Grid"),
                 !linear,
                 true,
                 controlHeight = (36 * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
             ) { onChange(false) }
             LiveChip(
-                "List",
+                // For translators: how the TV guide is laid out: a grid of channels and times, or a plain list.
+                tr("List"),
                 linear,
                 true,
                 controlHeight = (36 * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
@@ -48,7 +52,7 @@ internal fun LiveGuideViewMode(linear: Boolean, tv: Boolean, onChange: (Boolean)
         }
     } else {
         androidx.compose.material3.SingleChoiceSegmentedButtonRow {
-            listOf("Grid", "List").forEachIndexed { index, label ->
+            listOf(tr("Grid"), tr("List")).forEachIndexed { index, label ->
                 SegmentedButton(
                     selected = linear == (index == 1),
                     onClick = { onChange(index == 1) },
@@ -81,18 +85,18 @@ internal fun LiveGuideDateBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (tv) 0.dp else 4.dp)
     ) {
-        LiveQuietIcon("earlier", "Earlier", tv, enabled) { onChange(start - LiveTvViewModel.WINDOW) }
+        LiveQuietIcon("earlier", tr("Earlier"), tv, enabled) { onChange(start - LiveTvViewModel.WINDOW) }
         val label = if (tv) "${time.day(start)} ▾" else "${time.day(start)} · ${time.clock(start)} ▾"
         LiveQuietAction(label, tv, Modifier.weight(1f).testTag("live:guide-day"), enabled, fillWidth = true) { days = true }
-        LiveQuietIcon("later", "Later", tv, enabled) { onChange(start + LiveTvViewModel.WINDOW) }
+        LiveQuietIcon("later", tr("Later"), tv, enabled) { onChange(start + LiveTvViewModel.WINDOW) }
         // The permanent TV action also returns from an ended/future selection within the current viewport.
-        LiveQuietIcon("now", "Now", tv, liveGuideNowEnabled(tv, enabled, atNow)) {
+        LiveQuietIcon("now", trIn("the TV guide", "Now"), tv, liveGuideNowEnabled(tv, enabled, atNow)) {
             onNow?.invoke() ?: onChange(liveGuideWindowStart(now))
         }
     }
     if (days) {
         LiveMenu(
-            "Guide day",
+            tr("Guide day"),
             tv,
             { days = false },
             (0L..6L).map { day ->
@@ -117,16 +121,12 @@ internal fun LiveQuietAction(
     onClick: () -> Unit
 ) {
     if (tv) {
-        androidx.tv.material3.Button(
+        app.pictureshow.tv.Button(
             onClick,
             modifier.height((40 * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp),
             enabled = enabled,
-            colors = androidx.tv.material3.ButtonDefaults.colors(
-                containerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = androidx.tv.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)
-            ),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+            rest = Rest.Clear
         ) {
             Box(
                 Modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier).height(
@@ -136,7 +136,7 @@ internal fun LiveQuietAction(
             ) {
                 androidx.tv.material3.Text(
                     label,
-                    Modifier.testTag("live:guide-label:$label"),
+                    Modifier.testTag("live:guide-label"),
                     maxLines = 1,
                     style = androidx.tv.material3.MaterialTheme.typography.bodySmall
                 )
@@ -154,20 +154,20 @@ internal fun LiveQuietAction(
 private fun LiveQuietIcon(kind: String, label: String, tv: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val icon = remember(kind) { if (kind == "now") null else liveIcon(kind) }
     if (tv) {
-        androidx.tv.material3.IconButton(
+        app.pictureshow.tv.IconButton(
             onClick,
             Modifier.size(
                 (40 * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
             ).testTag("live:guide-$kind"),
             enabled = enabled,
-            colors = androidx.tv.material3.IconButtonDefaults.colors(
-                containerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = androidx.tv.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)
-            )
+            rest = Rest.Clear
         ) {
             if (icon == null) {
-                androidx.tv.material3.Text("Now", maxLines = 1, style = androidx.tv.material3.MaterialTheme.typography.bodySmall)
+                androidx.tv.material3.Text(
+                    trIn("the TV guide", "Now"),
+                    maxLines = 1,
+                    style = androidx.tv.material3.MaterialTheme.typography.bodySmall
+                )
             } else {
                 androidx.tv.material3.Icon(icon, label, Modifier.size(20.dp))
             }
@@ -175,7 +175,11 @@ private fun LiveQuietIcon(kind: String, label: String, tv: Boolean, enabled: Boo
     } else {
         androidx.compose.material3.IconButton(onClick, Modifier.testTag("live:guide-$kind"), enabled = enabled) {
             if (icon == null) {
-                androidx.compose.material3.Text("Now", maxLines = 1, style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
+                androidx.compose.material3.Text(
+                    trIn("the TV guide", "Now"),
+                    maxLines = 1,
+                    style = androidx.compose.material3.MaterialTheme.typography.labelLarge
+                )
             } else {
                 androidx.compose.material3.Icon(icon, label, Modifier.size(24.dp))
             }
@@ -184,7 +188,7 @@ private fun LiveQuietIcon(kind: String, label: String, tv: Boolean, enabled: Boo
 }
 
 /** Incompatible lazy-item layouts never consume another destination’s saved index or pixel offset. */
-internal fun liveScrollOwner(tab: String, linear: Boolean): String = if (tab == "Guide") {
+internal fun liveScrollOwner(tab: String, linear: Boolean): String = if (tab == LiveTab.GUIDE) {
     if (linear) "Guide:List" else "Guide:Grid"
 } else {
     tab

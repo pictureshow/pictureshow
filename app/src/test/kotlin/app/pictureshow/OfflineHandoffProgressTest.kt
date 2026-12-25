@@ -11,6 +11,9 @@ import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflineLabels
 import app.pictureshow.core.offline.OfflineMediaKind
 import app.pictureshow.core.offline.OfflinePreset
+import app.pictureshow.core.offline.OfflineProgressRemote
+import app.pictureshow.core.offline.OfflineProgressStore
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.OfflineUserDataWrite
 import app.pictureshow.core.playback.MediaSourceInfo
