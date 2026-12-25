@@ -64,6 +64,8 @@ val vectorTest = tasks.register<Test>("vectorTest") {
     include("**/*VectorsTest.class")
     testLogging { events("passed", "failed", "skipped") }
 }
+// The reason in full, so a failure on another machine needs no second run to be understood.
+tasks.withType<Test>().configureEach { systemProperty("pictureshow.vault", "off"); testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
 tasks.test {
     dependsOn(vectorTest)
     exclude("**/*VectorsTest.class")
@@ -84,4 +86,22 @@ tasks.register<Sync>("spikeRuntime") {
     from(configurations.runtimeClasspath) { into("lib") }
     from(tasks.jar) { into("lib") }
     into(layout.buildDirectory.dir("spike-runtime"))
+}
+
+// The name font is cut once for every platform, beside the look's numbers.
+tasks.named<ProcessResources>("processResources") {
+    from("../spec/design/fonts") {
+        include("fraunces.ttf", "OFL.txt")
+        rename("OFL.txt", "fraunces-OFL.txt")
+        into("fonts")
+    }
+    from("../spec/design/signin-wall") {
+        include("*.webp")
+        into("signin-wall")
+    }
+    // One file per language, shared with the other apps (spec/words/README.md).
+    from("../spec/words/po") {
+        include("*.po")
+        into("words")
+    }
 }

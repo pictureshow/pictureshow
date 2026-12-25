@@ -11,7 +11,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,18 +23,29 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.PosterSize
+import app.pictureshow.core.tr
+import app.pictureshow.ui.look.AssistChip
 
 /** BROWSE-11: the shapes a library can be drawn in. */
-private enum class LibraryLook(val label: String, val tag: String) {
-    Posters("Posters", "posters"),
-    Wide("Wide pictures", "wide"),
-    List("List", "list")
+private enum class LibraryLook(val tag: String) {
+    Posters("posters"),
+    Wide("wide"),
+    List("list");
+
+    val label: String get() = when (this) {
+        // For translators: how a library is drawn: as film posters, as wide pictures or as a list of names.
+        Posters -> tr("Posters")
+        Wide -> tr("Wide pictures")
+        // For translators: how a library is drawn: a list of names rather than pictures.
+        List -> tr("List")
+    }
 }
 
 private val LibraryView.look get() = when {
@@ -55,13 +65,24 @@ internal val PosterSize.scale: Float get() = when (this) {
     PosterSize.Large -> 1.45f
 }
 
+private val PosterSize.label: String get() = when (this) {
+    PosterSize.Small -> tr("Small")
+    PosterSize.Medium -> tr("Medium")
+    PosterSize.Large -> tr("Large")
+}
+
 @Composable
 internal fun TouchLibraryViewMenu(view: LibraryView, change: (LibraryView) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }, Modifier.testTag("touch:display")) {
-            Icon(touchActionIcon(if (view.list) "list" else "grid"), "View: ${view.spoken}")
-        }
+        AssistChip(
+            onClick = { open = true },
+            label = { Text(tr("View")) },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("touch:display").semantics {
+                contentDescription = tr("View: {look}", "look" to view.spoken)
+            },
+            leadingIcon = { Icon(touchActionIcon(if (view.list) "list" else "grid"), null, Modifier.size(18.dp)) }
+        )
         DropdownMenu(open, { open = false }) {
             LibraryLook.entries.forEach { look ->
                 ViewOption(look.label, look == view.look, "touch:view:${look.tag}") { change(view.drawn(look)) }
@@ -69,13 +90,13 @@ internal fun TouchLibraryViewMenu(view: LibraryView, change: (LibraryView) -> Un
             if (!view.list) {
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text(
-                    "Size",
+                    tr("Size"),
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 PosterSize.entries.forEach { size ->
-                    ViewOption(size.name, size == view.size, "touch:view:${size.name.lowercase()}") { change(view.copy(size = size)) }
+                    ViewOption(size.label, size == view.size, "touch:view:${size.name.lowercase()}") { change(view.copy(size = size)) }
                 }
             }
         }
@@ -91,7 +112,7 @@ private fun ViewOption(label: String, selected: Boolean, tag: String, pick: () -
         trailingIcon = if (selected) ({ Icon(touchActionIcon("check"), null, Modifier.size(18.dp)) }) else null,
         modifier = Modifier.heightIn(min = 48.dp).testTag(tag).semantics {
             role = Role.RadioButton
-            stateDescription = if (selected) "Selected" else ""
+            stateDescription = if (selected) tr("Selected") else ""
         }
     )
 }
@@ -99,7 +120,7 @@ private fun ViewOption(label: String, selected: Boolean, tag: String, pick: () -
 @Composable
 internal fun TvLibraryViewPanel(view: LibraryView, change: (LibraryView) -> Unit, close: () -> Unit) {
     val first = remember { FocusRequester() }
-    TvSettingsPanel("View", close, first) {
+    TvSettingsPanel(tr("View"), close, first) {
         LibraryLook.entries.forEach { look ->
             val chosen = look == view.look
             TvViewOption(look.label, chosen, "view:${look.tag}", if (chosen) Modifier.focusRequester(first) else Modifier) {
@@ -107,9 +128,9 @@ internal fun TvLibraryViewPanel(view: LibraryView, change: (LibraryView) -> Unit
             }
         }
         if (!view.list) {
-            TvSettingsSectionHeader("Size")
+            TvSettingsSectionHeader(tr("Size"))
             PosterSize.entries.forEach { size ->
-                TvViewOption(size.name, size == view.size, "view:${size.name.lowercase()}") { change(view.copy(size = size)) }
+                TvViewOption(size.label, size == view.size, "view:${size.name.lowercase()}") { change(view.copy(size = size)) }
             }
         }
     }

@@ -44,6 +44,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
+import app.pictureshow.core.cast.CastUi
 import app.pictureshow.core.control.CommandState
 import app.pictureshow.core.control.RemoteControllerState
 import app.pictureshow.core.control.RemoteRequest
@@ -348,7 +349,7 @@ class SyncPhoneRemoteChromeRegressionTest {
         val owner = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange), useUnmergedTree = true)
         assertEquals(
             c.number("fontScale"),
-            layout(compose.onNodeWithText(compose.activity.getString(R.string.sync_repeat), useUnmergedTree = true))
+            layout(compose.onNodeWithText("Repeat", useUnmergedTree = true))
                 .layoutInput.density.fontScale,
             .01f
         )

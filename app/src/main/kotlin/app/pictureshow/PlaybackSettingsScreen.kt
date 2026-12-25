@@ -11,6 +11,7 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.UserConfiguration
 import app.pictureshow.core.UserConfigurationService
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +44,7 @@ internal class PlaybackSettingsViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                mutable.update { it.copy(error = "Could not read playback settings. Try again.") }
+                mutable.update { it.copy(error = tr("Could not read playback settings. Try again.")) }
             }
         }
         reload()
@@ -71,7 +72,7 @@ internal class PlaybackSettingsViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                mutable.update { it.copy(error = "Could not save playback settings. Try again.") }
+                mutable.update { it.copy(error = tr("Could not save playback settings. Try again.")) }
             }
         }
     }
@@ -106,9 +107,13 @@ internal fun preferenceLanguageOption(saved: String?): String =
 internal fun preferenceLanguageChoices(current: String): List<String> =
     if (current in preferenceLanguages) preferenceLanguages else preferenceLanguages + current
 
+// Not shown: the server's names for them.
 internal val subtitleModes = listOf("Default", "Always", "OnlyForced", "None", "Smart")
 internal fun <T> nextSetting(values: List<T>, current: T): T = values[(values.indexOf(current) + 1).mod(values.size)]
-internal fun preferenceLanguageLabel(value: String): String = if (value.isBlank()) "No preference" else trackLanguage(value) ?: value
+internal fun preferenceLanguageLabel(value: String): String {
+    if (value.isBlank()) return tr("No preference")
+    return app.pictureshow.core.playback.trackLanguage(value) ?: value
+}
 
 /**
  * [server] is the server's display name (SHELL-01), null when it has none worth showing; [address] and [version] only

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "suite": "whole-picture",
+  "description": "APP-11: whether the bytes of a picture (hex) are all there.",
+  "cases": [
+    {"id": "a JPEG to its end mark", "operation": "whole-picture", "input": {"hex": "ffd8ffe000104a464946ffd9"}, "expected": {"whole": true}},
+    {"id": "a JPEG cut short", "operation": "whole-picture", "input": {"hex": "ffd8ffe000104a464946"}, "expected": {"whole": false}},
+    {"id": "a JPEG of its full length, the rest not written yet", "operation": "whole-picture", "input": {"hex": "ffd8ffe000104a46494600000000000000000000000000000000000000000000"}, "expected": {"whole": false}},
+    {"id": "a PNG to its last chunk", "operation": "whole-picture", "input": {"hex": "89504e470d0a1a0a0000000049454e44ae426082"}, "expected": {"whole": true}},
+    {"id": "a PNG cut short", "operation": "whole-picture", "input": {"hex": "89504e470d0a1a0a0000000d49484452"}, "expected": {"whole": false}},
+    {"id": "a WebP as long as it says", "operation": "whole-picture", "input": {"hex": "524946460800000057454250aabbccdd"}, "expected": {"whole": true}},
+    {"id": "a WebP shorter than it says", "operation": "whole-picture", "input": {"hex": "524946460c00000057454250aabbccdd"}, "expected": {"whole": false}},
+    {"id": "nothing", "operation": "whole-picture", "input": {"hex": ""}, "expected": {"whole": false}},
+    {"id": "a kind of file it doesn't know", "operation": "whole-picture", "input": {"hex": "3c7376673e3c2f7376673e"}, "expected": {"whole": true}},
+    {"id": "one that ends in sixteen zeros", "operation": "whole-picture", "input": {"hex": "3c73766700000000000000000000000000000000"}, "expected": {"whole": false}}
+  ]
+}

@@ -4,21 +4,16 @@
 package app.pictureshow
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,17 +36,19 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.tr
+import app.pictureshow.tv.PictureCard
+import app.pictureshow.tv.ProgressLine
+import app.pictureshow.tv.pictureFocus
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 
 /*
@@ -75,10 +72,16 @@ internal data class HomeMusic(
     val onOpen: () -> Unit,
     val onPutAway: () -> Unit
 ) {
-    val place: String get() = listOfNotNull(
-        if (playing) "Playing now" else "Paused at ${formatMusicTime(positionMs)}",
-        track.album?.takeIf(String::isNotBlank)?.let { "on $it" }
-    ).joinToString(" ")
+    val place: String get() {
+        val album = track.album?.takeIf(String::isNotBlank)
+        val time = formatMusicTime(positionMs)
+        return when {
+            playing && album != null -> tr("Playing now on {album}", "album" to album)
+            playing -> tr("Playing now")
+            album != null -> tr("Paused at {time} on {album}", "time" to time, "album" to album)
+            else -> tr("Paused at {time}", "time" to time)
+        }
+    }
     val fraction: Float? get() = (positionMs.toFloat() / durationMs).takeIf { !playing && durationMs > 0 }?.coerceIn(0f, 1f)
 }
 
@@ -125,7 +128,7 @@ internal fun List<HomeRow>.musicRow(): HomeRow? = firstOrNull { it.key == "watch
 internal fun List<HomeRow>.withMusic(music: HomeMusic?): List<HomeRow> {
     if (music == null || isEmpty()) return this
     val at = indexOf(musicRow())
-    if (at < 0) return take(1) + HomeRow(HOME_MUSIC_ROW, "Continue listening", listOf(music.item), wide = true) + drop(1)
+    if (at < 0) return take(1) + HomeRow(HOME_MUSIC_ROW, tr("Continue listening"), listOf(music.item), wide = true) + drop(1)
     return toMutableList().apply {
         this[at] = this[at].let { it.copy(items = it.items.take(HOME_MUSIC_PLACE) + music.item + it.items.drop(HOME_MUSIC_PLACE)) }
     }
@@ -136,26 +139,20 @@ internal fun List<HomeRow>.withMusic(music: HomeMusic?): List<HomeRow> {
 internal fun HomeMusicCard(music: HomeMusic, wide: Boolean, modifier: Modifier = Modifier) {
     val focused = remember { mutableStateOf(false) }
     val track = music.track
-    val line = listOfNotNull(track.artist?.takeIf(String::isNotBlank), if (music.playing) "playing" else "paused").joinToString(", ")
-    Card(
+    // For translators: these two follow the artist's name on a song's card: "ABBA, playing", "ABBA, paused".
+    val state = if (music.playing) tr("playing") else tr("paused")
+    val line = listOfNotNull(track.artist?.takeIf(String::isNotBlank), state).joinToString(", ")
+    PictureCard(
         onClick = music.onOpen,
         onLongClick = music.onPutAway,
-        colors = CardDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = CardTitle,
-            focusedContainerColor = Color.Transparent,
-            focusedContentColor = Color.White,
-            pressedContainerColor = Color.Transparent,
-            pressedContentColor = Color.White
-        ),
-        scale = CardDefaults.scale(focusedScale = CARD_FOCUS_SCALE, pressedScale = CARD_FOCUS_SCALE),
-        border = CardDefaults.border(border = Border.None, focusedBorder = Border.None, pressedBorder = Border.None),
-        modifier = modifier.width(if (wide) 240.dp else 144.dp).onFocusChanged { focused.value = it.isFocused }.semantics {
+        modifier = modifier.width(if (wide) TvLook.wideCardWidth else TvLook.posterWidth).onFocusChanged {
+            focused.value = it.isFocused
+        }.semantics {
             contentDescription = "${track.title}, $line"
-            onClick(label = if (music.playing) "Open the player" else "Play", action = null)
-            onLongClick(label = "Remove from Home", action = null)
+            onClick(label = if (music.playing) tr("Open the player") else tr("Play"), action = null)
+            onLongClick(label = tr("Remove from Home"), action = null)
             customActions = listOf(
-                CustomAccessibilityAction("Remove from Home") {
+                CustomAccessibilityAction(tr("Remove from Home")) {
                     music.onPutAway()
                     true
                 }
@@ -164,8 +161,8 @@ internal fun HomeMusicCard(music: HomeMusic, wide: Boolean, modifier: Modifier =
     ) {
         Column(Modifier.clearAndSetSemantics {}) {
             Box(
-                Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).clip(CardArtShape).background(Color(0xFF262D3D))
-                    .then(if (focused.value) Modifier.border(CardRingWidth, Color.White, CardArtShape) else Modifier),
+                Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).pictureFocus(focused).clip(CardArtShape)
+                    .background(DarkLook.raised),
                 contentAlignment = Alignment.Center
             ) {
                 val context = LocalContext.current
@@ -173,33 +170,25 @@ internal fun HomeMusicCard(music: HomeMusic, wide: Boolean, modifier: Modifier =
                     AsyncImage(remember(url) { softCover(context, url) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     Box(Modifier.fillMaxSize().background(MusicInk.copy(alpha = .3f)))
                 }
-                MusicCover(track.artUrl, track.album ?: track.title, if (wide) 112.dp else 116.dp, seed = track.albumId ?: track.title)
+                MusicCover(track.artUrl, track.album ?: track.title, if (wide) 90.dp else 100.dp, seed = track.albumId ?: track.title)
                 Box(
-                    Modifier.align(Alignment.BottomEnd).padding(8.dp).size(28.dp).background(Color(0xD910131C), CircleShape),
+                    Modifier.align(Alignment.BottomEnd).padding(8.dp).size(28.dp).background(DarkLook.badge, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (music.playing) {
-                        MusicBars(true, Color.White, size = 16.dp)
+                        MusicBars(true, DarkLook.text, size = 16.dp)
                     } else {
-                        Icon(tvIcon("play"), null, Modifier.size(16.dp), tint = Color.White)
+                        Icon(tvIcon("play"), null, Modifier.size(16.dp), tint = DarkLook.text)
                     }
                 }
-                music.fraction?.let { CardProgress(it) }
+                music.fraction?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart).padding(end = 34.dp)) }
             }
-            Column(Modifier.padding(start = 2.dp, end = 2.dp, top = CardTitleGap), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.padding(top = TvLook.captionGap), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 ShelfCardTitle(track.title, focused)
                 Text(line, style = MaterialTheme.typography.bodySmall, color = CatalogMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
-}
-
-@Composable
-private fun BoxScope.CardProgress(fraction: Float) {
-    Box(
-        Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = CardBadgeInset, end = 44.dp, bottom = CardBadgeInset)
-            .height(CardProgressHeight).background(BadgeScrim, RoundedCornerShape(50))
-    ) { Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(AccentMark, RoundedCornerShape(50))) }
 }
 
 /** The hero's words for the song. */
@@ -208,17 +197,17 @@ internal fun HomeMusicHero(music: HomeMusic, fade: Float, compact: Boolean, modi
     Column(modifier.testTag("home:hero:music"), verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 5.dp)) {
         Text(
             music.track.title,
-            style = MusicType.title(music.track.title, if (compact) 26.sp else 36.sp),
-            color = Color.White.copy(alpha = fade),
+            style = MusicType.title(music.track.title, compact),
+            color = DarkLook.text.copy(alpha = fade),
             maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis
         )
         music.track.artist?.takeIf(String::isNotBlank)?.let {
-            Text(it, style = MusicType.song, color = Color.White.copy(alpha = fade), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it, style = MusicType.song, color = DarkLook.text.copy(alpha = fade), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (!compact) {
             Text(music.place, style = MusicType.facts, color = MusicSoft.copy(alpha = fade), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Hold OK to remove it from Home", style = MusicType.facts, color = MusicSoft.copy(alpha = fade), maxLines = 1)
+            Text(tr("Hold OK to remove it from Home"), style = MusicType.facts, color = MusicSoft.copy(alpha = fade), maxLines = 1)
         }
     }
 }

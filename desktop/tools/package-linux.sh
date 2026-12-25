@@ -6,7 +6,8 @@ cd "$(dirname "$0")/../.."
 [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]] || { echo 'Build on x86_64 Linux.' >&2; exit 2; }
 source desktop/tools/packaging/common.sh
 output=${1:-desktop/build/linux-package}
-version=${PICTURESHOW_VERSION:-1.0}
+# The number every Pictureshow carries, without a test build's suffix.
+version=${PICTURESHOW_VERSION:-$(sed -n 's/.*versionName = "\([0-9.]*\).*/\1/p' app/build.gradle.kts)}
 app_id=app.pictureshow.Pictureshow
 mkdir -p "$output"
 output=$(cd "$output" && pwd)

@@ -24,7 +24,7 @@ data class ItemUserData(
 @Serializable
 data class MediaPerson(
     @SerialName("Id") val id: String = "",
-    @SerialName("Name") @Serializable(with = ServerTextSerializer::class) val name: String = "Unknown person",
+    @SerialName("Name") @Serializable(with = ServerTextSerializer::class) val name: String = tr("Unknown person"),
     @SerialName("Role") @Serializable(with = OptionalServerTextSerializer::class) val role: String? = null,
     @SerialName("Type") val type: String? = null,
     @SerialName("PrimaryImageTag") val primaryImageTag: String? = null
@@ -37,7 +37,7 @@ data class NamedItem(@SerialName("Id") val id: String = "", @SerialName("Name") 
 @Serializable
 data class MediaItem(
     @SerialName("Id") val id: String,
-    @SerialName("Name") @Serializable(with = ServerTextSerializer::class) val name: String = "Untitled",
+    @SerialName("Name") @Serializable(with = ServerTextSerializer::class) val name: String = tr("Untitled"),
     @SerialName("Type") val type: String = "",
     @SerialName("CollectionType") val collectionType: String? = null,
     @SerialName("IsFolder") val isFolder: Boolean = false,
@@ -114,6 +114,9 @@ data class MediaItem(
     @SerialName("LockData") val lockData: Boolean? = null
 )
 
+/** A title the server sent no name for. */
+internal fun isUntitled(name: String): Boolean = name.isBlank() || name == "Untitled" || name == tr("Untitled")
+
 /** Counts are nullable: older/partial responses without cardinality do not establish emptiness. */
 val MediaItem.isEmptyContainer: Boolean
     get() {
@@ -170,13 +173,13 @@ fun assembleHome(
     nextUp: List<MediaItem>,
     latest: Map<String, List<MediaItem>>
 ): List<HomeRow> = buildList {
-    if (resume.isNotEmpty()) add(HomeRow("resume", "Continue watching", resume, wide = true))
-    if (nextUp.isNotEmpty()) add(HomeRow("nextup", "Next up", nextUp, wide = true))
+    if (resume.isNotEmpty()) add(HomeRow("resume", tr("Continue watching"), resume, wide = true))
+    if (nextUp.isNotEmpty()) add(HomeRow("nextup", tr("Next up"), nextUp, wide = true))
     views.filter { it.collectionType in listOf("movies", "tvshows") }.forEach { view ->
         val items = latest[view.id].orEmpty()
-        if (items.isNotEmpty()) add(HomeRow("latest:${view.id}", "Latest in ${view.name}", items))
+        if (items.isNotEmpty()) add(HomeRow("latest:${view.id}", tr("Latest in {library}", "library" to view.name), items))
     }
-    if (views.isNotEmpty()) add(HomeRow("libraries", "Libraries", views, library = true))
+    if (views.isNotEmpty()) add(HomeRow("libraries", tr("Libraries"), views, library = true))
 }
 
 fun resumeLabel(ticks: Long): String {
@@ -185,7 +188,7 @@ fun resumeLabel(ticks: Long): String {
     val minutes = seconds % 3600 / 60
     val remainder = (seconds % 60).toString().padStart(2, '0')
     val time = if (hours > 0) "$hours:${minutes.toString().padStart(2, '0')}:$remainder" else "$minutes:$remainder"
-    return "Resume from $time"
+    return tr("Resume from {time}", "time" to time)
 }
 
 /** Unknown or implausible totals are omitted without changing the server's playback timeline. */
@@ -202,14 +205,26 @@ fun runtimeLabel(ticks: Long?): String {
         val minutes = seconds / 60
         val remainder = seconds % 60
         return when {
-            minutes == 0L -> "$seconds s"
-            remainder == 0L -> "${minutes}m"
-            else -> "${minutes}m ${remainder}s"
+            // For translators: a length in seconds, as short as it can be.
+            minutes == 0L -> tr("{s} s", "s" to seconds)
+            remainder == 0L -> hoursMinutes(0, minutes)
+            // For translators: a length in minutes and seconds, as short as it can be.
+            else -> tr("{m}m {s}s", "m" to minutes, "s" to remainder)
         }
     }
     val minutes = ticks / 600_000_000
     val hours = minutes / 60
-    return if (hours > 0) "${hours}h ${minutes % 60}m" else "${minutes}m"
+    return if (hours > 0) hoursMinutes(hours, minutes % 60, whole = true) else hoursMinutes(0, minutes)
+}
+
+/** A length in few letters: "1h 53m", "53m", and "2h", or "2h 0m" when [whole]. */
+internal fun hoursMinutes(hours: Long, minutes: Long, whole: Boolean = false): String = when {
+    // For translators: a length of time, h for hours, m for minutes and s for seconds, as short as it can be.
+    hours == 0L -> tr("{m}m", "m" to minutes)
+    // For translators: a length in hours, as short as it can be.
+    minutes == 0L && !whole -> tr("{h}h", "h" to hours)
+    // For translators: a length in hours and minutes, as short as it can be.
+    else -> tr("{h}h {m}m", "h" to hours, "m" to minutes)
 }
 
 /**
@@ -223,11 +238,16 @@ fun episodeCode(item: MediaItem): String? = episodeCode(item.parentIndexNumber, 
 fun episodeCode(season: Int?, episode: Int?): String? {
     if ((season != null && season >= DATED_SEASON) || (episode != null && episode >= DATED_EPISODE)) return null
     return when {
-        season == 0 && episode != null -> "Special E$episode"
-        season == 0 -> "Special"
-        season != null && episode != null -> "S$season E$episode"
-        season != null -> "S$season"
-        episode != null -> "E$episode"
+        // For translators: an episode that belongs to no season, such as a Christmas special; E is for episode.
+        season == 0 && episode != null -> tr("Special E{episode}", "episode" to episode)
+        // For translators: an episode that belongs to no season, such as a Christmas special.
+        season == 0 -> tr("Special")
+        // For translators: season and episode on a card, as short as it can be.
+        season != null && episode != null -> tr("S{season} E{episode}", "season" to season, "episode" to episode)
+        // For translators: a season on a card, as short as it can be.
+        season != null -> tr("S{season}", "season" to season)
+        // For translators: an episode on a card, as short as it can be.
+        episode != null -> tr("E{episode}", "episode" to episode)
         else -> null
     }
 }
@@ -236,7 +256,8 @@ private const val DATED_SEASON = 1900
 private const val DATED_EPISODE = 10_000
 
 /** [episodeCode], or "Episode" where a line needs a word (a dated or unnumbered episode). */
-fun episodeLabel(item: MediaItem): String = episodeCode(item) ?: "Episode"
+// For translators: stands for an episode with no number.
+fun episodeLabel(item: MediaItem): String = episodeCode(item) ?: tr("Episode")
 
 /** Fraction in 0..1, with a tick-based fallback when the server omits PlayedPercentage. */
 fun progress(item: MediaItem): Float {
@@ -281,8 +302,6 @@ private fun seasonPlayItem(nextUp: List<MediaItem>, available: List<MediaItem>):
  */
 val MediaItem.isMissing: Boolean get() = locationType.equals("Virtual", ignoreCase = true)
 
-private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
 /**
  * What a missing episode says in place of its play actions (CAT-21): "Not in your library", with its air date when the
  * server knows it ("Aired Mar 4, 2021", or "Airs" for one still to come). [today] is the viewer's local date,
@@ -293,9 +312,10 @@ fun missingItemLabel(item: MediaItem, today: String): String? {
     val date = item.premiereDate?.take(10)?.takeIf { Regex("\\d{4}-\\d{2}-\\d{2}").matches(it) }
     val month = date?.substring(5, 7)?.toIntOrNull()?.takeIf { it in 1..12 }
     val day = date?.substring(8, 10)?.toIntOrNull()?.takeIf { it in 1..31 }
-    if (date == null || month == null || day == null) return "Not in your library"
-    val verb = if (date > today) "Airs" else "Aired"
-    return "Not in your library · $verb ${MONTHS[month - 1]} $day, ${date.take(4)}"
+    if (date == null || month == null || day == null) return tr("Not in your library")
+    val shown = shortDate(date.take(4).toInt(), month, day)
+    val airs = if (date > today) tr("Airs {date}", "date" to shown) else tr("Aired {date}", "date" to shown)
+    return tr("Not in your library") + " · " + airs
 }
 
 /**

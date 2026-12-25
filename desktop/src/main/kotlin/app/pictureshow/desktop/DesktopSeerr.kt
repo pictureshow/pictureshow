@@ -6,6 +6,8 @@ package app.pictureshow.desktop
 import app.pictureshow.core.Account
 import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.seerr.*
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -14,7 +16,6 @@ import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -24,22 +25,15 @@ import kotlinx.serialization.json.Json
 
 /**
  * AES-GCM over each saved Seerr secret, authenticated to its Pictureshow account (the account key is the AAD, so a
- * secret moved to another account fails to open). Desktop has no AndroidKeyStore: the key is a random 256-bit file
- * beside the data, written owner-only like the Jellyfin sign-ins. It keeps the cookie, password and API key out of the
- * readable connection file and away from any other account; it is not an OS keychain.
+ * secret moved to another account fails to open). Where the key lies: [DesktopSecretKey].
  */
-internal class DesktopSeerrCipher(private val keyFile: File) {
+internal class DesktopSeerrCipher(keyFile: File, vault: DesktopVault? = desktopVault()) {
     private val random = SecureRandom()
-    @Synchronized private fun key(): SecretKeySpec {
-        if (keyFile.exists()) keyFile.readBytes().takeIf { it.size == 32 }?.let { return SecretKeySpec(it, "AES") }
-        val bytes = ByteArray(32).also(random::nextBytes)
-        atomicPrivateWrite(keyFile, bytes)
-        return SecretKeySpec(bytes, "AES")
-    }
+    private val key = DesktopSecretKey(keyFile, vault)
     fun encrypt(account: String, plaintext: String): String {
         val iv = ByteArray(12).also(random::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        cipher.init(Cipher.ENCRYPT_MODE, key.toKeep(), GCMParameterSpec(128, iv))
         cipher.updateAAD(account.toByteArray(Charsets.UTF_8))
         return Base64.getEncoder().encodeToString(iv + cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8)))
     }
@@ -47,7 +41,7 @@ internal class DesktopSeerrCipher(private val keyFile: File) {
         val bytes = Base64.getDecoder().decode(ciphertext)
         require(bytes.size > 28)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        cipher.init(Cipher.DECRYPT_MODE, key.toOpen(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         cipher.updateAAD(account.toByteArray(Charsets.UTF_8))
         return String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
     }
@@ -250,6 +244,7 @@ class DesktopSeerr(
                     trending = result.getOrNull()?.filter { t -> t.mediaType in setOf("movie", "tv") }?.distinctBy { t -> t.mediaType to t.id } ?: it.trending,
                     trendingError = result.exceptionOrNull()?.reason())
             }
+            // Not shown: event log.
             result.exceptionOrNull()?.let { log("seerr trending failed reason=${it.reason().name.lowercase()}") }
         }
     }
@@ -358,6 +353,7 @@ class DesktopSeerr(
             val result = attempt { it.request(title, seasons) }
             if (!sameAccount(key)) return@launch
             val reason = result.exceptionOrNull()?.reason()
+            // Not shown: event log.
             log("seerr request ${if (result.isSuccess) "sent" else "failed reason=${reason?.name?.lowercase()}"}")
             mutable.update { it.copy(sending = false, sent = result.isSuccess, sendError = reason, requests = if (result.isSuccess) emptyList() else it.requests) }
             // The page then shows the new state: requested seasons stop being selectable.
@@ -378,6 +374,7 @@ class DesktopSeerr(
             catch (cancel: CancellationException) { throw cancel }
             catch (failure: SeerrFailure) { failure.reason }
             catch (_: Exception) { SeerrError.UNREACHABLE }
+            // Not shown: event log.
             log("seerr connect mode=${if (apiKey != null) "api-key" else "jellyfin"} ${error?.let { "failed reason=${it.name.lowercase()}" } ?: "ok"}")
             client = null
             mutable.update { s -> (if (s.accountKey == a.key) s.copy(config = store.connections.value[a.key] ?: s.config) else s).copy(connecting = false, connectError = error, connectOpen = error != null && s.connectOpen) }
@@ -395,33 +392,38 @@ class DesktopSeerr(
 }
 
 internal fun desktopSeerrErrorText(error: SeerrError): String = when (error) {
-    SeerrError.UNREACHABLE -> "Can't reach Seerr. Check the address and that this computer is on the same network, then try again."
-    SeerrError.PASSWORD -> "Seerr didn't accept that Jellyfin username and password."
-    SeerrError.API_KEY -> "Seerr didn't accept that API key."
-    SeerrError.EXPIRED -> "Your Seerr sign-in has ended. Connect again in Settings."
-    SeerrError.PERMISSION -> "Your Seerr account doesn't have permission to request. Ask whoever runs Seerr."
-    SeerrError.QUOTA -> "You've reached your request limit on Seerr. Try again later."
-    SeerrError.ALREADY_REQUESTED -> "This was already requested."
-    SeerrError.BLOCKED -> "Seerr has blocked requests for this title."
-    SeerrError.NOT_LINKED -> "Your Jellyfin account isn't linked in Seerr, so requests can't be made as you. Ask whoever runs Seerr to import your Jellyfin user, or sign in with Jellyfin instead."
-    SeerrError.SERVER -> "Seerr answered with an error. Try again later."
-    SeerrError.ADDRESS -> "That doesn't look like a Seerr address. Use the address you open Seerr with in a browser, including http:// if it doesn't use https."
-    SeerrError.STORAGE -> "The saved Seerr sign-in can't be read on this computer. Connect again in Settings."
+    SeerrError.UNREACHABLE -> tr("Can't reach Seerr. Check the address and that this computer is on the same network, then try again.")
+    SeerrError.PASSWORD -> tr("Seerr didn't accept that Jellyfin username and password.")
+    SeerrError.API_KEY -> tr("Seerr didn't accept that API key.")
+    SeerrError.EXPIRED -> tr("Your Seerr sign-in has ended. Connect again in Settings.")
+    SeerrError.PERMISSION -> tr("Your Seerr account doesn't have permission to request. Ask whoever runs Seerr.")
+    SeerrError.QUOTA -> tr("You've reached your request limit on Seerr. Try again later.")
+    SeerrError.ALREADY_REQUESTED -> tr("This was already requested.")
+    SeerrError.BLOCKED -> tr("Seerr has blocked requests for this title.")
+    SeerrError.NOT_LINKED -> tr("Your Jellyfin account isn't linked in Seerr, so requests can't be made as you. Ask whoever runs Seerr to import your Jellyfin user, or sign in with Jellyfin instead.")
+    SeerrError.SERVER -> tr("Seerr answered with an error. Try again later.")
+    SeerrError.ADDRESS -> tr("That doesn't look like a Seerr address. Use the address you open Seerr with in a browser, including http:// if it doesn't use https.")
+    SeerrError.STORAGE -> tr("The saved Seerr sign-in can't be read on this computer. Connect again in Settings.")
 }
 
 internal fun desktopSeerrStatusText(status: SeerrStatus): String = when (status) {
-    SeerrStatus.UNKNOWN, SeerrStatus.DELETED -> "Not requested"
-    SeerrStatus.PENDING -> "Pending approval"
-    SeerrStatus.APPROVED -> "Approved"
-    SeerrStatus.PROCESSING -> "Downloading"
-    SeerrStatus.PARTIAL -> "Partly available"
-    SeerrStatus.AVAILABLE, SeerrStatus.COMPLETED -> "Available"
-    SeerrStatus.DECLINED -> "Declined"
-    SeerrStatus.FAILED -> "Failed"
-    SeerrStatus.BLOCKED -> "Blocked"
+    SeerrStatus.UNKNOWN, SeerrStatus.DELETED -> tr("Not requested")
+    SeerrStatus.PENDING -> tr("Pending approval")
+    SeerrStatus.APPROVED -> tr("Approved")
+    SeerrStatus.PROCESSING -> tr("Downloading")
+    SeerrStatus.PARTIAL -> tr("Partly available")
+    SeerrStatus.AVAILABLE, SeerrStatus.COMPLETED -> tr("Available")
+    SeerrStatus.DECLINED -> tr("Declined")
+    SeerrStatus.FAILED -> tr("Failed")
+    SeerrStatus.BLOCKED -> tr("Blocked")
 }
 
 /** A card's line under the title: year · Movie/Series · what Seerr says about it. */
 internal fun desktopSeerrCardLine(title: SeerrTitle, withStatus: Boolean = true): String =
-    listOfNotNull(title.year.takeIf { it.isNotBlank() }, if (title.mediaType == "tv") "Series" else "Movie",
-        if (withStatus) desktopSeerrStatusText(title.status) else null).joinToString(" · ")
+    listOfNotNull(
+        title.year.takeIf { it.isNotBlank() },
+        // For translators: what one title is: a single show, not a list of them.
+        if (title.mediaType == "tv") trIn("one title", "Series") else tr("Movie"),
+        // Nothing to say until somebody asked for it.
+        desktopSeerrStatusText(title.status).takeIf { withStatus && title.status != SeerrStatus.UNKNOWN && title.status != SeerrStatus.DELETED }
+    ).joinToString(" · ")

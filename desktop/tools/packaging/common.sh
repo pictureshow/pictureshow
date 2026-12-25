@@ -4,7 +4,8 @@
 # Shared by the Linux and Windows package entry points, from the repository root.
 source desktop/tools/macos/native-sources.sh
 readonly sdk_version='21.0.13+9'
-readonly java_modules=java.se,jdk.charsets,jdk.crypto.ec,jdk.httpserver,jdk.unsupported,jdk.localedata
+# jdk.accessibility: a Windows screen reader leaves a setting behind that makes every Java app load it. Without it no window opens.
+readonly java_modules=java.se,jdk.accessibility,jdk.charsets,jdk.crypto.ec,jdk.httpserver,jdk.unsupported,jdk.localedata
 readonly jobs=${PICTURESHOW_BUILD_JOBS:-4}
 
 fetch_pin() {

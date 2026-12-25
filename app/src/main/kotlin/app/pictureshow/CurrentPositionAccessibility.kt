@@ -19,12 +19,17 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.accessibility.AccessibilityNodeProviderCompat
 import app.pictureshow.core.displayRuntimeMillis
+import app.pictureshow.core.tr
 
 internal fun spokenPlaybackPosition(positionMs: Long, durationMs: Long): String {
     val position = playerTime(playbackEndPosition(positionMs, durationMs))
     val total = displayRuntimeMillis(durationMs)
-    return if (total != null) "$position of ${playerTime(total)}" else position
+    return if (total != null) positionOf(position, playerTime(total)) else position
 }
+
+internal fun positionOf(position: String, total: String): String =
+    // For translators: read out for the place in a video, "1:02:03 of 2:10:00".
+    tr("{position} of {total}", "position" to position, "total" to total)
 
 /**
  * Keep Compose's snapshot quiet, but answer a screen reader's node query with the live clock.

@@ -25,12 +25,12 @@ class HomePreferencesStore(private val service: CatalogService, private val acco
         if (account.key in
             snapshot.pendingHomePreferences
         ) {
-            return Read(local, "Couldn’t save to your server. Saved on this device.", retrySave = true)
+            return Read(local, tr("Couldn’t save to your server. Saved on this device."), retrySave = true)
         }
         return when (val result = service.displayPreferences(account)) {
             is ClientResult.Failure -> {
                 expire(account, result)
-                Read(local, "Using this device's layout. Server preferences could not be read.")
+                Read(local, tr("Using this device's layout. Server preferences could not be read."))
             }
             is ClientResult.Success -> {
                 val preferences = readHomePreferences(result.value) ?: local
@@ -40,7 +40,7 @@ class HomePreferencesStore(private val service: CatalogService, private val acco
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        return Read(preferences, "Using the server layout. Could not save a copy on this device.")
+                        return Read(preferences, tr("Using the server layout. Could not save a copy on this device."))
                     }
                 }
                 Read(preferences)
@@ -62,7 +62,7 @@ class HomePreferencesStore(private val service: CatalogService, private val acco
         val local = snapshot.homePreferences[account.key] ?: HomePreferences()
         val waiting = account.key in snapshot.pendingHomePreferences
         var next = transform(local)
-        if (!keep(account, next, pending = true)) return Read(local, "Could not save the layout on this device. Try again.")
+        if (!keep(account, next, pending = true)) return Read(local, tr("Could not save the layout on this device. Try again."))
         val document = service.displayPreferences(account)
         if (document is ClientResult.Success) {
             val server = if (waiting) null else readHomePreferences(document.value)
@@ -73,13 +73,13 @@ class HomePreferencesStore(private val service: CatalogService, private val acco
             val saved = service.saveDisplayPreferences(account, homePreferencesDocument(document.value, next))
             if (saved is ClientResult.Success) {
                 if (keep(account, next, pending = false)) return Read(next)
-                return Read(next, "Saved on the server and this device. Couldn’t confirm the save on this device.", retrySave = true)
+                return Read(next, tr("Saved on the server and this device. Couldn’t confirm the save on this device."), retrySave = true)
             }
             if (saved is ClientResult.Failure) expire(account, saved)
         } else if (document is ClientResult.Failure) {
             expire(account, document)
         }
-        return Read(next, "Couldn’t save to your server. Saved on this device.", retrySave = true)
+        return Read(next, tr("Couldn’t save to your server. Saved on this device."), retrySave = true)
     }
 
     private suspend fun keep(account: Account, preferences: HomePreferences, pending: Boolean): Boolean = try {

@@ -3,6 +3,8 @@
  */
 package app.pictureshow
 
+import app.pictureshow.core.cast.CastLoadItem
+import app.pictureshow.core.cast.CastLoadRequest
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata

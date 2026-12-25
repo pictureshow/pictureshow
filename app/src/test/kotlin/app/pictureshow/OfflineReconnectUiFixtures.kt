@@ -9,6 +9,7 @@ import app.pictureshow.core.offline.OfflineLabels
 import app.pictureshow.core.offline.OfflineMediaKind
 import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.OfflineReconnectFacts
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.offline.OfflineTrack
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStream

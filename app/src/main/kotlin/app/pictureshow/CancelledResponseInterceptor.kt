@@ -42,6 +42,7 @@ internal class CancelledResponseInterceptor(private val cleanup: Executor = Exec
         override fun source(): okio.BufferedSource {
             // Ktor registers cleanup, and Media3 stores the response, before requesting the source.
             state.compareAndSet(UNCLAIMED, CLAIMED)
+            // Not shown: an error nobody reads.
             if (state.get() == CLOSED) throw IOException("Response body is closed")
             return delegate.source()
         }
