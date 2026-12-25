@@ -60,7 +60,7 @@ class CatalogDetailArrivalBoundsTest {
             overview = "A short invented description.",
             genres = listOf("Invented genre"),
             runTimeTicks = 72_000_000_000,
-            // Play from start, the lower row, is offered only beside a real resume point.
+            // Play from start is offered only beside a real resume point; with it the buttons take a second row here.
             userData = ItemUserData(playbackPositionTicks = 9_000_000_000)
         )
         val state = mutableStateOf(CatalogDetailState(account, item, loading = true, playbackPending = true))
@@ -89,15 +89,15 @@ class CatalogDetailArrivalBoundsTest {
         val viewport = compose.onNodeWithTag("detail").fetchSemanticsNode().boundsInRoot
         assertTrue(primary.top >= viewport.top && primary.bottom <= viewport.bottom, "Primary really is visible")
         compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        compose.onNodeWithTag("detail:from-start").assertIsFocused().assertIsDisplayed()
-        val fromStart = compose.onNodeWithTag("detail:from-start").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("detail:favorite").assertIsFocused().assertIsDisplayed()
+        val lower = compose.onNodeWithTag("detail:favorite").fetchSemanticsNode().boundsInRoot
         assertTrue(
-            fromStart.top >= viewport.top && fromStart.bottom <= viewport.bottom,
+            lower.top >= viewport.top && lower.bottom <= viewport.bottom,
             "Deliberate DOWN still reveals the focused lower row"
         )
         compose.runOnIdle { state.value = state.value.copy(error = "Could not save the requested change") }
-        compose.onNodeWithTag("detail:from-start").assertIsFocused().assertIsDisplayed()
-        val afterError = compose.onNodeWithTag("detail:from-start").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("detail:favorite").assertIsFocused().assertIsDisplayed()
+        val afterError = compose.onNodeWithTag("detail:favorite").fetchSemanticsNode().boundsInRoot
         assertTrue(
             afterError.top >= viewport.top && afterError.bottom <= viewport.bottom,
             "A later error must not strand the focused action offscreen"

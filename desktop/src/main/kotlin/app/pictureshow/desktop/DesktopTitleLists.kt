@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
 /** A playlist or collection of videos has a page of its own; music keeps the music pages. */
+// Not shown: server item types.
 internal fun isTitleList(item: MediaItem?): Boolean = item != null && item.type in setOf("Playlist", "BoxSet") && !item.isDesktopMusic()
 
 /** One kind of a collection's titles as a grid of its own (BROWSE-12). It is read from the collection and keeps its own look. */
@@ -42,9 +43,23 @@ private fun orderKey(list: MediaItem) = "${list.id}:order"
 private const val LIST_PAGE = 200
 private const val LIST_MOST = 2_000
 private const val KIND_ROW_MOST = 20
+/** Months of watching; only so that a broken answer can't be read for ever. */
+private const val LIST_LONGEST = 10_000
+/** Before each new try at a part of a list the server couldn't give while it plays. */
+private val LIST_PAUSES = listOf(3_000L, 10_000L, 30_000L, 60_000L)
 
 /** A playlist's own orders; the first is how its owner made it. */
-internal val PLAYLIST_SORTS = listOf("" to "Playlist order", "SortName" to "Title", "PremiereDate" to "Release date", "Runtime" to "Length", "DateCreated" to "Date added")
+internal val PLAYLIST_SORTS: List<Pair<String, String>>
+    get() = listOf(
+        // For translators: the order of a list: as whoever made the playlist put it.
+        "" to tr("Playlist order"),
+        // For translators: the order of a list: by the names of the films and shows.
+        "SortName" to tr("Title"),
+        "PremiereDate" to tr("Release date"),
+        // For translators: the order of a list: by how long each title runs.
+        "Runtime" to tr("Length"),
+        "DateCreated" to tr("Date added")
+    )
 
 /** BROWSE-06, BROWSE-12: the page of a playlist or a collection. */
 internal fun DesktopController.openTitleList(list: MediaItem) {
@@ -117,7 +132,7 @@ private fun DesktopController.changePlaylist(at: Int, put: (MutableList<MediaIte
         readTitleList(list, "", false, remember = false)
         val again = generation.get()
         pageJobNow()?.join()
-        publish(again) { it.copy(error = "Couldn’t change the playlist. Try again.", errorKind = ErrorKind.SERVER) }
+        publish(again) { it.copy(error = tr("Couldn’t change the playlist. Try again."), errorKind = ErrorKind.SERVER) }
     }
 }
 
@@ -139,36 +154,71 @@ internal fun DesktopController.playTitleList(from: Int = 0, shuffle: Boolean = f
             // Pressed before the whole list was read: it plays as the page shows it, so wait for the rest.
             reading?.join()
             if (generation.get() != g) return@launch
+            // The page stopped part way: the rest is asked for again, or the list would end where the reading did.
+            fun stopped() = mutable.value.let { it.error != null && it.items.size < minOf(it.total, LIST_MOST) }
+            if (stopped()) {
+                clearError()
+                loadTitleList(g, a, list, s.sortBy, s.descending)
+                if (generation.get() != g) return@launch
+            }
             val all = mutable.value.items
-            val scope = collectionPlayScope(list.type, list.collectionType)
-            val queue = when {
-                !shuffle -> listQueue(expandTitles(a, all.drop(from)))
-                scope == null -> listQueue(all.shuffled())
+            val kinds = collectionPlayScope(list.type, list.collectionType)
+            var reader: ListReader? = null
+            // Null when the server couldn't say what plays.
+            val queue: List<MediaItem>? = when {
+                stopped() -> null
+                !shuffle -> {
+                    val reading = listReader(a, all.drop(from)).also { reader = it }
+                    val first = listQueue(reading.read(QUEUE_LIMIT))
+                    // Another title than the one chosen never starts in place of one the server couldn't give.
+                    if (reading.failed) null else first
+                }
+                kinds == null -> listQueue(all.shuffled())
                 // A collection's shows are many episodes the page hasn't read, so the server picks among all of them.
-                else -> listQueue((client.items(a, BrowseQuery(list.id, scope.includeItemTypes, scope.recursive, sortBy = "Random", limit = LIST_PAGE)) as? ClientResult.Success)?.value?.items.orEmpty())
+                // Not shown: server sort order.
+                else -> (client.items(a, BrowseQuery(list.id, kinds.includeItemTypes, kinds.recursive, sortBy = "Random", limit = LIST_PAGE)) as? ClientResult.Success)?.value?.let { listQueue(it.items) }
             }
             if (generation.get() != g) return@launch
-            if (queue.isEmpty()) {
-                updateState { it.copy(catalog = it.catalog.copy(queueMessage = "Nothing here can be played.")) }
+            if (queue.isNullOrEmpty()) {
+                clearError()
+                updateState { it.copy(catalog = it.catalog.copy(queueMessage = if (queue == null) tr("Couldn't reach the server to play this. Try again.") else listNothing())) }
                 return@launch
             }
             updateState { it.copy(catalog = it.catalog.copy(queueBusy = false, listAt = if (shuffle || list.type != "Playlist") null else from)) }
             play(queue.first(), fromStart = shuffle, queue = queue, returnToOpener = true, queueName = list.name)
+            reader?.takeIf { !it.finished }?.let { catalogSession.queueRest = this@playTitleList.scope.launch { goOn(it, queue) } }
         } finally { updateState { it.copy(catalog = it.catalog.copy(queueBusy = false)) } }
     }
 }
 
-/** A show, season or collection inside a collection plays as its episodes and titles, in its place. */
-private suspend fun DesktopController.expandTitles(a: Account, titles: List<MediaItem>): List<MediaItem> = buildList {
-    for (title in titles) {
-        if (count { it.playsInList } >= QUEUE_LIMIT) break
-        if (!title.isFolder && title.type !in setOf("Series", "Season", "BoxSet", "Playlist")) { add(title); continue }
-        val shows = title.type in setOf("Series", "Season")
-        val found = (client.items(a, BrowseQuery(title.id, if (shows) "Episode" else "Movie,Episode,Video", recursive = true,
-            sortBy = if (shows) "ParentIndexNumber,IndexNumber,SortName" else "", limit = LIST_PAGE)) as? ClientResult.Success)?.value?.items.orEmpty().filterNot { it.isMissing }
-        // Specials would come first, before a show has begun; a show of nothing else still plays them.
-        addAll(found.filter { it.parentIndexNumber != 0 || title.type != "Series" }.ifEmpty { found })
+internal fun listNothing(): String = tr("Couldn't find anything here to play.")
+
+/** Reads the rest of a list being played. A server away for a moment is asked again, from where the reading stopped. */
+private suspend fun DesktopController.goOn(reader: ListReader, first: List<MediaItem>) {
+    var had = first
+    var tries = 0
+    while (true) {
+        val all = listQueue(reader.read(LIST_LONGEST), limit = LIST_LONGEST)
+        if (all.size > had.size) {
+            // Only ever longer: anything else would move the place under the viewer.
+            if (all.subList(0, had.size).map { it.id } != had.map { it.id }) return
+            had = all; tries = 0
+            listGrew(all)
+        }
+        if (!reader.stalled) return
+        kotlinx.coroutines.delay(LIST_PAUSES.getOrNull(tries++) ?: break)
     }
+    catalogSession.queueCut = true
+    listCut()
+}
+
+/** The parts of a show, season or collection inside this list, in the order they play. */
+private fun DesktopController.listReader(a: Account, titles: List<MediaItem>) = ListReader(titles) { title, offset ->
+    // Not shown: server item types.
+    val shows = title.type in setOf("Series", "Season")
+    // Not shown: server item types.
+    (client.items(a, BrowseQuery(title.id, if (shows) "Episode" else "Movie,Episode,Video", recursive = true,
+        sortBy = if (shows) "ParentIndexNumber,IndexNumber,SortName" else "", startIndex = offset, limit = LIST_PAGE)) as? ClientResult.Success)?.value
 }
 
 /** Where a list's page stands after a viewing: on the title the viewer had got to, looking on from the one it was started at. */
@@ -204,13 +254,13 @@ private fun ListActions(state: DesktopState, list: MediaItem, account: Account, 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         if (state.items.isNotEmpty()) {
             Button({ c.playTitleList() }, Modifier.controlFocus().heightIn(min = 44.dp).widthIn(min = 132.dp).probe("queue-play"), enabled = ready, contentPadding = PaddingValues(start = 18.dp, end = 24.dp)) {
-                Icon(touchActionIcon("play"), null, Modifier.size(20.dp)); Text("Play", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
+                Icon(touchActionIcon("play"), null, Modifier.size(20.dp)); Text(tr("Play"), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
             }
-            ToolButton("Shuffle", tvIcon("shuffle"), "queue-shuffle", enabled = ready) { c.playTitleList(shuffle = true) }
+            ToolButton(tr("Shuffle"), tvIcon("shuffle"), "queue-shuffle", enabled = ready) { c.playTitleList(shuffle = true) }
             if (sorts) ListSort(state, c)
         }
         val on = list.userData.isFavorite
-        ToolIcon(if (on) "Remove from favorites" else "Add to favorites", touchActionIcon(if (on) "heart" else "heart-outline"), "favorite", enabled = !marking) {
+        ToolIcon(if (on) tr("Remove from favorites") else tr("Add to favorites"), touchActionIcon(if (on) "heart" else "heart-outline"), "favorite", enabled = !marking) {
             marking = true
             scope.launch {
                 try { (c.client.favorite(account, list.id, !on) as? ClientResult.Success)?.let { c.cardChanged(list.copy(userData = it.value)) } } finally { marking = false }
@@ -225,13 +275,14 @@ private fun ListSort(state: DesktopState, c: DesktopController) {
     var open by remember { mutableStateOf(false) }
     val opener = remember { FocusRequester() }
     Box {
-        ToolButton(PLAYLIST_SORTS.firstOrNull { it.first == state.sortBy }?.second ?: "Sort", touchActionIcon("sort"), "sort", Modifier.focusRequester(opener), opens = true) { open = true }
-        DesktopSheet(open, "Sort by", opener, { open = false }, width = 280.dp, tag = "sort-sheet") {
+        // For translators: a button: choose the order of the titles in this list.
+        ToolButton(PLAYLIST_SORTS.firstOrNull { it.first == state.sortBy }?.second ?: tr("Sort"), touchActionIcon("sort"), "sort", Modifier.focusRequester(opener), opens = true) { open = true }
+        DesktopSheet(open, tr("Sort by"), opener, { open = false }, width = 280.dp, tag = "sort-sheet") {
             PLAYLIST_SORTS.forEach { (key, label) ->
                 val current = key == state.sortBy
                 val turns = current && sortHasDirection(key) && key.isNotBlank()
                 // The order in force, picked again, turns around; a new one starts the way it is meant.
-                SheetChoice(label, current, "sort:$key", trailing = if (turns) (if (state.descending) "Descending" else "Ascending") else null) { open = false; c.sortTitleList(key, if (current) turns && !state.descending else key.isNotBlank() && defaultSortDescending(key)) }
+                SheetChoice(label, current, "sort:$key", trailing = if (turns) (if (state.descending) tr("Descending") else tr("Ascending")) else null) { open = false; c.sortTitleList(key, if (current) turns && !state.descending else key.isNotBlank() && defaultSortDescending(key)) }
             }
         }
     }
@@ -268,14 +319,14 @@ private fun PlaylistPage(state: DesktopState, list: MediaItem, account: Account,
         Row(Modifier.fillMaxSize()) {
             if (beside) Box(Modifier.width(300.dp + inset).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = inset, top = HEADER_HEIGHT + 8.dp, bottom = 32.dp)) { head(Modifier.fillMaxWidth(), 260.dp) }
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                LazyColumn(Modifier.fillMaxSize().probe("title-list"), state = rows, contentPadding = PaddingValues(start = if (beside) 28.dp else inset - 8.dp, end = 24.dp, top = HEADER_HEIGHT + 4.dp, bottom = 32.dp)) {
+                LazyColumn(Modifier.fillMaxSize().fadeUnderHeader(rows).probe("title-list"), state = rows, contentPadding = PaddingValues(start = if (beside) 28.dp else inset - 8.dp, end = 24.dp, top = HEADER_HEIGHT + 4.dp, bottom = 32.dp)) {
                     if (!beside) item(key = "head") { head(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 16.dp), 132.dp) }
                     itemsIndexed(state.items, key = { index, it -> "$index:${it.id}" }) { index, title ->
-                        CompositionLocalProvider(LocalCardExtra provides if (mine) CardMenuExtra("Remove from playlist") { c.removeFromPlaylist(index) } else null) {
+                        CompositionLocalProvider(LocalCardExtra provides if (mine) CardMenuExtra(tr("Remove from playlist")) { c.removeFromPlaylist(index) } else null) {
                             Box(Modifier.dragRow(order, index, mine).then(if (order.held == index) Modifier.background(SheetColor, RoundedCornerShape(12.dp)) else Modifier)) { ListRow(index, title, account, c, mine) }
                         }
                     }
-                    if (state.items.isEmpty() && !state.busy && state.error == null) item(key = "empty") { EmptyPage(tvIcon("playlist"), "This playlist is empty", "Open a movie or a show and choose Add to playlist.", Modifier.fillMaxWidth().fillParentMaxHeight(if (beside) .8f else .5f).probe("library-empty")) }
+                    if (state.items.isEmpty() && !state.busy && state.error == null) item(key = "empty") { EmptyPage(tvIcon("playlist"), tr("This playlist is empty."), tr("Open a movie or a show and choose Add to playlist."), Modifier.fillMaxWidth().fillParentMaxHeight(if (beside) .8f else .5f).probe("library-empty")) }
                 }
                 VerticalScrollbar(rememberScrollbarAdapter(rows), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = HEADER_HEIGHT, bottom = 4.dp))
             }
@@ -293,8 +344,8 @@ private fun ListRow(index: Int, item: MediaItem, account: Account, c: DesktopCon
     val name = listRowTitle(item)
     Row(Modifier.fillMaxWidth().hoverable(interaction).clip(shape).background(if (hovered) veil(.06f) else androidx.compose.ui.graphics.Color.Transparent), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).controlFocus(shape, insetRing = true).cardMenu(item, false, opener).probe("list:$index").clip(shape)
-            .clickable(role = Role.Button, onClickLabel = if (item.playsInList) "Play from here" else "Open") { if (item.playsInList) c.playTitleList(index) else c.open(item) }
-            .semantics(mergeDescendants = true) { contentDescription = "${index + 1}, ${catalogAnnouncement(item)}" }.padding(horizontal = 8.dp, vertical = 7.dp),
+            .clickable(role = Role.Button, onClickLabel = if (item.playsInList) tr("Play from here") else tr("Open")) { if (item.playsInList) c.playTitleList(index) else c.open(item) }
+            .semantics(mergeDescendants = true) { contentDescription = commas(listOf((index + 1).toString(), catalogAnnouncement(item))) }.padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.widthIn(min = 32.dp).clearAndSetSemantics {}, contentAlignment = Alignment.CenterEnd) {
                 if (hovered && item.playsInList) Icon(touchActionIcon("play"), null, Modifier.size(20.dp))
@@ -312,8 +363,9 @@ private fun ListRow(index: Int, item: MediaItem, account: Account, c: DesktopCon
             Text(resumeProgress(item)?.remaining ?: runtimeLabel(item.runTimeTicks), Modifier.widthIn(min = 64.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1)
         }
         if (mine) DragGrip(hovered)
-        DesktopTooltip("Open $name") {
-            IconButton({ c.open(item) }, Modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe("list-open:$index")) { Icon(tvIcon("info"), "Open $name", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        val openLabel = tr("Open {title}", "title" to name)
+        DesktopTooltip(openLabel) {
+            IconButton({ c.open(item) }, Modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe("list-open:$index")) { Icon(tvIcon("info"), openLabel, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -328,7 +380,7 @@ private fun CollectionPage(state: DesktopState, list: MediaItem, account: Accoun
     val scroll = rememberLazyListState()
     if (pictured != null) DetailPicture(account, pictured, scroll, Modifier.fillMaxWidth().height(minOf(maxHeight * .82f, maxWidth * .6f)))
     CatalogTabScope(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().probe("collection"), state = scroll, contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+        LazyColumn(Modifier.fillMaxSize().fadeUnderHeader(scroll).probe("collection"), state = scroll, contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
             item(key = "head") {
                 Box(Modifier.fillMaxWidth().heightIn(min = words).padding(start = inset, end = inset, top = HEADER_HEIGHT + 8.dp), contentAlignment = Alignment.BottomStart) {
                     Column(Modifier.widthIn(max = 736.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -341,18 +393,20 @@ private fun CollectionPage(state: DesktopState, list: MediaItem, account: Accoun
             }
             items(rows, key = { "row:${it.key}" }) { row ->
                 val more = row.items.size > KIND_ROW_MOST && row.key != "more"
+                // Not shown: server item types.
                 val wide = row.items.all { it.type in setOf("Episode", "Video", "MusicVideo", "Trailer") }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
                     ShelfHeading(row.title)
                     CatalogLane("kind:${row.key}", row.items.first().id) {
                         DesktopLane {
                             itemsIndexed(row.items.take(KIND_ROW_MOST), key = { i, it -> "$i:${it.id}" }) { _, item ->
-                                DesktopCard(item, account, wide, { c.open(item) }, Modifier.width(if (wide) stillWidth(page) else posterWidth(page)).catalogLaneItem(item.id).probe("kind:${row.key}:${item.id}"), announcement = catalogAnnouncement(item), tag = "kind:${row.key}:${item.id}")
+                                DesktopCard(item, account, wide, { c.open(item) }, Modifier.width(if (wide) WideLook.wideCardWidth else WideLook.posterWidth).catalogLaneItem(item.id).probe("kind:${row.key}:${item.id}"), announcement = catalogAnnouncement(item), tag = "kind:${row.key}:${item.id}")
                             }
                             if (more) item(key = "all") {
-                                val name = "All ${row.items.size}"
-                                DesktopTile({ titleKind(list, row.key)?.let { c.browse(it) } }, "$name ${row.title.lowercase()}", "kind:${row.key}:all", RoundedCornerShape(8.dp), if (wide) 16f / 9f else 2f / 3f,
-                                    Modifier.width(if (wide) stillWidth(page) else posterWidth(page)).catalogLaneItem("all").probe("kind:${row.key}:all"), art = {
+                                // For translators: the last card of a row: opens all {n} titles of this kind.
+                                val name = tr("All {n}", "n" to row.items.size)
+                                DesktopTile({ titleKind(list, row.key)?.let { c.browse(it) } }, row.allSpoken, "kind:${row.key}:all", RoundedCornerShape(8.dp), if (wide) 16f / 9f else 2f / 3f,
+                                    Modifier.width(if (wide) WideLook.wideCardWidth else WideLook.posterWidth).catalogLaneItem("all").probe("kind:${row.key}:all"), art = {
                                         Box(Modifier.matchParentSize().background(veil(.07f)), contentAlignment = Alignment.Center) { Text(name, style = MaterialTheme.typography.titleMedium) }
                                     }) {}
                             }
@@ -360,8 +414,26 @@ private fun CollectionPage(state: DesktopState, list: MediaItem, account: Accoun
                     }
                 }
             }
-            if (state.items.isEmpty() && !state.busy && state.error == null) item(key = "empty") { EmptyPage(tvIcon("movies"), "This collection is empty", "Open a movie or a show and choose Add to collection.", Modifier.fillMaxWidth().fillParentMaxHeight(.5f).probe("library-empty")) }
+            if (state.items.isEmpty() && !state.busy && state.error == null) item(key = "empty") { EmptyPage(tvIcon("movies"), tr("This collection is empty."), tr("Open a movie or a show and choose Add to collection."), Modifier.fillMaxWidth().fillParentMaxHeight(.5f).probe("library-empty")) }
         }
     }
     VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = HEADER_HEIGHT, bottom = 4.dp, end = 2.dp))
 }
+
+/** The last card of a row as it is read out: "All 34 movies". */
+private val TitleKindRow.allSpoken: String
+    get() {
+        val n = items.size
+        return when (key) {
+            "movies" -> trn(n, "All {n} movies", "All {n} movies")
+            "shows" -> trn(n, "All {n} shows", "All {n} shows")
+            "seasons" -> trn(n, "All {n} seasons", "All {n} seasons")
+            "episodes" -> trn(n, "All {n} episodes", "All {n} episodes")
+            "videos" -> trn(n, "All {n} videos", "All {n} videos")
+            "collections" -> trn(n, "All {n} collections", "All {n} collections")
+            "playlists" -> trn(n, "All {n} playlists", "All {n} playlists")
+            "albums" -> trn(n, "All {n} albums", "All {n} albums")
+            "songs" -> trn(n, "All {n} songs", "All {n} songs")
+            else -> tr("All {n}", "n" to n)
+        }
+    }

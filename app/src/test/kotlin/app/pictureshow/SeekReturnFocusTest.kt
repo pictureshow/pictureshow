@@ -912,7 +912,7 @@ class SeekReturnFocusTest {
                 androidx.compose.ui.platform.LocalLayoutDirection provides
                     if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
             ) {
-                PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, { exits++ }, providedOutput = output) }
+                PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, { exits++ }, providedOutput = output, opened = true) }
             }
         }
         compose.waitUntil(10_000) {

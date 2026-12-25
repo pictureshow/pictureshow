@@ -82,6 +82,19 @@ class ViewerSettingsVectorsTest {
                 )
             )
 
+            "server-choices" -> {
+                val remembered = Json.decodeFromJsonElement<List<Server>>(input.getValue("remembered"))
+                val choices = serverChoices(
+                    remembered,
+                    remembered.getOrNull(input.getValue("last").jsonPrimitive.intOrNull ?: -1),
+                    Json.decodeFromJsonElement(input.getValue("discovered"))
+                )
+                buildJsonObject {
+                    put("order", JsonArray((choices.used.map { it.url } + choices.found.map { it.address }).map(::JsonPrimitive)))
+                    put("start", JsonPrimitive(choices.start))
+                }
+            }
+
             "held-step" -> JsonPrimitive(SeekSteps.heldStepMs(long("heldMs"), long("durationMs"), long("baseMs")))
 
             "controls-timeout" -> JsonPrimitive(
@@ -105,7 +118,9 @@ class ViewerSettingsVectorsTest {
             "conversion" -> conversion(input)
 
             "search-types" -> {
-                val rows = input.getValue("titles").jsonArray.map { it.jsonPrimitive.content }.map { HomeRow(it, it, emptyList()) }
+                val rows = input.getValue("titles").jsonArray.map { it.jsonPrimitive.content }.map { title ->
+                    HomeRow(SearchKind.entries.find { it.title == title }?.name ?: title, title, emptyList())
+                }
                 buildJsonObject {
                     put("types", JsonArray(searchTypes(rows).map { JsonPrimitive(it.label) }))
                     put("rows", JsonArray(narrowedSearch(rows, SearchType.valueOf(text("chosen"))).map { JsonPrimitive(it.title) }))

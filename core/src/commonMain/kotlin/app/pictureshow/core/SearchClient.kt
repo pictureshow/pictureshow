@@ -9,22 +9,37 @@ import io.ktor.http.encodeURLPathPart
 const val SEARCH_QUERY_LIMIT = 200
 fun normalizeSearch(query: String): String = query.trim().take(SEARCH_QUERY_LIMIT).trimEnd()
 
-enum class SearchKind(val itemType: String, val title: String) {
-    MOVIES("Movie", "Movies"),
-    SHOWS("Series", "Shows"),
-    EPISODES("Episode", "Episodes"),
-    PEOPLE("Person", "People"),
-    COLLECTIONS("BoxSet", "Collections"),
+enum class SearchKind(val itemType: String) {
+    MOVIES("Movie"),
+    SHOWS("Series"),
+    EPISODES("Episode"),
+    PEOPLE("Person"),
+    COLLECTIONS("BoxSet"),
+    PLAYLISTS("Playlist"),
 
     // Music groups come after every video and people group, so video results always lead on TV.
-    ALBUMS("MusicAlbum", "Albums"),
-    ARTISTS("MusicArtist", "Artists"),
-    SONGS("Audio", "Songs"),
-    PLAYLISTS("Playlist", "Playlists")
+    ALBUMS("MusicAlbum"),
+    ARTISTS("MusicArtist"),
+    SONGS("Audio");
+
+    val title: String
+        get() = when (this) {
+            MOVIES -> tr("Movies")
+            // For translators: series on television, a heading over them.
+            SHOWS -> tr("Shows")
+            EPISODES -> tr("Episodes")
+            PEOPLE -> tr("People")
+            COLLECTIONS -> tr("Collections")
+            PLAYLISTS -> tr("Playlists")
+            ALBUMS -> tr("Albums")
+            ARTISTS -> tr("Artists")
+            SONGS -> tr("Songs")
+        }
 }
 
 interface SearchService {
     suspend fun searchAncestors(account: Account, itemId: String): ClientResult<List<MediaItem>> =
+        // Not shown: the cards then go without their library's name.
         ClientResult.Failure(ClientError(ErrorKind.SERVER, "Library information is unavailable."))
 
     suspend fun search(account: Account, query: String, kind: SearchKind): ClientResult<ItemPage>
@@ -56,7 +71,6 @@ internal class SearchClient(client: HttpClient, identity: ClientIdentity) : Sear
                     else -> SEARCH_CARD_FIELDS
                 }
             )
-            if (kind == SearchKind.PLAYLISTS) parameters += "mediaTypes" to "Audio"
         }
         // Artists aren't library items: /Items searches them badly, and /Artists is where the browse tabs read them.
         val path = when (kind) {
@@ -111,15 +125,29 @@ fun searchDuplicateLabels(items: List<SearchLabelItem>): List<String> {
 }
 
 /** CAT-38: what a viewer narrows results to. Collections stay under All. */
-enum class SearchType(val label: String, private val kinds: Set<SearchKind>) {
-    All("All", SearchKind.entries.toSet()),
-    Movies("Movies", setOf(SearchKind.MOVIES)),
-    Shows("Shows", setOf(SearchKind.SHOWS)),
-    Episodes("Episodes", setOf(SearchKind.EPISODES)),
-    People("People", setOf(SearchKind.PEOPLE)),
-    Music("Music", setOf(SearchKind.ALBUMS, SearchKind.ARTISTS, SearchKind.SONGS, SearchKind.PLAYLISTS));
+enum class SearchType(private val kinds: Set<SearchKind>) {
+    All(SearchKind.entries.toSet()),
+    Movies(setOf(SearchKind.MOVIES)),
+    Shows(setOf(SearchKind.SHOWS)),
+    Episodes(setOf(SearchKind.EPISODES)),
+    People(setOf(SearchKind.PEOPLE)),
+    Playlists(setOf(SearchKind.PLAYLISTS)),
+    Music(setOf(SearchKind.ALBUMS, SearchKind.ARTISTS, SearchKind.SONGS));
 
-    fun holds(row: HomeRow): Boolean = this == All || kinds.any { it.title == row.title }
+    val label: String
+        get() = when (this) {
+            // For translators: search results of every kind.
+            All -> trIn("titles", "All")
+            Movies -> tr("Movies")
+            Shows -> tr("Shows")
+            Episodes -> tr("Episodes")
+            People -> tr("People")
+            Playlists -> tr("Playlists")
+            Music -> tr("Music")
+        }
+
+    /** [row] is one of [searchRows]', whose key is its kind. */
+    fun holds(row: HomeRow): Boolean = this == All || kinds.any { it.name == row.key }
 }
 
 /** The types these results hold, after All; none when there is nothing to choose between. */

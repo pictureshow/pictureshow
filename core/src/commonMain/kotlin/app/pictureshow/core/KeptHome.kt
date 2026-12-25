@@ -30,7 +30,9 @@ data class KeptHome(
     val landing: String = "home",
     /** What Continue watching was ordered by, so the fresh read starts from the same order. */
     val evidence: HomeWatchingEvidence = HomeWatchingEvidence(),
-    val liveTv: Boolean? = null
+    val liveTv: Boolean? = null,
+    /** The language our own row titles and card lines are in. Kept before there was a choice, they are English. */
+    val language: String = Words.ENGLISH
 )
 
 private val keptJson = Json {
@@ -66,7 +68,8 @@ fun keptHome(
         railLibraries = railLibraries.map(MediaItem::asKept),
         landing = landing,
         evidence = HomeWatchingEvidence(evidence.series.map(MediaItem::asEvidence), evidence.history.map(MediaItem::asEvidence)),
-        liveTv = liveTv
+        liveTv = liveTv,
+        language = Words.language
     )
 }
 
@@ -99,12 +102,13 @@ fun encodeKeptHome(home: KeptHome, account: Account): String? {
     return "$KEPT_HOME_FORMAT\n$body"
 }
 
-/** Another format, another viewer or a damaged file is no kept Home. */
+/** Another format, another viewer, another language or a damaged file is no kept Home. */
 fun decodeKeptHome(text: String, account: Account): KeptHome? {
     val format = text.substringBefore('\n', "").toIntOrNull()
     if (format != KEPT_HOME_FORMAT) return null
     return try {
-        keptJson.decodeFromString<KeptHome>(text.substringAfter('\n')).takeIf { it.viewer == account.key && it.rows.isNotEmpty() }
+        keptJson.decodeFromString<KeptHome>(text.substringAfter('\n'))
+            .takeIf { it.viewer == account.key && it.rows.isNotEmpty() && it.language == Words.language }
     } catch (_: IllegalArgumentException) {
         null
     }

@@ -1,0 +1,327 @@
+# Files whose text all goes through tr(): tools/words.py check fails on anything else in them. One path a line, sorted.
+# "sentences" after a path leaves its single words alone, where they are names in the server's replies.
+app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+app/src/main/kotlin/app/pictureshow/Accessibility.kt
+app/src/main/kotlin/app/pictureshow/AccountWords.kt
+app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+app/src/main/kotlin/app/pictureshow/AppearancePreview.kt
+app/src/main/kotlin/app/pictureshow/AppearanceSettings.kt
+app/src/main/kotlin/app/pictureshow/CancelledResponseInterceptor.kt
+app/src/main/kotlin/app/pictureshow/CardMenu.kt sentences
+app/src/main/kotlin/app/pictureshow/CatalogCustomization.kt sentences
+app/src/main/kotlin/app/pictureshow/CatalogFocusHandoff.kt
+app/src/main/kotlin/app/pictureshow/CatalogFormatting.kt sentences
+app/src/main/kotlin/app/pictureshow/CatalogModels.kt sentences
+app/src/main/kotlin/app/pictureshow/CatalogScreens.kt sentences
+app/src/main/kotlin/app/pictureshow/ConfirmationFocus.kt
+app/src/main/kotlin/app/pictureshow/ConversionNoticeCard.kt
+app/src/main/kotlin/app/pictureshow/CurrentPositionAccessibility.kt
+app/src/main/kotlin/app/pictureshow/DetailAccessibilityFeedback.kt
+app/src/main/kotlin/app/pictureshow/DetailDiscovery.kt sentences
+app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+app/src/main/kotlin/app/pictureshow/DevicesPages.kt sentences
+app/src/main/kotlin/app/pictureshow/DownloadStorage.kt
+app/src/main/kotlin/app/pictureshow/EngineFallbackNotice.kt
+app/src/main/kotlin/app/pictureshow/FavoritesScreen.kt sentences
+app/src/main/kotlin/app/pictureshow/HomeReorderRow.kt
+app/src/main/kotlin/app/pictureshow/HomeRowSources.kt
+app/src/main/kotlin/app/pictureshow/JoiningPages.kt
+app/src/main/kotlin/app/pictureshow/LibraryPage.kt sentences
+app/src/main/kotlin/app/pictureshow/LibraryView.kt
+app/src/main/kotlin/app/pictureshow/LiveConfirmations.kt
+app/src/main/kotlin/app/pictureshow/LiveEmptyState.kt
+app/src/main/kotlin/app/pictureshow/LiveGuide.kt
+app/src/main/kotlin/app/pictureshow/LiveGuideFreshness.kt
+app/src/main/kotlin/app/pictureshow/LiveGuideNavigation.kt
+app/src/main/kotlin/app/pictureshow/LiveGuideScroll.kt
+app/src/main/kotlin/app/pictureshow/LivePendingStore.kt
+app/src/main/kotlin/app/pictureshow/LivePlayerPresentation.kt
+app/src/main/kotlin/app/pictureshow/LiveProgramDetail.kt
+app/src/main/kotlin/app/pictureshow/LiveRecordingShelf.kt
+app/src/main/kotlin/app/pictureshow/LiveScheduleEditor.kt sentences
+app/src/main/kotlin/app/pictureshow/LiveSchedulePresentation.kt
+app/src/main/kotlin/app/pictureshow/LiveTime.kt sentences
+app/src/main/kotlin/app/pictureshow/LiveTouchMenus.kt
+app/src/main/kotlin/app/pictureshow/LiveTouchNavigation.kt
+app/src/main/kotlin/app/pictureshow/LiveTvRows.kt sentences
+app/src/main/kotlin/app/pictureshow/LiveTvScreens.kt sentences
+app/src/main/kotlin/app/pictureshow/LiveTvViewModel.kt
+app/src/main/kotlin/app/pictureshow/LiveUi.kt
+app/src/main/kotlin/app/pictureshow/MainActivity.kt
+app/src/main/kotlin/app/pictureshow/MusicBrowse.kt
+app/src/main/kotlin/app/pictureshow/MusicDownloads.kt
+app/src/main/kotlin/app/pictureshow/MusicHost.kt sentences
+app/src/main/kotlin/app/pictureshow/MusicLyricsView.kt
+app/src/main/kotlin/app/pictureshow/MusicModels.kt sentences
+app/src/main/kotlin/app/pictureshow/MusicPlaybackService.kt
+app/src/main/kotlin/app/pictureshow/MusicScreens.kt
+app/src/main/kotlin/app/pictureshow/MusicStore.kt
+app/src/main/kotlin/app/pictureshow/OfflineControllers.kt sentences
+app/src/main/kotlin/app/pictureshow/OfflineDetail.kt sentences
+app/src/main/kotlin/app/pictureshow/OfflineDownloadsModel.kt
+app/src/main/kotlin/app/pictureshow/OfflineDownloadsScreen.kt sentences
+app/src/main/kotlin/app/pictureshow/OfflineEntryBuilder.kt sentences
+app/src/main/kotlin/app/pictureshow/OfflinePlayback.kt sentences
+app/src/main/kotlin/app/pictureshow/OfflineProgress.kt
+app/src/main/kotlin/app/pictureshow/OfflineReconnect.kt
+app/src/main/kotlin/app/pictureshow/OfflineReconnectPanels.kt
+app/src/main/kotlin/app/pictureshow/OfflineRoutes.kt sentences
+app/src/main/kotlin/app/pictureshow/OfflineService.kt
+app/src/main/kotlin/app/pictureshow/PersonalHomeRowSources.kt sentences
+app/src/main/kotlin/app/pictureshow/PhotoViewer.kt
+app/src/main/kotlin/app/pictureshow/PictureLoading.kt
+app/src/main/kotlin/app/pictureshow/PictureshowApplication.kt
+app/src/main/kotlin/app/pictureshow/PlayChoiceState.kt sentences
+app/src/main/kotlin/app/pictureshow/PlaybackEntry.kt sentences
+app/src/main/kotlin/app/pictureshow/PlaybackInformationPanel.kt
+app/src/main/kotlin/app/pictureshow/PlaybackMetadata.kt
+app/src/main/kotlin/app/pictureshow/PlaybackSession.kt
+app/src/main/kotlin/app/pictureshow/PlaybackSettingsScreen.kt
+app/src/main/kotlin/app/pictureshow/PlaybackSpeed.kt
+app/src/main/kotlin/app/pictureshow/PlayerControls.kt
+app/src/main/kotlin/app/pictureshow/PlayerExtras.kt sentences
+app/src/main/kotlin/app/pictureshow/PlayerPanels.kt
+app/src/main/kotlin/app/pictureshow/PlayerPlaybackHost.kt sentences
+app/src/main/kotlin/app/pictureshow/PlayerQualityMenu.kt
+app/src/main/kotlin/app/pictureshow/PlayerScreen.kt
+app/src/main/kotlin/app/pictureshow/PlayerSleep.kt
+app/src/main/kotlin/app/pictureshow/PlayerStrip.kt
+app/src/main/kotlin/app/pictureshow/PlayerTimeline.kt
+app/src/main/kotlin/app/pictureshow/PlayerTrackMenu.kt
+app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+app/src/main/kotlin/app/pictureshow/QuickConnectQrView.kt
+app/src/main/kotlin/app/pictureshow/RemoteControllerHost.kt
+app/src/main/kotlin/app/pictureshow/RowFocus.kt
+app/src/main/kotlin/app/pictureshow/ScreenModels.kt
+app/src/main/kotlin/app/pictureshow/Screensaver.kt
+app/src/main/kotlin/app/pictureshow/SearchModels.kt
+app/src/main/kotlin/app/pictureshow/SearchScreens.kt
+app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+app/src/main/kotlin/app/pictureshow/SeerrScreens.kt
+app/src/main/kotlin/app/pictureshow/SeerrViewModel.kt sentences
+app/src/main/kotlin/app/pictureshow/SeerrWiring.kt
+app/src/main/kotlin/app/pictureshow/ServerHeadersDialog.kt
+app/src/main/kotlin/app/pictureshow/ServerHeadersStore.kt sentences
+app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+app/src/main/kotlin/app/pictureshow/SettingsRows.kt
+app/src/main/kotlin/app/pictureshow/SettingsScreen.kt
+app/src/main/kotlin/app/pictureshow/SignInRoom.kt
+app/src/main/kotlin/app/pictureshow/SignInScreens.kt
+app/src/main/kotlin/app/pictureshow/StartupProbe.kt
+app/src/main/kotlin/app/pictureshow/StillWatching.kt
+app/src/main/kotlin/app/pictureshow/SubtitleDelayControls.kt
+app/src/main/kotlin/app/pictureshow/SubtitleDownloadUi.kt sentences
+app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+app/src/main/kotlin/app/pictureshow/SyncPlayBinding.kt
+app/src/main/kotlin/app/pictureshow/SyncPlayPresentation.kt sentences
+app/src/main/kotlin/app/pictureshow/SyncPlayScreen.kt sentences
+app/src/main/kotlin/app/pictureshow/SyncStayReminder.kt
+app/src/main/kotlin/app/pictureshow/ThemeMusic.kt sentences
+app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+app/src/main/kotlin/app/pictureshow/TitleListModels.kt sentences
+app/src/main/kotlin/app/pictureshow/TitleMenu.kt sentences
+app/src/main/kotlin/app/pictureshow/TokenCipher.kt
+app/src/main/kotlin/app/pictureshow/TouchAccountScreens.kt
+app/src/main/kotlin/app/pictureshow/TouchApp.kt sentences
+app/src/main/kotlin/app/pictureshow/TouchCast.kt
+app/src/main/kotlin/app/pictureshow/TouchCatalogScreens.kt sentences
+app/src/main/kotlin/app/pictureshow/TouchDetailChapters.kt
+app/src/main/kotlin/app/pictureshow/TouchDetailHero.kt sentences
+app/src/main/kotlin/app/pictureshow/TouchDetailPresentation.kt sentences
+app/src/main/kotlin/app/pictureshow/TouchDownloadsCard.kt sentences
+app/src/main/kotlin/app/pictureshow/TouchDownloadsScreen.kt sentences
+app/src/main/kotlin/app/pictureshow/TouchEpisodeList.kt
+app/src/main/kotlin/app/pictureshow/TouchHomeReach.kt
+app/src/main/kotlin/app/pictureshow/TouchLetterRail.kt
+app/src/main/kotlin/app/pictureshow/TouchLibraryPage.kt
+app/src/main/kotlin/app/pictureshow/TouchMusicDetail.kt
+app/src/main/kotlin/app/pictureshow/TouchMusicLibrary.kt
+app/src/main/kotlin/app/pictureshow/TouchMusicNow.kt
+app/src/main/kotlin/app/pictureshow/TouchMusicParts.kt
+app/src/main/kotlin/app/pictureshow/TouchMusicPlayer.kt
+app/src/main/kotlin/app/pictureshow/TouchMusicScreens.kt
+app/src/main/kotlin/app/pictureshow/TouchNavigation.kt
+app/src/main/kotlin/app/pictureshow/TouchPersonScreen.kt
+app/src/main/kotlin/app/pictureshow/TouchPictureInPicture.kt
+app/src/main/kotlin/app/pictureshow/TouchPlayChoice.kt
+app/src/main/kotlin/app/pictureshow/TouchPlayer.kt
+app/src/main/kotlin/app/pictureshow/TouchPlayerActions.kt
+app/src/main/kotlin/app/pictureshow/TouchPlayerContent.kt
+app/src/main/kotlin/app/pictureshow/TouchPlayerScreen.kt
+app/src/main/kotlin/app/pictureshow/TouchPlayerSheets.kt
+app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+app/src/main/kotlin/app/pictureshow/TouchRemoteScreen.kt
+app/src/main/kotlin/app/pictureshow/TouchSearchScreen.kt
+app/src/main/kotlin/app/pictureshow/TouchSeerrScreens.kt
+app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+app/src/main/kotlin/app/pictureshow/TouchTheme.kt
+app/src/main/kotlin/app/pictureshow/TouchTitleLists.kt
+app/src/main/kotlin/app/pictureshow/TouchTitleMenu.kt
+app/src/main/kotlin/app/pictureshow/TouchTransportPlacement.kt
+app/src/main/kotlin/app/pictureshow/TrimLogo.kt
+app/src/main/kotlin/app/pictureshow/TvDetailFacts.kt
+app/src/main/kotlin/app/pictureshow/TvDetailFamily.kt sentences
+app/src/main/kotlin/app/pictureshow/TvHero.kt
+app/src/main/kotlin/app/pictureshow/TvLongText.kt
+app/src/main/kotlin/app/pictureshow/TvMusicHome.kt sentences
+app/src/main/kotlin/app/pictureshow/TvMusicLibrary.kt
+app/src/main/kotlin/app/pictureshow/TvMusicPages.kt
+app/src/main/kotlin/app/pictureshow/TvMusicParts.kt
+app/src/main/kotlin/app/pictureshow/TvMusicPlayer.kt
+app/src/main/kotlin/app/pictureshow/TvPersonScreen.kt sentences
+app/src/main/kotlin/app/pictureshow/TvPlayChoice.kt
+app/src/main/kotlin/app/pictureshow/TvPlayerActions.kt
+app/src/main/kotlin/app/pictureshow/TvPlayerChrome.kt
+app/src/main/kotlin/app/pictureshow/TvSettingsComponents.kt
+app/src/main/kotlin/app/pictureshow/TvTabBar.kt
+app/src/main/kotlin/app/pictureshow/TvTitleLists.kt
+app/src/main/kotlin/app/pictureshow/TvTitleMenu.kt
+app/src/main/kotlin/app/pictureshow/WatchNext.kt sentences
+app/src/main/kotlin/app/pictureshow/WhosWatching.kt
+core/src/commonMain/kotlin/app/pictureshow/core/AccountStore.kt
+core/src/commonMain/kotlin/app/pictureshow/core/AddressCandidates.kt
+core/src/commonMain/kotlin/app/pictureshow/core/AuthorizationHeader.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/CatalogAccessibility.kt
+core/src/commonMain/kotlin/app/pictureshow/core/CatalogClient.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/CatalogReturnPolicy.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/DetailActions.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/DetailAvailability.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/DetailFacts.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/DetailFamily.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/DetailFeedback.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/Discovery.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/HeroArt.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/HomeEditorPresentation.kt
+core/src/commonMain/kotlin/app/pictureshow/core/HomePreferences.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/HomePreferencesStore.kt
+core/src/commonMain/kotlin/app/pictureshow/core/HomeReach.kt
+core/src/commonMain/kotlin/app/pictureshow/core/JellyfinClient.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/LibraryBrowse.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/MediaBadges.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/Models.kt
+core/src/commonMain/kotlin/app/pictureshow/core/PersonalDiscovery.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtrasClient.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/ProfileLock.kt
+core/src/commonMain/kotlin/app/pictureshow/core/SearchClient.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/SearchPresentation.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/ServerHeaders.kt
+core/src/commonMain/kotlin/app/pictureshow/core/ServerReach.kt
+core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+core/src/commonMain/kotlin/app/pictureshow/core/SignedInDevices.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/TitleClient.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/TitleLists.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/UserConfiguration.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/UserDataChanged.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/control/CastMedia.kt
+core/src/commonMain/kotlin/app/pictureshow/core/control/RemoteClient.kt
+core/src/commonMain/kotlin/app/pictureshow/core/control/RemoteTargets.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/control/RemoteWire.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/livetv/LiveModels.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/livetv/LivePresentation.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/livetv/LiveRules.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/livetv/LiveTvClient.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/music/MusicBrowse.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/music/MusicCatalog.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/music/MusicClient.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/music/MusicOffline.kt
+core/src/commonMain/kotlin/app/pictureshow/core/music/MusicPlaylists.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/music/MusicQuality.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/playback/AudioOnlyRecovery.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/playback/ConversionNotice.kt
+core/src/commonMain/kotlin/app/pictureshow/core/playback/PlayDecision.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackClient.kt
+core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackFormatInformation.kt
+core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackInformation.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackQualityPresentation.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+core/src/commonMain/kotlin/app/pictureshow/core/playback/SleepTimer.kt
+core/src/commonMain/kotlin/app/pictureshow/core/playback/SubtitleStyle.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/playback/SubtitleTiming.kt
+core/src/commonMain/kotlin/app/pictureshow/core/playback/TrackLabelPolicy.kt
+core/src/commonMain/kotlin/app/pictureshow/core/playback/TrackMenuPresentation.kt
+core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/sync/SyncClient.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/sync/SyncProtocol.kt sentences
+core/src/jvmMain/kotlin/app/pictureshow/core/DateInWords.kt
+core/src/jvmMain/kotlin/app/pictureshow/core/JvmServerDiscovery.kt
+core/src/jvmMain/kotlin/app/pictureshow/core/cast/CastSenderHost.kt
+core/src/jvmMain/kotlin/app/pictureshow/core/cast/CastWords.kt
+core/src/jvmMain/kotlin/app/pictureshow/core/playback/PlayChoice.kt
+core/src/jvmMain/kotlin/app/pictureshow/core/playback/TrackLabels.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopAccountsUi.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopApp.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopApplication.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopAuthPages.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopAwake.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopCardMenu.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopCards.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopCastPage.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopCastUi.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopCasting.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopCatalogPages.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopCatalogStream.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopCatalogStreamPages.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopController.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopDevices.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopDownloadsPage.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopFilterSheet.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopHome.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopInformation.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopInformationPages.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopJoining.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopJoiningPages.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopLanguage.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopLibraries.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopLinuxPlayer.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopLivePlayer.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopLiveScheduleEditor.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopLiveTv.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopLiveTvPage.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopLoading.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopMusic.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopMusicBrowse.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopMusicDownloads.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopMusicPages.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopNetworkQuality.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopOffline.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopOfflineModel.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopOfflineProgress.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPersonPage.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPictureZoom.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPlayback.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPlaybackInformation.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPlaybackSettings.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPlayerExtras.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPlayerExtrasUi.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPlayerOpening.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPlayerPage.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPlayerSheets.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopPlayerStrip.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopProfileLock.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopQuickConnectApproval.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopSearchPage.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopSeekPreviews.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopSeerr.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopSeerrPages.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopServerHeaders.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopSettingsPage.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopSheets.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopShell.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopSoundOutput.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopStartWait.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopSubtitleDownload.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopTitle.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopTitleLists.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopTitleMenu.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopTogetherUi.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopUpNext.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/DesktopWatching.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/MacLocalNetwork.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/RemoteControllerHost.kt sentences
+desktop/src/main/kotlin/app/pictureshow/desktop/StoreSupporterPage.kt
+desktop/src/main/kotlin/app/pictureshow/desktop/SyncPlayPresentation.kt sentences
+ui-shared/src/commonMain/kotlin/app/pictureshow/ui/CatalogComponents.kt
+ui-shared/src/commonMain/kotlin/app/pictureshow/ui/CatalogGlyphs.kt sentences

@@ -550,8 +550,8 @@ export function SignIn({
                         </li>
                     </ul>
                     <p className="muted">
-                        In Pictureshow, choose Settings → Account → Approve a TV
-                        sign-in.
+                        In Pictureshow, choose Settings → Account → Add a device
+                        → Enter a Quick Connect code.
                     </p>
                     <p className="sr-only" role="status">
                         {spoken

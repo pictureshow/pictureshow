@@ -95,6 +95,18 @@ class KeptHomeFocusTest {
         compose.onNodeWithTag("home:watching:w0").assertIsFocused().assertIsDisplayed()
     }
 
+    @Test fun aSecondChangeWhileTheRemoteIsOnItsWayStillEndsOnTheFirstCard() {
+        state = kept(latest, shows)
+        home()
+        compose.onNodeWithTag("home:latest:m:m1").assertIsFocused()
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { state = fresh(watching, latest, shows) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnUiThread { state = fresh(HomeRow("pin:x", "Pinned", films("p1")), watching, latest, shows) }
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag("home:pin:x:p1").assertIsFocused().assertIsDisplayed()
+    }
+
     @Test fun aNewFilmShowsAtTheStartOfAShelfTheRemoteIsNotOn() {
         home()
         compose.runOnIdle { state = fresh(watching, latest.copy(items = films("m0") + latest.items), shows) }

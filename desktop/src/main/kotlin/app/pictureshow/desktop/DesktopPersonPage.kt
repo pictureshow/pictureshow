@@ -31,7 +31,7 @@ internal fun PersonPage(state: DesktopState, c: DesktopController) {
         BoxWithConstraints(Modifier.fillMaxSize().catalogPage()) {
             val page = maxWidth
             val photo = (page * .16f).coerceIn(120.dp, 208.dp)
-            LazyColumn(Modifier.fillMaxSize().probe("person"), state = list, contentPadding = PaddingValues(top = HEADER_HEIGHT + 8.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+            LazyColumn(Modifier.fillMaxSize().fadeUnderHeader(list).probe("person"), state = list, contentPadding = PaddingValues(top = HEADER_HEIGHT + 8.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
                 item(key = "head") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
                         CatalogArtwork(person, account, false, Modifier.width(photo).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)))
@@ -42,24 +42,33 @@ internal fun PersonPage(state: DesktopState, c: DesktopController) {
                         }
                     }
                 }
-                items(rows, key = { it.title }) { row ->
+                items(rows, key = { it.kind }) { row ->
                     val wide = row.items.all { it.type == "Episode" }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
                         ShelfHeading(row.title)
-                        CatalogLane("person:${row.title}", row.items.first().id) {
+                        CatalogLane("person:${row.kind}", row.items.first().id) {
                             DesktopLane {
                                 items(row.items, key = { it.id }) { item ->
-                                    DesktopCard(item, account, wide, { c.open(item) }, Modifier.width(if (wide) stillWidth(page) else posterWidth(page)).catalogLaneItem(item.id).probe("person:${item.id}"),
-                                        announcement = listOfNotNull(catalogAnnouncement(item), row.captions[item.id]).joinToString(", "), tag = "person:${item.id}",
+                                    DesktopCard(item, account, wide, { c.open(item) }, Modifier.width(if (wide) WideLook.wideCardWidth else WideLook.posterWidth).catalogLaneItem(item.id).probe("person:${item.id}"),
+                                        announcement = commas(listOfNotNull(catalogAnnouncement(item), row.captions[item.id])), tag = "person:${item.id}",
                                         subtitle = row.captions[item.id]?.let { listOfNotNull(item.productionYear?.toString(), it).joinToString(" · ") })
                                 }
                             }
                         }
                     }
                 }
-                if (rows.isEmpty() && !state.busy && state.error == null) item(key = "empty") { Text("No movies or shows with ${person.name} in your libraries.", Modifier.padding(horizontal = inset), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (rows.isEmpty() && !state.busy && state.error == null) item(key = "empty") { EmptyPage(app.pictureshow.tvIcon("movies"), tr("Nothing with {name} yet", "name" to person.name), tr("Films and shows with them appear here once they are in your libraries."), Modifier.fillMaxWidth().padding(vertical = 72.dp)) }
             }
             VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = HEADER_HEIGHT, bottom = 4.dp, end = 2.dp))
         }
     }
 }
+
+/** Which of a person's rows this is, whatever its heading says: each holds one kind of title. */
+private val FilmographyRow.kind: String
+    get() = when (items.firstOrNull()?.type) {
+        "Movie" -> "movies"
+        "Series" -> "shows"
+        "Episode" -> "episodes"
+        else -> "more"
+    }

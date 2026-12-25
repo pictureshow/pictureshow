@@ -18,6 +18,7 @@ import app.pictureshow.core.control.confirmWindowMs
 import app.pictureshow.core.control.reduceRemoteController
 import app.pictureshow.core.control.remoteCapNote
 import app.pictureshow.core.control.remoteRequest
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -242,17 +243,17 @@ internal class RemoteControllerHost(
 }
 
 /** Plain words for a phase, or null while everything is in order. Nothing here names what a denied viewer cannot see. */
-internal const val REMOTE_CHECKING = "Checking the device…"
-internal const val REMOTE_IDLE = "Nothing is playing on this device."
+internal val REMOTE_CHECKING get() = tr("Checking the device…")
+internal val REMOTE_IDLE get() = tr("Nothing is playing on this device.")
 
 /** A track type the TV hasn't reported: it stays silent about its own automatic choice until someone picks (PLAY-20). */
-internal const val REMOTE_TRACK_UNREPORTED = "Device reports it once you pick"
+internal val REMOTE_TRACK_UNREPORTED get() = tr("Device reports it once you pick")
 
 internal fun remoteProblem(phase: String?): String? = when (phase) {
-    "target-gone" -> "This device isn't available right now. Open its app, then try again."
-    "target-restarted" -> "This device restarted. Reconnect to keep controlling it."
-    "denied" -> "This account isn't allowed to control that device. The server's administrator can change this."
-    "signed-out" -> "Your sign-in has ended. Sign in again to use the remote."
+    "target-gone" -> tr("This device isn't available right now. Open its app, then try again.")
+    "target-restarted" -> tr("This device restarted. Reconnect to keep controlling it.")
+    "denied" -> tr("This account isn't allowed to control that device. The server's administrator can change this.")
+    "signed-out" -> tr("Your sign-in has ended. Sign in again to use the remote.")
     else -> null
 }
 
@@ -275,13 +276,13 @@ internal fun remoteCommandStatus(state: RemoteControllerState?, nowMs: Long, cap
     // A cut list says how much went for as long as its command is the one on screen and nothing has gone wrong.
     if (capped != null && capped.id == latestId && result == "sent") return capped.note
     return when (result) {
-        "sent" -> if (operation == "queue") "Sent to the device." else "Sending to the device…"
+        "sent" -> if (operation == "queue") tr("Sent to the device.") else tr("Sending to the device…")
         "unknown" -> if (operation == "queue") {
-            "Sent. Check the queue on the device."
+            tr("Sent. Check the queue on the device.")
         } else {
-            "The device didn't confirm that command."
+            tr("The device didn't confirm that command.")
         }
-        "rejected" -> "That wasn't allowed."
+        "rejected" -> tr("That wasn't allowed.")
         else -> null
     }
 }

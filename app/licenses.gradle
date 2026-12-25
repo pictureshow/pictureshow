@@ -38,6 +38,8 @@ def mpvLicenses = rootProject.file('third_party/mpv')
 def desugarNotices = rootProject.file('third_party/desugar')
 // Billing's published POM identifies ASDKL, but AboutLibraries has no full text.
 def androidSdkLicense = rootProject.file('third_party/android-sdk/LICENSE')
+// Bouncy Castle's POM names its license (MIT) without the text (third_party/bouncycastle/README.md).
+def bouncyCastleLicense = rootProject.file('third_party/bouncycastle/LICENSE.md')
 
 def embedded
 embedded = { byte[] bytes, String prefix = '' ->
@@ -117,7 +119,7 @@ def generateLicenseCatalog = tasks.register('generateLicenseCatalog', GenerateLi
     inputs.files(nativeLicense, extensionLicense, kotlinNotice)
     inputs.dir(desugarNotices)
     inputs.dir(mpvLicenses)
-    inputs.file(androidSdkLicense)
+    inputs.files(androidSdkLicense, bouncyCastleLicense)
     doLast {
         def data = new JsonSlurper().parse(metadata.get().asFile)
         def artifacts = (runtimeArtifacts.get().artifacts + desugarArtifacts.get().artifacts).findAll {
@@ -152,6 +154,10 @@ def generateLicenseCatalog = tasks.register('generateLicenseCatalog', GenerateLi
             def identifiers = licenseDefinitions.collect { it.spdxId ?: it.name }
             def texts = licenseDefinitions.collect {
                 it.spdxId == 'ASDKL' ? androidSdkLicense.getText('UTF-8') : (it.content ?: '')
+            }
+            if (id == 'org.bouncycastle:bcprov-jdk18on') {
+                if (module.version != '1.87') throw new GradleException("Update third_party/bouncycastle for ${module.version}")
+                texts = [bouncyCastleLicense.getText('UTF-8')]
             }
             if (!isDesugar && (!identifiers || !texts.every { it.length() > 500 })) {
                 throw new GradleException("Missing full license for $id: $identifiers. Add a verified upstream override; do not ship an unknown license.")
