@@ -36,10 +36,29 @@ enum CatalogPorts {
         case "season-page-episode":
             return try nullable(Catalog.seasonPageEpisode(season: decode(MediaItem.self, i["season"]), episodes: items("episodes"),
                                                           shownID: i["shown"] as? String, nextUp: items("nextUp"))?.id)
+        case "show-page-episode":
+            let season = try (i["season"] as? Row).map { try decode(MediaItem.self, $0) }
+            return try nullable(Catalog.showPageEpisode(title: decode(MediaItem.self, i["title"]), season: season,
+                                                        episodes: items("episodes"), shownID: i["shown"] as? String, nextUp: items("nextUp"))?.id)
         case "series-next-up": return try Catalog.seriesNextUp(items("nextUp"), playing: i["playing"] as? String).map(\.id)
         case "next-up-beside-resume": return try Catalog.nextUpBesideResume(resume: items("resume"), next: items("nextUp")).map(\.id)
         case "collection-rows": return try Catalog.collectionRows(items("items")).map { ["title": $0.title, "ids": $0.items.map(\.id)] as Row }
         case "list-queue": return try Catalog.listQueue(items("items"), from: i["from"] as! Int).map(\.id)
+        case "list-read":
+            var pages = (i["pages"] as! Row).mapValues { $0 as! [Any] }
+            var reader = ListReader(try items("titles")), asked: [Int] = []
+            let again = i["again"] as? Int
+            for _ in 0...(again ?? 0) {
+                reader.again()
+                while let (title, offset) = reader.wanted(300) {
+                    asked.append(offset)
+                    let page = pages[title.id]!.removeFirst() as? Row
+                    reader.take(try page.map { try decode(ItemPage.self, ["Items": $0["items"]!, "TotalRecordCount": $0["total"]!]) })
+                }
+            }
+            var answer: Row = ["ids": reader.out.map(\.id), "failed": reader.failed]
+            if again != nil { answer["asked"] = asked }
+            return answer
         case "list-place": return Catalog.listPlace(queue: i["queue"] as! [String], at: i["at"] as! Int, playing: i["playing"] as! String)
         case "list-count": return try Catalog.listCountLabel(items("items"), total: i["total"] as! Int)
         case "list-length": return Catalog.listLengthLabel((i["ticks"] as! NSNumber).int64Value)
@@ -123,6 +142,7 @@ extension CatalogPorts {
         case "trailer-thumbnail": return nullable(Catalog.trailerThumbnail(i["url"] as! String))
         case "episode-marker": return try nullable(item().episodeMarker)
         case "episode-title": return try item().displayEpisodeTitle
+        case "numbered-episode-title": return try item().numberedEpisodeTitle
         case "air-date": return try nullable(item().airDateLabel)
         case "next-caption": return try item().nextCaption
         case "card-caption": return try nullable(item().cardCaption)

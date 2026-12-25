@@ -34,31 +34,44 @@ import PictureshowCore
         screensaverMaxAge = age.flatMap { Discovery.screensaverAges.contains($0) ? $0 : nil }
     }
 
-    static func countdownTitle(_ seconds: Int) -> String { seconds == 0 ? "Off" : "\(seconds) seconds" }
+    static func countdownTitle(_ seconds: Int) -> String {
+        seconds == 0 ? tr("Off") : trn(seconds, "{n} second", "{n} seconds")
+    }
 
     static func countdownDetail(_ seconds: Int) -> String {
-        seconds == 0 ? "The next episode waits for you to choose Play now." : "How long the next episode card counts down before it plays."
+        seconds == 0 ? tr("The next episode waits for you to choose Play now.") : tr("How long the next episode card counts down before it plays.")
     }
 
     static func stillWatchingTitle(_ policy: StillWatching) -> String {
-        policy == .off ? "Never" : "After \(policy.episodes) episodes"
+        policy == .off ? tr("Never") : trn(policy.episodes, "After {n} episode", "After {n} episodes")
     }
 
     static func stillWatchingDetail(_ policy: StillWatching) -> String {
-        guard policy != .off else { return "Episodes keep playing until you stop them." }
+        guard policy != .off else { return tr("Episodes keep playing until you stop them.") }
         let hours = policy.minutes / 60
-        let time = policy.minutes % 60 == 30 ? "\(hours)½ hours" : hours == 1 ? "1 hour" : "\(hours) hours"
-        return "Also asks after \(time) without \(Self.inputPhrase), before the next episode starts."
+        #if os(tvOS)
+        if policy.minutes % 60 == 30 {
+            return tr("Also asks after {n}½ hours without a button press, before the next episode starts.", ["n": hours])
+        }
+        return trn(hours,
+                   "Also asks after {n} hour without a button press, before the next episode starts.",
+                   "Also asks after {n} hours without a button press, before the next episode starts.")
+        #else
+        if policy.minutes % 60 == 30 {
+            return tr("Also asks after {n}½ hours without a touch, before the next episode starts.", ["n": hours])
+        }
+        return trn(hours,
+                   "Also asks after {n} hour without a touch, before the next episode starts.",
+                   "Also asks after {n} hours without a touch, before the next episode starts.")
+        #endif
     }
 
-    #if os(tvOS)
-    static let inputPhrase = "a button press"
-    #else
-    static let inputPhrase = "a touch"
-    #endif
-
-    static func screensaverTitle(_ minutes: Int) -> String { minutes == 0 ? "Off" : "After \(minutes) minutes" }
-    static func ageTitle(_ age: Int?) -> String { age.map { "Ages \($0) and under" } ?? "Any rating" }
+    static func screensaverTitle(_ minutes: Int) -> String {
+        minutes == 0 ? tr("Off") : trn(minutes, "After {n} minute", "After {n} minutes")
+    }
+    static func ageTitle(_ age: Int?) -> String {
+        age.map { tr("Ages {n} and under", ["n": $0]) } ?? tr("Any rating")
+    }
 }
 
 /// When the viewer last pressed or touched anything, and how many episodes started by themselves since (PLAY-30).

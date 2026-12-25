@@ -8,8 +8,8 @@ struct LongText: View {
     let text: String
     let title: String
     var lines = 4
-    var font: Font = platformValue(tv: .callout, touch: .body)
-    var color: Color = platformValue(tv: Theme.muted, touch: .primary)
+    var role = TypeRole.body
+    var color: Color = Theme.text
     @State private var shown: CGFloat = 0
     @State private var whole: CGFloat = 0
     @State private var open = false
@@ -23,7 +23,7 @@ struct LongText: View {
         .fullScreenCover(isPresented: $open) {
             TVPanel(title) {
                 ForEach(Array(Self.parts(text).enumerated()), id: \.offset) { _, part in
-                    Text(part).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(part).look(.body).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, TVRow.inset).padding(.vertical, 14).modifier(TVReadable())
                 }
             }
@@ -39,11 +39,11 @@ struct LongText: View {
     }
 
     private var words: some View {
-        Text(text).font(font).foregroundStyle(color).lineLimit(expanded ? nil : lines).multilineTextAlignment(.leading)
+        Text(text).look(role).foregroundStyle(color).lineLimit(expanded ? nil : lines).multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !expanded { shown = $0 } }
             .background(alignment: .top) {
-                Text(text).font(font).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).hidden()
+                Text(text).look(role).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).hidden()
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0 }
                     .accessibilityHidden(true)
             }
@@ -73,7 +73,7 @@ struct LongText: View {
 }
 
 #if os(tvOS)
-/// A cut text under the remote: a quiet plate and an outline, so it doesn't read as one of the page's buttons.
+/// A cut text under the remote: a ring and no fill, so it doesn't read as one of the page's buttons.
 private struct TVTextStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Plate(configuration: configuration) }
     private struct Plate: View {
@@ -81,8 +81,7 @@ private struct TVTextStyle: ButtonStyle {
         @Environment(\.isFocused) private var focused
         var body: some View {
             configuration.label.background {
-                RoundedRectangle(cornerRadius: TVRow.corner, style: .continuous).fill(Color.white.opacity(focused ? 0.14 : 0))
-                    .overlay(RoundedRectangle(cornerRadius: TVRow.corner, style: .continuous).strokeBorder(Color.white.opacity(focused ? 0.85 : 0), lineWidth: 3))
+                RoundedRectangle(cornerRadius: TVRow.corner, style: .continuous).strokeBorder(Theme.focused.opacity(focused ? 1 : 0), lineWidth: TVRow.ring)
                     .padding(.horizontal, -18).padding(.vertical, -12)
             }
             .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)

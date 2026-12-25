@@ -3,6 +3,7 @@
 import Foundation
 
 public enum PlaybackNetwork: String, Sendable {
+    // Not shown: internal network names for vectors.
     case home = "Home", remote = "Remote", metered = "Metered"
 
     public static func classify(metered: Bool, localEndpoint: Bool) -> Self {
@@ -36,11 +37,12 @@ public enum PlaybackNetwork: String, Sendable {
     }
 
     public func automaticContext(configuredBitrate: Int) -> String {
-        let prefix = "Up to \(PlaybackQuality.bitrate(configuredBitrate))"
+        let rate = PlaybackQuality.bitrate(configuredBitrate)
         switch self {
-        case .home: return prefix + " on your home network"
-        case .remote: return prefix + " away from home"
-        case .metered: return prefix + " on mobile data or a metered hotspot"
+        // For translators: {rate} is a speed: "Up to 20 Mbps on your home network".
+        case .home: return tr("Up to {rate} on your home network", ["rate": rate])
+        case .remote: return tr("Up to {rate} away from home", ["rate": rate])
+        case .metered: return tr("Up to {rate} on mobile data or a metered hotspot", ["rate": rate])
         }
     }
 }
@@ -78,7 +80,8 @@ public struct PlaybackQuality: Sendable {
         overrideMbps = mbps
         estimatedBandwidth = nil
     }
-    public static func choiceLabel(_ mbps: Int?) -> String { mbps.map { "\($0) Mbps" } ?? "Auto" }
+    // For translators: the video quality the app picks by itself.
+    public static func choiceLabel(_ mbps: Int?) -> String { mbps.map { "\($0) Mbps" } ?? tr("Auto") }
     static func bitrate(_ bits: Int) -> String {
         if bits < 1_000 { return "<1 kbps" }
         return bits % 1_000_000 == 0 ? "\(bits / 1_000_000) Mbps" : "\(bits / 1_000) kbps"
@@ -91,7 +94,7 @@ public struct PlaybackQuality: Sendable {
     }
     public func notice(active: Int, configured: Int, stream: Int?) -> String? {
         guard overrideMbps == nil, active < configured, let stream, stream > 0, active < stream else { return nil }
-        return "Lowered to \(Self.bitrate(active)) because the connection slowed. Choose Quality → Auto to try again."
+        return tr("Lowered to {rate} because the connection slowed. Choose Quality → Auto to try again.", ["rate": Self.bitrate(active)])
     }
     public static func adjustment(ceiling: Int, estimate: Int, stream: Int?) -> (cap: Int, reroute: Bool, notice: String?) {
         let cap = cap(ceiling: ceiling, estimate: estimate)

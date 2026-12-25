@@ -130,6 +130,43 @@ class SlowNetworkModelsTest {
         }
     }
 
+    /** Back out of "Connecting…": that server's sign-in mustn't open when it answers after all. */
+    @Test
+    fun aConnectionTheViewerLeftNeverArrives() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val http = HttpClient(MockEngine) {
+            configureApiHttpClient()
+            engine {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler {
+                    delay(2_000)
+                    respond(info)
+                }
+            }
+        }
+        try {
+            val vm = ServerViewModel(
+                JellyfinClient(http, identity),
+                object : ServerDiscovery {
+                    override suspend fun discover(): List<DiscoveredServer> = emptyList()
+                }
+            ).also { store.put("test", it) }
+            vm.connectDiscovered("https://example.test:8096")
+            advanceTimeBy(500)
+            assertTrue(vm.state.value.connecting)
+            vm.cancelConnect()
+            assertFalse(vm.state.value.connecting)
+            advanceUntilIdle()
+            assertNull(vm.state.value.connected)
+            assertNull(vm.state.value.error)
+        } finally {
+            store.clear()
+            http.close()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun quickConnectTimeoutStopsBusyAndStartRetriesTheFlow() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

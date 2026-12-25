@@ -269,7 +269,7 @@ public struct SyncMembership: Equatable, Sendable {
     public func beginningJoin(groupId: String? = nil) -> SyncMembership { SyncMembership(generation: generation + 1, groupId: groupId, phase: "Joining") }
     /// The local resume stays in the renderer; leaving never sends Stop to the group.
     public func leaving() -> SyncMembership { SyncMembership(generation: generation + 1) }
-    public func recovering(notice: String = "Synchronization needs a fresh group snapshot.") -> SyncMembership {
+    public func recovering(notice: String = tr("Synchronization needs a fresh group snapshot.")) -> SyncMembership {
         var next = self; next.phase = "Reconnecting"; next.queue = nil; next.command = nil; next.notice = notice; return next
     }
 
@@ -342,9 +342,9 @@ public struct SyncMembership: Equatable, Sendable {
         case let .denied(_, _, reason):
             next.phase = "Error"; next.queue = nil
             switch reason {
-            case "LibraryAccessDenied": next.notice = "This viewer cannot access the group's media. Leave or ask the server administrator for access."
-            case "GroupDoesNotExist", "NotInGroup": next.notice = "This group is no longer available. Choose a group again."
-            default: next.notice = "This viewer is not allowed to create or join this group."
+            case "LibraryAccessDenied": next.notice = tr("This viewer cannot access the group's media. Leave or ask the server administrator for access.")
+            case "GroupDoesNotExist", "NotInGroup": next.notice = tr("This group is no longer available. Choose a group again.")
+            default: next.notice = tr("This viewer is not allowed to create or join this group.")
             }
             return next
         case .invalid:

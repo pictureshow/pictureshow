@@ -551,7 +551,9 @@ final class SpecVectorTests:XCTestCase {
         case "catalog.screensaverItems":_ = try await client.screensaverItems(account:account)
         case "catalog.parentalRatings":_ = try await client.parentalRatings(account:account)
         case "catalog.photos":_ = try await client.photos(account:account,parentID:text(i,"parentId"),sortBy:text(i,"sortBy"),descending:bool(i,"descending"))
-        case "catalog.played":_ = try await client.played(account:account,itemID:text(i,"itemId"),value:bool(i,"value"))
+        case "catalog.played":
+            let at = try (i["at"] as? String).map { try XCTUnwrap(ISO8601DateFormatter().date(from: $0)) }
+            _ = try await client.played(account: account, itemID: text(i, "itemId"), value: bool(i, "value"), at: at)
         case "catalog.favorite":_ = try await client.favorite(account:account,itemID:text(i,"itemId"),value:bool(i,"value"))
         case "search":let map:[String:SearchKind]=["MOVIES":.movies,"SHOWS":.shows,"EPISODES":.episodes,"COLLECTIONS":.collections,"PEOPLE":.people,"ALBUMS":.albums,"ARTISTS":.artists,"SONGS":.songs,"PLAYLISTS":.playlists];_ = try await client.search(account:account,query:text(i,"query"),kind:map[text(i,"kind")]!)
         case "personItems":_ = try await client.personItems(account:account,personID:text(i,"personId"),startIndex:Int(integer(i,"startIndex")),limit:Int(integer(i,"limit")))

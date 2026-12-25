@@ -106,7 +106,7 @@ class LiveRecordingFormReviewTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-mdpi")
-    fun tvSecondaryActionRemainsOutlinedWhenAnotherControlHasFocus() {
+    fun tvActionsRestOnTheQuietFillWhenAnotherControlHasFocus() {
         compose.setContent {
             PictureshowTheme {
                 Column(Modifier.fillMaxSize().background(LiveBackground)) {
@@ -124,8 +124,8 @@ class LiveRecordingFormReviewTest {
             val rect = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
             return pixels[(rect.left - root.left).value.toInt() + 12, ((rect.top + rect.bottom) / 2 - root.top).value.toInt()]
         }
-        assertEquals(LiveBackground, fill("secondary"), "Secondary remains transparent inside its outline")
-        assertNotEquals(LiveBackground, fill("primary"), "The commit retains its filled container away from focus")
+        assertNotEquals(LiveBackground, fill("secondary"), "A button at rest stands on its quiet fill")
+        assertNotEquals(LiveBackground, fill("primary"), "The commit keeps its fill away from focus")
         assertFalse(
             compose.onNodeWithTag("secondary").fetchSemanticsNode().config.contains(SemanticsProperties.Focused) &&
                 compose.onNodeWithTag("secondary").fetchSemanticsNode().config[SemanticsProperties.Focused]

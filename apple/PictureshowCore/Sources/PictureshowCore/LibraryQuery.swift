@@ -8,12 +8,15 @@ public struct LibraryQuery: Equatable, Sendable {
         case name = "SortName", dateAdded = "DateCreated", releaseDate = "PremiereDate", rating = "CommunityRating", runtime = "Runtime", random = "Random"
         public var title: String {
             switch self {
-            case .name: return "Name"
-            case .dateAdded: return "Date added"
-            case .releaseDate: return "Release date"
-            case .rating: return "Rating"
-            case .runtime: return "Runtime"
-            case .random: return "Random"
+            // For translators: a way to sort a library: by name.
+            case .name: return tr("Name")
+            case .dateAdded: return tr("Date added")
+            case .releaseDate: return tr("Release date")
+            case .rating: return tr("Rating")
+            // For translators: a way to sort a library: by length.
+            case .runtime: return tr("Runtime")
+            // For translators: a way to sort a library: in no order.
+            case .random: return tr("Random")
             }
         }
         /// The direction a viewer expects when first choosing this sort.

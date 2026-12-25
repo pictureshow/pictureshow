@@ -41,7 +41,7 @@ public struct MusicTrack: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? "Untitled"
+        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? tr("Untitled")
         sortName = try c.decodeIfPresent(String.self, forKey: .sortName)
         disc = try c.decodeIfPresent(Int.self, forKey: .disc); number = try c.decodeIfPresent(Int.self, forKey: .number)
         artistNames = try c.decodeIfPresent([Credit].self, forKey: .artists)?.map(\.name) ?? []
@@ -205,6 +205,14 @@ public enum MusicCatalog {
     public static func instantMix(_ item: String, limit: Int = 100) -> MusicRequest {
         MusicRequest(path: "Items/\(item)/InstantMix", parameters: ["limit": String(min(200, max(1, limit))), "fields": trackFields])
     }
+    /// The songs and albums this viewer played last, newest first.
+    public static func recentlyPlayed(library: String, limit: Int = 200) -> MusicRequest { played(library, "DatePlayed", "MusicAlbum,Audio", limit) }
+    /// The songs this viewer played most, for the artists and albums they play most.
+    public static func mostPlayedSongs(library: String, limit: Int = 100) -> MusicRequest { played(library, "PlayCount,DatePlayed", "Audio", limit) }
+    private static func played(_ library: String, _ sort: String, _ types: String, _ limit: Int) -> MusicRequest {
+        var p = paged(0, limit, sort: sort, descending: true); p["parentId"] = library; p["recursive"] = "true"; p["includeItemTypes"] = types; p["filters"] = "IsPlayed"; p["fields"] = trackFields
+        return MusicRequest(path: "Items", parameters: p)
+    }
     public static func randomSongs(library: String, limit: Int = randomLimit) -> MusicRequest {
         var p = paged(0, limit, sort: "Random"); p.removeValue(forKey: "sortOrder"); p["parentId"] = library; p["recursive"] = "true"; p["includeItemTypes"] = "Audio"; p["fields"] = trackFields
         return MusicRequest(path: "Items", parameters: p)
@@ -244,6 +252,7 @@ public enum MusicQueue {
     public static func entries(_ media: [String], firstSequence: Int64) throws -> [[String: String]] {
         try media.enumerated().map { index, media in
             let value = firstSequence.addingReportingOverflow(Int64(index))
+            // Not shown: internal reducer error.
             guard !value.overflow else { throw MusicInput.failure("entry sequence overflow") }
             return ["id": "m\(value.partialValue)", "media": media]
         }
@@ -275,8 +284,15 @@ public enum MusicQueue {
         let keep = zip(after, wanted).prefix { $0 == $1 }.count
         return MusicWindowPlan(removeBefore: at, removeAfter: after.count - keep, add: Array(wanted.dropFirst(keep)))
     }
-    public static func playDecision(context: String?, queueEntries: Int, queueContext: String?, remoteAttached: Bool = false, castAttached: Bool = false) -> String {
+    public static func playDecision(context: String?, queueEntries: Int, queueContext: String?, remoteAttached: Bool = false, castAttached: Bool = false, byHandWaiting: Bool = true) -> String {
         if remoteAttached || castAttached { return "confirm-destination" }; if queueEntries == 0 { return "play" }
-        return context != nil && context == queueContext ? "jump" : "confirm-replace"
+        if context != nil && context == queueContext { return "jump" }
+        return byHandWaiting ? "confirm-replace" : "play"
+    }
+    /// MUS-08: whether a song the listener added or moved is still to come. One that stands first and hasn't begun is, too.
+    public static func byHandWaiting(_ queue: [String: Any], paused: Bool, ticks: Int64) -> Bool {
+        let order = queue["order"] as? [String] ?? [], placed = Set(queue["byHand"] as? [String] ?? [])
+        guard let current = queue["current"] as? String, let at = order.firstIndex(of: current) else { return order.contains(where: placed.contains) }
+        return order[(paused && ticks == 0 ? at : at + 1)...].contains(where: placed.contains)
     }
 }

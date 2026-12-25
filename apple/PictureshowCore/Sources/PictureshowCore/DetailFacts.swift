@@ -3,7 +3,7 @@
 import Foundation
 
 public struct DetailActionSlot: Sendable {
-    public enum Presentation: String, Sendable { case primary, secondaryPill = "secondary-pill", icon }
+    public enum Presentation: String, Sendable { case primary, icon }
     public let target: String
     public let presentation: Presentation
 }
@@ -21,10 +21,11 @@ extension CatalogRules {
         let leaf = ["Movie", "Episode", "Video"].contains(itemType)
         guard leaf || ["Series", "Season"].contains(itemType) else { return [] }
         var slots = [DetailActionSlot(target: "primary", presentation: .primary)]
-        if !isMissing && !playsAgain && (hasProgress || playbackReturn) {
-            slots.append(DetailActionSlot(target: "from-start", presentation: .secondaryPill))
-        }
         func icon(_ target: String) { slots.append(DetailActionSlot(target: target, presentation: .icon)) }
+        if !isMissing && !playsAgain && (hasProgress || playbackReturn) {
+            icon("from-start")
+        }
+        icon("played")
         icon("favorite")
         if !isMissing && !pending {
             if canDownload { icon("download") }
@@ -32,7 +33,6 @@ extension CatalogRules {
             if hasTrailer && ["Movie", "Series"].contains(itemType) { icon("trailer") }
             if canShuffle && itemType == "Series" { icon("shuffle") }
         }
-        icon("played")
         return slots
     }
 
@@ -43,13 +43,19 @@ extension CatalogRules {
                 .filter { !$0.isEmpty && seen.insert($0).inserted }
         }
         func list(_ names: [String]) -> String {
-            names.count <= 2 ? names.joined(separator: " and ") : "\(names[0]), \(names[1]) and \(names.count - 2) more"
+            if names.count <= 2 { return listed(names) }
+            return trn(
+                names.count - 2,
+                "{first}, {second} and {n} more",
+                "{first}, {second} and {n} more",
+                ["first": names[0], "second": names[1]]
+            )
         }
         let directors = names("director"), writers = names("writer")
-        let directed = directors.isEmpty ? nil : "Directed by " + list(directors)
-        let written = writers.isEmpty ? nil : "Written by " + list(writers)
+        let directed = directors.isEmpty ? nil : tr("Directed by {names}", ["names": list(directors)])
+        let written = writers.isEmpty ? nil : tr("Written by {names}", ["names": list(writers)])
         if let directed, let written {
-            let full = Set(directors) == Set(writers) ? "Written and directed by " + list(directors) : directed + " · " + written
+            let full = Set(directors) == Set(writers) ? tr("Written and directed by {names}", ["names": list(directors)]) : directed + " · " + written
             return [full, directed]
         }
         return [directed, written].compactMap { $0 }
@@ -69,23 +75,27 @@ extension CatalogRules {
         ticksLeft(item).map { ticks in
             let minutes = max(1, (ticks + 599_999_999) / 600_000_000)
             let hours = minutes / 60, remainder = minutes % 60
-            if hours == 0 { return "\(minutes)m left" }
-            return remainder == 0 ? "\(hours)h left" : "\(hours)h \(remainder)m left"
+            // For translators: how much of a film or episode is still to play: "1h 53m left".
+            return tr("{time} left", ["time": hoursMinutes(hours, remainder)])
         }
     }
 
     public static func resumeProgress(_ item: MediaItem) -> ResumeProgress? {
         guard item.isResumable, !item.isMissing else { return nil }
-        let remaining = runtimeLabel(ticksLeft(item)).nilIfEmpty.map { $0 + " left" }
+        let remaining = runtimeLabel(ticksLeft(item)).nilIfEmpty.map { tr("{time} left", ["time": $0]) }
         return ResumeProgress(fraction: Float(item.progress), remaining: remaining)
     }
 
     public static func detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Bool = false) -> String {
         let base = detailPlayLabel(item: item, playItem: playItem, finished: finished)
-        guard !item.isMissing, let playItem, playItem.type == "Episode", ["Series", "Season"].contains(item.type) else { return base }
+        let playsAgain = finished && !["Series", "Season"].contains(item.type)
+        guard !item.isMissing, !playsAgain, let playItem else { return base }
         let left = timeLeft(playItem)
+        // A film's or an episode's own page: "Resume · 1h 53m left"; where it stopped when its length isn't known.
+        guard ["Series", "Season"].contains(item.type) else { return left.map { tr("Resume") + " · " + $0 } ?? base }
+        guard playItem.type == "Episode" else { return base }
         if item.type == "Season" {
-            return [playItem.isResumable ? "Resume" : "Play", left].compactMap { $0 }.joined(separator: " · ")
+            return [playItem.isResumable ? tr("Resume") : tr("Play"), left].compactMap { $0 }.joined(separator: " · ")
         }
         guard let left else { return base }
         return base.components(separatedBy: " · ")[0] + " · " + left
@@ -96,22 +106,31 @@ public struct DetailMediaFacts: Sendable {
     public struct Summary: Sendable {
         public let label: String
         public let others: Int
-        public var text: String { others > 0 ? "\(label) (+\(others))" : label }
-        fileprivate func spoken(_ noun: String) -> String {
-            let name = label.replacingOccurrences(of: " · ", with: ", ")
-            if others == 0 { return name }
-            return "\(name), \(others) more \(noun)" + (others == 1 ? "" : "s")
+        public let off: Bool
+        public init(label: String, others: Int, off: Bool = false) {
+            self.label = label; self.others = others; self.off = off
         }
+        public var text: String { others > 0 ? "\(label) (+\(others))" : label }
     }
 
     public let badges: [String]
+    /// The part that belongs in a title's facts line: resolution, and a range beyond the ordinary.
+    public let picture: [String]
     public let audio, subtitle: Summary?
     public var spoken: String {
         var groups: [String] = []
         if !badges.isEmpty { groups.append(badges.joined(separator: ", ")) }
-        if let audio { groups.append("Audio: " + audio.spoken("audio track")) }
+        if let audio {
+            let track = tr("Audio: {track}", ["track": audio.label.replacingOccurrences(of: " · ", with: ", ")])
+            groups.append(audio.others == 0 ? track : track + ", " + trn(audio.others, "{n} more audio track", "{n} more audio tracks"))
+        }
         if let subtitle {
-            groups.append("Subtitles: " + (subtitle.label == "Off" ? "off, \(subtitle.others) available" : subtitle.spoken("subtitle")))
+            if subtitle.off {
+                groups.append(trn(subtitle.others, "Subtitles: off, {n} available", "Subtitles: off, {n} available"))
+            } else {
+                let track = tr("Subtitles: {track}", ["track": subtitle.label.replacingOccurrences(of: " · ", with: ", ")])
+                groups.append(subtitle.others == 0 ? track : track + ", " + trn(subtitle.others, "{n} more subtitle", "{n} more subtitles"))
+            }
         }
         return groups.joined(separator: ". ")
     }
@@ -127,23 +146,40 @@ public struct DetailMediaFacts: Sendable {
         }
         let subtitleIndex = captionIndex ?? PlaybackSelection.defaultStream(streams: streams, type: "Subtitle",
             serverIndex: source?.defaultSubtitleStreamIndex, preferredLanguage: preferredLanguage)
+        self.init(source: source, audio: audioIndex, subtitle: subtitleIndex)
+    }
+
+    /// For tracks already chosen.
+    public init(source: MediaSource?, audio audioIndex: Int, subtitle subtitleIndex: Int) {
+        let streams = source?.mediaStreams ?? []
         let audios = streams.filter { $0.type == "Audio" }, subtitles = streams.filter { $0.type == "Subtitle" }
         let video = streams.first { $0.type == "Video" && !$0.isExternal }
         let selectedAudio = audios.first { $0.index == audioIndex }
         badges = [video?.detailResolution, video?.detailCodec, video?.detailRange, selectedAudio?.detailSpatial].compactMap { $0 }
+        picture = [video?.detailResolution, video?.detailRange].compactMap { $0 }.filter { $0 != "SDR" }
         audio = Self.summary(audios, index: audioIndex)
-        subtitle = Self.summary(subtitles, index: subtitleIndex) ?? (subtitles.isEmpty ? nil : Summary(label: "Off", others: subtitles.count))
+        subtitle = Self.summary(subtitles, index: subtitleIndex) ?? (subtitles.isEmpty ? nil : Summary(label: trIn("subtitles", "Off"), others: subtitles.count, off: true))
     }
 
     private static func summary(_ tracks: [MediaStream], index: Int) -> Summary? {
         guard let pos = tracks.firstIndex(where: { $0.index == index }) else { return nil }
-        var parts = PlaybackTrackLabels.labels(tracks)[pos].components(separatedBy: " · ")
-        if tracks.count > 1, tracks[pos].isDefault, tracks.filter(\.isDefault).count == 1, let at = parts.firstIndex(of: "Default") {
-            parts.remove(at: at)
+        var full = PlaybackTrackLabels.labels(tracks)[pos]
+        if tracks.count > 1, tracks[pos].isDefault, tracks.filter(\.isDefault).count == 1 {
+            let withDefault = PlaybackTrackLabels.label(tracks[pos], trackNumber: pos + 1, showDefault: true)
+            let withoutDefault = PlaybackTrackLabels.label(tracks[pos], trackNumber: pos + 1, showDefault: false)
+            if full.hasPrefix(withDefault) {
+                full = withoutDefault + full.dropFirst(withDefault.count)
+            }
+        }
+        let parts = full.components(separatedBy: " · ")
+        let badges = Set([tr("Forced"), tr("SDH"), tr("External")])
+        let trackParts = tr("Track {n}", ["n": "\n"]).components(separatedBy: "\n")
+        func isNumbered(_ part: String) -> Bool {
+            trackParts.count == 2 && part.hasPrefix(trackParts[0]) && part.hasSuffix(trackParts[1])
         }
         var kept: [String] = []
         for part in parts {
-            if ["Forced", "SDH", "External"].contains(part) || part.hasPrefix("Track ") || !kept.contains(where: { repeats(part, in: $0) }) {
+            if badges.contains(part) || isNumbered(part) || !kept.contains(where: { repeats(part, in: $0) }) {
                 kept.append(part)
             }
         }
@@ -214,6 +250,7 @@ private extension MediaStream {
         case "dolbyatmos": return "Atmos"
         case "dtsx": return "DTS:X"
         case nil:
+            // Not shown: how the server names it.
             if profile?.lowercased().contains("dolby atmos") == true { return "Atmos" }
             if profile?.lowercased().contains("dts:x") == true { return "DTS:X" }
             return nil

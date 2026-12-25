@@ -339,14 +339,14 @@ class TouchPlayerControlsTest {
         assertTrue(shown in setOf(before, inAnHour()), "$shown, expected $before")
     }
 
-    @Test fun allSheetsOpenAndDoneDismisses() {
+    @Test fun allSheetsOpenAndClose() {
         launch()
         decided(PlayMethod.DirectPlay)
         settled()
         TouchPlayerSheet.entries.forEach { sheet ->
             openSheet(sheet)
             compose.onNodeWithTag("touch:sheet:$sheet").assertIsDisplayed()
-            compose.onNodeWithText("Done").performClick()
+            compose.closeTouchSheet()
             compose.onNodeWithTag("touch:sheet:$sheet").assertDoesNotExist()
         }
     }
@@ -849,7 +849,7 @@ class TouchPlayerControlsTest {
             val failed = PlaybackState(preparing = false, error = "Playback failed", reportError = "Offline")
             host.stateSource = androidx.compose.runtime.mutableStateOf(failed)
         }
-        compose.onNodeWithText("Could not save progress: Offline").assertIsDisplayed()
+        compose.onNodeWithText("Could not save progress: Offline", substring = true).assertIsDisplayed()
     }
 
     @Test fun leavingDoesNotBringTheControlsBackWhileTheExitFinishes() {
@@ -1150,18 +1150,15 @@ class TouchPlayerControlsTest {
         compose.onNodeWithTag("touch:speed:200").assertIsDisplayed().assertIsSelected()
     }
 
-    // Phone B5, B6: the one shared row, and a header on one line.
+    // Phone B5: the one shared row.
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
-    fun sheetChoicesAreRadioRowsAndDoneSitsOnTheTitleLine() {
+    fun sheetChoicesAreRadioRows() {
         launch()
         openSheet(TouchPlayerSheet.Speed)
         settled()
         compose.onNodeWithTag("touch:speed:100").assertIsSelected()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-        val title = compose.onNodeWithText("Playback speed").getBoundsInRoot()
-        val done = bounds("touch:sheet:done")
-        assertEquals((title.top + title.bottom).value / 2, (done.top + done.bottom).value / 2, 1f)
     }
 
     // Check 2: guards the one route the latch could cross, a shared output. Whether the player really plays is a device fact.
@@ -1441,7 +1438,7 @@ class TouchPlayerControlsTest {
     }
 
     private fun closeSheet() {
-        compose.onNodeWithTag("touch:sheet:done").performClick()
+        compose.closeTouchSheet()
         settled()
     }
 
@@ -1952,9 +1949,9 @@ class TouchPlayerControlsTest {
         settled()
         compose.onNodeWithTag(tag).performScrollTo().performClick()
         settled()
-        // A choice closes the sheet by itself on a phone-sized list; a sheet with Done waits for it.
-        if (compose.onAllNodesWithTag("touch:sheet:done").fetchSemanticsNodes().isNotEmpty()) {
-            compose.onNodeWithTag("touch:sheet:done").performClick()
+        // A choice closes the sheet by itself on a phone-sized list; another waits to be closed.
+        if (compose.onAllNodesWithTag("touch:sheet:Speed").fetchSemanticsNodes().isNotEmpty()) {
+            compose.closeTouchSheet()
             settled()
         }
     }

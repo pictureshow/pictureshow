@@ -5,12 +5,21 @@ import Foundation
 /// Viewer labels use chooser order, never the server's stream index. Pass each audio/subtitle list separately.
 public enum PlaybackTrackLabels {
     public static func language(_ value: String?) -> String? {
+        language(value, locale: Words.locale, mark: true)
+    }
+
+    private static func englishLanguage(_ value: String?) -> String? {
+        language(value, locale: Locale(identifier: "en"), mark: false)
+    }
+
+    private static func language(_ value: String?, locale: Locale, mark: Bool) -> String? {
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty, value.lowercased() != "und" else { return nil }
         let tag = value.replacingOccurrences(of: "_", with: "-")
         let base = tag.components(separatedBy: "-")[0]
         let normalized = PlaybackSelection.language(base) ?? base
-        let locale = Locale(identifier: "en")
-        if let display = locale.localizedString(forLanguageCode: normalized), display.caseInsensitiveCompare(normalized) != .orderedSame { return display }
+        if let display = locale.localizedString(forLanguageCode: normalized), display.caseInsensitiveCompare(normalized) != .orderedSame {
+            return mark ? Words.given(display) : display
+        }
         return value
     }
 
@@ -25,13 +34,21 @@ public enum PlaybackTrackLabels {
 
     /// Muxer handler names (spec/features/track-labels.md): whole-string, case-insensitive, untrimmed.
     private static let handlerNames: Set<String> = Set([
+        // Not shown: muxer handler names only compared with.
         "Core Media Audio", "Core Media Video", "Core Media Text", "Core Media Subtitle", "Core Media Closed Caption",
+        // Not shown: muxer handler names only compared with.
         "Core Media Metadata", "DataHandler", "PictureHandler", "VideoHandler", "SoundHandler", "ClosedCaptionHandler",
+        // Not shown: muxer handler names only compared with.
         "SubtitleHandler", "HintHandler", "TimeCodeHandler", "GoPro MET", "CAM meta", "CAM dbgi",
+        // Not shown: muxer handler names only compared with.
         "GPAC ISO Video Handler", "GPAC ISO Auxiliary Video Handler", "GPAC ISO Picture Sequence Handler",
+        // Not shown: muxer handler names only compared with.
         "GPAC ISO Audio Handler", "GPAC ISO Hint Handler", "GPAC Timed MetaData Handler", "GPAC MPEG-4 OD Handler",
+        // Not shown: muxer handler names only compared with.
         "GPAC MPEG-4 OCR Handler", "GPAC MPEG-4 Scene Description Handler", "GPAC MPEG-4 MPEG-7 Handler",
+        // Not shown: muxer handler names only compared with.
         "GPAC MPEG-4 OCI Handler", "GPAC MPEG-4 IPMP Handler", "GPAC MPEG-4 MPEG-J Handler", "GPAC Streaming Text Handler",
+        // Not shown: muxer handler names only compared with.
         "GPAC MPEG Subtitle Handler", "GPAC DIMS Handler", "GPAC TMCD Handler", "GPAC IsoMedia Handler", "Lavf"
     ].map { $0.lowercased() })
     private static let lavfVersion = try! NSRegularExpression(pattern: #"\Alavf[0-9]+\.[0-9]+\.[0-9]+\z"#, options: [.caseInsensitive])
@@ -84,6 +101,7 @@ public enum PlaybackTrackLabels {
         switch layout {
         case "stereo", "2.0": return " stereo"
         case "mono", "1.0": return " mono"
+        // Not shown: see shownChannels.
         case "downmix": return " stereo downmix"
         default: break
         }
@@ -92,37 +110,65 @@ public enum PlaybackTrackLabels {
             return " " + layout.prefix { $0 != "(" }
         }
         guard let count = stream.channels else { return "" }
+        // Not shown: see shownChannels.
         return [1: " mono", 2: " stereo", 6: " 5.1", 8: " 7.1"][count] ?? " \(count) channels"
+    }
+
+    private static func shownChannels(_ stream: MediaStream, english: String) -> String {
+        // For translators: sound with two channels, after a format's name: "AAC stereo".
+        if english == " stereo" { return " " + tr("stereo") }
+        // For translators: sound with one channel, after a format's name: "AAC mono".
+        if english == " mono" { return " " + tr("mono") }
+        // For translators: sound mixed down to two channels, after a format's name.
+        if english == " stereo downmix" { return " " + tr("stereo downmix") }
+        if let count = stream.channels, english == " \(count) channels" {
+            return " " + trn(count, "{n} channel", "{n} channels")
+        }
+        return english
     }
 
     /// PLAY-08, as Kotlin's `trackLabelPolicy`: the language leads every row that has one, then codec and channels, then a
     /// server title only when it says something more (commentary, audio description), then the badges.
     public static func label(_ stream: MediaStream, trackNumber: Int? = nil, showDefault: Bool = true) -> String {
+        // Not shown: codec names, the same in every language.
         let codecs = ["eac3":"E-AC-3", "ac3":"AC-3", "truehd":"TrueHD", "dts":"DTS", "subrip":"SRT", "srt":"SRT", "hdmv_pgs_subtitle":"PGS", "pgssub":"PGS", "pgs":"PGS", "dvd_subtitle":"VobSub", "dvdsub":"VobSub", "vobsub":"VobSub", "mov_text":"mov_text", "opus":"Opus"]
         let tag = stream.codec?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        let format = tag.isEmpty ? nil : (codecs[tag] ?? tag.uppercased()) + channelLabel(stream)
+        let codec = tag.isEmpty ? nil : (codecs[tag] ?? tag.uppercased())
+        let channels = channelLabel(stream)
+        let displayedChannels = shownChannels(stream, english: channels)
+        let format = codec.map { $0 + displayedChannels }
+        let formats = Array(Set([format, codec.map { $0 + channels }].compactMap { $0 }))
         let subtitle = stream.type == "Subtitle"
         let lang = language(stream.language)
         let title = stream.title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isHandlerName($0) ? nil : $0 }
         let (forced, hearingImpaired, external) = roles(stream)
         var descriptive = title
         if let lang, let candidate = title {
+            let known = Array(Set([lang, englishLanguage(stream.language)].compactMap { $0 }))
             let badges = [("default", stream.isDefault), ("forced", forced), ("sdh", hearingImpaired), ("external", external)].filter(\.1).map(\.0)
-            if same(candidate, lang) || format.map({ same(candidate, $0) }) == true
-                || isRedundant(candidate, repeating: [lang, stream.language ?? "", format ?? ""], badges: badges) { descriptive = nil }
+            if (known + formats).contains(where: { same(candidate, $0) })
+                || isRedundant(candidate, repeating: known + [stream.language ?? ""] + formats, badges: badges) { descriptive = nil }
         }
         var parts: [String] = []
         if let lang { parts.append(lang) } else if let title { parts.append(title) }
-        if let format, lang != nil || title == nil || !names(title ?? "", format) { parts.append(format) }
+        if let format, lang != nil || title == nil || !formats.contains(where: { names(title ?? "", $0) }) { parts.append(format) }
         if lang != nil, let descriptive { parts.append(descriptive) }
         if !subtitle {
-            if format == nil { parts.append("Unknown format" + channelLabel(stream)) }
-            if lang == nil, let trackNumber { parts.append("Track \(trackNumber)") }
+            if format == nil { parts.append(tr("Unknown format") + displayedChannels) }
+            if lang == nil, let trackNumber { parts.append(tr("Track {n}", ["n": trackNumber])) }
         }
-        for (word, enabled) in [("Default", showDefault && stream.isDefault), ("Forced", forced), ("SDH", hearingImpaired), ("External", external)] {
-            if enabled && !(descriptive.map { names($0, word) } ?? false) { parts.append(word) }
+        func badge(_ english: String, _ shown: String, _ enabled: Bool) {
+            if enabled && !(descriptive.map { names($0, english) || names($0, shown) } ?? false) { parts.append(shown) }
         }
-        if parts.isEmpty { parts.append(trackNumber.map { "Track \($0)" } ?? "Unknown format") }
+        // For translators: the track the file itself picks.
+        badge("Default", tr("Default"), showDefault && stream.isDefault)
+        // For translators: subtitles only for speech in a foreign language, shown even with subtitles off.
+        badge("Forced", tr("Forced"), forced)
+        // For translators: subtitles for the deaf and hard of hearing. Keep SDH unless your language has its own short name.
+        badge("SDH", tr("SDH"), hearingImpaired)
+        // For translators: a subtitle or sound track in a file of its own beside the video.
+        badge("External", tr("External"), external)
+        if parts.isEmpty { parts.append(trackNumber.map { tr("Track {n}", ["n": $0]) } ?? tr("Unknown format")) }
         return parts.joined(separator: " · ")
     }
 
@@ -131,7 +177,7 @@ public enum PlaybackTrackLabels {
         var result = streams.enumerated().map { label($1, trackNumber: $0 + 1, showDefault: informativeDefault) }
         while Set(result).count != result.count {
             let counts = Dictionary(grouping: result, by: { $0 }).mapValues(\.count)
-            result = result.enumerated().map { counts[$0.element, default: 0] > 1 ? "\($0.element) · Track \($0.offset + 1)" : $0.element }
+            result = result.enumerated().map { counts[$0.element, default: 0] > 1 ? $0.element + " · " + tr("Track {n}", ["n": $0.offset + 1]) : $0.element }
         }
         return result
     }
@@ -139,8 +185,10 @@ public enum PlaybackTrackLabels {
     static func roles(_ stream: MediaStream) -> (forced: Bool, hearingImpaired: Bool, external: Bool) {
         // A subtitle's title can carry a role the server's flags miss ("English (Forced)"), but "Non-Forced" is not one.
         let roles = stream.type == "Subtitle" ? stream.title.flatMap { isHandlerName($0) ? nil : $0 }.map { blank($0, negatedSubtitleRoles) } ?? "" : ""
+        // Not shown: words in the server's title.
         let forced = stream.isForced || names(roles, "Forced")
         let hearingImpaired = stream.isHearingImpaired || names(roles, "SDH")
+        // Not shown: words in the server's title.
         let external = stream.isExternal || stream.isExternalURL || names(roles, "External")
         return (forced, hearingImpaired, external)
     }
@@ -157,7 +205,7 @@ public enum PlaybackTrackLabels {
         }
         let ordered = ["Audio", "Subtitle"].contains(type) ? streams.sorted { key($0) < key($1) } : streams
         var rows = Array(zip(ordered.map(\.index), labels(ordered)))
-        if type == "Subtitle" && !rows.isEmpty { rows.insert((-1, "Off"), at: 0) }
+        if type == "Subtitle" && !rows.isEmpty { rows.insert((-1, trIn("subtitles", "Off")), at: 0) }
         return rows
     }
 }

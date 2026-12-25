@@ -41,6 +41,9 @@ interface JellyfinService {
 
     suspend fun me(account: Account): ClientResult<User>
 
+    /** Whether this person runs the server. Null: it can't be told. */
+    suspend fun ownsServer(account: Account): Boolean? = null
+
     /** Optional same-user credential rotation; unsupported services retain the original account. */
     suspend fun separateDevice(account: Account): ClientResult<Account> = ClientResult.Success(account)
 
@@ -226,6 +229,12 @@ class JellyfinClient(
         request(account.server.url, "Users/Me", token = account.accessToken, requestIdentity = identity.forAccount(account)) {
             user(json.parseToJsonElement(it).jsonObject)
         }
+
+    override suspend fun ownsServer(account: Account): Boolean? = (
+        request(account.server.url, "Users/Me", token = account.accessToken, requestIdentity = identity.forAccount(account)) {
+            json.parseToJsonElement(it).jsonObject.getValue("Policy").jsonObject.getValue("IsAdministrator").jsonPrimitive.boolean
+        } as? ClientResult.Success
+        )?.value
 
     override suspend fun logout(account: Account): ClientResult<Unit> = request(
         account.server.url,

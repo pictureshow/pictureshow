@@ -17,13 +17,24 @@ public struct LibraryDisplay: Codable, Equatable, Sendable {
     public var sortBy = "SortName"
     public var descending = false
     public var list = false
+    /// Wide pictures instead of posters; a list ignores it.
+    public var wide = false
+    public var size = PosterSize.medium
+    /// How large a library draws its pictures.
+    public enum PosterSize: String, Codable, CaseIterable, Sendable {
+        case small = "Small", medium = "Medium", large = "Large"
+        /// How much narrower or wider than usual a card is, which decides how many fit across.
+        public var scale: Double { switch self { case .small: 0.74; case .medium: 1; case .large: 1.45 } }
+    }
     public init() {}
-    enum CodingKeys: String, CodingKey { case sortBy, descending, list }
+    enum CodingKeys: String, CodingKey { case sortBy, descending, list, wide, size }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         sortBy = try c.decodeIfPresent(String.self, forKey: .sortBy) ?? "SortName"
         descending = try c.decodeIfPresent(Bool.self, forKey: .descending) ?? false
         list = try c.decodeIfPresent(Bool.self, forKey: .list) ?? false
+        wide = try c.decodeIfPresent(Bool.self, forKey: .wide) ?? false
+        size = (try? c.decodeIfPresent(PosterSize.self, forKey: .size)) ?? .medium
     }
 }
 public struct HomePreferences: Codable, Equatable, Sendable {
@@ -120,7 +131,7 @@ extension Catalog {
         return Set(episodes.values.filter { Set($0.compactMap(\.seriesId)).count > 1 }.flatMap { $0 }.map(\.id) + titles.values.filter { $0.count > 1 }.flatMap { $0 }.map(\.id))
     }
     public static func homeCardSubtitle(item: MediaItem, caption: String?, library: String?) -> String? {
-        let parts = item.type == "Episode" ? [item.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, library, caption ?? item.episodeMarker] : [caption, library]
+        let parts = item.type == "Episode" ? [caption ?? item.episodeMarker, item.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, library] : [caption, library]
         return parts.compactMap { $0 }.joined(separator: " · ").nilIfEmpty
     }
     public static func detailPlayItem(item: MediaItem?, nextUp: [MediaItem], episodes: [MediaItem]) -> MediaItem? {
@@ -147,9 +158,32 @@ extension Catalog {
         guard item.isMissing else { return nil }
         let date = String((item.premiereDate ?? "").prefix(10)), parts = date.split(separator: "-")
         guard date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil, parts.count == 3,
-              let month = Int(parts[1]), (1...12).contains(month), let day = Int(parts[2]), (1...31).contains(day) else { return "Not in your library" }
-        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        return "Not in your library · \(date > today ? "Airs" : "Aired") \(months[month - 1]) \(day), \(parts[0])"
+              let year = Int(parts[0]), let month = Int(parts[1]), (1...12).contains(month),
+              let day = Int(parts[2]), (1...31).contains(day) else { return tr("Not in your library") }
+        let shown = shortDate(year: year, month: month, day: day, fallback: date)
+        let airs = date > today ? tr("Airs {date}", ["date": shown]) : tr("Aired {date}", ["date": shown])
+        return tr("Not in your library") + " · " + airs
+    }
+
+    private static func shortDate(year: Int, month: Int, day: Int, fallback: String) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        var components = DateComponents()
+        components.year = year; components.month = month; components.day = day
+        guard let value = calendar.date(from: components),
+              calendar.component(.year, from: value) == year,
+              calendar.component(.month, from: value) == month,
+              calendar.component(.day, from: value) == day else { return fallback }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        let locale = Words.locale
+        formatter.locale = locale
+        let pattern = locale.language.languageCode?.identifier == Words.english
+            ? "MMM d, yyyy"
+            : (DateFormatter.dateFormat(fromTemplate: "yMMMd", options: 0, locale: locale) ?? "MMM d, yyyy")
+        formatter.dateFormat = pattern
+        return Words.given(formatter.string(from: value))
     }
     public static func homePreferencesDocument(before: [String: JSONValue], preferences: HomePreferences) throws -> [String: JSONValue] {
         var result = before, custom: [String: JSONValue] = [:]
@@ -215,18 +249,22 @@ public struct HomeNotice: Equatable, Sendable {
     public var watchDownloads: Bool
     public var retry: Bool { kind != .none }
 
-    public init(unreachable: Bool, error: String?, hasContent: Bool, hasDownloads: Bool, serverName: String?) {
+    public init(unreachable: Bool, error: String?, hasContent: Bool, hasDownloads: Bool, serverName: String?,
+                reach: ServerReach? = nil, device: String = ConversionNotice.defaultDevice) {
         watchDownloads = unreachable && hasDownloads
         if unreachable && hasContent {
             kind = .showingEarlier
-            let name = (serverName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let id = name.filter { $0 != "-" }
-            let machine = id.count >= 12 && id.allSatisfy(\.isHexDigit) && id.contains(where: \.isNumber)
-            let spoken = name.isEmpty ? "the server" : (machine ? "your server" : name)
-            text = "Can't reach \(spoken). Showing what was loaded earlier."
+            text = sentences([(reach ?? .unreachable).lead(device: device, serverName: serverName), tr("Showing what was loaded earlier.")])
         } else if watchDownloads {
             kind = .downloadsFirst
-            text = "Could not reach the server. Your downloads still play."
+            if let reach, reach != .unreachable {
+                text = sentences([reach.lead(device: device, serverName: serverName), tr("Your downloads still play.")])
+            } else {
+                text = tr("Could not reach the server. Your downloads still play.")
+            }
+        } else if unreachable, let reach {
+            kind = .error
+            text = reach.lead(device: device, serverName: serverName)
         } else {
             kind = error == nil ? .none : .error
             text = error

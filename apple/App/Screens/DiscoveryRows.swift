@@ -6,7 +6,10 @@ import PictureshowCore
 /// A wide tile that does something other than open a page: plays a trailer or an extra, or opens a trailer elsewhere.
 private struct ActionCard: View {
     @EnvironmentObject private var app: AppModel
-    let art: MediaItem?
+    var art: MediaItem? = nil
+    var picture: URL? = nil
+    /// Whose color the card has when it has no picture.
+    var film: MediaItem? = nil
     let title: String
     let subtitle: String?
     let symbol: String
@@ -16,10 +19,14 @@ private struct ActionCard: View {
 
     @ViewBuilder private var artwork: some View {
         Group {
-            if let art {
+            if let picture {
+                ArtworkImage(url: picture, placeholderSymbol: symbol)
+            } else if let art {
                 ArtworkImage(url: app.account.flatMap { a in app.client?.artworkURL(account: a, item: art, kind: .wide, width: Int(width * 2)) }, placeholderSymbol: symbol)
+            } else if let film {
+                NamedTint(seed: film.id)
             } else {
-                ZStack { Theme.placeholder; Image(systemName: symbol).font(.system(size: 34, weight: .light)).foregroundStyle(Theme.muted) }
+                ZStack { Theme.surface; Image(systemName: symbol).font(.system(size: 34, weight: .light)).foregroundStyle(Theme.muted) }
             }
         }
         .frame(width: width, height: width * 9 / 16)
@@ -33,8 +40,8 @@ private struct ActionCard: View {
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.semibold)).lineLimit(1)
-            if let subtitle { Text(subtitle).font(.caption2).foregroundStyle(Theme.muted).lineLimit(1) }
+            Text(title).look(.small, .semibold).lineLimit(1)
+            if let subtitle { Text(subtitle).look(.small).foregroundStyle(Theme.muted).lineLimit(1) }
         }
         .frame(width: width, alignment: .leading)
     }
@@ -42,15 +49,15 @@ private struct ActionCard: View {
     var body: some View {
         #if os(tvOS)
         VStack(alignment: .leading, spacing: 14) {
-            Button(action: action) { artwork }.buttonStyle(.card)
+            Button(action: action) { artwork }.buttonStyle(.lookCard)
             caption
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(commas([title, subtitle].compactMap { $0 }))
         #else
         Button(action: action) { VStack(alignment: .leading, spacing: 8) { artwork; caption } }
             .buttonStyle(.plain)
-            .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel(commas([title, subtitle].compactMap { $0 }))
         #endif
     }
 }
@@ -81,14 +88,23 @@ struct TrailerButton: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.openURL) private var openURL
     let trailer: TrailerChoice
+    /// In a title's More menu.
+    var row = false
+    @Environment(\.dismiss) private var dismiss
     @State private var failed = false
 
     var body: some View {
-        Button {
-            if let local = trailer.item { app.play(local, fromStart: true); return }
-            tryOpen(TrailersShelf.openTargets(trailer)[...])
-        } label: { Label("Trailer", systemImage: "film") }
-            .alert("Can't open this trailer", isPresented: $failed) { Button("OK", role: .cancel) {} } message: { Text(TrailersShelf.unavailableMessage) }
+        Group {
+            if row { SettingsButton(tr("Trailer"), action: open) } else { Button(action: open) { Label(tr("Trailer"), systemImage: "film") } }
+        }
+            .alert(tr("Can't open this trailer"), isPresented: $failed) { Button(tr("OK"), role: .cancel) {} } message: { Text(TrailersShelf.unavailableMessage) }
+    }
+
+    private func open() {
+        guard let local = trailer.item else { tryOpen(TrailersShelf.openTargets(trailer)[...]); return }
+        guard row else { app.play(local, fromStart: true); return }
+        dismiss()
+        Task { try? await Task.sleep(for: .milliseconds(450)); app.play(local, fromStart: true) }
     }
 
     private func tryOpen(_ targets: ArraySlice<URL>) {
@@ -106,18 +122,26 @@ struct TrailersShelf: View {
     @State private var failed = false
 
     var body: some View {
-        ActionRow(title: trailers.count == 1 ? "Trailer" : "Trailers") {
+        ActionRow(title: trailers.count == 1 ? tr("Trailer") : tr("Trailers")) {
             ForEach(trailers) { trailer in
-                ActionCard(art: trailer.item ?? item, title: trailer.title, subtitle: trailer.item.flatMap { Format.runtime($0.runTimeTicks) } ?? (trailer.youTubeID != nil ? "YouTube" : "Online"),
+                // For translators: where a trailer is: on the internet, not on the server.
+                let source = trailer.youTubeID != nil ? "YouTube" : tr("Online")
+                ActionCard(art: trailer.item, picture: trailer.item == nil ? backdrop : nil, film: item, title: trailer.title, subtitle: trailer.item.flatMap { Format.runtime($0.runTimeTicks) } ?? source,
                            symbol: "film") { open(trailer) }
             }
         }
-        .alert("Can't open this trailer", isPresented: $failed) { Button("OK", role: .cancel) {} } message: {
+        .alert(tr("Can't open this trailer"), isPresented: $failed) { Button(tr("OK"), role: .cancel) {} } message: {
             Text(Self.unavailableMessage)
         }
     }
 
-    static let unavailableMessage = "This trailer is online. Install YouTube (or a web browser) on this device to watch it."
+    /// Nothing is asked of YouTube until somebody opens the trailer (CAT-30a).
+    private var backdrop: URL? {
+        guard let account = app.account, let picture = Catalog.trailerBackdrop(item) else { return nil }
+        return app.client?.image(account: account, id: picture.itemId, type: picture.type, tag: picture.tag, width: Int(Theme.wideWidth * 2))
+    }
+
+    static var unavailableMessage: String { tr("This trailer is online. Install YouTube (or a web browser) on this device to watch it.") }
 
     private func open(_ trailer: TrailerChoice) {
         if let local = trailer.item { app.play(local, fromStart: true); return }
@@ -153,7 +177,8 @@ struct ExtrasShelf: View {
     let extras: [MediaItem]
 
     var body: some View {
-        ActionRow(title: "Extras") {
+        // For translators: a heading: deleted scenes, interviews and other videos that come with a film.
+        ActionRow(title: tr("Extras")) {
             ForEach(extras) { extra in
                 ActionCard(art: extra, title: extra.name, subtitle: Self.subtitle(extra), symbol: "film.stack") { app.play(extra) }
             }

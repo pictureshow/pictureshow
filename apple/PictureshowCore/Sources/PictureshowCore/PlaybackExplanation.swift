@@ -10,15 +10,42 @@ public extension PlaybackInformation {
         public let remedies: [String]
     }
 
-    private static let videoLimits: [(Set<String>, String)] = [
-        (["videocodecnotsupported"], "video format"),
-        (["videorangetypenotsupported"], "HDR format"),
-        (["videoprofilenotsupported", "videolevelnotsupported", "videobitdepthnotsupported", "refframesnotsupported"], "video encoding"),
-        (["videoresolutionnotsupported"], "resolution"),
-        (["videoframeratenotsupported"], "frame rate"),
-        (["interlacedvideonotsupported"], "interlaced video"),
-        (["anamorphicvideonotsupported"], "non-square pixels"),
-        (["videorotationnotsupported"], "rotation")
+    private struct VideoLimit {
+        let codes: Set<String>
+        let summary: (String, String?) -> String
+    }
+
+    private static let videoLimits: [VideoLimit] = [
+        VideoLimit(codes: ["videocodecnotsupported"]) { device, format in
+            if let format {
+                return tr(
+                    "The server is converting this video because {device} can't play its video format ({format}).",
+                    ["device": device, "format": format]
+                )
+            }
+            return tr("The server is converting this video because {device} can't play its video format.", ["device": device])
+        },
+        VideoLimit(codes: ["videorangetypenotsupported"]) { device, _ in
+            tr("The server is converting this video because {device} can't play its HDR format.", ["device": device])
+        },
+        VideoLimit(codes: ["videoprofilenotsupported", "videolevelnotsupported", "videobitdepthnotsupported", "refframesnotsupported"]) { device, _ in
+            tr("The server is converting this video because {device} can't play its video encoding.", ["device": device])
+        },
+        VideoLimit(codes: ["videoresolutionnotsupported"]) { device, _ in
+            tr("The server is converting this video because {device} can't play its resolution.", ["device": device])
+        },
+        VideoLimit(codes: ["videoframeratenotsupported"]) { device, _ in
+            tr("The server is converting this video because {device} can't play its frame rate.", ["device": device])
+        },
+        VideoLimit(codes: ["interlacedvideonotsupported"]) { device, _ in
+            tr("The server is converting this video because {device} can't play its interlaced video.", ["device": device])
+        },
+        VideoLimit(codes: ["anamorphicvideonotsupported"]) { device, _ in
+            tr("The server is converting this video because {device} can't play its non-square pixels.", ["device": device])
+        },
+        VideoLimit(codes: ["videorotationnotsupported"]) { device, _ in
+            tr("The server is converting this video because {device} can't play its rotation.", ["device": device])
+        }
     ]
 
     internal static func parameter(_ key: String, url: String) -> String? {
@@ -41,56 +68,72 @@ public extension PlaybackInformation {
 
     /// The main conversion is the one that should lead the panel, even with multiple reported limits.
     static func explanation(method: String, url: String, source: MediaSource, reasons: [String],
-                            subtitleIndex: Int = -1, device: String = "this device",
+                            subtitleIndex: Int = -1, device: String = ConversionNotice.defaultDevice,
                             qualityMbps: Int? = nil, videoFormat: String? = nil) -> Explanation {
         let codes = Set(reasons.map { $0.lowercased() })
-        let label = Self.method(method, url: url)
         let kind: String, summary: String
         var remedies = [String]()
         let audioLimits = ["audiocodecnotsupported", "audioprofilenotsupported", "audiosampleratenotsupported",
                            "audiobitdepthnotsupported", "secondaryaudionotsupported"]
         let repackage = ["directplayerror", "containernotsupported", "videocodectagnotsupported"]
-        let remux = "The server is repackaging this video for \(device) without converting it, so the quality is unchanged."
-        if label == "Direct play" {
+        let doing = ConversionNotice.deviceDoing(device)
+        let target = ConversionNotice.deviceFor(device)
+        let remux = tr("The server is repackaging this video for {device} without converting it, so the quality is unchanged.", ["device": target])
+        if method == "DirectPlay" {
             kind = "direct"
-            summary = device.prefix(1).uppercased() + device.dropFirst() + " is playing the file directly, with no conversion."
-        } else if label != "Transcode" {
+            let text = tr("{device} is playing the file directly, with no conversion.", ["device": doing])
+            summary = text.prefix(1).uppercased() + text.dropFirst()
+        } else if !converts(method: method, url: url) {
             kind = "remux"
             summary = remux
         } else if parameter("VideoCodec", url: url) != "copy",
-                  let video = videoLimits.first(where: { !$0.0.isDisjoint(with: codes) })?.1 {
+                  let video = videoLimits.first(where: { !$0.codes.isDisjoint(with: codes) }) {
             kind = "video"
-            let format = video == "video format" ? (videoFormat.map { " (\($0))" } ?? "") : ""
-            summary = "The server is converting this video because \(device) can't play its \(video)\(format)."
-        } else if subtitle(source: source, selectedIndex: subtitleIndex) == "Burned in" {
+            summary = video.summary(doing, videoFormat)
+        } else if burnedIn(source: source, selectedIndex: subtitleIndex) {
             kind = "burn-in"
-            summary = "The server is converting this video to burn the selected subtitles into the picture."
-            remedies = ["Turn subtitles off, or choose a text subtitle track, so they don't need to be burned in."]
+            summary = tr("The server is converting this video to burn the selected subtitles into the picture.")
+            remedies = [tr("Turn subtitles off, or choose a text subtitle track, so they don't need to be burned in.")]
         } else if !codes.isDisjoint(with: ["containerbitrateexceedslimit", "videobitratenotsupported", "audiobitratenotsupported"]) {
             kind = "bitrate"
-            let limit = qualityMbps.flatMap { $0 > 0 ? "your \($0) Mbps quality limit" : nil } ?? "a bitrate limit"
-            summary = "The server is converting this video to keep it under \(limit)."
-            remedies = ["Raise the limit under Settings › Playback › Quality to play the original."]
+            if let qualityMbps, qualityMbps > 0 {
+                summary = tr("The server is converting this video to keep it under your {n} Mbps quality limit.", ["n": qualityMbps])
+            } else {
+                summary = tr("The server is converting this video to keep it under a bitrate limit.")
+            }
+            remedies = [tr("Raise the limit under Settings › Playback › Quality to play the original.")]
         } else if !codes.isDisjoint(with: audioLimits) {
             kind = "audio"
-            summary = "The server is converting this video's sound into a format \(device) can play."
+            summary = tr("The server is converting this video's sound into a format {device} can play.", ["device": doing])
             if playableOtherAudioTracks(source: source, url: url) > 0 {
-                remedies = ["Choose another audio track in Audio; one that \(device) can play needs no conversion."]
+                // For translators: "Audio" is the button in the player that lists the sound tracks.
+                remedies = [tr("Choose another audio track in Audio; one that {device} can play needs no conversion.", ["device": doing])]
             }
         } else if codes.contains("audiochannelsnotsupported") {
             kind = "audio-channels"
             let count = parameter("TranscodingMaxAudioChannels", url: url) ?? ""
-            let target = ["1": "mono", "2": "stereo", "6": "5.1", "8": "7.1"][count] ?? "fewer channels"
-            summary = "The server is mixing this video's sound down to \(target) for \(device), and nothing needs fixing."
+            switch count {
+            case "1":
+                summary = tr("The server is mixing this video's sound down to mono for {device}, and nothing needs fixing.", ["device": target])
+            case "2":
+                summary = tr("The server is mixing this video's sound down to stereo for {device}, and nothing needs fixing.", ["device": target])
+            case "6", "8":
+                summary = tr(
+                    "The server is mixing this video's sound down to {layout} for {device}, and nothing needs fixing.",
+                    ["layout": count == "6" ? "5.1" : "7.1", "device": target]
+                )
+            default:
+                summary = tr("The server is mixing this video's sound down to fewer channels for {device}, and nothing needs fixing.", ["device": target])
+            }
         } else if !codes.isEmpty && codes.isSubset(of: repackage) {
             kind = "remux"
             summary = remux
         } else {
             kind = "unexplained"
-            summary = "The server is converting this video and did not say why."
+            summary = tr("The server is converting this video and did not say why.")
         }
-        let displayed = kind == "direct" ? "Direct play" : kind == "remux" ? "Direct stream (repackaged)" : "Transcode"
-        let heading = kind == "direct" ? nil : kind == "remux" ? "Why the server repackages" : "Why the server converts"
+        let displayed = kind == "direct" ? tr("Direct play") : kind == "remux" ? tr("Direct stream (repackaged)") : tr("Transcode")
+        let heading = kind == "direct" ? nil : kind == "remux" ? tr("Why the server repackages") : tr("Why the server converts")
         return Explanation(kind: kind, method: displayed, heading: heading, summary: summary, remedies: remedies)
     }
 
@@ -101,28 +144,35 @@ public extension PlaybackInformation {
         guard method == "Transcode" else { return [] }
         let video = source.mediaStreams.first { $0.type == "Video" }
         let audio = source.mediaStreams.first { $0.type == "Audio" && $0.index == (audioIndex ?? source.defaultAudioStreamIndex) }
-        var picture = container(video?.codec)
-        if picture != "Not reported", let profile = video?.profile,
+        var picture = codecName(video?.codec)
+        if let current = picture, let profile = video?.profile,
            profile.range(of: #"\A[A-Za-z0-9 ._-]{1,40}\z"#, options: .regularExpression) != nil {
-            picture += " " + profile
+            picture = current + " " + profile
         }
-        let sound = container(audio?.codec)
+        let sound = codecName(audio?.codec)
         func explain(_ code: String) -> String {
             let key = code.lowercased()
-            if picture != "Not reported" {
+            if let picture {
                 switch key {
-                case "videocodecnotsupported": return "This device cannot decode \(picture). The server converts the video. Try a version with a supported video codec."
-                case "videoprofilenotsupported": return "This device does not support the \(picture) codec profile. The server converts the video."
-                case "videolevelnotsupported": return "\(picture) exceeds the decoder's supported codec level. The server converts the video."
-                case "videocodectagnotsupported": return "This device does not recognize the \(picture) codec tag. The server makes a compatible stream."
-                case "videobitdepthnotsupported": return "This device cannot decode \(picture) at this bit depth. The server converts the video."
+                case "videocodecnotsupported":
+                    return tr("This device cannot decode {codec}. The server converts the video. Try a version with a supported video codec.", ["codec": picture])
+                case "videoprofilenotsupported":
+                    return tr("This device does not support the {codec} codec profile. The server converts the video.", ["codec": picture])
+                case "videolevelnotsupported":
+                    return tr("{codec} exceeds the decoder's supported codec level. The server converts the video.", ["codec": picture])
+                case "videocodectagnotsupported":
+                    return tr("This device does not recognize the {codec} codec tag. The server makes a compatible stream.", ["codec": picture])
+                case "videobitdepthnotsupported":
+                    return tr("This device cannot decode {codec} at this bit depth. The server converts the video.", ["codec": picture])
                 default: break
                 }
             }
-            if sound != "Not reported" {
+            if let sound {
                 switch key {
-                case "audiocodecnotsupported": return "This device cannot decode \(sound). The server converts the audio. Choose a compatible audio track if available."
-                case "audioprofilenotsupported": return "This device does not support the \(sound) codec profile. The server converts the audio. Choose another audio track if available."
+                case "audiocodecnotsupported":
+                    return tr("This device cannot decode {codec}. The server converts the audio. Choose a compatible audio track if available.", ["codec": sound])
+                case "audioprofilenotsupported":
+                    return tr("This device does not support the {codec} codec profile. The server converts the audio. Choose another audio track if available.", ["codec": sound])
                 default: break
                 }
             }
@@ -133,28 +183,40 @@ public extension PlaybackInformation {
             return reason(code, tuning: tuning, activeBitrate: activeBitrate)
         }
         var seen = Set<String>()
-        return reasons.isEmpty ? ["The server did not report why it is converting this stream."] :
+        return reasons.isEmpty ? [tr("The server did not report why it is converting this stream.")] :
             reasons.map(explain).filter { seen.insert($0).inserted }
     }
 
     static func observations(source: MediaSource, method: String, reasons: [String], receivedWidth: Int?, receivedHeight: Int?,
-                             receivedCodec: String?, device: String = "this device", receiverAudio: Bool = false) -> [String] {
+                             receivedCodec: String?, device: String = ConversionNotice.defaultDevice, receiverAudio: Bool = false) -> [String] {
         let video = source.mediaStreams.first { $0.type == "Video" }
         let codes = Set(reasons.map { $0.lowercased() })
         var lines = [String]()
         if let w = video?.width, let h = video?.height, let rw = receivedWidth, let rh = receivedHeight,
            min(w, h, rw, rh) > 0, (w != rw || h != rh), !codes.contains("videoresolutionnotsupported") {
-            lines.append("Scaled from \(w)×\(h) to \(rw)×\(rh) during playback. The server did not report a resolution reason.")
+            lines.append(tr(
+                "Scaled from {before} to {after} during playback. The server did not report a resolution reason.",
+                ["before": "\(w)×\(h)", "after": "\(rw)×\(rh)"]
+            ))
         }
         let aliases = ["AVC": "H264", "AVC1": "H264", "H265": "HEVC", "HVC1": "HEVC", "HEV1": "HEVC"]
-        let before = container(video?.codec), after = container(receivedCodec)
-        if before != "Not reported", after != "Not reported", (aliases[before] ?? before) != (aliases[after] ?? after),
+        let before = codecName(video?.codec), after = codecName(receivedCodec)
+        if let before, let after, (aliases[before] ?? before) != (aliases[after] ?? after),
            codes.isDisjoint(with: ["videocodecnotsupported", "videoprofilenotsupported", "videolevelnotsupported",
                                    "videobitdepthnotsupported", "videocodectagnotsupported"]) {
-            lines.append("Video changed from \(before) to \(after) during playback. The server did not report a codec reason.")
+            lines.append(tr(
+                "Video changed from {before} to {after} during playback. The server did not report a codec reason.",
+                ["before": before, "after": after]
+            ))
         }
         if method == "DirectPlay" {
-            lines.append(receiverAudio ? "Video decoded by \(device). Audio sent to your receiver for decoding." : "Decoded by \(device).")
+            let by = ConversionNotice.deviceBy(device)
+            if receiverAudio {
+                // For translators: "receiver" is the amplifier a TV sends its sound to.
+                lines.append(tr("Video decoded by {device}. Audio sent to your receiver for decoding.", ["device": by]))
+            } else {
+                lines.append(tr("Decoded by {device}.", ["device": by]))
+            }
         }
         return lines
     }

@@ -18,6 +18,18 @@ extension Catalog {
         return episodes.first { $0.id == shownID && !$0.isMissing } ?? detailPlayItem(item: season, nextUp: nextUp, episodes: episodes)
     }
 
+    /// CAT-06b: the episode a show's page is about. A show opens on the season the viewer is in and Play starts what the show
+    /// plays next; once the viewer opens another season, the page is about that one, as `seasonPageEpisode`.
+    public static func showPageEpisode(title: MediaItem?, season: MediaItem?, episodes: [MediaItem], shownID: String?, nextUp: [MediaItem]) -> MediaItem? {
+        guard title?.type == "Series" else { return seasonPageEpisode(season: season ?? title, episodes: episodes, shownID: shownID, nextUp: nextUp) }
+        if let shown = episodes.first(where: { $0.id == shownID && !$0.isMissing }) { return shown }
+        let next = nextUp.first
+        let elsewhere = season != nil && next?.seasonId != nil && next?.seasonId != season?.id
+        return elsewhere && !episodes.isEmpty
+            ? detailPlayItem(item: season, nextUp: nextUp, episodes: episodes)
+            : detailPlayItem(item: title, nextUp: nextUp, episodes: episodes)
+    }
+
     /// CAT-06a: a series page's Next up without the episode its Play button already names.
     public static func seriesNextUp(_ nextUp: [MediaItem], playing: String?) -> [MediaItem] {
         nextUp.filter { $0.id != playing }
@@ -44,11 +56,11 @@ extension Catalog {
 
     /// BROWSE-06: what plays when a list starts at `from`: that title and everything after it, in order. Missing episodes and
     /// what isn't video are passed over, and a title listed twice in a row plays once.
-    public static func listQueue(_ titles: [MediaItem], from: Int = 0) -> [MediaItem] {
+    public static func listQueue(_ titles: [MediaItem], from: Int = 0, limit: Int = queueLimit) -> [MediaItem] {
         var queue: [MediaItem] = []
         for title in titles.dropFirst(max(0, from)) where title.playsInList && queue.last?.id != title.id {
             queue.append(title)
-            if queue.count == queueLimit { break }
+            if queue.count == limit { break }
         }
         return queue
     }
@@ -98,20 +110,93 @@ extension MediaItem {
     public var playsInList: Bool { !isFolder && !isMissing && ["Movie", "Episode", "Video", "MusicVideo"].contains(type) }
 }
 
+/// BROWSE-06: reads a list as it plays, a part at a time. A show, season or collection inside it plays as its episodes and titles,
+/// in its place, all of them. A part the server couldn't give is never jumped over: the reading has stalled there and is asked
+/// again from the same place.
+public struct ListReader: Sendable {
+    private let titles: [MediaItem]
+    /// Everything read so far.
+    public private(set) var out: [MediaItem] = []
+    private var next = 0, offset = 0, playable = 0
+    private var specials: [MediaItem] = []
+    private var begun = false
+    public private(set) var stalled = false
+    public var finished: Bool { next >= titles.count }
+    /// With nothing to play before it, a part that can't be read fails the start.
+    public var failed: Bool { stalled && playable == 0 }
+
+    public init(_ titles: [MediaItem]) { self.titles = titles }
+
+    /// What to ask the server for next; nil once `count` titles that can play are here, the list has ended, or it has stalled.
+    public mutating func wanted(_ count: Int) -> (title: MediaItem, offset: Int)? {
+        while !stalled, !finished, playable < count {
+            let title = titles[next]
+            if title.isFolder || ["Series", "Season", "BoxSet"].contains(title.type) { return (title, offset) }
+            add([title])
+            next += 1
+        }
+        return nil
+    }
+
+    /// The answer to `wanted`; nil when the server couldn't say.
+    public mutating func take(_ page: ItemPage?) {
+        guard let page else { stalled = true; return }
+        offset += page.items.count
+        let found = page.items.filter { !$0.isMissing }
+        // Specials would come first, before a show has begun; a show of nothing else still plays them.
+        let early = titles[next].type == "Series" ? found.filter { $0.parentIndexNumber == 0 } : []
+        let own = titles[next].type == "Series" ? found.filter { $0.parentIndexNumber != 0 } : found
+        specials += early
+        begun = begun || !own.isEmpty
+        add(own)
+        if page.items.isEmpty || offset >= page.totalRecordCount {
+            if !begun { add(specials) }
+            next += 1; offset = 0; specials = []; begun = false
+        }
+    }
+
+    /// The next `wanted` asks for the same part once more.
+    public mutating func again() { stalled = false }
+
+    private mutating func add(_ items: [MediaItem]) {
+        out += items
+        playable += items.count { $0.playsInList }
+    }
+}
+
 /// The titles the player goes through, and where it stands among them.
 public final class PlayingList {
-    public let titles: [MediaItem]
+    public private(set) var titles: [MediaItem]
     public let name: String?
-    private let ids: [String]
+    /// The rest of the list, read on while its first titles play.
+    public private(set) var rest: ListReader?
+    /// What follows the last title here couldn't be read.
+    public private(set) var cutShort = false
+    private var ids: [String]
     private var at = 0
     /// Where the title last on screen stands.
     public var current: Int { at }
     private var chosen: Int?
 
-    public init(_ titles: [MediaItem], name: String? = nil) {
+    public init(_ titles: [MediaItem], name: String? = nil, rest: ListReader? = nil) {
         self.titles = titles; self.name = name
+        self.rest = rest?.finished == true ? nil : rest
         ids = titles.map(\.id)
     }
+
+    /// Months of watching; only so that a broken answer can't be read for ever.
+    public static let longest = 10_000
+
+    /// `reader` has gone on; what it holds begins with the titles already here. True when there is more to play than before.
+    public func grow(_ reader: ListReader) -> Bool {
+        let all = Catalog.listQueue(reader.out, limit: Self.longest), more = all.count > titles.count
+        if more { titles = all; ids = all.map(\.id) }
+        rest = reader.finished || all.count >= Self.longest ? nil : reader
+        return more
+    }
+
+    /// The server can't be asked any longer.
+    public func cut() { rest = nil; cutShort = true }
 
     /// The title after `playing`; nil after the last, where the viewing ends.
     public func after(_ playing: String) -> MediaItem? {
@@ -131,27 +216,23 @@ public final class PlayingList {
 }
 
 extension JellyfinClient {
-    /// A show, season or collection inside a list plays as its episodes and titles, in its place.
-    public func expandedList(account: Account, _ titles: [MediaItem]) async throws -> [MediaItem] {
-        var all: [MediaItem] = []
-        for title in titles {
-            if all.filter(\.playsInList).count >= Catalog.queueLimit { break }
-            guard title.isFolder || ["Series", "Season", "BoxSet"].contains(title.type) else { all.append(title); continue }
+    /// Reads on until `count` titles can play, the list ends, or the server can't give the next part.
+    public func read(_ reader: ListReader, account: Account, upTo count: Int) async throws -> ListReader {
+        var reader = reader
+        reader.again()
+        while let (title, offset) = reader.wanted(count) {
             let shows = ["Series", "Season"].contains(title.type)
-            var inside: [MediaItem] = [], regular: [MediaItem] = [], read = 0
-            repeat {
-                let page = try await browsePage(account: account, parentID: title.id, startIndex: read, limit: 200,
-                                                sortBy: shows ? "ParentIndexNumber,IndexNumber,SortName" : "", recursive: true,
-                                                includeItemTypes: shows ? "Episode" : "Movie,Episode,Video")
-                read += page.items.count
-                inside += page.items.filter { !$0.isMissing }
-                // Specials would come first, before a show has begun; a show of nothing else still plays them.
-                regular = inside.filter { $0.parentIndexNumber != 0 || title.type != "Series" }
-                if page.items.isEmpty || read >= page.totalRecordCount { break }
-            } while regular.count < Catalog.queueLimit
-            all += regular.isEmpty ? inside : regular
+            do {
+                reader.take(try await browsePage(account: account, parentID: title.id, startIndex: offset, limit: 200,
+                                                 sortBy: shows ? "ParentIndexNumber,IndexNumber,SortName" : "", recursive: true,
+                                                 includeItemTypes: shows ? "Episode" : "Movie,Episode,Video"))
+            } catch ClientError.invalidCredentials { throw ClientError.invalidCredentials }
+            catch {
+                try Task.checkCancellation()
+                reader.take(nil)
+            }
         }
-        return all
+        return reader
     }
 }
 

@@ -6,7 +6,6 @@ package app.pictureshow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,11 +59,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
@@ -82,6 +77,13 @@ import app.pictureshow.core.missingItemLabel
 import app.pictureshow.core.playsInList
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.summaryWithoutLinks
+import app.pictureshow.tv.ProgressLine
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.Surface
+import app.pictureshow.tv.WatchedBadge
+import app.pictureshow.tv.toScreenEdges
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.launch
 
 /** What a list row says: a film's name over its year, an episode's show over its number and name. */
@@ -174,7 +176,7 @@ internal fun TvPlaylistPage(
                 .focusRestorer(if (backToShuffle) shuffle else play).focusGroup(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(Modifier.width(PlaylistPicture).aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
+            Box(Modifier.width(PlaylistPicture).aspectRatio(1f).clip(RoundedCornerShape(TvLook.panelRadius))) {
                 CatalogArtwork(state.parent, state.account, false, Modifier.fillMaxSize())
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -196,7 +198,6 @@ internal fun TvPlaylistPage(
                     DetailPillButton(
                         label = "Play",
                         icon = "play",
-                        primary = true,
                         enabled = true,
                         onClick = {
                             started = "play"
@@ -231,7 +232,7 @@ internal fun TvPlaylistPage(
                         if (state.parent.userData.isFavorite) "Unfavorite" else "Favorite",
                         if (state.parent.userData.isFavorite) "heart" else "heart-outline",
                         true,
-                        active = state.parent.userData.isFavorite,
+                        mark = if (state.parent.userData.isFavorite) DetailMark.Yours else DetailMark.None,
                         onClick = onFavorite,
                         modifier = (if (state.empty) Modifier.focusRequester(play) else Modifier).testTag("playlist:favorite")
                     )
@@ -260,7 +261,9 @@ internal fun TvPlaylistPage(
                 )
             }
             if (state.error != null || state.empty) {
-                item(key = "notice") { TvListNotice(state.error, "This playlist is empty.", onRetry) }
+                item(key = "notice") { TvListNotice(state.error, "playlist", "This playlist is empty.", onRetry) }
+            } else if (state.loading && state.items.isEmpty()) {
+                item(key = "coming") { ArrivingShapes(Arriving.Rows, "Loading…", tv = true) }
             }
         }
     }
@@ -269,10 +272,11 @@ internal fun TvPlaylistPage(
 private val PlaylistPicture = 200.dp
 
 @Composable
-private fun TvListNotice(error: String?, empty: String, onRetry: () -> Unit) {
+private fun TvListNotice(error: String?, icon: String, empty: String, onRetry: () -> Unit) {
+    if (error == null) return EmptyPage(tvIcon(icon), empty, tv = true, Modifier.testTag("list:notice"))
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(error ?: empty, color = CatalogMuted, modifier = Modifier.testTag("list:notice"))
-        if (error != null) androidx.tv.material3.Button(onRetry, Modifier.testTag("list:retry")) { Text("Retry") }
+        Text(error, color = CatalogMuted, modifier = Modifier.testTag("list:notice"))
+        app.pictureshow.tv.Button(onRetry, Modifier.testTag("list:retry")) { Text("Retry") }
     }
 }
 
@@ -290,26 +294,23 @@ private fun TvListRow(
     val menu = LocalCardMenus.current?.hold(item, inWatching = false)
     var held by remember { mutableStateOf(false) }
     var onTitle by remember { mutableStateOf(false) }
-    val ink = if (held) MusicInk else Color.White
+    val ink = if (held) MusicInk else DarkLook.text
     val soft = if (held) MusicInk.copy(alpha = .74f) else CatalogMuted
     Row(
         Modifier.fillMaxWidth().onFocusChanged {
             held = it.hasFocus
             if (it.hasFocus) onFocused()
-        }.background(if (held) MusicFocus else Color.Transparent, RoundedCornerShape(10.dp)),
+        }.background(if (held) MusicFocus else Color.Transparent, RoundedCornerShape(TvLook.pictureRadius)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
             onClick = onPlay,
             onLongClick = menu ?: onOpen,
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-            colors = plainSurface(ink),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
             modifier = modifier.weight(1f).onFocusChanged { onTitle = it.isFocused }.opensWithMenuKey(menu).semantics {
                 role = Role.Button
                 contentDescription = "$number, ${catalogAnnouncement(item)}"
-            }
+            },
+            rest = Rest.Bare
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clearAndSetSemantics {},
@@ -324,18 +325,15 @@ private fun TvListRow(
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = 28.dp)
                 )
-                Box(Modifier.width(104.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp))) {
+                Box(Modifier.width(104.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(TvLook.pictureRadius))) {
                     CatalogArtwork(item, account, true, Modifier.fillMaxSize())
                     if (appearance().ticks && item.isWatched) {
-                        Box(
-                            Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).background(AccentMark, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) { Icon(touchActionIcon("check"), null, Modifier.size(14.dp), tint = CatalogBackground) }
+                        WatchedBadge(Modifier.align(Alignment.TopEnd))
                     }
-                    cardProgress(item, null)?.let { CardProgressLine(it, Modifier.align(Alignment.BottomStart)) }
+                    cardProgress(item, null)?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
                 }
                 Column(Modifier.weight(1f)) {
-                    MusicMarquee(listRowTitle(item), onTitle, MaterialTheme.typography.titleMedium)
+                    MusicMarquee(listRowTitle(item), onTitle, MaterialTheme.typography.titleMedium, color = ink)
                     listRowDetail(item)?.let {
                         Text(it, color = soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -346,35 +344,16 @@ private fun TvListRow(
         if (held) {
             Surface(
                 onClick = onOpen,
-                shape = ClickableSurfaceDefaults.shape(CircleShape),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = MusicInk.copy(alpha = .13f),
-                    contentColor = MusicInk,
-                    focusedContainerColor = MusicInk,
-                    focusedContentColor = Color.White,
-                    pressedContainerColor = MusicInk,
-                    pressedContentColor = Color.White
-                ),
-                border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
                 modifier = Modifier.padding(end = 12.dp).size(38.dp).testTag("playlist:open")
-                    .semantics { contentDescription = "Open ${listRowTitle(item)}" }
+                    .semantics { contentDescription = "Open ${listRowTitle(item)}" },
+                rest = Rest.OnWhite,
+                shape = CircleShape
             ) {
                 Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { Icon(tvIcon("info"), null, Modifier.size(21.dp)) }
             }
         }
     }
 }
-
-@Composable
-private fun plainSurface(ink: Color) = ClickableSurfaceDefaults.colors(
-    containerColor = Color.Transparent,
-    contentColor = ink,
-    focusedContainerColor = Color.Transparent,
-    focusedContentColor = ink,
-    pressedContainerColor = Color.Transparent,
-    pressedContentColor = ink
-)
 
 /**
  * BROWSE-12: a collection on TV, laid out as a series is: its picture behind its name, count, text and buttons, then its
@@ -412,17 +391,17 @@ internal fun TvCollectionPage(
     Box(Modifier.fillMaxSize().background(CatalogBackground).testTag("collection")) {
         // Without a picture of its own (or one the server only guessed), its first film with one stands in.
         val picture = state.parent.takeIf { heroBackdrop(it) != null } ?: state.items.firstOrNull { heroBackdrop(it) != null }
-        HeroBackdrop(picture, state.account, CatalogBackground, Modifier.align(Alignment.TopEnd).fillMaxWidth(.86f).fillMaxHeight(.8f))
+        HeroBackdrop(picture, state.account, CatalogBackground, Modifier.fillMaxSize(), shade = HeroShade.SHOW)
         Box(
-            Modifier.align(Alignment.TopEnd).fillMaxWidth(.86f).fillMaxHeight(.8f).drawBehind {
+            Modifier.fillMaxSize().drawBehind {
                 drawRect(CatalogBackground, alpha = detailBackdropShade(list, size.height))
             }
         )
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeadKeepingSpec(28.dp)) {
+        HeadKeeping(list, 28.dp) {
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 40.dp),
+                contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 40.dp + RowHeadingRoom),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 item(key = "head") {
@@ -464,7 +443,6 @@ internal fun TvCollectionPage(
                                 DetailPillButton(
                                     label = "Play",
                                     icon = "play",
-                                    primary = true,
                                     enabled = true,
                                     onClick = {
                                         started = "play"
@@ -488,7 +466,7 @@ internal fun TvCollectionPage(
                                 if (state.parent.userData.isFavorite) "Unfavorite" else "Favorite",
                                 if (state.parent.userData.isFavorite) "heart" else "heart-outline",
                                 true,
-                                active = state.parent.userData.isFavorite,
+                                mark = if (state.parent.userData.isFavorite) DetailMark.Yours else DetailMark.None,
                                 onClick = onFavorite,
                                 modifier = (if (state.empty) Modifier.focusRequester(play) else Modifier).testTag("collection:favorite")
                             )
@@ -501,10 +479,13 @@ internal fun TvCollectionPage(
                     }
                 }
                 if (state.error != null || state.empty) {
-                    item(key = "notice") { TvListNotice(state.error, "This collection is empty.", onRetry) }
+                    item(key = "notice") { TvListNotice(state.error, "collection", "This collection is empty.", onRetry) }
+                } else if (state.loading && state.items.isEmpty()) {
+                    item(key = "coming") { ArrivingShapes(Arriving.Posters, "Loading…", tv = true, Modifier.padding(horizontal = 48.dp)) }
                 }
             }
         }
+        ClockOverHead(list)
     }
 }
 
@@ -531,52 +512,45 @@ private fun TvKindRow(
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.semantics { heading() }.testTag("collection:row:${row.key}")
         )
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().focusRestorer(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)
-        ) {
-            itemsIndexed(shown, key = { index, it -> "$index:${it.id}" }) { index, title ->
-                CatalogCard(
-                    title,
-                    account,
-                    wide = row.wide,
-                    onClick = { onOpen(title) },
-                    width = if (row.wide) 208.dp else 132.dp,
-                    subtitle = if (title.type == "Episode") {
-                        listOfNotNull(title.seriesName, episodeMarker(title)).joinToString(" · ").takeIf(String::isNotBlank)
-                    } else {
-                        null
-                    },
-                    shelf = true,
-                    modifier = card("${row.key}:${title.id}").testTag("collection:${title.id}")
-                        .staysInRow(index == 0, index == shown.lastIndex && !more)
-                )
-            }
-            if (more) {
-                item(key = "all") {
-                    Surface(
-                        onClick = { onOpenKind(row.key) },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = Color(0x1FFFFFFF),
-                            contentColor = Color.White,
-                            focusedContainerColor = Color.White,
-                            focusedContentColor = CatalogBackground,
-                            pressedContainerColor = Color.White,
-                            pressedContentColor = CatalogBackground
-                        ),
-                        modifier = card(row.allKey).staysInRow(false, true).testTag("collection:all:${row.key}")
-                            .width(if (row.wide) 208.dp else 132.dp).aspectRatio(if (row.wide) 16f / 9f else 2f / 3f)
-                    ) {
-                        Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                "All ${row.items.size}",
-                                style = MaterialTheme.typography.titleMedium,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.semantics { contentDescription = "All ${row.items.size} ${row.title.lowercase()}" }
-                            )
+        ShelfRowScrolling {
+            LazyRow(
+                modifier = Modifier.toScreenEdges().fillMaxWidth().remembersCard(),
+                horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap),
+                contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, top = 8.dp, bottom = 12.dp)
+            ) {
+                itemsIndexed(shown, key = { index, it -> "$index:${it.id}" }) { index, title ->
+                    CatalogCard(
+                        title,
+                        account,
+                        wide = row.wide,
+                        onClick = { onOpen(title) },
+                        width = if (row.wide) TvLook.wideCardWidth else TvLook.posterWidth,
+                        subtitle = if (title.type == "Episode") {
+                            listOfNotNull(title.seriesName, episodeMarker(title)).joinToString(" · ").takeIf(String::isNotBlank)
+                        } else {
+                            null
+                        },
+                        shelf = true,
+                        modifier = card("${row.key}:${title.id}").testTag("collection:${title.id}")
+                            .staysInRow(index == 0, index == shown.lastIndex && !more)
+                    )
+                }
+                if (more) {
+                    item(key = "all") {
+                        Surface(
+                            onClick = { onOpenKind(row.key) },
+                            modifier = card(row.allKey).staysInRow(false, true).testTag("collection:all:${row.key}")
+                                .width(if (row.wide) TvLook.wideCardWidth else TvLook.posterWidth)
+                                .aspectRatio(if (row.wide) 16f / 9f else 2f / 3f)
+                        ) {
+                            Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    "All ${row.items.size}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.semantics { contentDescription = "All ${row.items.size} ${row.title.lowercase()}" }
+                                )
+                            }
                         }
                     }
                 }
@@ -587,9 +561,9 @@ private fun TvKindRow(
 
 /** Nothing on the page can be played: said once, where the press was. */
 @Composable
-internal fun rememberNothingToPlay(): () -> Unit {
+internal fun rememberListFailure(): (String) -> Unit {
     val context = LocalContext.current
     return remember(context) {
-        { android.widget.Toast.makeText(context, "Couldn't find anything here to play.", android.widget.Toast.LENGTH_SHORT).show() }
+        { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
     }
 }

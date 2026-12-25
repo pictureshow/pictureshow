@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,7 @@ import app.pictureshow.core.music.MusicService
 import app.pictureshow.core.music.artistPhoto
 import app.pictureshow.core.music.musicItemsByIdsRequest
 import app.pictureshow.core.music.musicPhotoArtists
+import app.pictureshow.ui.DarkLook
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -172,7 +175,9 @@ internal fun MusicPhotoImage(
     pixels: Int = 1920,
     /** Shown blurred when the photo itself can't be read, as with no server. */
     cover: String? = null,
-    fadeMillis: Int = PHOTO_FADE_MILLIS
+    fadeMillis: Int = PHOTO_FADE_MILLIS,
+    /** Told whether the cover stands in for a photo, there being none or none that can be read. */
+    onCover: (Boolean) -> Unit = {}
 ) {
     val layers = remember { mutableStateListOf<MusicPhoto>() }
     val failed = remember { mutableStateMapOf<ImageRef, Unit>() }
@@ -183,6 +188,8 @@ internal fun MusicPhotoImage(
         // A quick run of skips holds the one on screen and the newest, never a pile of full-screen pictures.
         while (layers.size > 2) layers.removeAt(1)
     }
+    val stands by rememberUpdatedState(onCover)
+    LaunchedEffect(wanted) { if (wanted !is MusicPhoto.Looking) stands(wanted is MusicPhoto.Cover && wanted.url != null) }
     val tone = (photo.hash ?: layers.firstOrNull()?.hash)?.let(::heldColor) ?: HeldNeutral
     val held by animateColorAsState(tone, tween(fadeMillis), label = "held")
     Box(modifier.background(held).clearAndSetSemantics {}) {
@@ -256,7 +263,7 @@ private fun MusicPhotoLayer(
     )
 }
 
-private val HeldNeutral = Color(0xFF1C2030)
+private val HeldNeutral = DarkLook.panel
 
 private fun heldColor(hash: String): Color? = BlurHash.averageColor(hash)?.let { argb ->
     val color = Color(argb or 0xFF000000.toInt())

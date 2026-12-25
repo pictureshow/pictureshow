@@ -125,6 +125,7 @@ extension AppModel {
     /// Container playback uses fresh episodes and the same missing/unfinished policy as the page.
     func playContainer(_ item: MediaItem, account: Account, fromStart: Bool, stream: Bool) async {
         let client = client(for: account)
+        await stops.settled(account)
         do {
             let next = item.type == "Series" ? try await client.nextUp(account: account, seriesID: item.id) : []
             let episodes: [MediaItem]
@@ -135,7 +136,7 @@ extension AppModel {
             } else {
                 episodes = try await client.seriesEpisodes(account: account, seriesID: item.id)
             }
-            guard self.account == account, let target = Catalog.detailPlayItem(item: item, nextUp: next, episodes: episodes) else { return }
+            guard self.account == account, !Task.isCancelled, let target = Catalog.detailPlayItem(item: item, nextUp: next, episodes: episodes) else { return }
             play(target, fromStart: fromStart, stream: stream)
         } catch ClientError.invalidCredentials { expire(account) }
         catch { /* The caller remains on the catalog; no missing item becomes a player request. */ }

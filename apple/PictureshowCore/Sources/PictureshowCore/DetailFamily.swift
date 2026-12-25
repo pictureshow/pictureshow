@@ -86,6 +86,17 @@ extension MediaItem {
         return stripping(Self.dated, values: [date.year, date.month, date.day]) ?? name
     }
 
+    /// An episode's number where it means something to a viewer: not a date in disguise.
+    public var episodeNumber: Int? {
+        guard let number = indexNumber, (1..<1000).contains(number), episodeCode != nil else { return nil }
+        return number
+    }
+
+    /// CAT-06b: an episode where its season is named already ("4. Code of Honor"); one numbered by date is its title alone.
+    public var numberedEpisodeTitle: String {
+        [episodeNumber.map(String.init), displayEpisodeTitle].compactMap { $0 }.joined(separator: ". ")
+    }
+
     public enum ChapterArt: String, Sendable {
         case chapterImage = "ChapterImage", trickplay = "Trickplay", quietTile = "QuietTile"
     }
@@ -130,8 +141,12 @@ public struct ChapterCard: Sendable {
 }
 
 extension Catalog {
-    public static func trailerThumbnail(_ url: String) -> String? {
-        Discovery.youTubeVideoID(url).map { "https://i.ytimg.com/vi/\($0)/hqdefault.jpg" }
+    /// Asking YouTube for a trailer still would tell it which titles somebody looks at; the app contacts it only when opened.
+    public static func trailerThumbnail(_ url: String) -> String? { nil }
+
+    /// What a card of an online trailer stands on: the title's second backdrop, as the first is already behind its page.
+    public static func trailerBackdrop(_ item: MediaItem) -> HeroImage? {
+        item.backdropImageTags.count > 1 ? HeroImage(item.id, "Backdrop/1", item.backdropImageTags[1]) : nil
     }
 
     public static func chapterCards(_ chapters: [Chapter]) -> [ChapterCard] {

@@ -48,7 +48,7 @@ public struct MusicItem: Decodable, Equatable, Sendable, Identifiable, Hashable 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? "Untitled"
+        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? tr("Untitled")
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
         mediaType = try c.decodeIfPresent(String.self, forKey: .mediaType)
         album = try c.decodeIfPresent(String.self, forKey: .album)
@@ -81,7 +81,7 @@ public struct MusicItem: Decodable, Equatable, Sendable, Identifiable, Hashable 
         switch type {
         case "MusicAlbum": return (albumArtists.map(\.name).joined(separator: ", ").nilIfEmpty ?? albumArtist)
         case "Audio": return track.artistLine()
-        case "Playlist": return childCount.map { $0 == 1 ? "1 song" : "\($0) songs" }
+        case "Playlist": return childCount.map { trn($0, "{n} song", "{n} songs", ["n": counted($0)]) }
         default: return nil
         }
     }
@@ -104,6 +104,7 @@ public enum AppleMusicProfile {
         ("mp3", "mp3"), ("aac", "aac"), ("m4a,m4b,mp4,mov", "aac,alac"), ("flac", "flac"), ("wav", ReferenceDeviceProfile.audioName("PCM")),
         ("aiff,aif", ReferenceDeviceProfile.audioName("PCM"))
     ]
+    // Not shown: for the server.
     public static func json(ceiling: Int, name: String = "Pictureshow music (Apple)") -> [String: Any] {
         let direct: [[String: Any]] = direct.map { ["Container": $0.container, "AudioCodec": $0.codecs, "VideoCodec": "", "Type": "Audio"] }
         let conversion: [[String: Any]] = [["Container": "ts", "Type": "Audio", "VideoCodec": "", "AudioCodec": "aac", "Protocol": "hls", "Context": "Streaming",
@@ -201,9 +202,10 @@ extension JellyfinClient {
     }
 
     /// One song's stream: the original file from `/Audio/{id}/stream` when AVFoundation plays it, else the server's AAC HLS.
-    public func prepareMusic(account: Account, itemID: String, ceiling: Int) async throws -> PlayDecision {
+    /// `converting` asks for the second one whatever the file is: the first didn't open.
+    public func prepareMusic(account: Account, itemID: String, ceiling: Int, converting: Bool = false) async throws -> PlayDecision {
         let body = PlaybackRequests.body(userID: account.userId, profile: AppleMusicProfile.json(ceiling: ceiling), maxStreamingBitrate: ceiling,
-                                         enableDirectPlay: true, enableDirectStream: false, allowVideoStreamCopy: false, allowAudioStreamCopy: true)
+                                         enableDirectPlay: !converting, enableDirectStream: false, allowVideoStreamCopy: false, allowAudioStreamCopy: true)
         let data = try await request(account: account, path: "Items/\(ServerURLs.encode(itemID))/PlaybackInfo", method: "POST", body: body, includeUserID: false)
         let info = try JSONDecoder().decode(PlaybackInfo.self, from: data)
         var decision = try PlayDecisions.decide(account: account, itemID: itemID, response: info)

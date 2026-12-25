@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,13 +50,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -83,6 +85,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -112,6 +115,11 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.music.ArtistRole
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.Slider
+import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -144,6 +152,8 @@ internal fun TouchMusicNow(
     var root by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var wordsHeight by remember { mutableIntStateOf(0) }
     var footHeight by remember { mutableIntStateOf(0) }
+    // No photo to stand on: only the wash of the cover, so the cover itself takes the room a photo would have.
+    var washed by remember { mutableStateOf(photo is MusicPhoto.Cover && row.track.artUrl != null) }
     val dim by animateFloatAsState(if (lyrics) LYRICS_DIM else 0f, tween(240), label = "dim")
     BoxWithConstraints(
         Modifier.fillMaxSize().testTag("music:now").onGloballyPositioned { root = it }
@@ -168,7 +178,7 @@ internal fun TouchMusicNow(
             }.drawWithContent {
                 drawContent()
                 if (dim > 0f) drawRect(ground.copy(alpha = dim))
-                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.2f to Color.Transparent))
+                drawRect(Brush.verticalGradient(0f to PlayerLook.shade.copy(alpha = 0.3f), 0.2f to Color.Transparent))
                 if (short) {
                     drawRect(Brush.horizontalGradient(0.35f to Color.Transparent, 0.8f to ground.copy(alpha = 0.82f), 1f to ground))
                 } else {
@@ -186,8 +196,19 @@ internal fun TouchMusicNow(
                     )
                 }
             },
-            cover = source.cover
+            cover = source.cover,
+            onCover = { washed = it }
         )
+        val safeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+        // Sideways it stands beside the song, between the edge's Back button and the words.
+        val top = if (short) safeTop + 8.dp else safeTop + 60.dp
+        val under = with(density) { (if (short) footHeight else footHeight + wordsHeight).toDp() }
+        val room = minOf(
+            if (short) maxWidth * 0.48f - 136.dp else maxWidth - panelWidth - touchMargin() * 2,
+            maxHeight - top - under - if (short) 12.dp else 28.dp,
+            BIG_COVER_LARGEST
+        )
+        val coverUp = washed && !lyrics && footHeight > 0 && wordsHeight > 0 && room >= BIG_COVER_SMALLEST
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.6f * sheet.queue }.background(ground))
         Box(Modifier.fillMaxSize().padding(end = panelWidth).graphicsLayer { alpha = 1f - 0.55f * sheet.queue }) {
             // Over the photo, from under the top buttons down to the cover and title, which stay where they are.
@@ -219,6 +240,17 @@ internal fun TouchMusicNow(
                     ).padding(top = 56.dp)
                 )
             }
+            if (coverUp) {
+                Box(
+                    (if (short) Modifier.fillMaxWidth(0.48f).padding(start = 64.dp) else Modifier.align(Alignment.TopCenter))
+                        .padding(top = top, bottom = under).fillMaxHeight(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BigCover(row, Modifier.size(room), coverHidden) { at ->
+                        root?.takeIf { it.isAttached }?.let { onCover(it.localBoundingBoxOf(at)) }
+                    }
+                }
+            }
             MusicNowTop(host, ui, row, catalog, onBack, onOpen, lyrics = lyrics.takeIf { beside }, onLyrics = { lyrics = !lyrics })
             Column(
                 Modifier.align(if (short) Alignment.BottomEnd else Alignment.BottomCenter)
@@ -235,9 +267,9 @@ internal fun TouchMusicNow(
                     .padding(bottom = with(density) { footHeight.toDp() })
                     .onSizeChanged { wordsHeight = it.height }
                     .animateContentSize()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = touchMargin())
             ) {
-                MusicNowSong(ui, row, catalog, short, coverHidden) { at ->
+                MusicNowSong(ui, row, catalog, short, coverBeside = !coverUp, coverHidden) { at ->
                     root?.takeIf { it.isAttached }?.let { onCover(it.localBoundingBoxOf(at)) }
                 }
                 MusicNowSeek(host, ui, row, running = ui.isPlaying && running)
@@ -248,7 +280,9 @@ internal fun TouchMusicNow(
             Box(
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(panelWidth)
                     .windowInsetsPadding(WindowInsets.statusBars).padding(top = 12.dp, end = 12.dp)
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clip(
+                        RoundedCornerShape(topStart = TouchLook.panelRadius, topEnd = TouchLook.panelRadius)
+                    ).background(MaterialTheme.colorScheme.surfaceContainer)
             ) {
                 MusicQueue(host, ui, sheet = null)
             }
@@ -332,24 +366,49 @@ private fun BoxScope.MusicNowTop(
     if (picking) ui.account?.let { TouchPlaylistPicker(it, listOf(row.track.id)) { picking = false } }
 }
 
+private val BIG_COVER_SMALLEST = 160.dp
+private val BIG_COVER_LARGEST = 420.dp
+
+/** The cover where a photo would be: the bar's own picture at once, then a copy sharp enough for its size over it. */
+@Composable
+private fun BigCover(row: MusicRow, modifier: Modifier, hidden: () -> Boolean, onPlaced: (LayoutCoordinates) -> Unit) {
+    Box(
+        modifier.onGloballyPositioned(onPlaced).graphicsLayer { alpha = if (hidden()) 0f else 1f }
+            .shadow(24.dp, MaterialTheme.shapes.medium).testTag("music:art")
+    ) {
+        val seed = row.track.albumId ?: row.track.id
+        MusicCover(row.track.artUrl, seed, row.track.album, Modifier.fillMaxSize(), MaterialTheme.shapes.medium)
+        AsyncImage(
+            model = row.track.artUrl?.replace("maxWidth=512", "maxWidth=1200"),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium)
+        )
+    }
+}
+
 @Composable
 private fun MusicNowSong(
     ui: MusicUi,
     row: MusicRow,
     catalog: CatalogSession?,
     short: Boolean,
+    /** False while the cover stands large above the song. */
+    coverBeside: Boolean,
     coverHidden: () -> Boolean,
     onCover: (LayoutCoordinates) -> Unit
 ) {
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        MusicCover(
-            row.track.artUrl,
-            row.track.albumId ?: row.track.id,
-            row.track.album,
-            Modifier.size(if (short) 72.dp else 92.dp).onGloballyPositioned(onCover)
-                .graphicsLayer { alpha = if (coverHidden()) 0f else 1f }.shadow(12.dp, MaterialTheme.shapes.small).testTag("music:art")
-        )
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        if (coverBeside) {
+            MusicCover(
+                row.track.artUrl,
+                row.track.albumId ?: row.track.id,
+                row.track.album,
+                Modifier.size(if (short) 72.dp else 92.dp).onGloballyPositioned(onCover)
+                    .graphicsLayer { alpha = if (coverHidden()) 0f else 1f }.shadow(12.dp, MaterialTheme.shapes.small).testTag("music:art")
+            )
+        }
+        Column(Modifier.weight(1f).padding(start = if (coverBeside) 14.dp else 0.dp)) {
             BoxWithConstraints {
                 val full = musicTitleSize(row.track.title, if (short) 20 else 24)
                 // One long word is drawn smaller rather than broken in two, but never below the size of the lines under it.
@@ -371,7 +430,7 @@ private fun MusicNowSong(
                     lineHeight = size * 1.18f,
                     letterSpacing = 0.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = DarkLook.text,
                     maxLines = if (short) {
                         2
                     } else if (LocalDensity.current.fontScale > 1.4f) {
@@ -387,7 +446,7 @@ private fun MusicNowSong(
                     it,
                     Modifier.padding(top = 3.dp),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = DarkLook.second,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -446,16 +505,16 @@ private fun MusicNowSeek(host: MusicHost, ui: MusicUi, row: MusicRow, running: B
         },
         thumb = {
             Box(
-                Modifier.size(if (seeking == null) 16.dp else 22.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                Modifier.size(if (seeking == null) 16.dp else 22.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape)
             )
         },
-        track = { slider ->
-            val line = MaterialTheme.colorScheme.primary
-            val rest = Color.White.copy(alpha = 0.28f)
+        track = { at ->
+            val line = MaterialTheme.colorScheme.tertiary
+            val rest = DarkLook.track
             Box(
                 Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).drawWithContent {
                     drawRect(rest)
-                    drawRect(line, size = Size(size.width * slider.value, size.height))
+                    drawRect(line, size = Size(size.width * at, size.height))
                 }
             )
         }
@@ -521,7 +580,7 @@ private fun MusicNowControls(host: MusicHost, ui: MusicUi, short: Boolean) {
                 remember(ui.sounding) { musicIcon(if (ui.sounding) "pause" else "play") },
                 if (ui.sounding) "Pause" else "Play",
                 Modifier.size(if (short) 32.dp else 40.dp),
-                tint = Color(0xFF10131C)
+                tint = DarkLook.page
             )
         }
         MusicIconButton(
@@ -571,7 +630,7 @@ private fun BoxScope.MusicQueuePanel(
     Box(
         Modifier.align(Alignment.TopCenter).fillMaxWidth().height(full * (1f - top))
             .offset { IntOffset(0, lerp(full.toPx() - foot, full.toPx() * top, sheet.queue).roundToInt()) }
-            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(panel)
+            .clip(RoundedCornerShape(topStart = TouchLook.panelRadius, topEnd = TouchLook.panelRadius)).background(panel)
     ) {
         if (open) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((sheet.queue - 0.15f) / 0.5f).coerceIn(0f, 1f) }) {
@@ -711,9 +770,27 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
         if (order.isEmpty()) {
             Text(
                 "Nothing after this one",
-                Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                Modifier.padding(horizontal = touchMargin(), vertical = 12.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        val undo = ui.removed?.let { "Removed ${it.row.track.title}" to host::putBack }
+            ?: ui.cleared?.let { clearedWords(it) to host::putBackCleared }
+        undo?.let { (what, putBack) ->
+            // It stays while the list is open: going on a timer, it slid a song under the finger on its way to Undo.
+            DisposableEffect(host) { onDispose { host.forgetRemoved() } }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                        androidx.compose.foundation.shape.RoundedCornerShape(TouchLook.panelRadius)
+                    )
+                    .padding(start = 12.dp).testTag("music:queue:removed").semantics { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(what, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton({ putBack() }, Modifier.heightIn(min = 48.dp).testTag("music:queue:undo")) { Text("Undo") }
+            }
         }
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(pull).testTag("music:queue"),
@@ -722,7 +799,9 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
         ) {
             itemsIndexed(order, key = { _, it -> it.entry }) { index, upcoming ->
                 val up = held == upcoming.entry
-                val dismiss = rememberSwipeToDismissBoxState()
+                // Not the saved kind: a song put back came back already swiped away, and removed itself again.
+                val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+                val dismiss = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
                 LaunchedEffect(dismiss.currentValue) {
                     if (dismiss.currentValue != SwipeToDismissBoxValue.Settled) host.remove(upcoming.entry)
                 }
@@ -736,7 +815,9 @@ private fun MusicQueue(host: MusicHost, ui: MusicUi, sheet: MusicPlayerSheet?) {
                     gesturesEnabled = held == null,
                     backgroundContent = {
                         Box(
-                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 20.dp),
+                            Modifier.fillMaxSize().background(
+                                MaterialTheme.colorScheme.errorContainer
+                            ).padding(horizontal = touchMargin()),
                             contentAlignment = if (dismiss.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
                                 Alignment.CenterStart
                             } else {

@@ -1,0 +1,151 @@
+# Files whose text all goes through tr(): tools/words.py check fails on anything else in them. One path a line, sorted.
+# "sentences" after a path leaves its single words alone, where they are names in the server's replies.
+app/src/main/kotlin/app/pictureshow/AboutScreens.kt
+app/src/main/kotlin/app/pictureshow/AccountWords.kt
+app/src/main/kotlin/app/pictureshow/AdvancedPlaybackSettings.kt
+app/src/main/kotlin/app/pictureshow/AppearancePreview.kt
+app/src/main/kotlin/app/pictureshow/AppearanceSettings.kt
+app/src/main/kotlin/app/pictureshow/CatalogCustomization.kt sentences
+app/src/main/kotlin/app/pictureshow/DeviceChoices.kt
+app/src/main/kotlin/app/pictureshow/DevicesPages.kt sentences
+app/src/main/kotlin/app/pictureshow/DownloadStorage.kt
+app/src/main/kotlin/app/pictureshow/HomeReorderRow.kt
+app/src/main/kotlin/app/pictureshow/JoiningPages.kt
+app/src/main/kotlin/app/pictureshow/PlaybackSettingsScreen.kt
+app/src/main/kotlin/app/pictureshow/ProfilePin.kt
+app/src/main/kotlin/app/pictureshow/Screensaver.kt
+app/src/main/kotlin/app/pictureshow/SeekPreviewSettings.kt
+app/src/main/kotlin/app/pictureshow/ServerHeadersDialog.kt
+app/src/main/kotlin/app/pictureshow/ServerHeadersStore.kt sentences
+app/src/main/kotlin/app/pictureshow/SettingsGroupPages.kt
+app/src/main/kotlin/app/pictureshow/SettingsRows.kt
+app/src/main/kotlin/app/pictureshow/SettingsScreen.kt
+app/src/main/kotlin/app/pictureshow/SignInRoom.kt
+app/src/main/kotlin/app/pictureshow/SignInScreens.kt
+app/src/main/kotlin/app/pictureshow/SupporterScreen.kt
+app/src/main/kotlin/app/pictureshow/ThisTvScreen.kt
+app/src/main/kotlin/app/pictureshow/TouchAccountScreens.kt
+app/src/main/kotlin/app/pictureshow/TouchQuickConnectApproval.kt
+app/src/main/kotlin/app/pictureshow/TouchSettingsScreens.kt
+app/src/main/kotlin/app/pictureshow/TvSettingsComponents.kt
+app/src/main/kotlin/app/pictureshow/WhosWatching.kt
+apple/App/Design/Cards.swift
+apple/App/Design/Faces.swift
+apple/App/Design/SettingsRows.swift
+apple/App/Design/SignOutConfirmation.swift
+apple/App/Design/Theme.swift
+apple/App/LiveTV/LiveChannelsAndGuide.swift
+apple/App/LiveTV/LivePlayerViews.swift
+apple/App/LiveTV/LiveProgramDetail.swift sentences
+apple/App/LiveTV/LiveRecordingsAndSchedules.swift
+apple/App/LiveTV/LiveTVModel.swift
+apple/App/LiveTV/LiveTVParts.swift
+apple/App/LiveTV/LiveTVScreen.swift
+apple/App/Model/AccountChoices.swift
+apple/App/Model/AccountStore.swift
+apple/App/Model/AppLanguage.swift
+apple/App/Model/Helping.swift
+apple/App/Model/Joining.swift
+apple/App/Model/KeptSignIns.swift
+apple/App/Model/LookSettings.swift
+apple/App/Model/NewDevice.swift
+apple/App/Model/RemoteControl.swift
+apple/App/Model/SupporterModel.swift
+apple/App/Model/TitleChoice.swift
+apple/App/Model/ViewingSettings.swift
+apple/App/Model/WatchingRemoval.swift
+apple/App/Model/WatchingShelf.swift
+apple/App/Music/HomeMusic.swift
+apple/App/Music/MusicForYou.swift
+apple/App/Music/MusicHost.swift
+apple/App/Music/MusicPage.swift
+apple/App/Music/MusicPageTV.swift
+apple/App/Music/MusicPlayerTV.swift
+apple/App/Music/MusicPlayerTouch.swift
+apple/App/Music/MusicScreens.swift
+apple/App/Music/MusicStage.swift
+apple/App/Music/MusicWords.swift
+apple/App/Music/NowPlayingView.swift
+apple/App/Offline/Downloads.swift
+apple/App/Offline/DownloadsView.swift
+apple/App/Offline/MusicDownloads.swift
+apple/App/PictureshowApp.swift
+apple/App/Player/PlaybackController.swift
+apple/App/Player/PlayerScreen.swift
+apple/App/Player/PlayerSheets.swift
+apple/App/Player/PlayerStrip.swift
+apple/App/Player/SubtitleDownloadView.swift
+apple/App/Screens/DetailView.swift
+apple/App/Screens/DiscoveryRows.swift
+apple/App/Screens/HomeEditor.swift
+apple/App/Screens/HomeView.swift
+apple/App/Screens/InformationViews.swift
+apple/App/Screens/JoinViews.swift
+apple/App/Screens/LibraryView.swift
+apple/App/Screens/PhotoViewer.swift
+apple/App/Screens/ProfilePinViews.swift
+apple/App/Screens/QuickConnectApproveView.swift
+apple/App/Screens/RemoteViews.swift
+apple/App/Screens/SearchView.swift
+apple/App/Screens/SeerrViews.swift
+apple/App/Screens/SettingsPages.swift
+apple/App/Screens/SettingsView.swift
+apple/App/Screens/SignInView.swift
+apple/App/Screens/SupportView.swift
+apple/App/Screens/TitleActions.swift
+apple/App/Screens/TitleListPages.swift
+apple/App/Screens/WatchTogetherViews.swift
+apple/PictureshowCore/Sources/PictureshowCore/ApplicationPolicies.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/CastMedia.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/CatalogPresentationPolicies.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/ConversionNotice.swift
+apple/PictureshowCore/Sources/PictureshowCore/DetailFacts.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/DetailPolicies.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/Discovery.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/GridNavigation.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/HomeClient.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/HomeEditor.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/HomePolicies.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/HomeWatching.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/JellyfinClient.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/LibraryQuery.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/LibraryRecommendations.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/LivePresentation.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/LiveRules.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/LiveTV.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/LiveTVClient.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/Models.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/MusicBrowse.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/MusicClient.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/MusicPolicies.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/MusicQuality.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/MusicReducers.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/OfflineCollection.swift
+apple/PictureshowCore/Sources/PictureshowCore/PersonalDiscovery.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/PlayChoice.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/PlaybackExplanation.swift
+apple/PictureshowCore/Sources/PictureshowCore/PlaybackFormatInformation.swift
+apple/PictureshowCore/Sources/PictureshowCore/PlaybackInformation.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/PlaybackLabels.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/PlaybackQuality.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/PlaybackSettingsPage.swift
+apple/PictureshowCore/Sources/PictureshowCore/PlaybackTrackLabels.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/PlayerSessionRules.swift
+apple/PictureshowCore/Sources/PictureshowCore/QuickConnectApproval.swift
+apple/PictureshowCore/Sources/PictureshowCore/RemoteTextEntry.swift
+apple/PictureshowCore/Sources/PictureshowCore/RemoteWire.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/ServerHeaders.swift
+apple/PictureshowCore/Sources/PictureshowCore/ServerReach.swift
+apple/PictureshowCore/Sources/PictureshowCore/ServerURLs.swift
+apple/PictureshowCore/Sources/PictureshowCore/SyncPanel.swift
+apple/PictureshowCore/Sources/PictureshowCore/SyncPresentation.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/SyncProtocol.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/SyncSession.swift sentences
+apple/PictureshowCore/Sources/PictureshowCore/TextSubtitles.swift
+apple/PictureshowCore/Sources/PictureshowCore/ViewerSettings.swift
+apple/PictureshowCore/Sources/PictureshowCore/ViewingPlaybackSpeed.swift
+apple/PictureshowTransport/Sources/PictureshowTransport/ServerPlaybackURL.swift
+core/src/commonMain/kotlin/app/pictureshow/core/SettingsGroup.kt
+core/src/commonMain/kotlin/app/pictureshow/core/UserConfiguration.kt sentences
+core/src/commonMain/kotlin/app/pictureshow/core/playback/PlaybackSettingsPresentation.kt
+core/src/commonMain/kotlin/app/pictureshow/core/previews/SeekPreviewClient.kt sentences
