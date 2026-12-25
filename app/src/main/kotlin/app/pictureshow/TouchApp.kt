@@ -41,7 +41,7 @@ import app.pictureshow.core.JellyfinService
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.serverDisplayName
-import app.pictureshow.core.serverLabel
+import app.pictureshow.core.tr
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.Json
 import org.koin.androidx.compose.koinViewModel
@@ -101,6 +101,9 @@ internal fun TouchPictureshow(
         remember(state.snapshot.currentKey, state.snapshot.currentAccount?.accessToken) {
             CatalogSession(catalogService, accounts) {
                 // Touch catalog has no TV launcher channels.
+            }.also { session ->
+                val viewer = state.snapshot.currentAccount
+                session.onPlaceReplaced = { id -> viewer?.let { offlineEngine?.placeReplaced(it, id) } }
             }
         }
     val holdUntil = remember { SystemClock.uptimeMillis() + SPLASH_HOLD_MS }
@@ -122,7 +125,10 @@ internal fun TouchPictureshow(
     var pendingPassword by remember { mutableStateOf<app.pictureshow.core.Account?>(null) }
     // Who an outside entry (Watch Next, a link, Assistant) arrived for, noted before the lock can change who is current.
     val entryHeldFor by rememberSaveable(entrySequence) { mutableStateOf(state.snapshot.currentKey) }
-    if (profileLockGate(state.snapshot, accounts, tv = false) { pendingPassword = it }) return
+    // New with every outside entry: a scanned code, and the PIN typed at the lock after it came.
+    val scanned = remember(entrySequence) { ScannedCode() }
+    WhenAppLeaves(scanned::drop)
+    if (profileLockGate(state.snapshot, accounts, tv = false, onTyped = scanned::unlocked) { pendingPassword = it }) return
     // Navigation restores its own stack. Save the identity that installed it too: the first
     // composition after recreation is not an account change. Do not put credentials in saved state.
     var landingApplied by rememberSaveable(state.snapshot.currentKey) { mutableStateOf(false) }
@@ -132,6 +138,8 @@ internal fun TouchPictureshow(
     // Credentials stay in memory. Recreated navigation already belongs to the loaded account.
     var installedToken by remember { mutableStateOf(state.snapshot.currentAccount?.accessToken) }
     val route = backStackEntry?.destination?.route
+    // A new device stood on "Add a device" when somebody went on to Quick Connect.
+    var newDeviceHere by remember { mutableStateOf(false) }
     var splashHeld by remember { mutableStateOf(true) }
     if (splashHeld) HoldSplash(holdUntil)
     LaunchedEffect(route) {
@@ -266,8 +274,8 @@ internal fun TouchPictureshow(
         if (it == "home") landingApplied = true
         if (it == "settings" && litTab == "settings") settingsTaps++
         selectTouchTab(nav, it)
-    }, fullscreen = inPlayer, above = {
-        if (!inPlayer) TouchMusicBar(music, player) { player.open() }
+    }, fullscreen = inPlayer || isSignInRoute(route), titlePage = route?.startsWith("item?") == true, above = {
+        if (!inPlayer && !isSignInRoute(route)) TouchMusicBar(music, player) { player.open() }
         if (!inPlayer && route != "remote") TouchRemoteBar(remoteState, remote.now()) { nav.navigate("remote") { launchSingleTop = true } }
         if (!inPlayer && route != "cast") TouchCastBar(castState) { nav.navigate("cast") { launchSingleTop = true } }
         if (!inPlayer) TouchSyncStayReminder(route)
@@ -304,12 +312,29 @@ internal fun TouchPictureshow(
         LaunchedEffect(entrySequence, state.snapshot.currentKey, state.snapshot.currentAccount?.accessToken) {
             val entry = playbackEntry ?: return@LaunchedEffect
             val account = state.snapshot.currentAccount?.takeUnless { it.expired }
+            if (entry is ParsedPlaybackEntry.Join) {
+                // Whoever is past the lock: the page asks, and names who the new screen signs in as.
+                val trouble = when {
+                    account == null -> tr("Sign in here first, then scan the code again.")
+                    !joinWorks -> tr("This needs Android 8. Choose Quick Connect on the new device, then Settings → Account here.")
+                    entry.ticket == null -> tr("Pictureshow can't read this code. Scan it again, or update Pictureshow.")
+                    else -> null
+                }
+                if (trouble != null) {
+                    Toast.makeText(context, trouble, Toast.LENGTH_LONG).show()
+                } else if (account != null && entry.ticket != null) {
+                    scanned.came(entry.ticket, account.key)
+                    nav.navigate(ADD_DEVICE_ROUTE) { launchSingleTop = true }
+                }
+                consumePlaybackEntry()
+                return@LaunchedEffect
+            }
             if (account == null || !entryForViewer(entryHeldFor, account.key)) {
                 consumePlaybackEntry()
                 return@LaunchedEffect
             }
             when (entry) {
-                ParsedPlaybackEntry.Ignore -> Unit
+                ParsedPlaybackEntry.Ignore, is ParsedPlaybackEntry.Join -> Unit
 
                 ParsedPlaybackEntry.Invalid -> Toast.makeText(context, ENTRY_INVALID, Toast.LENGTH_SHORT).show()
 
@@ -367,6 +392,13 @@ internal fun TouchPictureshow(
                         onDismiss = { editingHeaders = false }
                     )
                 }
+                val joining = rememberNewPhone()
+                var joined by remember(entry) { mutableStateOf(false) }
+                SignInCompletion(joined, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
+                joining.picked?.let { picked ->
+                    TouchJoinCode(joining, picked, { joined = true }) { connected, user -> navigateToSignIn(nav, entry, connected, user) }
+                    return@composable
+                }
                 TouchServers(
                     screen,
                     state.snapshot,
@@ -386,7 +418,9 @@ internal fun TouchPictureshow(
                         null
                     },
                     onCustomHeaders = { editingHeaders = true },
-                    onDiscovered = vm::connectDiscovered
+                    onLeave = vm::cancelConnect,
+                    onDiscovered = vm::connectDiscovered,
+                    signedIn = joining
                 )
             }
             composable("accounts") { entry ->
@@ -402,7 +436,7 @@ internal fun TouchPictureshow(
                         SavedServerHeadersDialog(
                             headersStore,
                             target,
-                            state.snapshot.serverLabel(target),
+                            state.snapshot.serverDisplayName(target),
                             tv = false,
                             onDismiss = { headersForServer = null }
                         )
@@ -483,6 +517,32 @@ internal fun TouchPictureshow(
                     it.expired && it.server.id == server.id && it.server.url == server.url
                 } == true
                 BackHandler(enabled = nav.previousBackStackEntry == null) { leaveLogin(nav) }
+                // As on a TV (AUTH-04): the code first, once the server says it has one, with the password a tap below it.
+                val usePassword by entry.savedStateHandle.getStateFlow(SIGN_IN_WITH_PASSWORD, false).collectAsStateWithLifecycle()
+                val savedName = entry.arguments?.getString("username").orEmpty()
+                val untouched = (screen.username.isBlank() || screen.username == savedName) && screen.password.isBlank()
+                // Said on the code's page too, with whose session it was.
+                val ended = savedName.takeIf {
+                    expired && state.snapshot.currentAccount?.let { !it.signedOut && it.user.name == savedName } == true
+                }
+                val toCode = !usePassword && untouched && (screen.loading || screen.quickConnect)
+                LaunchedEffect(toCode, screen.loading) {
+                    if (toCode && !screen.loading && nav.currentBackStackEntry == entry) {
+                        nav.navigate(serverRoute("quick", server)) { launchSingleTop = true }
+                    }
+                }
+                if (toCode) {
+                    TouchQuickConnect(
+                        QuickState(busy = true),
+                        server,
+                        onRetry = {},
+                        onBack = { leaveLogin(nav) },
+                        onPassword = { entry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true },
+                        serverLabel = state.snapshot.serverDisplayName(server) ?: "Jellyfin",
+                        endedFor = ended
+                    )
+                    return@composable
+                }
                 TouchLogin(
                     screen,
                     server,
@@ -490,7 +550,11 @@ internal fun TouchPictureshow(
                     vm::username,
                     vm::password,
                     vm::signIn,
-                    { nav.navigate(serverRoute("quick", server)) },
+                    {
+                        // Back from the code comes back here from now on.
+                        entry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true
+                        nav.navigate(serverRoute("quick", server))
+                    },
                     { leaveLogin(nav) },
                     // The same heading as TV: the server's name, or "Jellyfin" for one named like a machine, never its address.
                     state.snapshot.serverDisplayName(server) ?: "Jellyfin",
@@ -507,7 +571,29 @@ internal fun TouchPictureshow(
                 val screen by vm.state.collectAsStateWithLifecycle()
                 LaunchedEffect(vm) { vm.start() }
                 SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
-                TouchQuickConnect(screen, server, vm::start, { nav.popBackStack() }, state.snapshot.serverLabel(server))
+                // A code that opened by itself has no page of its own to go back to: Back leaves signing in.
+                val back: () -> Unit = {
+                    val openedItself = loginEntry.savedStateHandle.get<Boolean>(SIGN_IN_WITH_PASSWORD) != true
+                    nav.popBackStack()
+                    if (openedItself) leaveLogin(nav)
+                }
+                BackHandler(onBack = back)
+                val savedName = loginEntry.arguments?.getString("username")
+                val ended = state.snapshot.currentAccount?.takeIf {
+                    it.expired && !it.signedOut && it.server.id == server.id && it.server.url == server.url && it.user.name == savedName
+                }
+                TouchQuickConnect(
+                    screen,
+                    server,
+                    onRetry = vm::start,
+                    onBack = back,
+                    onPassword = {
+                        loginEntry.savedStateHandle[SIGN_IN_WITH_PASSWORD] = true
+                        nav.popBackStack()
+                    },
+                    serverLabel = state.snapshot.serverDisplayName(server) ?: "Jellyfin",
+                    endedFor = ended?.user?.name
+                )
             }
             composable("live-tv") {
                 state.snapshot.currentAccount?.takeUnless { it.expired }?.let { account ->
@@ -524,10 +610,11 @@ internal fun TouchPictureshow(
                         val vm = homeModel(account, catalog)
                         val screen by vm.state.collectAsStateWithLifecycle()
                         val profileState by profile.state.collectAsStateWithLifecycle()
-                        val headerRecovery = homeHeaderRecovery(account.server, state.snapshot.serverLabel(account.server), tv = false) {
-                            profile.verify()
-                            vm.reload()
-                        }
+                        val headerRecovery =
+                            homeHeaderRecovery(account.server, state.snapshot.serverDisplayName(account.server), tv = false) {
+                                profile.verify()
+                                vm.reload()
+                            }
                         var editing by remember { mutableStateOf(false) }
                         // Not while the viewer is rearranging Home: a reload would replace the rows in their hands.
                         HomeReachRetry(!editing && (screen.unreachable || profileState.unverified), profile::serverAnswers) {
@@ -585,9 +672,10 @@ internal fun TouchPictureshow(
                             onWatchDownloads = watchDownloads,
                             downloads = if (destination == "libraries") rememberDownloadsCard(account) else null,
                             onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true } },
-                            serverLabel = state.snapshot.serverLabel(account.server),
+                            serverLabel = state.snapshot.serverDisplayName(account.server),
                             onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
-                            onSignOut = profile::signOut
+                            onSignOut = profile::signOut,
+                            onPlay = { nav.navigate(playerRoute(it, resumesOnPress(it))) }
                         )
                     }
                 }
@@ -765,15 +853,22 @@ internal fun TouchPictureshow(
                             viewModel(key = "titles:${account.key}:${item.id}") { TitleListViewModel(account, item, catalog) }
                         val screen by vm.state.collectAsStateWithLifecycle()
                         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
-                        val nothing = rememberNothingToPlay()
-                        val play = { titles: List<MediaItem> -> nav.navigate(listPlayerRoute(titles, name = item.name)) }
-                        val shuffle = { vm.shuffle({ nav.navigate(listPlayerRoute(it, shuffled = true, name = item.name)) }, nothing) }
+                        val nothing = rememberListFailure()
+                        val wanted = { nav.isFront(entry) }
+                        val play = { titles: List<MediaItem> ->
+                            nav.ifFront(entry) { nav.navigate(listPlayerRoute(titles.newestFirst(catalog), name = item.name)) }
+                        }
+                        val shuffle = {
+                            vm.shuffle({ titles ->
+                                nav.ifFront(entry) { nav.navigate(listPlayerRoute(titles, shuffled = true, name = item.name)) }
+                            }, nothing, wanted)
+                        }
                         val open = { title: MediaItem -> nav.navigate(itemRoute(title)) }
                         val openKind = { kind: String -> nav.navigate(itemRoute(item) + "&kind=$kind") }
                         if (item.type == "Playlist") {
                             TouchPlaylistPage(
                                 screen,
-                                { vm.play(it, play, nothing) },
+                                { vm.play(it, play, nothing, wanted) },
                                 shuffle,
                                 vm::sort,
                                 vm::favorite,
@@ -783,7 +878,7 @@ internal fun TouchPictureshow(
                         } else {
                             TouchCollectionPage(
                                 screen,
-                                { vm.play(0, play, nothing) },
+                                { vm.play(0, play, nothing, wanted) },
                                 shuffle,
                                 vm::favorite,
                                 open,
@@ -808,7 +903,7 @@ internal fun TouchPictureshow(
                                 nav.navigate(if (photo) photoRoute(opened, grid.sortBy, grid.descending) else itemRoute(opened))
                             },
                             onOpenGenre = { nav.navigate(genreRoute(item, it)) },
-                            onShufflePlay = { nav.navigate(playerRoute(it, false)) },
+                            onShufflePlay = { nav.ifFront(entry) { nav.navigate(playerRoute(it, false)) } },
                             kind = entry.arguments?.getString("kind"),
                             onBack = { nav.popBackStack() }
                         )
@@ -860,7 +955,7 @@ internal fun TouchPictureshow(
                             onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
                             onChanged = vm::reload,
                             session = catalog,
-                            season = SeasonMenuActions(vm::played, vm::favorite) { season ->
+                            season = SeasonMenuActions(vm::played, vm::favorite, vm::season) { season ->
                                 offlineDownloadRoute(season, season.id, season.name)?.let { nav.navigate(it) }
                             }
                         )
@@ -907,7 +1002,7 @@ internal fun TouchPictureshow(
                             onDownload = { shown, season, seasonName ->
                                 offlineDownloadRoute(shown, season, seasonName)?.let { nav.navigate(it) }
                             },
-                            discovery = discoveryRows(screen.item ?: item, discovery),
+                            discovery = discoveryRows(screen.item ?: item, discovery, account.server),
                             onDiscovery = { chosen ->
                                 openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) }
                             },
@@ -981,12 +1076,13 @@ internal fun TouchPictureshow(
                             onSwitchUser = { nav.navigate("accounts") },
                             onSwitchServer = { nav.navigate("servers") { launchSingleTop = true } },
                             onSignOut = profile::signOut,
-                            onApproveSignIn = { nav.navigate("approve-sign-in") }.takeIf { account.signedIn },
+                            onAddDevice = { nav.navigate(ADD_DEVICE_ROUTE) }.takeIf { joinWorks && account.signedIn },
+                            onQuickConnectCode = { nav.navigate("approve-sign-in") }.takeIf { !joinWorks && account.signedIn },
+                            onDevices = { nav.navigate(DEVICES_ROUTE) }.takeIf { account.signedIn },
                             home = home.first,
                             onHome = home.second,
                             onEditHome = rememberHomeEditor(nav, account, catalog, catalogService),
                             downloads = account.takeIf { offlineEngine != null },
-                            onStorage = { nav.navigate(OFFLINE_STORAGE_ROUTE) },
                             castEnabled = castSwitchState(castState.capability, castStored),
                             onCastEnabled = cast::setEnabled,
                             onUpdateServices = settingsContext::openPlayServicesListing.takeIf {
@@ -1002,13 +1098,53 @@ internal fun TouchPictureshow(
                     )
                 }
             }
-            composable("approve-sign-in") {
+            composable(ADD_DEVICE_ROUTE) { entry ->
+                state.snapshot.currentAccount?.let { account ->
+                    val leave = {
+                        scanned.drop()
+                        nav.popBackStack()
+                        Unit
+                    }
+                    val proof = androidx.lifecycle.viewmodel.compose.viewModel(entry) { PinProof() }
+                    PinFirst(koinInject(), account, proof, leave, known = scanned.opens(account.key)) {
+                        TouchLettingIn(
+                            account,
+                            onQuickConnect = {
+                                newDeviceHere = it
+                                nav.navigate("approve-sign-in")
+                            },
+                            scanned = scanned.of(account.key),
+                            onScanned = {
+                                if (scanned.opens(account.key)) proof.key = account.key
+                                scanned.drop()
+                            },
+                            onBack = leave
+                        )
+                    }
+                }
+            }
+            composable(DEVICES_ROUTE) {
+                state.snapshot.currentAccount?.let { account ->
+                    val http: io.ktor.client.HttpClient = koinInject()
+                    TouchDevicesScreen(
+                        remember { signedInDevices(context, http) },
+                        account,
+                        onAdd = { nav.navigate(ADD_DEVICE_ROUTE) { launchSingleTop = true } }.takeIf { joinWorks }
+                    ) { nav.popBackStack() }
+                }
+            }
+            composable("approve-sign-in") { entry ->
                 state.snapshot.currentAccount?.let { account ->
                     val service: JellyfinService = koinInject()
+                    // From Add a device the PIN was typed there.
+                    val asked = remember(entry) { runCatching { nav.getBackStackEntry(ADD_DEVICE_ROUTE) }.getOrDefault(entry) }
                     TouchQuickConnectApproval(
                         account,
-                        state.snapshot.serverLabel(account.server),
-                        service::authorizeQuickConnect
+                        state.snapshot.serverDisplayName(account.server),
+                        service::authorizeQuickConnect,
+                        koinInject(),
+                        androidx.lifecycle.viewmodel.compose.viewModel(asked) { PinProof() },
+                        newDevice = newDeviceHere
                     ) { nav.popBackStack() }
                 }
             }

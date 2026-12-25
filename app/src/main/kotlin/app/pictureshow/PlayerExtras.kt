@@ -3,7 +3,6 @@
  */
 package app.pictureshow
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,7 +38,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -55,16 +54,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
-import androidx.tv.material3.OutlinedButtonDefaults
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.Chapter
@@ -79,6 +72,12 @@ import app.pictureshow.core.imageUrl
 import app.pictureshow.core.nextEpisodeCountdownProgress
 import app.pictureshow.core.playback.SeekSteps
 import app.pictureshow.core.runtimeLabel
+import app.pictureshow.tv.Button
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.RowShape
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 
@@ -124,7 +123,6 @@ internal fun SegmentControl(
             button("Skip ${segmentLabel(active.type)}") { seek(active.endMs) }
         } else {
             Button(
-                scale = playerButtonScale(),
                 onClick = { seek(active.endMs) },
                 modifier = Modifier.testTag("skip:${active.type}").semantics { liveRegion = LiveRegionMode.Polite }
                     .onFocusChanged { focused = it.isFocused }
@@ -149,12 +147,12 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
     val list = rememberLazyListState(initialFirstVisibleItemIndex = current)
     Column(
         Modifier.tvSheetSurface(if (hasThumbnails) TV_CHAPTER_SHEET_WIDTH else TV_SHEET_WIDTH)
-            .padding(horizontal = 20.dp, vertical = 28.dp).then(with(entry) { Modifier.entry(focusIndex) }),
+            .padding(horizontal = TV_SHEET_EDGE, vertical = TvLook.marginTop).then(with(entry) { Modifier.entry(focusIndex) }),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             "Chapters",
-            color = Color.White,
+            color = DarkLook.text,
             style = MaterialTheme.typography.titleLarge,
             // The window/pane announces Chapters; entry focus chooses the current row.
             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).clearAndSetSemantics { hideFromAccessibility() }
@@ -169,13 +167,10 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
         ) {
             itemsIndexed(chapters) { index, chapter ->
                 Button(
-                    scale = ButtonDefaults.scale(focusedScale = 1f),
-                    shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = tvSheetRowColors(),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     onClick = { onSeek(chapter.startMs) },
                     modifier = Modifier.fillMaxWidth()
-                        .height(if (hasThumbnails) TV_CHAPTER_ROW_HEIGHT else TV_SHEET_ROW_HEIGHT)
+                        .heightIn(min = if (hasThumbnails) TV_CHAPTER_ROW_HEIGHT else TV_SHEET_ROW_HEIGHT)
                         .testTag("chapter:$index").semantics {
                             selected = index == focusIndex
                             traversalIndex =
@@ -186,7 +181,9 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
                             } else {
                                 Modifier
                             }
-                        )
+                        ),
+                    rest = Rest.Clear,
+                    shape = RowShape
                 ) {
                     val name = chapter.name.ifBlank { "Chapter ${index + 1}" }
                     Row(
@@ -196,8 +193,8 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
                     ) {
                         if (hasThumbnails) {
                             Box(
-                                Modifier.width(96.dp).height(54.dp).clip(RoundedCornerShape(6.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
+                                Modifier.width(96.dp).height(54.dp).clip(RoundedCornerShape(TvLook.pictureRadius))
+                                    .background(DarkLook.quietButton)
                                     .testTag("chapter:thumb:$index")
                             ) {
                                 chapter.imageTag?.takeIf(String::isNotBlank)?.let { tag ->
@@ -335,7 +332,7 @@ internal fun NextEpisodeControl(
                 onCancel()
             })
         } else {
-            val shape = RoundedCornerShape(16.dp)
+            val shape = RoundedCornerShape(TvLook.panelRadius)
             val initialWindowMs = remember(next.id, eligible) { remainingMs?.coerceAtLeast(1_000L) }
             val seconds = remainingMs?.let { ((it + 999) / 1_000).coerceAtLeast(0) } ?: remaining
             val totalWindowMs = if (remainingMs != null) {
@@ -366,8 +363,8 @@ internal fun NextEpisodeControl(
             Column(
                 Modifier
                     .width(cardWidth)
-                    .background(Color(0xF0141824), shape)
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+                    .background(DarkLook.panel, shape)
+                    .border(1.dp, DarkLook.quietButton, shape)
                     .padding(16.dp)
                     .testTag("next:card")
                     .onFocusChanged { focused = it.hasFocus }
@@ -384,8 +381,8 @@ internal fun NextEpisodeControl(
                             Modifier
                                 .width(thumbWidth)
                                 .height(thumbHeight)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF1D2333))
+                                .clip(RoundedCornerShape(TvLook.pictureRadius))
+                                .background(DarkLook.raised)
                                 .testTag("next:thumb"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -398,7 +395,7 @@ internal fun NextEpisodeControl(
                                 )
                             }
                             if (showCountdown) {
-                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (viewerPaused) 0.52f else 0.36f)))
+                                Box(Modifier.fillMaxSize().background(PlayerLook.shade.copy(alpha = if (viewerPaused) 0.52f else 0.36f)))
                                 Box(
                                     Modifier.size(52.dp).testTag("next:countdown-ring").semantics {
                                         contentDescription = if (viewerPaused) "Paused" else "${seconds}s"
@@ -407,16 +404,16 @@ internal fun NextEpisodeControl(
                                 ) {
                                     Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
                                         val stroke = 3.5.dp.toPx()
-                                        drawCircle(Color(0xCC0D111C))
+                                        drawCircle(PlayerLook.shade.copy(alpha = .80f))
                                         drawArc(
-                                            color = Color.White.copy(alpha = 0.25f),
+                                            color = DarkLook.track,
                                             startAngle = 0f,
                                             sweepAngle = 360f,
                                             useCenter = false,
                                             style = Stroke(width = stroke)
                                         )
                                         drawArc(
-                                            color = if (viewerPaused) Color(0xFF9AA3B8) else Color(0xFFB8C4FF),
+                                            color = if (viewerPaused) DarkLook.quiet else DarkLook.amber,
                                             startAngle = -90f,
                                             sweepAngle = 360f * ringProgress,
                                             useCenter = false,
@@ -425,9 +422,8 @@ internal fun NextEpisodeControl(
                                     }
                                     Text(
                                         if (viewerPaused) "❚❚" else "${seconds}s",
-                                        color = Color.White,
+                                        color = DarkLook.text,
                                         style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
                                         modifier = Modifier.clearAndSetSemantics {}
                                     )
                                 }
@@ -446,21 +442,20 @@ internal fun NextEpisodeControl(
                                     contentDescription = "${nextTitleWord(next)}, ${catalogAnnouncement(next)}"
                                 }
                             },
-                            color = if (showCountdown && viewerPaused) Color(0xFFB0B8CC) else Color(0xFFD0D5E2),
+                            color = if (showCountdown && viewerPaused) DarkLook.second else DarkLook.second,
                             style = MaterialTheme.typography.labelLarge
                         )
                         Text(
                             episodeHeading,
-                            color = Color.White,
+                            color = DarkLook.text,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (synopsis != null) {
                             Text(
                                 synopsis,
-                                color = Color(0xFFC4CBDA),
+                                color = DarkLook.second,
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = if (compact) 2 else 3,
                                 overflow = TextOverflow.Ellipsis,
@@ -470,7 +465,7 @@ internal fun NextEpisodeControl(
                         if (metaLine.isNotEmpty()) {
                             Text(
                                 metaLine,
-                                color = Color(0xFFAAB3C6),
+                                color = DarkLook.second,
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -487,19 +482,6 @@ internal fun NextEpisodeControl(
                     // Only the focused choice is white, as in the rest of the TV player: a white Play now beside a
                     // focused (white) Cancel left focus unreadable (play-through 2026-12-17, tv64-65).
                     Button(
-                        scale = ButtonDefaults.scale(focusedScale = 1.06f),
-                        colors = ButtonDefaults.colors(
-                            containerColor = Color.White.copy(alpha = 0.22f),
-                            contentColor = Color(0xFFE6E9F0),
-                            focusedContainerColor = Color.White,
-                            focusedContentColor = CatalogBackground,
-                            pressedContainerColor = Color(0xFFE8EBF3),
-                            pressedContentColor = CatalogBackground
-                        ),
-                        border = ButtonDefaults.border(
-                            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))),
-                            focusedBorder = Border(BorderStroke(3.dp, SelectedSeasonOutline), inset = (-3).dp)
-                        ),
                         onClick = {
                             if (!played) {
                                 played = true
@@ -509,21 +491,8 @@ internal fun NextEpisodeControl(
                         modifier = Modifier.focusRequester(playNowFocus).testTag("next:play").semantics {
                             contentDescription = "Play ${nextTitleWord(next).lowercase()}, ${catalogAnnouncement(next)}"
                         }
-                    ) { Text("Play now", fontWeight = FontWeight.SemiBold, modifier = Modifier.clearAndSetSemantics {}) }
-                    OutlinedButton(
-                        scale = OutlinedButtonDefaults.scale(focusedScale = 1.06f),
-                        colors = OutlinedButtonDefaults.colors(
-                            containerColor = Color.Transparent,
-                            contentColor = Color(0xFFD0D5E2),
-                            focusedContainerColor = Color.White,
-                            focusedContentColor = CatalogBackground,
-                            pressedContainerColor = Color(0xFFE8EBF3),
-                            pressedContentColor = CatalogBackground
-                        ),
-                        border = OutlinedButtonDefaults.border(
-                            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))),
-                            focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                        ),
+                    ) { Text("Play now", modifier = Modifier.clearAndSetSemantics {}) }
+                    Button(
                         onClick = {
                             val hadFocus = focused
                             cancelled = true
@@ -534,7 +503,8 @@ internal fun NextEpisodeControl(
                                 restore()
                             }
                         },
-                        modifier = Modifier.testTag("next:cancel")
+                        modifier = Modifier.testTag("next:cancel"),
+                        rest = Rest.Clear
                     ) { Text("Cancel") }
                 }
             }

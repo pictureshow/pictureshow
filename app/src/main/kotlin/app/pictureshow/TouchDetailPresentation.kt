@@ -5,6 +5,10 @@ package app.pictureshow
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -17,7 +21,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +59,7 @@ import app.pictureshow.core.presentDetailFailure
 import app.pictureshow.core.resumeLabel
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.seasonPageEpisode
+import app.pictureshow.core.tr
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -75,6 +83,11 @@ internal const val DETAIL_STREAM_NOT_LOADED = "The server hasn't answered yet. T
 internal data class TouchDetailLocal(val startTicks: Long, val play: (fromStart: Boolean) -> Unit)
 
 /** Why a Play is disabled once another was accepted: the label keeps its plain name, so a reader hears the reason here. */
+/** What is left of a downloaded title from [startTicks], or where it stopped when its length is unknown. */
+private fun localResumeLabel(item: MediaItem?, startTicks: Long): String =
+    item?.let { app.pictureshow.core.detailPillTimeLeft(it.copy(userData = it.userData.copy(playbackPositionTicks = startTicks))) }
+        ?.let { "Resume · $it" } ?: resumeLabel(startTicks)
+
 private const val TOUCH_OTHER_PLAY_REQUESTED = "Disabled, another play is already requested"
 
 /** One slot of the action grid. [reserve] holds every wording it can take, so a label change never moves a neighbor. */
@@ -205,8 +218,9 @@ internal fun rememberTouchDetailPresentation(
     val latestItem by rememberUpdatedState(state.item)
     val latestEpisodes by rememberUpdatedState(state.episodes)
 
-    /** [episode] is the one Play named when the button was pressed, which a tap that waits its turn keeps. */
-    fun mark(episode: MediaItem?, watched: Boolean) {
+    // The episode is the one Play named when the button was pressed, which a tap that waits its turn keeps.
+    // A lambda, not a local fun: two references to one local fun count as equal, so rememberUpdatedState would keep the first.
+    val mark: (MediaItem?, Boolean) -> Unit = { episode, watched ->
         if (episode != null) {
             if (watched) heldEpisode = episode.id
             onEpisodeMark?.invoke(episode, watched)
@@ -220,7 +234,7 @@ internal fun rememberTouchDetailPresentation(
     val latestPlayItem by rememberUpdatedState(playItem)
     val latestPlaybackReady by rememberUpdatedState(fresh && !state.loading && state.error == null)
     val latestMutationReady by rememberUpdatedState(fresh && !state.readFailed && mutationDataReady && !state.loading && state.item != null)
-    val latestMark by rememberUpdatedState(::mark)
+    val latestMark by rememberUpdatedState(mark)
     val latestOnPlay by rememberUpdatedState(onPlay)
     // PLAY-17: back from this title's natural end, Play reads "Play again", starts at the beginning, and From start goes.
     val playsAgain = pendingItem?.let { detailPlaysAgain(it, state.finishedLine != null) } == true
@@ -313,6 +327,8 @@ internal fun rememberTouchDetailPresentation(
         return accepted
     }
 
+    var askingWholeShow by rememberSaveable(item?.id) { mutableStateOf(false) }
+
     /** Ready controls stay live while a write is busy: a tap joins the same ordered consumer. */
     fun queueReadyMutation(watched: Boolean) {
         if (!mutationDataReady) {
@@ -404,9 +420,13 @@ internal fun rememberTouchDetailPresentation(
     val primaryFresh = when {
         playsAgain -> "Play again"
         // A show's Play names the episode it starts, as on the TV; the page below shows that episode's title.
-        item?.type in setOf("Series", "Season") && playItem != null ->
-            keepEpisodeCodeTogether(app.pictureshow.core.detailPlayLabel(requireNotNull(item), playItem).substringBefore(" · "))
-        position > 0 -> resumeLabel(position)
+        playItem != null && (position > 0 || item?.type in setOf("Series", "Season")) ->
+            keepEpisodeCodeTogether(
+                app.pictureshow.core.detailPrimaryLabel(requireNotNull(item), playItem).let { label ->
+                    // What is left stays; the name of an episode nobody has started is too long for a phone's button.
+                    if ((playItem?.userData?.playbackPositionTicks ?: 0) > 0) label else label.substringBefore(" · ")
+                }
+            )
         else -> detailHeldActionLabel("primary")
     }
     val primaryPending = when {
@@ -512,7 +532,7 @@ internal fun rememberTouchDetailPresentation(
                 label = when {
                     local != null -> when {
                         playsAgain -> "Play again"
-                        local.startTicks > 0 -> resumeLabel(local.startTicks)
+                        local.startTicks > 0 -> localResumeLabel(item, local.startTicks)
                         else -> "Play"
                     }
                     !pendingEnabled -> if (groupPlay != null && primaryFresh == "Play") groupPlay else primaryFresh
@@ -572,7 +592,16 @@ internal fun rememberTouchDetailPresentation(
                 enabled = playedEnabled,
                 state = detailActionDescription(if (currentItem?.isWatched == true) "Watched" else "Unwatched", stateKnown),
                 icon = "check",
-                onClick = { if (pendingEnabled) captureMutation(true) else queueReadyMutation(true) }
+                onClick = {
+                    // The page's own episode is marked at once; a whole show asks first (CAT-09).
+                    if (marked == null && currentItem?.type == "Series") {
+                        askingWholeShow = true
+                    } else if (pendingEnabled) {
+                        captureMutation(true)
+                    } else {
+                        queueReadyMutation(true)
+                    }
+                }
             )
         )
         add(
@@ -633,6 +662,28 @@ internal fun rememberTouchDetailPresentation(
             )
         )
         add(remote())
+    }
+
+    val wholeShow = item?.takeIf { it.type == "Series" }
+    if (askingWholeShow && wholeShow != null) {
+        val (question, lost) = wholeShowQuestion(wholeShow)
+        AlertDialog(
+            onDismissRequest = { askingWholeShow = false },
+            title = { Text(question) },
+            text = { Text(lost) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        askingWholeShow = false
+                        if (pendingEnabled) captureMutation(true) else queueReadyMutation(true)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("touch:confirm-show-mark")
+                ) { Text(if (wholeShow.isWatched) tr("Mark unwatched") else tr("Mark watched")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { askingWholeShow = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Cancel")) }
+            }
+        )
     }
 
     // Failure text keeps one truthful reason for an episode; a transport refinement cannot contradict it.

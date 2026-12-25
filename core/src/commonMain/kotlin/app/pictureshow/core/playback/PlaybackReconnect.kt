@@ -27,6 +27,21 @@ object PlaybackReconnect {
         else -> 15_000
     }
 
+    /**
+     * How long until the player looks for the server again, after [looks] looks over [forMs]; null when it stops looking and
+     * leaves going on to the viewer. A device without a network looks more often, for that look costs nothing.
+     */
+    fun lookMs(looks: Int, forMs: Long, network: Boolean): Long? = when {
+        forMs >= WATCH_MS -> null
+        !network -> 2_000
+        looks <= 1 -> 3_000
+        looks == 2 -> 5_000
+        looks == 3 -> 10_000
+        else -> 15_000
+    }
+
+    private const val WATCH_MS = 30 * 60_000L
+
     /** No answer at all, or a proxy saying that the server behind it gave none. */
     fun unanswered(network: Boolean, status: Int?): Boolean = if (status == null) network else status in 502..504
 }

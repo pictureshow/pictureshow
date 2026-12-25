@@ -5,6 +5,7 @@
 
 package app.pictureshow
 
+import androidx.compose.foundation.layout.size
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem

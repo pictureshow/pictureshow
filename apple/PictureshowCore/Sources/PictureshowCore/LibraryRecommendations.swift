@@ -76,7 +76,9 @@ extension JellyfinClient {
                                                     next: await next.value, shows: shows)
             var taken = Set<String>(), rows: [HomeRow] = []
             for (index, seed) in seeds.enumerated() {
-                let close = (try? await similar(account: account, itemID: seed.item.id))?.filter { $0.type == kind && !taken.contains($0.id) } ?? []
+                let close = (try? await similar(account: account, itemID: seed.item.id))?
+                    // The same title in another library is no tip. A show known by its episode has no year to compare.
+                    .filter { $0.type == kind && !taken.contains($0.id) && $0.name.lowercased() != seed.item.name.lowercased() } ?? []
                 let picks = Discovery.moreLikeThis(of: seed.item, similar: close)
                 taken.formUnion(picks.map(\.id))
                 rows.append(HomeRow(id: "rec:because:\(index)", title: Catalog.movieRecommendationTitle(type: seed.liked ? "SimilarToLikedItem" : "", baseline: seed.item.name), items: picks))
@@ -85,9 +87,9 @@ extension JellyfinClient {
         }
 
         var slots: [@Sendable () async -> [HomeRow]] = [
-            { [HomeRow(id: "rec:resume", title: "Continue watching", items: await resume.value, wide: true)] }
+            { [HomeRow(id: "rec:resume", title: tr("Continue watching"), items: await resume.value, wide: true)] }
         ]
-        if shows { slots.append { [HomeRow(id: "rec:nextup", title: "Next up", items: Catalog.nextUpBesideResume(resume: await resume.value, next: await next.value), wide: true)] } }
+        if shows { slots.append { [HomeRow(id: "rec:nextup", title: tr("Next up"), items: Catalog.nextUpBesideResume(resume: await resume.value, next: await next.value), wide: true)] } }
         slots.append { await because() }
         if shows {
             slots.append {
@@ -98,12 +100,12 @@ extension JellyfinClient {
                 let found = await read("Items", ["recursive": "true", "ids": ids.joined(separator: ",")])
                 let byID = Dictionary(found.map { ($0.id, $0) }) { first, _ in first }
                 let active = Set(await resume.value.compactMap(\.seriesId))
-                return [HomeRow(id: "rec:continue-series", title: "Continue this series",
+                return [HomeRow(id: "rec:continue-series", title: tr("Continue this series"),
                                 items: Catalog.continueSeriesItems(ids.compactMap { byID[$0] }, active: active))]
             }
         }
         slots += [
-            { [HomeRow(id: "rec:added", title: "Recently added", items: await titles("DateCreated"))] },
+            { [HomeRow(id: "rec:added", title: tr("Recently added"), items: await titles("DateCreated"))] },
             {
                 let own = await watched.value
                 // What is already in Continue watching doesn't come back as a tip.
@@ -113,17 +115,18 @@ extension JellyfinClient {
                                                      "sortBy": "CommunityRating,DateCreated", "sortOrder": "Descending", "limit": "20"])
                     let picks = Catalog.unwatchedGenrePicks(found, excluding: seen)
                     seen.formUnion(picks.map(\.id))
-                    rows.append(HomeRow(id: "rec:genre:\(index)", title: "Unwatched in \(genre)", items: picks))
+                    rows.append(HomeRow(id: "rec:genre:\(index)", title: tr("Unwatched in {genre}", ["genre": genre]), items: picks))
                 }
                 return rows
             },
             {
                 let people = Catalog.topCastFromHistory(await watched.value)
-                return [HomeRow(id: "rec:people", title: "Cast you watch", items: people.map(\.person),
+                // For translators: a heading over pictures of the actors in what this viewer watches.
+                return [HomeRow(id: "rec:people", title: tr("Cast you watch"), items: people.map(\.person),
                                 captions: Dictionary(people.map { ($0.person.id, $0.caption) }) { first, _ in first })]
             },
-            { [HomeRow(id: "rec:released", title: "Recently released", items: await titles("PremiereDate"))] },
-            { [HomeRow(id: "rec:rated", title: "Top rated", items: await titles("CommunityRating"))] }
+            { [HomeRow(id: "rec:released", title: tr("Recently released"), items: await titles("PremiereDate"))] },
+            { [HomeRow(id: "rec:rated", title: tr("Top rated"), items: await titles("CommunityRating"))] }
         ]
         return slots
     }

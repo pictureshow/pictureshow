@@ -24,6 +24,8 @@ struct ScreensaverHost: ViewModifier {
             .task(id: settings.screensaverMinutes) { await watch() }
             // Playback started from elsewhere (a phone's Play on, a resumed group) takes the screen.
             .onChange(of: app.player != nil) { _, playing in if playing { showing = false } }
+            .onChange(of: showing) { _, on in app.showsScreensaver = on }
+            .onDisappear { app.showsScreensaver = false }
         #else
         content
         #endif
@@ -64,13 +66,13 @@ private struct ScreensaverView: View {
                     Spacer()
                     HStack(alignment: .bottom) {
                         if art.indices.contains(index) {
-                            Text(art[index].name).font(.title3).foregroundStyle(Color(white: 0.9))
+                            Text(art[index].name).look(.rowHeading).foregroundStyle(Color(white: 0.9))
                         }
                         Spacer()
                         TimelineView(.everyMinute) { context in
                             VStack(alignment: .trailing, spacing: 4) {
                                 Text(context.date, style: .time).font(.system(size: 64, weight: .semibold)).foregroundStyle(.white)
-                                Text(context.date.formatted(.dateTime.weekday(.wide).month(.wide).day())).font(.title3).foregroundStyle(Color(white: 0.87))
+                                Text(context.date.formatted(.dateTime.weekday(.wide).month(.wide).day())).look(.rowHeading).foregroundStyle(Color(white: 0.87))
                             }
                         }
                     }

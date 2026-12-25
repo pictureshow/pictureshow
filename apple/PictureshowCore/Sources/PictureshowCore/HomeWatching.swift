@@ -121,9 +121,16 @@ public struct WatchingRemoval: Encodable, Equatable, Sendable {
         return place > 0 && now.userData.playbackPositionTicks <= 0 && !watchedSince(before.userData, now.userData) ? place : nil
     }
 
-    /// Writing the place moves none of these: marking a title watched sets the mark, playing it moves the date and the count.
+    /// Whether a title was finished between being taken out and now: it is watched, and newly so. Writing the place moves none of
+    /// these, marking it watched sets the mark, and a start moves the date and the count but not the mark, so one stopped in its
+    /// first moments isn't finished.
     public static func watchedSince(_ before: ItemUserData, _ now: ItemUserData) -> Bool {
-        if now.played && !before.played || (now.playCount ?? 0) > (before.playCount ?? 0) { return true }
+        now.played && (!before.played || playedSince(before, now))
+    }
+
+    /// Whether it was at least started again since.
+    public static func playedSince(_ before: ItemUserData, _ now: ItemUserData) -> Bool {
+        if (now.playCount ?? 0) > (before.playCount ?? 0) { return true }
         guard let latest = parseWatchingDate(now.lastPlayedDate) else { return false }
         return parseWatchingDate(before.lastPlayedDate).map { latest > $0 } ?? true
     }
@@ -214,12 +221,13 @@ extension Catalog {
         let upcoming = candidates.filter { !$0.isResumable }
         var captions: [String: String] = [:]
         for item in upcoming {
-            captions[item.id] = ["Next", item.type == "Episode" ? item.episodeMarker : nil].compactMap { $0 }.joined(separator: " · ")
+            // For translators: on the card of the episode that comes next: "Next · S1 E2".
+            captions[item.id] = [trIn("next episode", "Next"), item.type == "Episode" ? item.episodeMarker : nil].compactMap { $0 }.joined(separator: " · ")
         }
         let combined = mergeByActivity(resumed, upcoming) { item in
             item.nextDate(evidence)
         }
         var seen = Set<String>()
-        return HomeRow(id: "watching", title: "Continue watching", items: combined.filter { seen.insert($0.id).inserted }, wide: true, captions: captions)
+        return HomeRow(id: "watching", title: tr("Continue watching"), items: combined.filter { seen.insert($0.id).inserted }, wide: true, captions: captions)
     }
 }

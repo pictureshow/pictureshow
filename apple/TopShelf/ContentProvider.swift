@@ -23,7 +23,8 @@ final class ContentProvider: TVTopShelfContentProvider {
         }
         guard !cards.isEmpty else { return nil }
         let section = TVTopShelfItemCollection(items: cards)
-        section.title = "Continue watching"
+        // Not shown: a list an older version left has no name for its row.
+        section.title = cache.heading ?? "Continue watching"
         return TVTopShelfSectionedContent(sections: [section])
     }
 }

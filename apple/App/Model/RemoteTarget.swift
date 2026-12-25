@@ -53,14 +53,31 @@ final class RemoteTarget {
         }
     }
 
+    /// The viewer chose who may control this device.
+    func policyChanged() {
+        guard !state.isEmpty else { return }
+        reduce(["op": "policy", "policy": Self.policy, "advertised": Self.commands])
+        if let account = appModel?.account, account.isSignedIn { Task { await opened(account) } }
+    }
+    private static var policy: String { UserDefaults.standard.string(forKey: LookSettings.controlledBy) ?? "same-viewer" }
+
+    /// Only a server from 12.4 on checks who may control whom, so before that nobody else's commands are taken.
+    static func relayEnforcesRights(_ version: String) -> Bool {
+        let parts = version.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        guard parts.count > 1, !parts.contains(nil), let major = parts[0], let minor = parts[1] else { return false }
+        return major > 12 || (major == 12 && minor >= 4)
+    }
+
     func accountChanged() {
         guard let app = appModel, let account = app.account, account.isSignedIn else { state = [:]; return }
         let server = account.server.url.absoluteString
         if state.isEmpty {
-            state = ["server": server, "viewer": account.userId, "connected": app.socket.state == .open]
-            reduce(["op": "policy", "policy": "same-viewer", "advertised": Self.commands])
+            state = ["server": server, "viewer": account.userId, "connected": app.socket.state == .open,
+                     "relayEnforcesRights": Self.relayEnforcesRights(account.server.version)]
+            reduce(["op": "policy", "policy": Self.policy, "advertised": Self.commands])
         } else if state["server"] as? String != server || state["viewer"] as? String != account.userId {
             queue = [:]; arriving = nil
+            state["relayEnforcesRights"] = Self.relayEnforcesRights(account.server.version)
             reduce(["op": "account", "server": server, "viewer": account.userId])
         }
     }
@@ -76,7 +93,9 @@ final class RemoteTarget {
 
     private func opened(_ account: Account) async {
         guard let app = appModel else { return }
-        try? await app.client(for: account).postCapabilities(account: account, remoteEnabled: true, commands: Self.commands)
+        // With "Nobody" this device leaves the lists of the others.
+        let open = Self.policy != "off"
+        try? await app.client(for: account).postCapabilities(account: account, remoteEnabled: open, commands: open ? Self.commands : [])
     }
 
     /// The viewing changed (opened, ready, paused, sought, closed): the reducer may release held commands.

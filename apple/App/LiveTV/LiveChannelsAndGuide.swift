@@ -3,132 +3,171 @@
 import SwiftUI
 import PictureshowCore
 
-// MARK: - Channels (LIVE-02)
+// MARK: - On now (LIVE-02)
 
-/// One focusable row per channel: mark, name, now and next. Activation tunes; focus and scrolling never do.
-struct LiveChannelsList: View {
-    @EnvironmentObject private var app: AppModel
+/// Every channel as what is on it: the programme's picture with how far it is, its name, the channel and when it ends. Pressing
+/// one tunes; focus and scrolling never do. An iPhone has them as rows.
+struct LiveOnNow: View {
     @EnvironmentObject private var model: LiveTVModel
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    private var rows: Bool { width != .regular }
+    #else
+    private let rows = false
+    #endif
     let channels: [LiveChannel]
     let nowMs: Int64
-    @Binding var preview: String?
 
     var body: some View {
-        let state = model.state
-        let canAct = state.actionsAvailable(nowMs: nowMs)
+        let shows = Dictionary(grouping: model.state.programs, by: \.channelId)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: platformValue(tv: 14, touch: 0)) {
+            LazyVGrid(columns: rows ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: platformValue(tv: 340, touch: 220), maximum: platformValue(tv: 420, touch: 340)), spacing: platformValue(tv: 40, touch: 16), alignment: .top)],
+                      alignment: .leading, spacing: platformValue(tv: 44, touch: rows ? 12 : 22)) {
                 ForEach(channels) { channel in
-                    let shows = state.programs.filter { $0.channelId == channel.id }
-                    let now = current(channel, shows)
-                    let next = shows.filter { (LiveRules.instant($0.startDate) ?? 0) > nowMs }
-                        .min { (LiveRules.instant($0.startDate) ?? 0) < (LiveRules.instant($1.startDate) ?? 0) }
-                    row(channel, now: now, next: next, hasPrograms: !shows.isEmpty, canAct: canAct)
-                    #if os(iOS)
-                    Divider().padding(.leading, Theme.gutter + 52)
-                    #endif
+                    let own = shows[channel.id] ?? []
+                    let now = channel.currentProgram.flatMap { LiveRules.canTune($0, nowMs: nowMs) ? $0 : nil } ?? own.first { LiveRules.canTune($0, nowMs: nowMs) }
+                    LiveNowCard(channel: channel, now: now, idle: LivePresentation.channelIdleLabel(hasPrograms: !own.isEmpty || now != nil, unavailable: model.state.offline),
+                                row: rows, nowMs: nowMs)
                 }
             }
-            .padding(.vertical, platformValue(tv: 12, touch: 0))
-            #if os(tvOS)
             .padding(.horizontal, Theme.gutter)
-            #endif
+            .padding(.vertical, platformValue(tv: 24, touch: 10))
         }
         #if os(tvOS)
         .scrollClipDisabled()
         #endif
     }
+}
 
-    private func current(_ channel: LiveChannel, _ shows: [LiveProgram]) -> LiveProgram? {
-        if let program = channel.currentProgram, LiveRules.canTune(program, nowMs: nowMs) { return program }
-        return shows.first { LiveRules.canTune($0, nowMs: nowMs) }
+private struct LiveNowCard: View {
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var model: LiveTVModel
+    let channel: LiveChannel
+    let now: LiveProgram?
+    let idle: String
+    let row: Bool
+    let nowMs: Int64
+    @FocusState private var focused: Bool
+
+    private var canAct: Bool { model.state.actionsAvailable(nowMs: nowMs) }
+    private var place: String { [channel.number, channel.name].compactMap { $0 }.joined(separator: " ") }
+    private var line: String {
+        guard let now else { return [channel.number, idle].compactMap { $0 }.joined(separator: " · ") }
+        // For translators: when the TV show that is on now ends, after the channel name: "7 News · until 8:00 PM".
+        return "\(place) · " + tr("until {time}", ["time": LiveFormat.time(nowMs: nowMs).clock(now.endDate)])
     }
 
-    @ViewBuilder private func row(_ channel: LiveChannel, now: LiveProgram?, next: LiveProgram?, hasPrograms: Bool, canAct: Bool) -> some View {
-        let time = LiveFormat.time(nowMs: nowMs)
-        let unavailable = model.state.offline
-        let idle = LivePresentation.channelIdleLabel(hasPrograms: hasPrograms || now != nil, unavailable: unavailable)
-        let nowLine = now.map { "\($0.name) · \(time.range($0.startDate ?? "", $0.endDate ?? ""))" } ?? idle
-        let nextLine = next.map { "Next: \($0.name) · \(time.clock($0.startDate ?? ""))" }
-        let label = [channel.accessibleName, nowLine, nextLine, channel.userData.isFavorite ? "Favorite" : nil].compactMap { $0 }.joined(separator: ", ")
-        let content = HStack(spacing: platformValue(tv: 16, touch: 12)) {
-            LiveChannelMark(channel: channel)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(channel.name).font(platformValue(tv: Font.headline, touch: .body.weight(.semibold))).lineLimit(1)
-                LiveSecondary(text: nowLine)
-                if let nextLine { LiveSecondary(text: nextLine) }
+    var body: some View {
+        #if os(tvOS)
+        VStack(alignment: .leading, spacing: Theme.captionSpacing) {
+            Button { app.tune(channel) } label: { picture }
+                .buttonStyle(.lookCard)
+                .focused($focused)
+                .disabled(!canAct)
+                .modifier(Spoken(label: spoken, canAct: canAct))
+                .contextMenu { menu }
+            caption.environment(\.cardFocused, focused).accessibilityHidden(true)
+        }
+        #else
+        HStack(spacing: 4) {
+            Button { app.tune(channel) } label: {
+                let layout = row ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.captionSpacing))
+                layout {
+                    picture.frame(width: row ? 136 : nil).clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+                    caption.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 8)
-            if channel.userData.isFavorite {
-                Image(systemName: "heart.fill").foregroundStyle(Theme.accent).accessibilityHidden(true)
+            .buttonStyle(.plain)
+            .disabled(!canAct)
+            .modifier(Spoken(label: spoken, canAct: canAct))
+            .contextMenu { menu }
+            if row, let now {
+                NavigationLink(value: LiveRoute.program(now)) { Image(systemName: "info.circle").foregroundStyle(Theme.muted).frame(width: 44, height: 44) }
+                    // For translators: read out for the info button beside a TV program: opens details about {program}.
+                    .accessibilityLabel(tr("About {program}", ["program": now.name]))
             }
         }
-        .padding(.horizontal, platformValue(tv: 24, touch: Theme.gutter))
-        .padding(.vertical, platformValue(tv: 16, touch: 10))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-
-        Button { app.tune(channel) } label: { content }
-            .disabled(!canAct)
-            #if os(tvOS)
-            .buttonStyle(LiveTVRowStyle())
-            .onMoveFocus(channel, preview: preview(channel, now: now, idle: idle))
-            #else
-            .buttonStyle(.plain)
-            .opacity(canAct ? 1 : 0.38)
-            #endif
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label)
-            .accessibilityHint(canAct ? "Plays this channel" : "Refresh the guide before tuning")
-            .accessibilityAddTraits(.isButton)
-            .contextMenu {
-                Button { app.tune(channel) } label: { Label("Watch", systemImage: "play.fill") }.disabled(!canAct)
-                if model.state.policy?.userData ?? false {
-                    Button { Task { await model.favorite(channel) } } label: {
-                        Label(channel.userData.isFavorite ? "Remove from favorites" : "Add to favorites",
-                              systemImage: channel.userData.isFavorite ? "heart.slash" : "heart")
-                    }
-                }
-            }
-            #if os(iOS)
-            .swipeActions {
-                if model.state.policy?.userData ?? false {
-                    Button { Task { await model.favorite(channel) } } label: { Label("Favorite", systemImage: channel.userData.isFavorite ? "heart.slash" : "heart") }
-                        .tint(Theme.accent)
-                }
-            }
-            #endif
+        .opacity(canAct ? 1 : 0.5)
+        #endif
     }
 
-    private func preview(_ channel: LiveChannel, now: LiveProgram?, idle: String) -> String {
-        if let now { return LiveRules.previewLine(program: now, channelName: channel.name, nowMs: nowMs) }
-        return "\(channel.name): \(idle)"
+    private var picture: some View {
+        LivePicture(program: now, channel: channel)
+            .overlay(alignment: .bottom) {
+                if let progress {
+                    LinearGradient(colors: [.black.opacity(0), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: row ? 20 : DesignTokens.progressShadeHeight)
+                        .overlay(alignment: .bottom) { ProgressStrip(value: progress).padding(row ? 5 : DesignTokens.progressInset) }
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if channel.userData.isFavorite {
+                    Image(systemName: "heart.fill").look(.small).foregroundStyle(Theme.amber).padding(platformValue(tv: 10, touch: 5))
+                        .background(Circle().fill(.black.opacity(0.55))).padding(platformValue(tv: 12, touch: 5))
+                }
+            }
+    }
+
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Group {
+                if row { Text(now?.name ?? channel.name).look(.cardTitle).lineLimit(2) } else { CardLine(now?.name ?? channel.name, .cardTitle) }
+            }
+            .foregroundStyle(platformValue(tv: focused, touch: true) ? Theme.text : Theme.muted)
+            CardLine(line, .small).foregroundStyle(Theme.muted)
+        }
+    }
+
+    private var progress: Double? {
+        guard let now, let start = LiveRules.instant(now.startDate), let end = LiveRules.instant(now.endDate), end > start else { return nil }
+        return min(1, max(0, Double(nowMs - start) / Double(end - start)))
+    }
+
+    private var spoken: String {
+        let end = now.map {
+            // For translators: when the TV show that is on now ends, after the channel name: "7 News · until 8:00 PM".
+            tr("until {time}", ["time": LiveFormat.time(nowMs: nowMs).clock($0.endDate)])
+        } ?? idle
+        return commas([now?.name, channel.accessibleName, end, channel.userData.isFavorite ? tr("Favorite") : nil].compactMap { $0 })
+    }
+
+    private struct Spoken: ViewModifier {
+        let label: String
+        let canAct: Bool
+        func body(content: Content) -> some View {
+            content.accessibilityElement(children: .ignore).accessibilityLabel(label)
+                .accessibilityHint(canAct ? tr("Plays this channel") : tr("Refresh the guide before tuning")).accessibilityAddTraits(.isButton)
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        // For translators: a button that tunes to a live TV channel.
+        Button { app.tune(channel) } label: { Label(tr("Watch"), systemImage: "play.fill") }.disabled(!canAct)
+        if let now { NavigationLink(value: LiveRoute.program(now)) { Label(tr("Details"), systemImage: "info.circle") } }
+        if model.state.policy?.userData ?? false {
+            Button { Task { await model.favorite(channel) } } label: {
+                Label(channel.userData.isFavorite ? tr("Remove from favorites") : tr("Add to favorites"), systemImage: channel.userData.isFavorite ? "heart.slash" : "heart")
+            }
+        }
     }
 }
 
-#if os(tvOS)
-private extension View {
-    /// Shows a row's preview line in the TV header while it has focus; focus never tunes.
-    func onMoveFocus(_ channel: LiveChannel, preview: String) -> some View { modifier(LivePreviewOnFocus(text: preview)) }
+/// What has the focus in the guide, in words. Only the line itself is drawn again when it changes, not the guide under it.
+@Observable @MainActor final class LivePreviewLine { var text: String? }
+struct LivePreviewText: View {
+    let line: LivePreviewLine
+    var body: some View { Text(line.text ?? " ").look(.rowHeading).lineLimit(1).accessibilityHidden(line.text == nil) }
 }
-#endif
 
 /// Writes a preview line into the header while this view has focus (tvOS only does anything).
 struct LivePreviewOnFocus: ViewModifier {
     let text: String
-    @Environment(\.livePreview) private var setPreview
+    @Environment(LivePreviewLine.self) private var line: LivePreviewLine?
     @FocusState private var focused: Bool
     func body(content: Content) -> some View {
-        content.focused($focused).onChange(of: focused) { _, now in if now { setPreview(text) } }
-            .onChange(of: text) { _, value in if focused { setPreview(value) } }
-    }
-}
-
-private struct LivePreviewKey: EnvironmentKey { static let defaultValue: (String) -> Void = { _ in } }
-extension EnvironmentValues {
-    var livePreview: (String) -> Void {
-        get { self[LivePreviewKey.self] }
-        set { self[LivePreviewKey.self] = newValue }
+        content.focused($focused).onChange(of: focused) { _, now in if now { line?.text = text } }
+            .onChange(of: text) { _, value in if focused { line?.text = value } }
     }
 }
 
@@ -142,7 +181,7 @@ struct LiveGuide: View {
     let channels: [LiveChannel]
     let list: Bool
     let clock: Int64
-    @Binding var preview: String?
+    let preview: LivePreviewLine
     @State private var choosingDay = false
     @State private var offsetX: CGFloat = 0
 
@@ -164,22 +203,37 @@ struct LiveGuide: View {
             dateBar
             if list { linear } else { grid }
         }
-        .environment(\.livePreview, { preview = $0 })
-        .confirmationDialog("Guide day", isPresented: $choosingDay, titleVisibility: .visible) {
+        .environment(preview)
+        #if os(tvOS)
+        .fullScreenCover(isPresented: $choosingDay) {
+            TVPanel(tr("Guide day")) {
+                TVOptionList(selection: Binding(get: { selectedDayIndex }, set: { model.refresh(start: dayStart($0)) }),
+                             options: (0..<7).map { ($0, LiveFormat.day(dayStart($0))) }) { choosingDay = false }
+            }
+        }
+        #else
+        .confirmationDialog(tr("Guide day"), isPresented: $choosingDay, titleVisibility: .visible) {
             ForEach(0..<7, id: \.self) { day in
                 let target = dayStart(day)
                 Button(LiveFormat.day(target)) { model.refresh(start: target) }
             }
         }
+        #endif
+    }
+
+    private var selectedDayIndex: Int {
+        let target = Date(timeIntervalSince1970: Double(start) / 1000)
+        return (0..<7).first { Calendar.current.isDate(Date(timeIntervalSince1970: Double(dayStart($0)) / 1000), inSameDayAs: target) } ?? 0
     }
 
     /// Earlier, the day picker and Later together, plus a permanent Now slot (round 2/3).
     private var dateBar: some View {
-        let enabled = !model.state.loading
+        // A button that turns itself off loses the remote's place; another press only asks for the newer window.
+        let enabled = platformValue(tv: true, touch: !model.state.loading)
         let atNow = start == LivePresentation.guideWindowStart(nowMs: clock, zone: .current)
         return HStack(spacing: platformValue(tv: 12, touch: 4)) {
             Button { model.refresh(start: start - LiveTVModel.window) } label: { Image(systemName: "chevron.left") }
-                .accessibilityLabel("Earlier")
+                .accessibilityLabel(tr("Earlier"))
             Button { choosingDay = true } label: {
                 Text(platformValue(tv: "\(LiveFormat.day(start)) ▾", touch: "\(LiveFormat.day(start)) · \(time.clock(LiveTVModel.iso(start))) ▾"))
                     .lineLimit(1)
@@ -187,10 +241,10 @@ struct LiveGuide: View {
                     .frame(maxWidth: .infinity)
                     #endif
             }
-            .accessibilityLabel("Guide day, \(LiveFormat.day(start))")
+            .accessibilityLabel(tr("Guide day, {day}", ["day": LiveFormat.day(start)]))
             Button { model.refresh(start: start + LiveTVModel.window) } label: { Image(systemName: "chevron.right") }
-                .accessibilityLabel("Later")
-            Button("Now") { model.refresh(start: LivePresentation.guideWindowStart(nowMs: clock, zone: .current)) }
+                .accessibilityLabel(tr("Later"))
+            Button(trIn("the TV guide", "Now")) { model.refresh(start: LivePresentation.guideWindowStart(nowMs: clock, zone: .current)) }
                 .disabled(!LivePresentation.guideNowEnabled(tv: platformValue(tv: true, touch: false), enabled: enabled, atNow: atNow))
         }
         .disabled(!enabled)
@@ -200,13 +254,15 @@ struct LiveGuide: View {
         .padding(.horizontal, Theme.gutter)
         .frame(height: 44)
         #else
-        .secondaryAction()
+        .buttonStyle(TVChipStyle())
         .fixedSize() // the TV buttons keep their whole labels
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.gutter)
         .focusSection()
         #endif
     }
+
+    private var emptyWords: String { model.state.loading ? " " : LivePresentation.guideEmptyMessage(unavailable: model.state.offline) }
 
     private func dayStart(_ day: Int) -> Int64 {
         if day == 0 { return LivePresentation.guideWindowStart(nowMs: clock, zone: .current) }
@@ -283,7 +339,7 @@ struct LiveGuide: View {
                 let ms = start + Int64(tick) * 30 * 60 * 1000
                 let x = width * CGFloat(tick) / 6
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(time.clock(LiveTVModel.iso(ms))).font(platformValue(tv: Font.callout, touch: .caption2).monospacedDigit())
+                    Text(time.clock(LiveTVModel.iso(ms))).look(platformValue(tv: .body, touch: .small), digits: true)
                         .foregroundStyle(Theme.muted).lineLimit(1)
                         .padding(.leading, 6)
                     Rectangle().fill(Theme.muted.opacity(0.5)).frame(width: 1, height: 6)
@@ -297,7 +353,7 @@ struct LiveGuide: View {
 
     @ViewBuilder private func nowLine(width: CGFloat, height: CGFloat?) -> some View {
         if clock >= start && clock < end {
-            Rectangle().fill(Theme.accent).frame(width: 2).frame(maxHeight: height ?? .infinity)
+            Rectangle().fill(Theme.amber).frame(width: 2).frame(maxHeight: height ?? .infinity)
                 .offset(x: width * CGFloat(clock - start) / CGFloat(end - start))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -312,8 +368,8 @@ struct LiveGuide: View {
             LiveChannelMark(channel: channel, size: platformValue(tv: 54, touch: 34), showNumber: width < 120)
             if width >= 120 {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(channel.name).font(platformValue(tv: Font.callout.weight(.semibold), touch: .footnote.weight(.semibold))).lineLimit(2)
-                    if let number = channel.number { LiveSecondary(text: number) }
+                    Text(channel.name).look(.cardTitle).lineLimit(2)
+                    if let number = channel.number { LiveSecondary(text: number, small: true) }
                 }
                 Spacer(minLength: 0)
             }
@@ -326,21 +382,21 @@ struct LiveGuide: View {
             #if os(tvOS)
             .buttonStyle(LiveTVRowStyle(corner: 10))
             .padding(4)
-            .modifier(LivePreviewOnFocus(text: current.map { LiveRules.previewLine(program: $0, channelName: channel.name, nowMs: clock) } ?? "\(channel.name): \(idle)"))
+            // For translators: a TV channel and its guide status, e.g. "Channel 4: Nothing on now".
+            .modifier(LivePreviewOnFocus(text: current.map { LiveRules.previewLine(program: $0, channelName: channel.name, nowMs: clock) } ?? tr("{channel}: {status}", ["channel": channel.name, "status": idle])))
             #else
             .buttonStyle(.plain)
             .opacity(canAct ? 1 : 0.38)
             #endif
-            .accessibilityLabel("\(channel.accessibleName), \(current?.name ?? idle)")
-            .accessibilityHint("Plays this channel")
+            .accessibilityLabel(commas([channel.accessibleName, current?.name ?? idle]))
+            .accessibilityHint(tr("Plays this channel"))
     }
 
     private func lanes(_ rows: [(LiveChannel, [LiveGuideCell])], canvas: CGFloat) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(rows, id: \.0.id) { channel, cells in
                 ZStack(alignment: .topLeading) {
-                    Rectangle().fill(Color.primary.opacity(0.04)).frame(width: canvas, height: laneHeight(cells))
-                        .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 1) }
+                    Color.clear.frame(width: canvas, height: laneHeight(cells))
                     if cells.isEmpty {
                         emptyLane(channel, width: canvas)
                     }
@@ -357,21 +413,22 @@ struct LiveGuide: View {
 
     /// A channel with no programmes in the window: one honest cell, so the remote still has somewhere to go.
     private func emptyLane(_ channel: LiveChannel, width: CGFloat) -> some View {
-        let label = LivePresentation.guideEmptyMessage(unavailable: model.state.offline)
+        let label = emptyWords
         return Button { app.tune(channel) } label: {
-            Text(label).font(platformValue(tv: Font.callout, touch: .caption)).foregroundStyle(Theme.muted)
+            Text(label).look(platformValue(tv: .body, touch: .small)).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 12)
                 .frame(width: width - 8, height: Self.lane - 8, alignment: .leading)
         }
         .disabled(!model.state.actionsAvailable(nowMs: clock))
         #if os(tvOS)
         .buttonStyle(LiveTVRowStyle(corner: 8))
-        .modifier(LivePreviewOnFocus(text: "\(channel.name): \(label)"))
+        // For translators: a TV channel and its guide status, e.g. "Channel 4: Nothing on now".
+        .modifier(LivePreviewOnFocus(text: tr("{channel}: {status}", ["channel": channel.name, "status": label])))
         #else
         .buttonStyle(.plain)
         #endif
         .padding(4)
-        .accessibilityLabel("\(channel.accessibleName), \(label)")
+        .accessibilityLabel(commas([channel.accessibleName, label]))
     }
 
     private func programCell(_ cell: LiveGuideCell, channel: LiveChannel, canvas: CGFloat) -> some View {
@@ -379,16 +436,16 @@ struct LiveGuide: View {
         let x = canvas * CGFloat(cell.startFraction)
         let width = max(2, canvas * CGFloat(cell.widthFraction))
         let showsText = LivePresentation.guideShowsText(width: Double(width))
-        let range = time.range(program.startDate ?? "", program.endDate ?? "")
+        let range = LiveFormat.hours(program.startDate, program.endDate, time)
         let scheduled = program.hasRecordingTimer
-        let label = [program.name, channel.name, range, LivePresentation.programEpisodeLabel(program), scheduled ? "Recording scheduled" : nil]
-            .compactMap { $0 }.joined(separator: ", ")
+        let label = commas([program.name, channel.name, range, LivePresentation.programEpisodeLabel(program), scheduled ? tr("Recording scheduled") : nil]
+            .compactMap { $0 })
         return NavigationLink(value: LiveRoute.program(program)) {
             ZStack(alignment: .topTrailing) {
                 VStack(alignment: .leading, spacing: 2) {
                     if showsText {
-                        Text(program.name).font(platformValue(tv: Font.callout.weight(.semibold), touch: .caption.weight(.semibold))).lineLimit(platformValue(tv: 1, touch: 2))
-                        LiveSecondary(text: range)
+                        Text(program.name).look(platformValue(tv: .cardTitle, touch: .small)).lineLimit(platformValue(tv: 1, touch: 2))
+                        LiveSecondary(text: range, small: true)
                     }
                 }
                 .padding(.horizontal, platformValue(tv: 12, touch: 6))
@@ -398,11 +455,11 @@ struct LiveGuide: View {
                 }
             }
             #if os(iOS)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LiveRules.canTune(program, nowMs: clock) ? Theme.accent.opacity(0.22) : Theme.surface))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LiveRules.canTune(program, nowMs: clock) ? Theme.raised : Theme.surface))
             #endif
         }
         #if os(tvOS)
-        .buttonStyle(LiveTVRowStyle(corner: 8))
+        .buttonStyle(LiveTVRowStyle(corner: 8, raised: LiveRules.canTune(program, nowMs: clock)))
         .modifier(LivePreviewOnFocus(text: LiveRules.previewLine(program: program, channelName: channel.name, nowMs: clock)))
         #else
         .buttonStyle(.plain)
@@ -416,21 +473,52 @@ struct LiveGuide: View {
     // MARK: List alternative
 
     /// The linear reader alternative: every channel and programme in order, scheduled state as text.
-    private var linear: some View {
+    @ViewBuilder private var linear: some View {
+        #if os(tvOS)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(channels) { channel in
+                    let shows = LivePresentation.guideCells(model.state.programs.filter { $0.channelId == channel.id }, startMs: start, endMs: end).map(\.program)
+                    SectionHeader(title: [channel.number, channel.name].compactMap { $0 }.joined(separator: "  ")).padding(.top, 24)
+                    if shows.isEmpty { Text(emptyWords).look(.body).foregroundStyle(Theme.muted) }
+                    ForEach(shows) { program in
+                        NavigationLink(value: LiveRoute.program(program)) {
+                            HStack(spacing: 24) {
+                                Text(program.name).look(.body).lineLimit(1)
+                                Spacer()
+                                LiveSecondary(text: [LiveRules.canTune(program, nowMs: clock) ? tr("On now") : nil, program.hasRecordingTimer ? tr("Recording scheduled") : nil,
+                                                     LiveFormat.span(program.startDate, program.endDate, time)].compactMap { $0 }.joined(separator: " · "))
+                            }
+                            .padding(.horizontal, 24).frame(minHeight: DesignTokens.settingsRow)
+                        }
+                        .buttonStyle(LiveTVRowStyle())
+                        .modifier(LivePreviewOnFocus(text: LiveRules.previewLine(program: program, channelName: channel.name, nowMs: clock)))
+                    }
+                }
+            }
+            .padding(.horizontal, Theme.gutter).padding(.bottom, 60)
+        }
+        #else
+        list(of: channels)
+        #endif
+    }
+
+    #if os(iOS)
+    private func list(of channels: [LiveChannel]) -> some View {
         List {
             ForEach(channels) { channel in
                 let shows = LivePresentation.guideCells(model.state.programs.filter { $0.channelId == channel.id }, startMs: start, endMs: end).map(\.program)
                 Section {
                     if shows.isEmpty {
-                        Text(LivePresentation.guideEmptyMessage(unavailable: model.state.offline)).foregroundStyle(Theme.muted)
+                        Text(emptyWords).foregroundStyle(Theme.muted)
                     }
                     ForEach(shows) { program in
                         NavigationLink(value: LiveRoute.program(program)) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(program.name).font(.body.weight(.semibold))
-                                LiveSecondary(text: [time.range(program.startDate ?? "", program.endDate ?? ""),
-                                                     LiveRules.canTune(program, nowMs: clock) ? "On now" : nil,
-                                                     program.hasRecordingTimer ? "Recording scheduled" : nil].compactMap { $0 }.joined(separator: " · "))
+                                Text(program.name).look(.button)
+                                LiveSecondary(text: [LiveFormat.span(program.startDate, program.endDate, time),
+                                                     LiveRules.canTune(program, nowMs: clock) ? tr("On now") : nil,
+                                                     program.hasRecordingTimer ? tr("Recording scheduled") : nil].compactMap { $0 }.joined(separator: " · "))
                             }
                             .accessibilityElement(children: .combine)
                         }
@@ -439,11 +527,11 @@ struct LiveGuide: View {
                 } header: {
                     Text(channel.accessibleName)
                 }
+                .listRowBackground(Theme.surface)
             }
         }
-        #if os(iOS)
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        #endif
     }
+    #endif
 }

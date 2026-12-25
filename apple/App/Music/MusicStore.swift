@@ -35,6 +35,8 @@ struct MusicSnapshot {
     var sequence: Int64
     var cards: [MusicCard]
     var position: (entry: String, ticks: Int64)?
+    /// Taken off Home by the viewer (MUS-14).
+    var putAway = false
 }
 
 /// Saved queues, one file per server and viewer in Application Support, never shared between viewers.
@@ -63,6 +65,7 @@ struct MusicSnapshot {
         var object: [String: Any] = ["owner": key, "queue": snapshot.queue, "sequence": String(snapshot.sequence)]
         object["context"] = snapshot.context
         object["contextName"] = snapshot.contextName
+        object["putAway"] = snapshot.putAway
         object["cards"] = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot.cards))) ?? []
         // A new queue starts from its own saved position; a stale one from the last queue would land on the wrong track.
         if let current = snapshot.queue["current"] as? String { object["position"] = ["entry": current, "ticks": snapshot.queue["positionTicks"] as? String ?? "0"] }
@@ -77,6 +80,8 @@ struct MusicSnapshot {
 
     func load(_ key: String) -> MusicSnapshot? {
         guard let object = read(key), object["owner"] as? String == key, var queue = object["queue"] as? [String: Any] else { return nil }
+        // Builds up to 16 kept what was placed by hand beside the queue.
+        if queue["byHand"] == nil, let added = object["added"] as? [String] { queue["byHand"] = added }
         let cards = (object["cards"]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode([MusicCard].self, from: $0) } ?? []
         var position: (String, Int64)?
         if let saved = object["position"] as? [String: Any], let entry = saved["entry"] as? String, let ticks = Int64(saved["ticks"] as? String ?? "") {
@@ -84,7 +89,8 @@ struct MusicSnapshot {
             if queue["current"] as? String == entry { queue["positionTicks"] = String(ticks) }
         }
         return MusicSnapshot(queue: queue, context: object["context"] as? String, contextName: object["contextName"] as? String,
-                             sequence: Int64(object["sequence"] as? String ?? "") ?? 0, cards: cards, position: position)
+                             sequence: Int64(object["sequence"] as? String ?? "") ?? 0, cards: cards, position: position,
+                             putAway: object["putAway"] as? Bool ?? false)
     }
 
     func delete(_ key: String) { try? FileManager.default.removeItem(at: file(key)) }
@@ -122,7 +128,8 @@ struct MusicSnapshot {
 
 /// The server side of music playback, so tests can stand in for it.
 @MainActor protocol MusicGateway: AnyObject {
-    func prepare(_ account: Account, media: String, ceiling: Int) async throws -> PlayDecision
+    /// `converting`: the song as the server converts it, because the file itself didn't open.
+    func prepare(_ account: Account, media: String, ceiling: Int, converting: Bool) async throws -> PlayDecision
     func report(_ account: Account, kind: String, decision: PlayDecision, ticks: Int64, paused: Bool, failed: Bool) async
     /// The ids among these this viewer can still open. Throws when the server can't say.
     func accessible(_ account: Account, ids: [String]) async throws -> Set<String>
@@ -132,8 +139,8 @@ struct MusicSnapshot {
     private let client: (Account) -> JellyfinClient
     init(client: @escaping (Account) -> JellyfinClient) { self.client = client }
 
-    func prepare(_ account: Account, media: String, ceiling: Int) async throws -> PlayDecision {
-        var decision = try await client(account).prepareMusic(account: account, itemID: media, ceiling: ceiling)
+    func prepare(_ account: Account, media: String, ceiling: Int, converting: Bool) async throws -> PlayDecision {
+        var decision = try await client(account).prepareMusic(account: account, itemID: media, ceiling: ceiling, converting: converting)
         decision.url = try ServerPlaybackURLBridge.make(decision: decision, account: account)
         return decision
     }

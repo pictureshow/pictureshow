@@ -100,9 +100,10 @@ struct PhotoViewer: View {
     private func controls(_ item: MediaItem) -> some View {
         VStack {
             HStack(alignment: .firstTextBaseline) {
-                Text(item.name).font(platformValue(tv: .title3.weight(.semibold), touch: .headline)).lineLimit(1)
+                Text(item.name).look(platformValue(tv: .rowHeading, touch: .button)).lineLimit(1)
                 Spacer()
-                Text("\(index + 1) of \(photos.count)").font(platformValue(tv: .callout, touch: .subheadline)).monospacedDigit()
+                // For translators: which photo of how many: "3 of 27".
+                Text(tr("{n} of {total}", ["n": counted(index + 1), "total": counted(photos.count)])).look(platformValue(tv: .body, touch: .facts)).monospacedDigit()
                     .accessibilityIdentifier("photo-position")
             }
             .foregroundStyle(.white)
@@ -111,7 +112,7 @@ struct PhotoViewer: View {
             Spacer()
             HStack(spacing: 20) {
                 Button { toggleSlideshow() } label: {
-                    Label(slideshow ? "Stop slideshow" : "Start slideshow", systemImage: slideshow ? "pause.fill" : "play.fill")
+                    Label(slideshow ? tr("Stop slideshow") : tr("Start slideshow"), systemImage: slideshow ? "pause.fill" : "play.fill")
                 }
                 .primaryAction()
                 .disabled(photos.count < 2)
@@ -119,10 +120,11 @@ struct PhotoViewer: View {
                 .focused($slideshowFocused)
                 #endif
                 Menu {
-                    Picker("Speed", selection: $settings.slideshowSeconds) {
-                        ForEach(Discovery.slideshowSeconds, id: \.self) { Text("\($0) seconds").tag($0) }
+                    Picker(tr("Speed"), selection: $settings.slideshowSeconds) {
+                        ForEach(Discovery.slideshowSeconds, id: \.self) { Text(trn($0, "{n} second", "{n} seconds")).tag($0) }
                     }
-                } label: { Label("Every \(settings.slideshowSeconds) s", systemImage: "timer") }
+                // For translators: slideshow interval button, short: "Every 5 s".
+                } label: { Label(tr("Every {n} s", ["n": settings.slideshowSeconds]), systemImage: "timer") }
                 .secondaryAction()
             }
             .padding(.bottom, platformValue(tv: 60, touch: 40))

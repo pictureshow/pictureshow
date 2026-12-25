@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
@@ -25,6 +26,7 @@ import app.pictureshow.core.livetv.LiveProgram
 import app.pictureshow.core.livetv.LiveSchedule
 import app.pictureshow.core.livetv.canTune
 import app.pictureshow.core.livetv.recordingStatus
+import app.pictureshow.ui.TvLook
 
 @Composable
 internal fun LiveProgramDetail(
@@ -50,7 +52,7 @@ internal fun LiveProgramDetail(
         Box(
             modifier.testTag(
                 "live:program-artwork"
-            ).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(LiveAccent.copy(alpha = .1f))
+            ).aspectRatio(16f / 9f).clip(RoundedCornerShape(TvLook.pictureRadius)).background(LiveAccent.copy(alpha = .1f))
         ) {
             if (tv) {
                 CatalogArtwork(item, account, true, Modifier.matchParentSize())
@@ -155,14 +157,13 @@ internal fun LiveProgramRow(program: LiveProgram, tv: Boolean, modifier: Modifie
         }
     }
     if (tv) {
-        androidx.tv.material3.ListItem(
+        app.pictureshow.tv.ListItem(
             false,
             onClick,
             { LiveText(program.name, tv) },
             modifier.fillMaxWidth(),
             supportingContent = supporting,
-            trailingContent = { if (program.hasRecordingTimer()) LiveRecordingDot() },
-            scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f)
+            trailingContent = { if (program.hasRecordingTimer()) LiveRecordingDot() }
         )
     } else {
         androidx.compose.material3.ListItem(

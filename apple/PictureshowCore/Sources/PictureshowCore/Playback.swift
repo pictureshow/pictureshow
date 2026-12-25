@@ -13,6 +13,9 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
     public var title: String?
     public var width: Int?
     public var height: Int?
+    public var bitDepth: Int?
+    public var dvProfile: Int?
+    public var dvBlSignalCompatibilityId: Int?
     /// Degrees the picture is turned for display (a phone video's tag); width and height are the stored frame's.
     public var rotation: Int?
     public var channels: Int?
@@ -29,7 +32,14 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
     public var isTextSubtitleStream: Bool
     public var id: Int { index }
     public var label: String { displayTitle ?? title ?? [language, codec].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "Track \(index)" }
-    enum CodingKeys: String, CodingKey { case bitRate = "BitRate", profile = "Profile", videoRangeType = "VideoRangeType", colorTransfer = "ColorTransfer", audioSpatialFormat = "AudioSpatialFormat", index = "Index", type = "Type", codec = "Codec", language = "Language", displayTitle = "DisplayTitle", title = "Title", width = "Width", height = "Height", rotation = "Rotation", channels = "Channels", channelLayout = "ChannelLayout", isExternal = "IsExternal", isDefault = "IsDefault", isForced = "IsForced", isHearingImpaired = "IsHearingImpaired", deliveryMethod = "DeliveryMethod", realFrameRate = "RealFrameRate", averageFrameRate = "AverageFrameRate", deliveryURL = "DeliveryUrl", isExternalURL = "IsExternalUrl", isTextSubtitleStream = "IsTextSubtitleStream" }
+    public init(index: Int = 0, type: String? = nil, codec: String? = nil, videoRangeType: String? = nil, colorTransfer: String? = nil,
+                width: Int? = nil, height: Int? = nil, bitDepth: Int? = nil, dvProfile: Int? = nil, dvBlSignalCompatibilityId: Int? = nil) {
+        self.index = index; self.type = type; self.codec = codec; self.videoRangeType = videoRangeType; self.colorTransfer = colorTransfer
+        self.width = width; self.height = height; self.bitDepth = bitDepth; self.dvProfile = dvProfile
+        self.dvBlSignalCompatibilityId = dvBlSignalCompatibilityId
+        isExternal = false; isDefault = false; isHearingImpaired = false; isExternalURL = false; isForced = false; isTextSubtitleStream = false
+    }
+    enum CodingKeys: String, CodingKey { case bitRate = "BitRate", profile = "Profile", videoRangeType = "VideoRangeType", colorTransfer = "ColorTransfer", audioSpatialFormat = "AudioSpatialFormat", index = "Index", type = "Type", codec = "Codec", language = "Language", displayTitle = "DisplayTitle", title = "Title", width = "Width", height = "Height", bitDepth = "BitDepth", dvProfile = "DvProfile", dvBlSignalCompatibilityId = "DvBlSignalCompatibilityId", rotation = "Rotation", channels = "Channels", channelLayout = "ChannelLayout", isExternal = "IsExternal", isDefault = "IsDefault", isForced = "IsForced", isHearingImpaired = "IsHearingImpaired", deliveryMethod = "DeliveryMethod", realFrameRate = "RealFrameRate", averageFrameRate = "AverageFrameRate", deliveryURL = "DeliveryUrl", isExternalURL = "IsExternalUrl", isTextSubtitleStream = "IsTextSubtitleStream" }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
@@ -45,6 +55,9 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
         title = try c.decodeIfPresent(String.self, forKey: .title)
         width = try c.decodeIfPresent(Int.self, forKey: .width)
         height = try c.decodeIfPresent(Int.self, forKey: .height)
+        bitDepth = try c.decodeIfPresent(Int.self, forKey: .bitDepth)
+        dvProfile = try c.decodeIfPresent(Int.self, forKey: .dvProfile)
+        dvBlSignalCompatibilityId = try c.decodeIfPresent(Int.self, forKey: .dvBlSignalCompatibilityId)
         rotation = try c.decodeIfPresent(Int.self, forKey: .rotation)
         channels = try c.decodeIfPresent(Int.self, forKey: .channels)
         channelLayout = try c.decodeIfPresent(String.self, forKey: .channelLayout)

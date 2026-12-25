@@ -21,10 +21,14 @@ enum LookSettings {
     static let ticks = "look.ticks"
     static let backdrops = "look.backdrops"
     static let lessMotion = "look.lessMotion"
+    /// Apple TV: the time of day on Home and over the player's controls.
+    static let clock = "look.clock"
     /// An animation of the app's own, or none with "Less motion" on. The one switch at the window (`ViewerMotion`) doesn't
     /// reach pages inside a navigation stack.
     static func motion(_ animation: Animation) -> Animation? { UserDefaults.standard.bool(forKey: lessMotion) ? nil : animation }
     static let themeMusic = "look.themeMusic"
+    /// Who may control this device from another: "same-viewer", "server-allowed" or "off".
+    static let controlledBy = "remote.controlledBy"
     static let libraryOpens = "look.libraryOpens"
     static let speed = "play.usualSpeed"
     /// SET-26: seconds the player's controls stay, 0 for its own timing.
@@ -46,9 +50,9 @@ enum LookSettings {
         case recommended, all, lastUsed
         var title: String {
             switch self {
-            case .recommended: return "Recommended"
-            case .all: return "All titles"
-            case .lastUsed: return "Where I left it"
+            case .recommended: return tr("Recommended")
+            case .all: return tr("All titles")
+            case .lastUsed: return tr("Where I left it")
             }
         }
     }

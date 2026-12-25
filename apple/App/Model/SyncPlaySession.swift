@@ -113,6 +113,7 @@ final class SyncPlaySession: ObservableObject {
     var stayReminder: SyncStayReminder? { engine.stayReminder }
     var quality: SyncQuality { engine.quality }
     var access: SyncAccessPresentation {
+        // Not shown: Jellyfin SyncPlayAccess protocol value.
         SyncAccessPresentation(policy: policy ?? "None", known: policy != nil, busy: listing, failed: policyFailed)
     }
     var waitForMe: Bool { engine.waitForMe }
@@ -206,6 +207,7 @@ final class SyncPlaySession: ObservableObject {
     func debugFacts() -> String {
         guard let controller = appModel?.activeController, controller.syncRenderer != nil else { return "no-renderer" }
         let f = controller.syncFacts
+        // Not shown: debug log summary.
         return "prepared=\(f.prepared) buffering=\(f.buffering) unpaused=\(f.unpaused) pos=\(f.positionTicks / 10_000)ms driftSeeks=\(engine.driftSeeks) drift=\((engine.lastDriftTicks ?? 0) / 10_000)ms"
     }
 
@@ -219,6 +221,7 @@ final class SyncPlaySession: ObservableObject {
                 guard let self, let app, self.engine.membership.generation == request.generation, self.accountKey == account.key,
                       self.engine.following, self.engine.membership.queue?.current?.playlistItemId == request.playlistItemId else { return }
                 // AUTH-16: the group's entry never opens behind the PIN lock.
+                // Not shown: log.
                 guard app.pastPinGate(account) else { self.log.info("group entry held: viewer locked"); return }
                 if let current = app.activeController {
                     if current.sync?.playlistItemId == request.playlistItemId && current.sync?.generation == request.generation { return }
@@ -227,6 +230,7 @@ final class SyncPlaySession: ObservableObject {
                 app.player = PlayerRequest(account: account, item: item, fromStart: request.startTicks == 0, startTicks: request.startTicks,
                                            sync: SyncStamp(generation: request.generation, playlistItemId: request.playlistItemId))
             } catch {
+                // Not shown: log.
                 self?.log.error("group entry could not be opened")
             }
         }
@@ -256,6 +260,7 @@ final class SyncAppBridge: SyncEngineTransport, SyncEngineClock, SyncEngineSched
         guard let account, let client else { completion(.failed); return }
         // Fixed fields only (no identities): which request, and the renderer facts that led to it.
         let facts = MainActor.assumeIsolated { session?.debugFacts() } ?? "-"
+        // Not shown: log.
         Self.log.debug("request \(request.operation, privacy: .public) \(facts, privacy: .public)")
         let previous = chain
         chain = Task { @MainActor in

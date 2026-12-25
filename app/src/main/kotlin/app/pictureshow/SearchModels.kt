@@ -146,7 +146,7 @@ class SearchViewModel(
                     .take(12)
                 val picks = searchSuggestionItems(suggested, popular, nextUp = emptyList(), limit = 16)
                 val built = buildList {
-                    if (nextUp.isNotEmpty()) add(HomeRow("suggest:nextup", "Up next", nextUp, wide = true))
+                    if (nextUp.isNotEmpty()) add(HomeRow("suggest:nextup", "Next up", nextUp, wide = true))
                     if (picks.isNotEmpty()) add(HomeRow("suggest:picks", "Suggested for you", picks))
                 }
                 mutableState.update { it.copy(suggestions = built) }
@@ -293,6 +293,8 @@ class SearchViewModel(
         }
     }
 }
+
+internal const val SEARCH_NOTHING_HINT = "Check the spelling, or try an actor's name."
 
 /** CAT-37: says plainly that these aren't results for what was typed. */
 internal fun searchCorrectionLine(typed: String, meant: String) = "No results for “$typed”. Showing “$meant”."
