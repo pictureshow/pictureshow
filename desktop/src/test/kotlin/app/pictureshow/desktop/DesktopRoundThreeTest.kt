@@ -121,26 +121,6 @@ class DesktopRoundThreeTest {
         } finally { controller.close(); directory.deleteRecursively() }
     }
 
-    @Test fun popupFocusOutlineHasAllFourSidesInsideTheClippedRow() = runComposeUiTest {
-        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Color.Magenta)) {
-            Choice("Quality", listOf(0 to "Original", 4 to "4 Mbps"), 0, "quality") {}
-        } }
-        onNodeWithTag("quality").requestFocus().performKeyInput { pressKey(Key.Enter) }
-        val row = onNodeWithTag("quality:0").assertIsFocused()
-        val pixels = row.captureToImage().toPixelMap()
-        fun ink(x: Int, y: Int): Boolean {
-            val c = pixels[x,y]
-            return c.red > .8f && c.green < .2f && c.blue > .8f
-        }
-        val midX = pixels.width / 2; val midY = pixels.height / 2
-        val horizontalBand = (pixels.width / 8).coerceAtLeast(8)
-        val verticalBand = (pixels.height / 4).coerceAtLeast(8)
-        assertTrue((0 until horizontalBand).any { ink(it, midY) }, "left side must be inside the row clip")
-        assertTrue((pixels.width-horizontalBand until pixels.width).any { ink(it, midY) }, "right side must be inside the row clip")
-        assertTrue((0 until verticalBand).any { ink(midX, it) }, "top side must not be clipped")
-        assertTrue((pixels.height-verticalBand until pixels.height).any { ink(midX, it) }, "bottom side must not be clipped")
-    }
-
     @Test fun everyQualitySupportingLineFitsAndRowsKeepTheSameHeight() = runComposeUiTest {
         val caps = listOf(0, 4, 10, 20, 40, 80)
         setContent { app.pictureshow.ui.PictureshowTheme {

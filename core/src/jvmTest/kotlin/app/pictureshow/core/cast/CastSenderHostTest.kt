@@ -1,19 +1,18 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) Legitimate LLC.
  */
-package app.pictureshow
+package app.pictureshow.core.cast
 
 import app.pictureshow.core.Account
+import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
-import app.pictureshow.core.Server
+import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.User
-import app.pictureshow.core.control.CastSenderVpn
 import app.pictureshow.core.control.CastStoredSessions
 import app.pictureshow.core.control.CastViewedItem
 import app.pictureshow.core.control.CastViewingRecord
 import app.pictureshow.core.control.TemporarySession
 import app.pictureshow.core.control.TemporaryState
-import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayChoice
@@ -30,328 +29,11 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-
-private val ACCOUNT = Account(Server("server", "Server", "http://server.example/jf", "12.4"), User("me", "Ana"), "secret-token")
-private val ROUTE = CastRoute("provider:route-abcd", "Living room")
-private const val ITEM = "item-1"
-private const val ENTRY = "0:item-1"
-private const val SESSION_TOKEN = "cast-session-token"
-private const val SESSION_DEVICE = "cast-device"
-private const val MEDIA_URL = "http://server.example/jf/Videos/item-1/stream"
-
-private class FakeLink(private val log: MutableList<String>) : CastLink {
-    override val routes = MutableStateFlow(listOf(ROUTE))
-    var sink: CastLinkListener? = null
-    var request: CastLoadRequest? = null
-    var loadResult: Boolean? = true
-    var discovering = false
-    override fun setListener(listener: CastLinkListener?) {
-        sink = listener
-    }
-
-    override fun startDiscovery() {
-        discovering = true
-        log += "discover"
-    }
-
-    override fun stopDiscovery() {
-        discovering = false
-        log += "stop-discover"
-    }
-
-    var selectable = true
-    var selected: String? = null
-    override fun select(routeId: String): Boolean {
-        log += "select"
-        selected = routeId
-        return selectable
-    }
-
-    var joined: String? = ROUTE.id
-    override fun joinedRoute() = joined
-
-    override fun endSession(stopReceiver: Boolean) {
-        log += "end:$stopReceiver"
-    }
-
-    var launched = true
-    override fun launchedReceiver() = launched
-
-    override fun load(request: CastLoadRequest, onResult: (Boolean) -> Unit) {
-        this.request = request
-        log += "load"
-        loadResult?.let(onResult)
-    }
-
-    override fun play(onResult: (Boolean) -> Unit) {
-        log += "play"
-        onResult(true)
-    }
-
-    override fun pause(onResult: (Boolean) -> Unit) {
-        log += "pause"
-        onResult(true)
-    }
-
-    override fun seek(positionMs: Long, onResult: (Boolean) -> Unit) {
-        log += "seek:$positionMs"
-        onResult(true)
-    }
-
-    override fun stop(onResult: (Boolean) -> Unit) {
-        log += "stop"
-        onResult(true)
-    }
-
-    override fun setActiveTracks(ids: List<Long>, onResult: (Boolean) -> Unit) {
-        log += "tracks:$ids"
-        onResult(true)
-    }
-
-    override fun setVolume(volume: Double, onResult: (Boolean) -> Unit) {
-        log += "volume:$volume"
-        onResult(true)
-    }
-    override fun setMuted(muted: Boolean, onResult: (Boolean) -> Unit) {
-        log += "mute:$muted"
-        onResult(true)
-    }
-    override fun queueJump(entry: String, onResult: (Boolean) -> Unit) {
-        log += "jump:$entry"
-        onResult(true)
-    }
-    override fun setRepeat(mode: String, onResult: (Boolean) -> Unit) {
-        log += "repeat:$mode"
-        onResult(true)
-    }
-    override fun reorder(entries: List<String>, onResult: (Boolean) -> Unit) {
-        log += "order:$entries"
-        onResult(true)
-    }
-
-    override fun remove(entries: List<String>, onResult: (Boolean) -> Unit) {
-        log += "remove:$entries"
-        onResult(true)
-    }
-    override fun insert(items: List<CastLoadItem>, before: String?, onResult: (Boolean) -> Unit) {
-        log += "insert:${items.size}:$before"
-        onResult(true)
-    }
-    override fun requestStatus() {
-        log += "status"
-    }
-
-    /** Where the SDK's clock says the receiver is by now. */
-    var position: Long? = null
-    override fun positionMs() = position
-}
-
-private class FakeEnvironment(private val log: MutableList<String>) : CastEnvironment {
-    val built = FakeLink(log)
-    var linkBuilds = 0
-    var servicesState = "ok"
-    var vpn = CastSenderVpn()
-    override var tvInterface = false
-    override val osSupported = true
-    override fun services() = servicesState
-    override fun localNetworkAllowed() = true
-    override fun senderVpn() = vpn
-    override fun link(): CastLink {
-        linkBuilds += 1
-        return built
-    }
-
-    override var enabled = true
-    override var mayBeLive = false
-    override var sessions = CastStoredSessions()
-
-    /** Set, a save holds here, the way a slow disk does. */
-    var saveGate: CompletableDeferred<Unit>? = null
-    override suspend fun saveSessions(value: CastStoredSessions) {
-        saveGate?.await()
-        log += "persist-sessions"
-        sessions = value
-    }
-
-    override var viewing: CastViewingRecord? = null
-    override suspend fun saveViewing(record: CastViewingRecord) {
-        viewing = record
-        saveGate?.await()
-        log += "persist-viewing"
-    }
-
-    override fun clearViewing() {
-        viewing = null
-    }
-}
-
-private class FakeGateway(private val log: MutableList<String>) : CastMediaGateway {
-    var outcome: ClientResult<PlayOutcome>? = null
-    var followingItems: List<CastPlayItem> = emptyList()
-    val requests = mutableListOf<CastPlayRequest>()
-    override suspend fun following(account: Account, item: CastPlayItem) = followingItems
-    val reports = mutableListOf<String>()
-    val callers = mutableListOf<String>()
-    val items = mutableListOf<String>()
-    var issue: CastSessionIssue = CastSessionIssue.Issued(ACCOUNT.copy(accessToken = SESSION_TOKEN, deviceId = SESSION_DEVICE))
-    var revokes = true
-    var restoredLiveSources: List<CastViewedItem> = emptyList()
-    override suspend fun restoreLiveSources(session: Account, items: List<CastViewedItem>) {
-        restoredLiveSources = items
-    }
-
-    override suspend fun sessionDevice(account: Account, route: String) = SESSION_DEVICE
-
-    var provisionGate: CompletableDeferred<Unit>? = null
-    override suspend fun provisionSession(account: Account, deviceId: String): CastSessionIssue {
-        log += "provision:${account.accessToken}"
-        provisionGate?.await()
-        return issue
-    }
-
-    /** Set, the last report of a viewing holds here, the way a slow server does. */
-    var reportGate: CompletableDeferred<Unit>? = null
-    override suspend fun revokeSession(session: Account): Boolean {
-        log += "revoke:${session.accessToken}"
-        return revokes
-    }
-
-    override suspend fun prepare(account: Account, itemId: String, request: CastPlayRequest, startMs: Long): ClientResult<PlayOutcome> {
-        log += "prepare:$startMs"
-        requests += request
-        callers += account.accessToken
-        return outcome ?: ClientResult.Success(PlayOutcome.Play(decision(itemId)))
-    }
-
-    /** The place of whichever version the receiver plays. */
-    var place: Long? = null
-    override suspend fun placeOf(account: Account, itemId: String, versionId: String, shownMs: Long) = place
-
-    override suspend fun reportStart(account: Account, report: CastReport) {
-        callers += account.accessToken
-        items += report.itemId
-        reports += "start:${report.positionTicks}"
-    }
-
-    override suspend fun reportProgress(account: Account, report: CastReport) {
-        callers += account.accessToken
-        items += report.itemId
-        reports += "progress:${report.positionTicks}:${report.paused}"
-    }
-
-    override suspend fun reportStopped(account: Account, report: CastReport) {
-        reportGate?.await()
-        log += "reported-stopped"
-        callers += account.accessToken
-        items += report.itemId
-        reports += "stopped:${report.positionTicks}"
-    }
-
-    var encodingGate: CompletableDeferred<Unit>? = null
-    override suspend fun stopEncoding(account: Account, playSessionId: String) {
-        encodingGate?.await()
-        log += "encoding"
-        reports += "encoding:$playSessionId"
-    }
-}
-
-private fun decision(itemId: String) = PlayDecision(
-    itemId,
-    MediaSourceInfo(
-        id = "source",
-        container = "mp4",
-        mediaStreams = listOf(
-            MediaStream(type = MediaStreamType.Subtitle, index = 3, isTextSubtitleStream = true, displayTitle = "English")
-        )
-    ),
-    PlayMethod.DirectPlay,
-    "http://server.example/jf/Videos/$itemId/stream?static=true",
-    emptyMap(),
-    "play-session"
-)
-
-private class FakeOutput(private val log: MutableList<String>) : CastLocalOutput {
-    val position = CompletableDeferred<Long>()
-    var paused = false
-    var released = 0
-    var resumed = 0
-    override suspend fun pauseAndRead(): CastLocalMoment {
-        log += "pause-local"
-        val value = position.await()
-        log += "paused-local"
-        return CastLocalMoment(value, paused)
-    }
-
-    override fun release() {
-        released += 1
-        log += "release"
-    }
-
-    override fun resume() {
-        resumed += 1
-    }
-}
-
-/** A real host, signed in with a fake link, for a screen that needs a pick to go somewhere. */
-internal fun signedInCastSender() = CastSenderHost(
-    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
-    FakeEnvironment(mutableListOf()),
-    FakeGateway(mutableListOf())
-) { 0L }.also { it.bind(ACCOUNT) }
-
-internal val CHOOSER_ROUTE = ROUTE
-
-/** A real host, signed in with a fake link, for a screen that needs a pick to go somewhere. It's on the receiver, detached. */
-internal fun detachedCastSender(): CastSenderHost = playingOnFakeReceiver().first.also { it.disconnect() }
-
-/** A real host whose Stop went unanswered because the link went with it, so the viewer has to choose. */
-internal fun stopUnknownCastSender(): CastSenderHost {
-    val (host, link) = playingOnFakeReceiver()
-    host.stop()
-    link.sink!!.onEnded()
-    return host
-}
-
-private fun playingOnFakeReceiver(): Pair<CastSenderHost, FakeLink> {
-    val environment = FakeEnvironment(mutableListOf())
-    val host = CastSenderHost(
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
-        environment,
-        FakeGateway(mutableListOf())
-    ) { 0L }.also { it.bind(ACCOUNT) }
-    host.openChooser(CastPlayRequest(listOf(CastPlayItem(ITEM, "A film"))))
-    host.pick(ROUTE)
-    val link = environment.built
-    link.sink!!.onConnecting()
-    link.sink!!.onConnected("Living room")
-    val generation = host.state.value.cast!!.owner.candidate!!.generation
-    val nonce = link.request!!.items.first().customData.getValue("nonce")
-    link.sink!!.onStatus(
-        CastStatus(
-            mediaSession = 7,
-            playerState = "playing",
-            idleReason = null,
-            positionMs = 5_000,
-            durationMs = 600_000,
-            customData = mapOf("generation" to generation.toString(), "nonce" to nonce, "entry" to ENTRY),
-            commands = listOf("play", "pause", "seek", "stop")
-        )
-    )
-    return host to link
-}
-
-/** A real host with nothing behind it, for screens that only need one to exist. */
-internal fun inertCastSender() = CastSenderHost(
-    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
-    FakeEnvironment(mutableListOf()),
-    FakeGateway(mutableListOf())
-) { 0L }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CastSenderHostTest {
@@ -894,6 +576,97 @@ class CastSenderHostTest {
         assertTrue("encoding:audio-1" in gateway.reports)
         assertFalse("encoding:audio-2" in gateway.reports)
         assertNull(environment.viewing!!.previous)
+    }
+
+    /** Thirty songs cast from the thirteenth on, up to the point where the device plays it. */
+    private fun TestScope.castingSongs(host: CastSenderHost) {
+        host.openChooser(
+            CastPlayRequest((0 until 30).map { CastPlayItem("song-$it", "Song $it", music = true, entry = "s$it") }, startIndex = 12)
+        )
+        runCurrent()
+        host.pick(ROUTE)
+        link.sink!!.onConnected("Living room")
+        runCurrent()
+        songsOn(host, listOf("s12", "s13", "s14"))
+    }
+
+    private fun TestScope.songsOn(host: CastSenderHost, queue: List<String>) {
+        link.sink!!.onStatus(
+            status("playing", generation = host.generation()).copy(contentUrl = link.request!!.items.first().url, queue = queue)
+        )
+        runCurrent()
+    }
+
+    @Test fun aLongListStartsWithAFewSongsAndComesBackWhole() = runTest {
+        val host = host()
+        castingSongs(host)
+        assertEquals(listOf("s12", "s13", "s14"), link.request!!.items.map { it.customData["entry"] })
+        // What plays soonest first; the songs from before the start go to their place in front of it.
+        assertEquals(
+            listOf("insert:10:null", "insert:5:null", "insert:5:s12", "insert:7:s12"),
+            log.filter { it.startsWith("insert:") }
+        )
+        songsOn(host, (0 until 30).map { "s$it" })
+        host.playHere()
+        link.sink!!.onStatus(status("idle", positionMs = 0, generation = host.generation(), reason = "cancelled"))
+        runCurrent()
+        assertEquals((0 until 30).map { "s$it" }, host.state.value.localStart!!.items.map { it.entry })
+        assertEquals("s12", host.state.value.localStart!!.entry)
+    }
+
+    @Test fun songsWaitForAServerThatIsAwayAndNoneIsLost() = runTest {
+        val host = host()
+        host.openChooser(
+            CastPlayRequest((0 until 30).map { CastPlayItem("song-$it", "Song $it", music = true, entry = "s$it") }, startIndex = 12)
+        )
+        runCurrent()
+        host.pick(ROUTE)
+        link.sink!!.onConnected("Living room")
+        runCurrent()
+        gateway.outcome = ClientResult.Failure(ClientError(ErrorKind.NETWORK, "away"))
+        songsOn(host, listOf("s12", "s13", "s14"))
+        assertEquals(emptyList(), link.inserted)
+        gateway.outcome = null
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals((0 until 30).map { "s$it" }.toSet() - setOf("s12", "s13", "s14"), link.inserted.toSet())
+        assertEquals(27, link.inserted.size)
+        assertFalse(host.state.value.queueError)
+    }
+
+    @Test fun songsTheDeviceTookWithoutAnAnswerAreNotSentAgain() = runTest {
+        val host = host()
+        host.openChooser(
+            CastPlayRequest((0 until 8).map { CastPlayItem("song-$it", "Song $it", music = true, entry = "s$it") }, startIndex = 0)
+        )
+        runCurrent()
+        host.pick(ROUTE)
+        link.sink!!.onConnected("Living room")
+        runCurrent()
+        link.insertResult = null
+        songsOn(host, listOf("s0", "s1", "s2"))
+        songsOn(host, (0 until 8).map { "s$it" })
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals((3 until 8).map { "s$it" }, link.inserted)
+        assertFalse(host.state.value.queueError)
+    }
+
+    @Test fun songsAddedOneAfterTheOtherAllArriveAndNoneReachesTheNextViewing() = runTest {
+        val host = host()
+        casting(host)
+        log.clear()
+        listOf("a", "b").forEach { host.append(listOf(CastPlayItem(it, it, music = true)), next = false) }
+        advanceTimeBy(11_000)
+        runCurrent()
+        assertEquals(2, link.inserted.size)
+        listOf("c", "d").forEach { host.append(listOf(CastPlayItem(it, it, music = true)), next = false) }
+        runCurrent()
+        link.sink!!.onStatus(status("idle", generation = host.generation(), reason = "finished"))
+        advanceTimeBy(6_000)
+        runCurrent()
+        assertEquals(3, link.inserted.size, "c was there already, d came too late")
+        assertEquals("Living room", host.state.value.notAddedOn)
     }
 
     @Test fun queueEditsReachTheReceiverAndDoNotInventObservedOrder() = runTest {
@@ -1745,6 +1518,23 @@ class CastSenderHostTest {
         assertEquals(emptyMap(), environment.sessions.secrets)
     }
 
+    @Test fun closingAnUnconfirmedStopSendsTheLastPlaceAndLeavesTheDevice() = runTest {
+        val host = host()
+        casting(host)
+        host.stop()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals("unknown", host.state.value.cast!!.stop)
+        log.clear()
+        host.dismiss()
+        runCurrent()
+        assertEquals(
+            listOf("end:true", "reported-stopped", "revoke:$SESSION_TOKEN"),
+            log.filter { it.startsWith("end:") || it == "reported-stopped" || it.startsWith("revoke") }
+        )
+        assertNull(host.state.value.cast)
+    }
+
     @Test fun aNewCastCleansUpBeforeAnotherSessionAndRefusesIfItCant() = runTest {
         val host = host()
         casting(host)
@@ -1824,6 +1614,23 @@ class CastSenderHostTest {
         assertEquals("services-missing", host.state.value.capability.state)
         assertEquals(true, host.state.value.capability.jellyfinRemote)
         assertEquals(0, environment.linkBuilds)
+    }
+
+    @Test fun aSlowServicesCheckHoldsNothingUpAndAClosedChooserSearchesNothing() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        environment.servicesGate = gate
+        val host = host()
+        host.openChooser(request())
+        runCurrent()
+        assertEquals(true, host.state.value.chooserOpen)
+        assertEquals(0, environment.linkBuilds)
+        host.closeChooser()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(0, environment.linkBuilds)
+        host.openChooser(request())
+        runCurrent()
+        assertTrue(link.discovering)
     }
 
     @Test fun turnedOffMeansNoSearchAndNoReattachButLeavesTheReceiverPlaying() = runTest {
@@ -2337,6 +2144,7 @@ class CastSenderHostTest {
         val host = host()
         assertEquals(false, host.castEnabled.value)
         host.setEnabled(true)
+        runCurrent()
         assertEquals(true, host.castEnabled.value)
         assertEquals(true, environment.enabled)
         assertEquals("services-update-required", host.state.value.capability.state, "still needs the update")
@@ -2590,7 +2398,28 @@ class CastSenderHostTest {
         assertEquals(null, host.chooserRequest)
     }
 
-    @Test fun aRejoinThatFindsTheViewingOverStartsNothingBehindTheNotice() = runTest {
+    @Test fun aRejoinThatFindsTheViewingOverStartsThePickAfterTheLastReport() = runTest {
+        val host = host()
+        casting(host)
+        host.disconnect()
+        runCurrent()
+        val old = host.generation()
+        log.clear()
+        host.pickFrom(ROUTE, anotherItem())
+        runCurrent()
+        link.sink!!.onConnected("Living room")
+        runCurrent()
+        assertFalse("load" in log, "not before the receiver has answered")
+        link.sink!!.onStatus(status("idle", generation = old, reason = "finished"))
+        runCurrent()
+        assertEquals(
+            listOf("reported-stopped", "revoke:$SESSION_TOKEN", "load"),
+            log.filter { it == "reported-stopped" || it.startsWith("revoke") || it.startsWith("end:") || it == "load" }
+        )
+        assertEquals("Another film", host.state.value.title)
+    }
+
+    @Test fun aRejoinThatFindsSomebodyElsePlayingStartsNothing() = runTest {
         val host = host()
         casting(host)
         host.disconnect()
@@ -2599,12 +2428,10 @@ class CastSenderHostTest {
         host.pickFrom(ROUTE, anotherItem())
         runCurrent()
         link.sink!!.onConnected("Living room")
-        link.sink!!.onStatus(status("idle", generation = host.generation(), reason = "finished"))
+        link.sink!!.onStatus(status("playing", generation = host.generation() + 5))
         runCurrent()
         assertFalse("load" in log)
-        link.sink!!.onStatus(status("idle", generation = host.generation(), reason = "finished"))
-        runCurrent()
-        assertFalse("load" in log)
+        assertEquals("receiver-taken", host.state.value.cast!!.notice)
     }
 
     @Test fun playElsewhereWhileDetachedIsRefusedWithAReason() = runTest {
@@ -2702,8 +2529,8 @@ class CastSenderHostTest {
         assertEquals(emptyMap(), environment.sessions.secrets)
     }
 
-    /** A second session can't start while the first is still being issued, and when that settles the viewer can go again. */
-    @Test fun aRetryWhileAnOldProvisionHangsIsRefusedThenWorks() = runTest {
+    /** Never a second session alongside the first: the next try waits until the abandoned one is issued and ended, then goes on. */
+    @Test fun aRetryWaitsForAnOldProvisionThatHangs() = runTest {
         val gate = CompletableDeferred<Unit>()
         gateway.provisionGate = gate
         val host = host()
@@ -2715,16 +2542,15 @@ class CastSenderHostTest {
         gateway.provisionGate = null
         handoff(host)
         runCurrent()
-        assertEquals("server-unreachable", host.state.value.cast!!.recovery)
-        assertEquals(1, log.count { it.startsWith("provision") }, "never a second session alongside the first")
-        host.dismiss()
+        assertEquals(null, host.state.value.cast!!.recovery)
+        assertEquals(1, log.count { it.startsWith("provision") })
+        assertFalse("load" in log)
         gate.complete(Unit)
         runCurrent()
-        assertEquals(emptyMap(), environment.sessions.secrets)
-        handoff(host)
-        runCurrent()
+        assertEquals(2, log.count { it.startsWith("provision") })
         assertTrue("load" in log, log.toString())
         assertEquals(listOf(host.generation()), environment.sessions.state.records.map { it.generation })
+        assertEquals(1, environment.sessions.secrets.size, "the abandoned sign-in was ended")
     }
 
     @Test fun aRetiringRejoinThatNeverConnectsDoesNotTakeTheNextCast() = runTest {
@@ -3044,145 +2870,5 @@ class CastSenderHostTest {
             assertFalse(it in castPickRefusalMessage(it, "Den"))
         }
         assertEquals("Finished playing on Den.", castNoticeMessage("receiver-finished", "Den"))
-    }
-}
-
-@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
-@org.robolectric.annotation.Config(sdk = [30], application = android.app.Application::class)
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@OptIn(ExperimentalCoroutinesApi::class)
-class CastSystemSessionTest {
-    @Test fun musicUiProjectsReceiverOccurrenceAndItsControlsNeverStartALocalDecoder() = runTest {
-        val context = org.robolectric.RuntimeEnvironment.getApplication()
-        java.io.File(context.filesDir, "music").deleteRecursively()
-        val persistence = object : app.pictureshow.core.TextPersistence {
-            var value: String? = null
-            override suspend fun read() = value
-            override suspend fun write(value: String) {
-                this.value = value
-            }
-        }
-        val accounts = app.pictureshow.core.AccountStore(persistence)
-        accounts.remember(ACCOUNT)
-        val musicGateway = object : MusicGateway {
-            override suspend fun negotiate(account: Account, media: String, ceiling: Int): ClientResult<PlayOutcome> =
-                error("local negotiation")
-            override suspend fun start(account: Account, info: app.pictureshow.core.playback.PlaybackProgressInfo) = error("local start")
-            override suspend fun progress(account: Account, info: app.pictureshow.core.playback.PlaybackProgressInfo) = Unit
-            override suspend fun stopped(account: Account, info: app.pictureshow.core.playback.PlaybackStopInfo) = Unit
-            override suspend fun check(account: Account, media: List<String>) = ClientResult.Success(media)
-            override suspend fun items(account: Account, media: List<String>) =
-                ClientResult.Success(emptyList<app.pictureshow.core.MediaItem>())
-        }
-        val music = MusicHost(
-            context, backgroundScope, accounts,
-            MusicStore(context, kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)), musicGateway,
-            preferences = { app.pictureshow.core.playback.PlaybackPreferences() }, remoteAttached = { null }, remoteTarget = { null },
-            newPlayer = { error("local decoder") }, startService = {}, metered = { false }
-        )
-        val log = mutableListOf<String>()
-        val environment = FakeEnvironment(log)
-        val sender = CastSenderHost(backgroundScope, environment, FakeGateway(log)) { currentTime }
-        sender.bind(ACCOUNT)
-        music.bindCast(sender)
-        runCurrent()
-        sender.openChooser(
-            CastPlayRequest(
-                listOf(
-                    CastPlayItem(ITEM, "Song", music = true, entry = "a"),
-                    CastPlayItem(ITEM, "Song", music = true, entry = "b")
-                ),
-                startIndex = 1,
-                repeat = "all"
-            )
-        )
-        runCurrent()
-        sender.pick(ROUTE)
-        environment.built.sink!!.onConnected("Room")
-        runCurrent()
-        val loaded = environment.built.request!!.items[1]
-        sender.onStatus(
-            CastStatus(
-                mediaSession = 7,
-                playerState = "playing",
-                positionMs = 9_000,
-                customData = loaded.customData,
-                contentUrl = loaded.url,
-                queue = listOf("b", "a"),
-                repeat = "all",
-                commands = listOf("play", "pause", "seek", "stop")
-            )
-        )
-        runCurrent()
-        assertEquals("Room", music.castDestination())
-        assertEquals("b", music.state.value.queue!!.current)
-        assertEquals("Song", music.state.value.current!!.track.title)
-        assertEquals(9_000, music.positionMs())
-        log.clear()
-        music.pause()
-        music.seekTo(12_000)
-        music.next()
-        music.remove("a")
-        music.setRepeat("one")
-        runCurrent()
-        assertTrue("pause" in log)
-        assertTrue("seek:12000" in log)
-        assertTrue("jump:a" in log)
-        assertTrue("remove:[a]" in log)
-        assertTrue("repeat:one" in log)
-        music.openCastChooser()
-        assertEquals(0, sender.chooserRequest!!.startIndex)
-        assertEquals(listOf("b", "a"), sender.chooserRequest!!.items.map { it.entry })
-    }
-
-    @Test fun systemPauseSeekVolumeAndStopTakeTheSameHostPath() = runTest {
-        val log = mutableListOf<String>()
-        val environment = FakeEnvironment(log)
-        val host = CastSenderHost(backgroundScope, environment, FakeGateway(log)) { currentTime }
-        host.bind(ACCOUNT)
-        host.openChooser(
-            CastPlayRequest(
-                listOf(
-                    CastPlayItem(ITEM, "Song", imageUrl = "https://example.test/art.jpg", music = true, artist = "Artist", album = "Album")
-                )
-            )
-        )
-        runCurrent()
-        host.pick(ROUTE)
-        environment.built.sink!!.onConnected("Room")
-        runCurrent()
-        val loaded = environment.built.request!!.items.single()
-        val observed = CastStatus(
-            mediaSession = 7,
-            playerState = "playing",
-            positionMs = 5_000,
-            durationMs = 60_000,
-            contentUrl = loaded.url,
-            customData = loaded.customData,
-            commands = listOf("play", "pause", "seek", "stop", "volume"),
-            volume = 0.5
-        )
-        host.onStatus(observed)
-        runCurrent()
-        val player = CastSessionPlayer(host)
-        assertEquals(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE, player.deviceInfo.playbackType)
-        assertEquals("Song", player.mediaMetadata.title)
-        assertEquals("Artist", player.mediaMetadata.artist)
-        assertNotNull(player.mediaMetadata.artworkUri)
-        player.pause()
-        assertTrue("pause" in log)
-        assertTrue(host.state.value.cast!!.owner.intent.paused)
-        host.onStatus(observed.copy(playerState = "paused"))
-        player.refresh()
-        player.seekTo(10_000)
-        assertTrue("seek:10000" in log)
-        player.setDeviceVolume(70, 0)
-        player.setDeviceMuted(true, 0)
-        assertTrue("volume:0.7" in log)
-        assertTrue("mute:true" in log)
-        player.stop()
-        assertTrue("stop" in log)
-        assertEquals("returning", host.state.value.cast!!.owner.phase)
-        player.release()
     }
 }

@@ -19,21 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,9 +49,14 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.OfflinePreset
-import app.pictureshow.core.offline.watchedPreview
+import app.pictureshow.core.tr
+import app.pictureshow.ui.look.Checkbox
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.RadioButton
+import app.pictureshow.ui.look.quietButtonColors
 import coil3.compose.AsyncImage
-import org.koin.compose.koinInject
 
 @Composable
 private fun TouchSection(title: String) {
@@ -89,7 +86,7 @@ internal fun OfflineDownloadsTouchScreen(
         if (view.network == OfflineNetwork.none) Text("No connection. Everything saved below still plays.")
         // Reachable but quiet: the page is about the downloads, not its settings.
         TextButton(onClick = onStorage, modifier = Modifier.heightIn(min = 48.dp).testTag("downloads:storage")) {
-            Text("Storage and Wi-Fi")
+            Text(tr("Storage"))
         }
         if (offline) {
             OutlinedButton(
@@ -100,7 +97,7 @@ internal fun OfflineDownloadsTouchScreen(
             }
         }
         if (view.library.recoverable) {
-            Text(OFFLINE_RECOVERABLE_TEXT)
+            Text(offlineRecoverableText)
         }
         if (view.library.passwordNeeded()) OfflinePasswordTouch(controller)
         view.conflicts.keys.forEach { itemId ->
@@ -112,10 +109,7 @@ internal fun OfflineDownloadsTouchScreen(
             }
         }
         if (sections.isEmpty && !view.library.recoverable) {
-            Text(
-                "Nothing downloaded yet. Open a movie, an episode or an album and choose Download.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            EmptyPage(tvIcon("downloads"), OFFLINE_EMPTY, tv = false, more = OFFLINE_EMPTY_MORE)
         }
         sections.ordered.forEach { (title, rows) ->
             TouchSection(title)
@@ -123,9 +117,6 @@ internal fun OfflineDownloadsTouchScreen(
         }
     }
 }
-
-@Composable
-internal fun offlineDestructiveTouchColors() = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -189,7 +180,7 @@ internal fun OfflineRowTouch(account: Account, row: OfflineRow, controller: Offl
                         }, modifier = Modifier.heightIn(min = 48.dp).testTag("downloads:cancel")) { Text("Cancel") }
                         OutlinedButton(
                             onClick = { controller.confirmed(emptyList()) },
-                            colors = offlineDestructiveTouchColors(),
+                            colors = quietButtonColors(MaterialTheme.colorScheme.error),
                             modifier = Modifier.heightIn(min = 48.dp).testTag("downloads:confirm")
                         ) { Text("Delete") }
                     }
@@ -222,7 +213,7 @@ internal fun OfflineRowTouch(account: Account, row: OfflineRow, controller: Offl
                         TextButton(
                             onClick = onStorage,
                             modifier = Modifier.heightIn(min = 48.dp).testTag("downloads:open-storage:${row.key}")
-                        ) { Text("Storage and Wi-Fi") }
+                        ) { Text(tr("Storage")) }
                     }
                 }
             }
@@ -245,77 +236,6 @@ private fun OfflinePasswordTouch(controller: OfflineDownloadsController) {
     )
     TouchAction("Continue", enabled = password.isNotEmpty()) { controller.providePassword(password) }
     if (controller.passwordFailed) Text(OFFLINE_PASSWORD_FAILED, color = MaterialTheme.colorScheme.error)
-}
-
-@Composable
-internal fun OfflineStorageTouchScreen(account: Account, onBack: () -> Unit) {
-    val view = rememberOfflineDownloads(account) { _, _ -> }
-    val controller = view.controller
-    val engine: OfflineEngine = koinInject()
-    val manifest = view.library.manifest
-    var confirmAll by remember { mutableStateOf(false) }
-    var showPreview by remember { mutableStateOf(false) }
-    val preview = manifest.watchedPreview(rememberOfflineWatched(account, manifest.entries))
-    OfflineTouchPage("Storage and Wi-Fi", onBack) {
-        Text(
-            "Limit for this viewer: ${manifest.budget.capBytes?.let(
-                ::offlineBytes
-            ) ?: "not set. Choose one to download."}. Used: ${offlineBytes(manifest.budget.usedBytes)}."
-        )
-        val storage by engine.storage.collectAsState()
-        val steps = offlineCapSteps(storage.totalBytes)
-        offlineCapChoices(steps, manifest.budget.capBytes).forEach { step ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                RadioButton(selected = manifest.budget.capBytes == step, onClick = {
-                    controller.setCap(step)
-                }, modifier = Modifier.testTag("storage:cap:$step"))
-                Text(offlineBytes(step))
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Wi-Fi or Ethernet only", Modifier.weight(1f))
-            Switch(checked = manifest.wifiOnly, onCheckedChange = controller::setWifiOnly, modifier = Modifier.testTag("storage:wifi"))
-        }
-        TouchSection("Remove watched downloads")
-        if (preview.entryIds.isEmpty()) {
-            Text("Nothing here has been watched yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (showPreview) {
-            Text("This removes ${offlineBytes(preview.bytes)}: ${preview.titles.joinToString(", ")}")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { showPreview = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
-                OutlinedButton(onClick = {
-                    showPreview = false
-                    controller.deleteEntries(preview.entryIds)
-                }, colors = offlineDestructiveTouchColors(), modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") }
-            }
-        } else {
-            OutlinedButton(onClick = {
-                showPreview = true
-            }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Review what would go") }
-        }
-        if (manifest.entries.isNotEmpty()) TouchSection("All downloads")
-        if (confirmAll) {
-            Text("Delete all ${manifest.entries.size} downloads for this viewer?")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    confirmAll = false
-                }, modifier = Modifier.heightIn(min = 48.dp).testTag("storage:cancel-all")) { Text("Cancel") }
-                OutlinedButton(onClick = {
-                    confirmAll = false
-                    controller.deleteEntries(manifest.entries.map(OfflineEntry::id))
-                }, colors = offlineDestructiveTouchColors(), modifier = Modifier.heightIn(min = 48.dp).testTag("storage:confirm-all")) {
-                    Text("Delete all")
-                }
-            }
-        } else if (manifest.entries.isNotEmpty()) {
-            val deleteAll = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("storage:delete-all")
-            OutlinedButton(onClick = {
-                confirmAll = true
-            }, colors = offlineDestructiveTouchColors(), modifier = deleteAll) {
-                Text("Delete all downloads")
-            }
-        }
-    }
 }
 
 @Composable
@@ -456,6 +376,6 @@ private fun TouchCheck(label: String, checked: Boolean, tag: String, enabled: Bo
 
 /** The normal page, with this screen's test tags readable from outside the process. */
 @Composable
-private fun OfflineTouchPage(title: String, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+internal fun OfflineTouchPage(title: String, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.semantics { testTagsAsResourceId = true }) { TouchPage(title, onBack, content) }
 }

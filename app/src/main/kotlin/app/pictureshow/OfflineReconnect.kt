@@ -9,9 +9,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.pictureshow.core.Account
 import app.pictureshow.core.offline.OfflineEntry
+import app.pictureshow.core.offline.OfflineProgressRemote
+import app.pictureshow.core.offline.OfflineProgressStore
 import app.pictureshow.core.offline.OfflineReconnectFacts
 import app.pictureshow.core.offline.OfflineServerSource
 import app.pictureshow.core.offline.OfflineServerTrack
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.offline.OfflineTrack
 import app.pictureshow.core.offline.offlineHandoffSelection
 import app.pictureshow.core.offline.offlineReconnectDecision

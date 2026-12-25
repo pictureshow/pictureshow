@@ -5,6 +5,9 @@
 
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.FilterChip
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -27,17 +30,12 @@ import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------- Home additions (HOME-01, 09, 10, 13)
 
-/** At the top of Home's picture: Edit Home, once this viewer's layout has resolved, and the time while nothing else on the screen says it. */
+/** The time, while nothing else on the screen says it. */
 @Composable
-internal fun HomeActions(state: DesktopState, c: DesktopController, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (LocalWindowEdges.current.fullscreen) {
-            var now by remember { mutableStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(Unit) { while (true) { delay(5_000); now = System.currentTimeMillis() } }
-            Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(now)), style = MaterialTheme.typography.titleLarge)
-        }
-        QuietButton(onClick = c::openHomeEditor, enabled = canOpenHomeEditor(state.catalog.preferences != null), modifier = Modifier.controlFocus().probe("home-customize"), overArt = true) { Text("Edit Home") }
-    }
+internal fun HomeClock(modifier: Modifier = Modifier) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(5_000); now = System.currentTimeMillis() } }
+    Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(now)), modifier, style = MaterialTheme.typography.titleLarge)
 }
 
 /** Home keeps what it had when the server stops answering, and says so with the ways on. */
@@ -56,7 +54,7 @@ internal fun HomeNotice(notice: String, state: DesktopState, c: DesktopControlle
 @Composable
 internal fun ShelfHeading(title: String, modifier: Modifier = Modifier) = Text(
     title, modifier.padding(horizontal = LocalPageInset.current).semantics { heading() },
-    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis
+    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis
 )
 
 /** HOME-10: a Latest row's heading opens its library; every other heading is plain text. */
@@ -67,7 +65,7 @@ internal fun HomeRowHeading(row: HomeRow, state: DesktopState, c: DesktopControl
     if (library == null) ShelfHeading(row.title)
     else Row(Modifier.padding(start = LocalPageInset.current - 8.dp).controlFocus(RoundedCornerShape(8.dp)).probe("row-link:${row.key}").clip(RoundedCornerShape(8.dp))
         .clickable(role = Role.Button) { c.browseRoot(library) }.padding(horizontal = 8.dp, vertical = 2.dp).semantics { heading() }, verticalAlignment = Alignment.CenterVertically) {
-        Text(row.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(row.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.padding(start = 2.dp).size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -296,8 +294,8 @@ internal fun LetterRail(state: DesktopState, c: DesktopController, modifier: Mod
                 val on = letter in available
                 Box(Modifier.size(28.dp, entry).clip(RoundedCornerShape(4.dp)).then(if (on) Modifier.clickable { c.jumpToLetter(letter) }.controlFocus(RoundedCornerShape(4.dp)) else Modifier)
                     .probe("letter:$letter").semantics { contentDescription = if (on) "Jump to $letter" else "$letter, no titles" }, contentAlignment = Alignment.Center) {
-                    Text(letter, style = if (small) MaterialTheme.typography.labelSmall.copy(lineHeight = 12.sp) else MaterialTheme.typography.labelMedium,
-                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                    Text(letter, style = if (small) MaterialTheme.typography.labelSmall.copy(lineHeight = 12.sp) else MaterialTheme.typography.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                 }
             }
         }
@@ -306,7 +304,7 @@ internal fun LetterRail(state: DesktopState, c: DesktopController, modifier: Mod
 }
 
 internal val LETTER_MIN = 14.dp
-internal val LETTER_MAX = 22.dp
+internal val LETTER_MAX = 27.dp
 
 /** Each rail entry's height: an equal share of [available], between [LETTER_MIN] and [LETTER_MAX]. */
 internal fun letterEntryHeight(available: Dp, count: Int): Dp =
@@ -363,24 +361,31 @@ internal fun libraryEmptyLine(state: DesktopState): String =
 
 // ---------------------------------------------------------------- Title discovery (CAT-30..32)
 
+/** A card without a picture: a dim colour that is always the same for the same card, dark enough for white on it. */
+private fun namedTint(name: String): androidx.compose.ui.graphics.Brush {
+    val hue = ((name.hashCode() and 0x7FFFFFFF) % 360).toFloat()
+    return androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.hsl(hue, .28f, .22f), Color.hsl((hue + 24f) % 360f, .30f, .14f)))
+}
+
 @Composable
 internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController, page: Dp) {
     val account = state.account ?: return
     val item = state.detail ?: return
     if (state.catalog.discoveryFor != item.id) return
-    Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        if (state.catalog.trailers.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ShelfHeading("Trailers")
+    Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+        if (state.catalog.trailers.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
+            ShelfHeading(if (state.catalog.trailers.size == 1) "Trailer" else "Trailers")
             state.catalog.trailerMessage?.let { Text(it, Modifier.padding(horizontal = LocalPageInset.current).semantics { liveRegion = LiveRegionMode.Polite }.probe("trailer-message")) }
             CatalogLane("trailers", state.catalog.trailers.firstOrNull()?.key) {
                 DesktopLane {
                     items(state.catalog.trailers, key = { it.key }) { t ->
                         val local = t.item
-                        val tile = Modifier.width(stillWidth(page)).catalogLaneItem(t.key).probe("trailer:${t.key}")
+                        val tile = Modifier.width(WideLook.wideCardWidth).catalogLaneItem(t.key).probe("trailer:${t.key}")
                         if (local != null) DesktopCard(local, account, true, { c.openTrailer(t) }, tile, announcement = "${t.title}, ${trailerLine(t)}", tag = "trailer:${t.key}", subtitle = trailerLine(t))
                         else DesktopTile({ c.openTrailer(t) }, "${t.title}, ${trailerLine(t)}, opens in your browser", "trailer:${t.key}", RoundedCornerShape(8.dp), 16f / 9f, tile, art = {
-                            // The trailer has no picture of its own, so the title's stands in, under a mark that says it plays.
-                            if (shownBackdrop(item) != null) DesktopHomeBackdrop(account, item, Modifier.fillMaxSize()) else CatalogArtwork(item, account, true, Modifier.fillMaxSize())
+                            // CAT-30a: nobody else is asked for a picture. The title's second backdrop, never the one behind the page, or its named tint.
+                            Box(Modifier.fillMaxSize().background(namedTint(t.key)))
+                            app.pictureshow.core.secondBackdropUrl(account.server, item, 720)?.let { coil3.compose.AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
                             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .34f)))
                             Icon(app.pictureshow.touchActionIcon("play"), null, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), androidx.compose.foundation.shape.CircleShape).padding(10.dp).size(24.dp), tint = Color.White)
                         }) {
@@ -391,23 +396,23 @@ internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController, page
                 }
             }
         }
-        if (state.catalog.extras.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (state.catalog.extras.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
             ShelfHeading("Extras")
             CatalogLane("extras", state.catalog.extras.firstOrNull()?.id) {
                 DesktopLane {
                     items(state.catalog.extras, key = { it.id }) { extra ->
-                        DesktopCard(extra, account, true, { c.playExtra(extra) }, Modifier.width(stillWidth(page)).catalogLaneItem(extra.id).probe("extra:${extra.id}"),
+                        DesktopCard(extra, account, true, { c.playExtra(extra) }, Modifier.width(WideLook.wideCardWidth).catalogLaneItem(extra.id).probe("extra:${extra.id}"),
                             announcement = "${extra.name}, ${extraLine(extra)}", tag = "extra:${extra.id}", subtitle = extraLine(extra))
                     }
                 }
             }
         }
-        if (state.catalog.similar.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (state.catalog.similar.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
             ShelfHeading("More like this")
             CatalogLane("similar", state.catalog.similar.firstOrNull()?.id) {
                 DesktopLane {
                     items(state.catalog.similar, key = { it.id }) { other ->
-                        DesktopCard(other, account, false, { c.open(other) }, Modifier.width(posterWidth(page)).catalogLaneItem(other.id).probe("similar:${other.id}"),
+                        DesktopCard(other, account, false, { c.open(other) }, Modifier.width(WideLook.posterWidth).catalogLaneItem(other.id).probe("similar:${other.id}"),
                             announcement = catalogAnnouncement(other), tag = "similar:${other.id}")
                     }
                 }

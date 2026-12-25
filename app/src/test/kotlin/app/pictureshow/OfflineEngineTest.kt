@@ -23,6 +23,7 @@ import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.OfflinePolicy
 import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.OfflinePresetChoice
+import app.pictureshow.core.offline.OfflineProgressRemote
 import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.OfflineUserDataWrite
 import app.pictureshow.core.offline.collectionPlayOrder

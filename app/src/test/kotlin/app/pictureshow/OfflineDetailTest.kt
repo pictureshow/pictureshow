@@ -31,6 +31,8 @@ import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.OfflineResource
 import app.pictureshow.core.offline.OfflineResourceRole
 import app.pictureshow.core.offline.OfflineServerReach
+import app.pictureshow.core.offline.OfflineSettleResult
+import app.pictureshow.core.offline.OfflineViewingSettler
 import app.pictureshow.core.resumeLabel
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

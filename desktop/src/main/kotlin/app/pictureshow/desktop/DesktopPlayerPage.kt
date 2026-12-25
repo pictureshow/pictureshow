@@ -5,6 +5,12 @@
 
 package app.pictureshow.desktop
 
+import androidx.compose.animation.core.animateDpAsState
+import app.pictureshow.ui.Motion
+import app.pictureshow.ui.WideLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.look.Slider
+import app.pictureshow.ui.look.CircularProgressIndicator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -126,14 +132,13 @@ internal class PlayerChrome {
 }
 
 private val Quiet = Color.White.copy(alpha = .76f)
-private val BarInk = Color(0xFF090A0E)
-private val TrackColor = Color(0xFFCAC4D0).copy(alpha = .34f)
+private val BarInk = PlayerLook.shade
 /** The smallest fill that still takes the mouse on a see-through window. */
 internal val TouchableGlass = Color.Black.copy(alpha = 1f / 255f)
 internal val NoCursor by lazy {
     PointerIcon(java.awt.Toolkit.getDefaultToolkit().createCustomCursor(java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB), java.awt.Point(0, 0), "none"))
 }
-private val OPTION_PAGES = setOf("options", "speed", "quality", "sleep", "chapters", "info", "boost", "stereo", "together")
+private val OPTION_PAGES = setOf("options", "speed", "quality", "sleep", "chapters", "info", "boost", "stereo", "together", "sound")
 
 /**
  * The film fills the window and everything else lies over it: Play in the middle, the title and the seek bar at the
@@ -150,12 +155,29 @@ fun PlayerPage(
 ) {
     val p = state.playback
     if (p == null) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            val error = state.error
-            if (error != null) PlayerProblem(error, c) else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" })
-                state.opening?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = Color.White, style = MaterialTheme.typography.bodyLarge) }
+        // The keys count from the moment Play is pressed, not from the first picture.
+        val tuned by rememberUpdatedState(state.settings.preferences().tuning)
+        val probedOpening = LocalProbed.current
+        val fullscreenNow by rememberUpdatedState(fullscreen)
+        DisposableEffect(c) {
+            val handler = handler@{ e: KeyEvent, _: () -> Unit ->
+                val onControl = DesktopUiProbe.focus.values.any { it }
+                when (playerKeyAction(e.key, e.utf16CodePoint, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, onControl)) {
+                    PlayerKey.Back -> c.seekBy(-tuned.skipBackMs / 1000.0)
+                    PlayerKey.Forward -> c.seekBy(tuned.skipForwardMs / 1000.0)
+                    PlayerKey.Fullscreen -> fullscreenNow()
+                    PlayerKey.VolumeUp -> c.changeVolume(5)
+                    PlayerKey.VolumeDown -> c.changeVolume(-5)
+                    else -> return@handler false
+                }
+                true
             }
+            if (probedOpening) PlayerKeyboard.handler = handler
+            onDispose { if (PlayerKeyboard.handler === handler) PlayerKeyboard.handler = null }
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            val error = state.error
+            if (error != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PlayerProblem(error, c) } else PlayerOpening(state.account, state.openingItem, state.opening, mini, c, state.openingAt)
             strip(true)
         }
         return
@@ -205,6 +227,8 @@ fun PlayerPage(
     // PLAY-29: the picture holds focus when a viewing opens, so every key works before anything is clicked.
     LaunchedEffect(p.decision) { withFrameNanos { }; runCatching { surfaceFocus.requestFocus() } }
     LaunchedEffect(p.end != null) { if (p.end != null && menu != "info") menu = null }
+    // What a Cast device had paused comes back paused.
+    LaunchedEffect(p.ready, p.item.id) { if (p.ready && c.casting?.host?.consumeStartPaused(p.item.id) == true) c.togetherPlayback.enginePlaying(false) }
     LaunchedEffect(menu == "info") { c.playbackInformationOpen(menu == "info") }
     DisposableEffect(c) { onDispose { c.playbackInformationOpen(false) } }
     LaunchedEffect(state.sleep.asleep) { if (state.sleep.asleep) menu = null }
@@ -292,26 +316,37 @@ fun PlayerPage(
             // The film stands still because more of it has to come. A moment of that is nothing to speak of.
             var stalled by remember { mutableStateOf(false) }
             LaunchedEffect(p.ready && p.buffering && !p.paused) { stalled = false; if (p.ready && p.buffering && !p.paused) { delay(700); stalled = true } }
-            if ((!p.ready || stalled) && p.end == null && state.error == null) Column(
+            if ((!p.ready && opened || stalled) && p.end == null && state.error == null) Column(
                 // Over a picture that may be as bright as the words, they bring their own dark ground.
                 Modifier.align(Alignment.Center).then(if (p.waiting != null) Modifier.background(Color.Black.copy(alpha = .56f), RoundedCornerShape(20.dp)).padding(horizontal = 28.dp, vertical = 22.dp) else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 CircularProgressIndicator(Modifier.size(56.dp), color = Color.White)
-                (p.waiting ?: (state.opening ?: OPENING_VIDEO).takeIf { !p.ready })?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 12f))) }
+                p.waiting?.let { Text(it, Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodyLarge.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 12f))) }
+                // It goes on by itself; whoever would rather do something about it can.
+                var long by remember { mutableStateOf(false) }
+                LaunchedEffect(p.waiting != null) { long = false; if (p.waiting != null) { delay(10_000); long = true } }
+                if (long && !mini) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button({ c.retryPlayback(stuck = true) }, Modifier.controlFocus().heightIn(min = 44.dp).probe("wait-retry")) { Text(tr("Try again")) }
+                    if (p.offersQuality()) QuietButton(tr("Quality"), "wait-quality") { menu = "quality" }
+                    QuietButton(tr("Go back"), "wait-back", c::stopPlayback)
+                }
             }
             var barHeight by remember { mutableStateOf(0) }
-            LaunchedEffect(p.decision, p.ready, showControls, barHeight, constraints.maxHeight) {
-                if (p.ready) c.subtitleLift(if (showControls && !mini) barHeight.toDouble() / constraints.maxHeight.coerceAtLeast(1) else 0.0)
+            var stripHeight by remember { mutableStateOf(0) }
+            val beside = c.stripOf(p)
+            val stripOpen = menu == "strip" && beside != null && !mini
+            // The subtitles and Skip intro stand above whatever lies over the foot of the picture.
+            val foot = if (stripOpen) stripHeight else barHeight
+            LaunchedEffect(p.decision, p.ready, showControls, stripOpen, foot, constraints.maxHeight) {
+                if (p.ready) c.subtitleLift(if ((showControls || stripOpen) && !mini) foot.toDouble() / constraints.maxHeight.coerceAtLeast(1) else 0.0)
             }
             // A message stands in the middle of the picture; the bar under it stays where it is, without play and skip behind it.
             val failed = state.error != null
             if (failed) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)))
-            val beside = c.stripOf(p)
             if (beside == null && menu == "strip") SideEffect { menu = null }
-            val stripOpen = menu == "strip" && beside != null && !mini
             Fade(stripOpen, Modifier.fillMaxSize()) {
                 val account = state.account
-                if (beside != null && account != null) DesktopPlayerStrip(beside, p, account, c, wide, Modifier.align(Alignment.BottomCenter)) { menu = null; chrome.wake(if (DesktopInputMode.keyboard) "strip-open" else null) }
+                if (beside != null && account != null) DesktopPlayerStrip(beside, p, account, c, wide, Modifier.align(Alignment.BottomCenter).onSizeChanged { stripHeight = it.height }) { menu = null; chrome.wake(if (DesktopInputMode.keyboard) "strip-open" else null) }
             }
             Fade(showControls && opened && !(failed && mini) && !stripOpen, Modifier.fillMaxSize()) {
                 if (mini) MiniControls(p, c) { onMini?.invoke() } else {
@@ -322,7 +357,7 @@ fun PlayerPage(
                 }
             }
             if (!mini) {
-                val clear = if (showControls && opened) with(LocalDensity.current) { barHeight.toDp() } else edge
+                val clear = if (showControls && opened || stripOpen) with(LocalDensity.current) { foot.toDp() } else edge
                 Column(Modifier.align(Alignment.BottomEnd).padding(end = edge, bottom = clear + 8.dp).widthIn(max = 440.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (opened && p.end == null) {
                         p.notice?.takeIf { menu != "info" }?.let { ConversionMessage(it) }
@@ -340,7 +375,8 @@ fun PlayerPage(
             p.end?.let { end ->
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)), contentAlignment = Alignment.Center) { EndCard(p, end, c) }
             }
-            state.error?.let { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PlayerProblem(it, c) } }
+            Fade(!opened && p.end == null && state.error == null, Modifier.fillMaxSize()) { PlayerOpening(state.account, p.item, p.waiting ?: state.opening, mini, c, state.openingAt) }
+            state.error?.let { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PlayerProblem(it, c, if (opened && !mini && p.offersQuality()) ({ menu = "quality" }) else null) } }
             strip(chromeVisible && !full)
             if (menu == "subtitle-download") DesktopSubtitleDownloadDialog(c) { menu = null; chrome.wake() }
             if (state.sleep.asleep) Column(
@@ -457,7 +493,8 @@ private fun PlayerBar(
             Column(Modifier.align(Alignment.Bottom).padding(start = 12.dp, bottom = 4.dp), horizontalAlignment = Alignment.End) {
                 val small = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
                 state.sleep.caption(System.nanoTime() / 1_000_000, p.item.type == "Movie")?.let { Text(it, style = small, color = Quiet, maxLines = 1) }
-                if (!p.isLiveChannel) endsAtText((p.positionSeconds * 1000).toLong(), (p.durationSeconds * 1000).toLong(), p.extras.speed.toDouble())?.let { Text(it, style = small, color = Quiet, maxLines = 1) }
+                if (!p.isLiveChannel) listOfNotNull(runtimeLabel(((p.durationSeconds - p.positionSeconds) * 10_000_000).toLong()).takeIf(String::isNotBlank)?.let { "$it left" },
+                    endsAtText((p.positionSeconds * 1000).toLong(), (p.durationSeconds * 1000).toLong(), p.extras.speed.toDouble())).joinToString(" · ").takeIf(String::isNotEmpty)?.let { Text(it, style = small, color = Quiet, maxLines = 1) }
             }
         }
         if (p.isLiveChannel) DesktopLiveTimeline(p, c)
@@ -465,7 +502,6 @@ private fun PlayerBar(
             val figures = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Medium)
             Text(clock(p.positionSeconds), style = figures)
             SeekBar(p, c, Modifier.weight(1f))
-            Text(clock(p.durationSeconds), style = figures)
         }
         val words = wide / LocalDensity.current.fontScale >= 460.dp
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -484,6 +520,7 @@ private fun PlayerBar(
                 Box(Modifier.offset(x = (-12).dp).widthIn(max = 260.dp)) { BarButton(c.stripName(beside), if (beside == app.pictureshow.core.PlayerStrip.Episodes) tvIcon("shows") else touchActionIcon("list"), "strip-open", words && wide / LocalDensity.current.fontScale >= 640.dp, opener) { show("strip") } }
             }
             Spacer(Modifier.weight(1f))
+            Box { DesktopFilmPlayOn(c, menu == "play-on") { show(if (it) "play-on" else null) } }
             VolumeControl(p, state.settings.volume, c)
             DesktopTooltip(if (full) "Exit full screen" else "Full screen", above = true) {
                 IconButton(fullscreen, Modifier.offset(x = 12.dp).controlFocus(CircleShape).size(48.dp).probe("player-fullscreen")) {
@@ -531,21 +568,40 @@ internal fun VolumeThumb() = Box(Modifier.size(14.dp).background(Color.White, Ci
 @Composable
 internal fun VolumeTrack(volume: Int) = Bar(volume / 100f, Color.White, 4.dp)
 
-/** The seek bar's handle: thicker under the pointer, and a ring with a white heart when the keyboard is on it. */
+/** The seek bar's handle: a white dot, ringed when the keyboard is on it. */
 @Composable
 internal fun SeekThumb(ringed: Boolean, held: Boolean) =
-    if (ringed) Box(Modifier.size(24.dp).background(Color.White, CircleShape).padding(3.dp).background(BarInk, CircleShape).padding(3.dp).background(Color.White, CircleShape))
-    else Box(Modifier.size(if (held) DpSize(8.dp, 28.dp) else DpSize(4.dp, 24.dp)).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)))
-@Composable
-internal fun SeekTrack(fraction: Float, ticks: List<Float> = emptyList()) = Bar(fraction, MaterialTheme.colorScheme.primary, 8.dp, ticks)
+    if (ringed) Box(Modifier.size(24.dp).background(PlayerLook.knob, CircleShape).padding(3.dp).background(BarInk, CircleShape).padding(3.dp).background(PlayerLook.knob, CircleShape))
+    else Box(Modifier.size(if (held) WideLook.seekKnob else 12.dp).background(PlayerLook.knob, CircleShape))
 
-/** A rounded track with its filled part, and the places a chapter starts. */
+/** What was played in amber, what has arrived, and the rest; a chapter begins behind a small gap. */
 @Composable
-private fun Bar(fraction: Float, fill: Color, height: Dp, ticks: List<Float> = emptyList(), modifier: Modifier = Modifier) = Canvas(modifier.fillMaxWidth().height(height)) {
+internal fun SeekTrack(fraction: Float, chapters: List<Float> = emptyList(), loaded: Float = 0f, held: Boolean = false) {
+    val tall by animateDpAsState(if (held) WideLook.seekBarActive else WideLook.seekBar, moving(Motion.hover))
+    Canvas(Modifier.fillMaxWidth().height(WideLook.seekBarActive)) {
+        val top = (size.height - tall.toPx()) / 2
+        val gap = WideLook.chapterGap.toPx()
+        val starts = listOf(0f) + chapters
+        // Gaps closer than this would make the line a row of dots.
+        val parts = if ((starts + 1f).zipWithNext { a, b -> b - a }.any { it * size.width < WideLook.chapterMinimum.toPx() }) listOf(0f to 1f) else (starts + 1f).zipWithNext()
+        parts.forEachIndexed { i, (from, to) ->
+            val left = size.width * from + if (i > 0) gap / 2 else 0f
+            val right = size.width * to - if (i < parts.lastIndex) gap / 2 else 0f
+            fun line(until: Float, color: Color) {
+                val end = minOf(right, size.width * until.coerceIn(0f, 1f))
+                if (end > left) drawRoundRect(color, Offset(left, top), Size(end - left, tall.toPx()), CornerRadius(minOf(tall.toPx(), end - left) / 2))
+            }
+            line(1f, PlayerLook.rest); line(loaded, PlayerLook.loaded); line(fraction, PlayerLook.played)
+        }
+    }
+}
+
+/** A plain rounded line with its filled part. */
+@Composable
+private fun Bar(fraction: Float, fill: Color, height: Dp, modifier: Modifier = Modifier) = Canvas(modifier.fillMaxWidth().height(height)) {
     val round = CornerRadius(size.height / 2)
-    drawRoundRect(TrackColor, cornerRadius = round)
+    drawRoundRect(PlayerLook.rest, cornerRadius = round)
     if (fraction > 0f) drawRoundRect(fill, size = Size(size.width * fraction.coerceIn(0f, 1f), size.height), cornerRadius = round)
-    ticks.forEach { drawRect(BarInk.copy(alpha = .8f), Offset(size.width * it - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height)) }
 }
 
 /** The seek bar with the picture and time of the place under the pointer. */
@@ -581,7 +637,7 @@ private fun SeekBar(p: DesktopPlaybackState, c: DesktopController, modifier: Mod
             }.probe("seek").semantics { contentDescription = "Playback position"; stateDescription = "${clock(p.positionSeconds)} of ${clock(p.durationSeconds)}" },
             valueRange = 0f..duration.toFloat(), interactionSource = source,
             thumb = { SeekThumb(round, hoverX != null || dragged) },
-            track = { SeekTrack((p.positionSeconds / duration).toFloat(), ticks) })
+            track = { SeekTrack((p.positionSeconds / duration).toFloat(), ticks, (p.loadedSeconds / duration).toFloat(), round || hoverX != null || dragged) })
         val x = hoverX
         if (x != null && width > 0 && p.durationSeconds > 0) SeekPreview(p, c, (x / width).coerceIn(0f, 1f), x, width)
     }
@@ -617,7 +673,7 @@ private fun BoxScope.MiniControls(p: DesktopPlaybackState, c: DesktopController,
                 IconButton(restore, Modifier.controlFocus(CircleShape).probe("mini-restore")) { Icon(DesktopGlyph.EnterFullscreen, "Back to the full window", Modifier.size(20.dp)) }
             }
         }
-        if (p.durationSeconds > 0) Bar((p.positionSeconds / p.durationSeconds).toFloat(), MaterialTheme.colorScheme.primary, 3.dp, modifier = Modifier.padding(end = 8.dp, bottom = 8.dp))
+        if (p.durationSeconds > 0) Bar((p.positionSeconds / p.durationSeconds).toFloat(), PlayerLook.played, 3.dp, modifier = Modifier.padding(end = 8.dp, bottom = 8.dp))
     }
 }
 
@@ -634,13 +690,17 @@ private fun ConversionMessage(notice: ConversionNotice) = PlayerPanel(Modifier.s
 }
 
 /** Something stopped the film: why, and the way back. */
+/** PLAY-66: a stream from the server can be asked for smaller; a channel and a download can't. */
+private fun DesktopPlaybackState.offersQuality() = !isLiveChannel && decision.localFile() == null
+
 @Composable
-private fun PlayerProblem(message: String, c: DesktopController) {
+private fun PlayerProblem(message: String, c: DesktopController, onQuality: (() -> Unit)? = null) {
     LaunchedEffect(message) { withFrameNanos { }; withFrameNanos { }; runCatching { DesktopUiProbe.requestFocus["player-problem-retry"]?.requestFocus() } }
     PlayerPanel(Modifier.width(440.dp)) {
         Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, style = MaterialTheme.typography.bodyLarge)
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(c::retryPlayback, Modifier.controlFocus().heightIn(min = 44.dp).probe("player-problem-retry")) { Text("Try again") }
+            onQuality?.let { QuietButton(tr("Quality"), "player-problem-quality", it) }
             QuietButton("Back to title", "player-problem-back", c::stopPlayback)
         }
     }

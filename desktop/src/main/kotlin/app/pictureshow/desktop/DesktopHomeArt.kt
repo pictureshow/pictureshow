@@ -3,6 +3,9 @@
  */
 package app.pictureshow.desktop
 
+import androidx.compose.ui.platform.LocalDensity
+import app.pictureshow.ui.Motion
+import app.pictureshow.ui.WideLook
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,63 +52,33 @@ import java.util.Date
 import javax.imageio.ImageIO
 import javax.imageio.stream.MemoryCacheImageInputStream
 
-/**
- * Home's picture: it stands still behind the top of the page while the words and the shelves scroll over it, and the page's
- * own colour rises over it as they do. The card that has the pointer or the keys chooses it.
- */
-@Composable
-internal fun DesktopHomePicture(account: Account, item: MediaItem, modifier: Modifier, covered: () -> Float) {
-    val ground = MaterialTheme.colorScheme.background
-    val wash = Wash
-    Box(modifier) {
-        DesktopHomeBackdrop(account, item, Modifier.fillMaxSize(), Alignment.TopCenter)
-        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.horizontalGradient(0f to wash.copy(alpha = 0xD9 / 255f), .34f to wash.copy(alpha = 0xBF / 255f), .56f to wash.copy(alpha = 0x99 / 255f), .82f to wash.copy(alpha = 0x1F / 255f), 1f to wash.copy(alpha = 0x24 / 255f)) }))
-        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.verticalGradient(0f to wash.copy(alpha = 0x66 / 255f), .16f to Color.Transparent, .42f to ground.copy(alpha = 0f), .72f to ground.copy(alpha = .62f), 1f to ground) }))
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = covered().coerceIn(0f, 1f) * .88f }.background(ground))
-    }
-}
+/** Home's words, from the window's top edge: every title has the same lines at the same height, so the rows never jump. */
+internal val HERO_LOGO_FOOT = 166.dp
+/** Lower as the letters grow. */
+@Composable internal fun heroButtons() = 274.dp + 76.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
 
-/** What the picture is: the title's own lettering, the episode, one line of facts and two of its story. */
+/** What the picture is: the title's own lettering, the episode, one line of facts and its story, then what to do with it. */
 @Composable
-internal fun DesktopHeroWords(account: Account, item: MediaItem, page: Dp, modifier: Modifier = Modifier) {
+internal fun DesktopHeroWords(account: Account, item: MediaItem, modifier: Modifier = Modifier) {
     val title = if (item.type == "Episode") item.seriesName ?: item.name else item.name
     val episode = if (item.type == "Episode" && item.seriesName != null) episodeTitle(item) else null
-    val shade = androidx.compose.ui.graphics.Shadow(LetterShade.copy(alpha = .65f), androidx.compose.ui.geometry.Offset(0f, 2f), 16f)
-    Column(modifier.widthIn(max = minOf(768.dp, page * .72f)).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DesktopTitleArt(account, item, title, (page * .08f).coerceIn(64.dp, 112.dp), (page * .34f).coerceIn(240.dp, 480.dp))
-        if (episode != null) Text(episode, style = MaterialTheme.typography.titleLarge.copy(shadow = shade), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val type = MaterialTheme.typography
+    Column(modifier.widthIn(max = WideLook.textWidth).semantics(mergeDescendants = true) {}) {
+        DesktopTitleArt(account, item, title, Modifier.height(HERO_LOGO_FOOT))
+        if (episode != null) Text(episode, Modifier.padding(top = 8.dp), style = type.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val now = remember(item) { System.currentTimeMillis() }
         val facts = heroFacts(item, now)
         // A title that was started says what is left of it, not how long it was from the beginning.
         val line = listOfNotNull(facts.episodeCode, facts.year?.toString(), detailPillTimeLeft(item) ?: facts.runtime, facts.officialRating,
-            facts.communityRating?.let { "★ ${"%.1f".format(it)}" },
-            facts.endsAtEpochMillis?.let { "Ends at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}" }).joinToString(" · ")
-        if (homeHeroShowsFacts(item, now) && line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodyLarge.copy(shadow = shade, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        homeHeroSummary(item)?.let { Text(it, Modifier.widthIn(max = 700.dp), style = MaterialTheme.typography.bodyLarge.copy(shadow = shade), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-    }
-}
-
-/** A title in its own lettering; its name stands in until that loads, and stays when there is none. */
-@Composable
-internal fun DesktopTitleArt(account: Account, item: MediaItem, name: String, height: Dp, width: Dp, modifier: Modifier = Modifier) {
-    val logo = shownLogo(item)?.let { imageRefUrl(account.server, it, 800) }
-    var ready by remember(logo) { mutableStateOf(false) }
-    val light = LocalDesktopLight.current
-    var pale by remember(logo) { mutableStateOf(0f) }
-    Box(modifier.clearAndSetSemantics { contentDescription = name; heading() }.heightIn(min = if (logo != null) height else 0.dp), contentAlignment = Alignment.BottomStart) {
-        if (!ready) Text(name, style = MaterialTheme.typography.displaySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            shadow = androidx.compose.ui.graphics.Shadow(LetterShade.copy(alpha = .65f), androidx.compose.ui.geometry.Offset(0f, 2f), 16f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (logo != null && light && ready && pale in PALE_SOME..PALE_ALL) AsyncImage(logo, null, Modifier.size(width, height).blur(5.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded).alpha(.75f), alignment = Alignment.BottomStart,
-            contentScale = ContentScale.Fit, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Ink))
-        if (logo != null) AsyncImage(logo, null, Modifier.size(width, height), alignment = Alignment.BottomStart, contentScale = ContentScale.Fit,
-            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Ink).takeIf { light && pale > PALE_ALL },
-            onSuccess = { loaded -> if (light) pale = runCatching { paleLettering(loaded.result.image.toBitmap().asComposeImageBitmap()) }.getOrDefault(0f); ready = true }, onError = { ready = false })
+            facts.communityRating?.let { "★ ${"%.1f".format(it)}" }).joinToString(" · ")
+        Text(if (homeHeroShowsFacts(item, now)) line else "", Modifier.padding(top = if (episode != null) 4.dp else 12.dp), style = type.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(homeHeroSummary(item).orEmpty(), Modifier.padding(top = 8.dp), style = type.bodyLarge, maxLines = if (episode != null) 1 else 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** A held arrow changes text immediately; image requests start after the selection settles. */
 @Composable
-internal fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Modifier, alignment: Alignment = Alignment.Center) {
+internal fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Modifier, alignment: Alignment = Alignment.Center, onPicture: (String, ImageBitmap) -> Unit = { _, _ -> }) {
     val ref = shownBackdrop(item) ?: return
     var settled by remember(account) { mutableStateOf(item) }
     LaunchedEffect(account, ref) {
@@ -127,12 +100,12 @@ internal fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Mo
     LaunchedEffect(url) { delay(600); loading = false }
     val shown = incoming ?: previous.takeIf { loading } ?: placeholder
     Box(modifier.clearAndSetSemantics {}) {
-        Crossfade(shown, animationSpec = moving(450), label = "Home backdrop") { painter ->
+        Crossfade(shown, animationSpec = moving(Motion.hero), label = "Home backdrop") { painter ->
             if (painter != null) Image(painter, null, Modifier.fillMaxSize(), alignment = alignment, contentScale = ContentScale.Crop)
         }
         key(url) {
             AsyncImage(url, null, Modifier.fillMaxSize().alpha(0f), contentScale = ContentScale.Crop,
-                onSuccess = { incoming = it.painter; previous = it.painter }, onError = { loading = false })
+                onSuccess = { incoming = it.painter; previous = it.painter; runCatching { onPicture(url, it.result.image.toBitmap().asComposeImageBitmap()) } }, onError = { loading = false })
         }
     }
 }

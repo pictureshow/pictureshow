@@ -108,7 +108,7 @@ class DesktopShellTest {
     @Test fun remoteAndTogetherReplaceThePreviousSidebarOwner() = runDesktopComposeUiTest(1280, 800) {
         val root = mutableStateOf<String?>(DESKTOP_ROOT_HOME)
         setContent {
-            PictureshowTheme {
+            PictureshowTheme { Row(Modifier.fillMaxSize()) {
                 DesktopSidebar(account, libraries(2), root.value, {}, {}, {}, {}, {}, together = {
                     DesktopTogetherNav(
                         root.value,
@@ -116,7 +116,7 @@ class DesktopShellTest {
                         { root.value = desktopRootFor(DesktopRoute.Remote, root.value) }
                     )
                 })
-            }
+            } }
         }
         onNodeWithTag("nav:home").assertIsSelected()
         onNodeWithTag("nav:together").performClick()
@@ -143,8 +143,11 @@ class DesktopShellTest {
         assertEquals(desktopLibraryRoot("x"), desktopRootFor(DesktopRoute.Player, desktopLibraryRoot("x")))
     }
 
-    @Test fun longLabelsWrapToTwoLinesAndOpenTheMenu() = runDesktopComposeUiTest(1280, 800) {
+    @Test fun theMenuOpensWithItsNamesUnderAMouseThatStays() = runDesktopComposeUiTest(1280, 800) {
         shell(views = 4, livingRoom = false)
+        onNodeWithText("Recorded Shows and Specials from Last Year", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("sidebar-list").performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(1_000)
         onNodeWithText("Recorded Shows and Specials from Last Year", useUnmergedTree = true).assertExists()
         onNodeWithTag("nav:account").performClick()
         onNodeWithText("Switch account").assertExists()

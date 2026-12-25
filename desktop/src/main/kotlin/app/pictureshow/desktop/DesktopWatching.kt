@@ -62,14 +62,15 @@ internal class DesktopWatching(private val client: CatalogService, private val p
         return ClientResult.Success(item.copy(userData = after))
     }
 
-    /** Restores the place and the show. A title started again since, here or on another device, keeps its newer place. */
+    /** Restores the place and the show. A title with a newer place, or finished since ([watchedSince]), stays as it is; one only started for a moment gets its old place back. */
     suspend fun putBack(account: Account, item: MediaItem): ClientResult<MediaItem> {
         val before = takenOut.value[account.key to item.id] ?: return ClientResult.Success(item)
         val now = when (val read = client.item(account, item.id)) {
             is ClientResult.Failure -> return read
             is ClientResult.Success -> read.value.userData
         }
-        val after = before.userData.playbackPositionTicks.takeIf { it > 0 && now.playbackPositionTicks <= 0 }?.let { place ->
+        val untouched = now.playbackPositionTicks <= 0 && !watchedSince(before.userData, now)
+        val after = before.userData.playbackPositionTicks.takeIf { it > 0 && untouched }?.let { place ->
             when (val answer = client.resumePoint(account, item.id, place)) {
                 is ClientResult.Failure -> return answer
                 is ClientResult.Success -> answer.value
@@ -97,6 +98,7 @@ internal fun DesktopController.watchingChanged(item: MediaItem, out: Boolean) {
         else row.copy(items = row.items.filterNot { it.id == item.id || item.seriesId != null && it.seriesId == item.seriesId }).takeIf { it.items.isNotEmpty() }
     }, catalog = s.catalog.copy(pendingWatching = null))
     if (out) {
+        mutable.value.account?.let { forgetPlace(it, item.id) }
         updateState(::without)
         // Home as Back shows it, before it has read itself again.
         synchronized(history) { history.replaceAll { if (it.route == DesktopRoute.Home) without(it) else it } }

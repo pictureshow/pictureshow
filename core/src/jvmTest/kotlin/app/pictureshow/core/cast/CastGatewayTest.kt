@@ -1,11 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) Legitimate LLC.
  */
-package app.pictureshow
+package app.pictureshow.core.cast
 
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.Server
@@ -36,7 +33,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 
 /** The real gateway against a fake server: the routes it calls and how each answer reads. Real time, since the client has timeouts. */
@@ -44,23 +40,16 @@ class CastGatewayTest {
     private val account = Account(Server("server", "Server", "http://server.example/jf", "12.4"), User("me", "Ana"), "viewer-token")
     private val requests = mutableListOf<HttpRequestData>()
 
+    private fun gatewayOver(http: HttpClient) = ClientCastGateway(http, { "this-phone" }, "1.0") { "Phone" }
+
     private fun gateway(respond: (HttpRequestData) -> Pair<HttpStatusCode, String>): ClientCastGateway {
         val engine = MockEngine { request ->
             requests += request
             val (status, body) = respond(request)
             respond(body, status, headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()))
         }
-        return ClientCastGateway(HttpClient(engine), identity()) { "Phone" }
+        return gatewayOver(HttpClient(engine))
     }
-
-    private fun identity() = DeviceIdentityStore(
-        object : DataStore<Preferences> {
-            private val values = MutableStateFlow(emptyPreferences())
-            override val data = values
-            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
-                transform(values.value).also { values.value = it }
-        }
-    )
 
     private fun answering(status: HttpStatusCode, body: String = "") = gateway { status to body }
 
@@ -127,7 +116,7 @@ class CastGatewayTest {
         listOf(HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable).forEach {
             assertFalse(answering(it).revokeSession(session), it.toString())
         }
-        val offline = ClientCastGateway(HttpClient(MockEngine { throw IOException("offline") }), identity()) { "Phone" }
+        val offline = gatewayOver(HttpClient(MockEngine { throw IOException("offline") }))
         assertFalse(offline.revokeSession(session))
     }
 
@@ -250,7 +239,7 @@ class CastGatewayTest {
             }
         )
         try {
-            val gateway = ClientCastGateway(http, identity()) { "Phone" }
+            val gateway = gatewayOver(http)
             val prepare = async { prepareLive(gateway) }
             opened.await()
             val revoke = async { gateway.revokeSession(account) }

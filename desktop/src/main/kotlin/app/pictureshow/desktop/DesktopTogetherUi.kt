@@ -3,6 +3,12 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.WideLook
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.Slider
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.look.AssistChip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -47,7 +53,10 @@ internal fun DesktopController.watchTogether() {
 }
 
 internal fun DesktopController.remoteControl() {
-    if (together == null) return
+    val t = together ?: return
+    // What a Cast device plays is steered from here too, unless a device is being controlled already.
+    val controls = t.controller.state.value.controller?.takeIf { it.phase !in setOf("detached", "signed-out") }?.target != null
+    if (!controls && casting?.host?.state?.value?.cast != null) return castControls()
     openPage(DesktopRoute.Remote)
 }
 
@@ -346,38 +355,6 @@ internal fun remoteNowLine(target: RemoteTarget): String {
     return if (now.paused) "$title, paused" else title
 }
 
-/** REM-01/03: "Play on" another device from a title page. Opening the sheet lists devices; choosing one sends Play now. */
-@Composable
-internal fun DesktopPlayOnButton(c: DesktopController, item: MediaItem) {
-    val t = c.together ?: return
-    val ui by t.controller.state.collectAsState()
-    var open by remember { mutableStateOf(false) }
-    val opener = remember { FocusRequester() }
-    DisposableEffect(open) {
-        t.controller.setPicker(open)
-        onDispose { if (open) t.controller.setPicker(false) }
-    }
-    Box {
-        TitleAction(app.pictureshow.touchActionIcon("cast"), "Play on", "play-on", Modifier.focusRequester(opener)) { open = true }
-        DesktopSheet(open, "Play on", opener, { open = false }, width = 360.dp, tag = "play-on-sheet", page = "devices:${ui.targets.size}") {
-            when {
-                ui.listing && ui.targets.isEmpty() -> SheetNote("Looking for devices…")
-                ui.listFailed && ui.targets.isEmpty() -> SheetNote("Couldn't list devices. Close this and try again.")
-                ui.targets.isEmpty() -> SheetNote("No other devices. Open Pictureshow or another Jellyfin app on one, signed in to this server.", Modifier.probe("play-on-none"))
-                else -> ui.targets.forEachIndexed { i, target ->
-                    SheetRow(desktopRemoteName(target), note = target.viewerName?.takeIf { !target.sameViewer }?.let { "Signed in as $it" }, icon = app.pictureshow.touchActionIcon("cast"), opens = false,
-                        entry = i == 0, tag = "play-on:${target.session}") {
-                        open = false
-                        t.controller.attach(target)
-                        t.controller.playNow(listOf(item.id))
-                        c.remoteControl()
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** REM-04/06: the remote for the attached device. Controls keep fixed places; status has its own line. */
 @Composable
 internal fun DesktopRemotePage(c: DesktopController) {
@@ -490,7 +467,7 @@ private fun DesktopRemoteVolume(host: RemoteControllerHost, state: RemoteControl
     }
 }
 
-private fun desktopRemoteName(target: RemoteTarget): String = buildString {
+internal fun desktopRemoteName(target: RemoteTarget): String = buildString {
     append(target.name)
     if (target.duplicateName) append(" (").append(target.device.takeLast(4)).append(')')
     if (target.client.isNotBlank() && !target.client.equals(target.name, ignoreCase = true)) append(" · ").append(target.client)

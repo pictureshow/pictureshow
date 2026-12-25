@@ -18,7 +18,13 @@ import app.pictureshow.core.playback.trackLabelsPolicy
 data class TrackSummary(val label: String, val others: Int, val text: String)
 
 /** CAT-05a: the file facts for the version Play would use: video badges in order, then audio and subtitle summaries. */
-data class DetailMediaFacts(val badges: List<String>, val audio: TrackSummary?, val subtitle: TrackSummary?) {
+data class DetailMediaFacts(
+    val badges: List<String>,
+    val audio: TrackSummary?,
+    val subtitle: TrackSummary?,
+    /** What the page's facts line adds about the picture: its resolution, and its range unless that is the ordinary one. */
+    val picture: List<String> = emptyList()
+) {
     val isEmpty: Boolean get() = badges.isEmpty() && audio == null && subtitle == null
 }
 
@@ -184,7 +190,11 @@ fun detailMediaFactsPolicy(
         subtitlePosition < 0 -> summary("Off", subtitles.size)
         else -> summary(compactTrackLabel(menuLabel(subtitles, subtitlePosition, languageName, names)), subtitles.size - 1)
     }
-    return DetailMediaFacts(badges, audioSummary, subtitleSummary)
+    val picture = video?.let {
+        val range = dynamicRangeName(it.videoRangeType, it.colorTransfer)
+        listOfNotNull(resolutionClass(it.width, it.height), range.takeIf { range != "SDR" })
+    }.orEmpty()
+    return DetailMediaFacts(badges, audioSummary, subtitleSummary, picture)
 }
 
 /** CAT-05a: what a reader hears for the facts row, one sentence per group. */

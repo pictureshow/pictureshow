@@ -21,6 +21,8 @@ import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import app.pictureshow.core.cast.CastSenderHost
+import app.pictureshow.core.cast.MS_TO_TICKS
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -62,7 +64,7 @@ internal class MusicPlaybackService : MediaSessionService() {
             castPlayer = player
             castSession = session
             remoteScope.launch {
-                sender.state.takeWhile { it.cast?.owner?.phase == "active" && it.cast.link == "connected" }.collect {
+                sender.state.takeWhile { it.cast?.owner?.phase == "active" && it.cast?.link == "connected" }.collect {
                     player.refresh()
                 }
                 removeSession(session)

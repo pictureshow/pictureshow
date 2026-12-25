@@ -34,6 +34,7 @@ import app.pictureshow.core.music.musicIdBatches
 import app.pictureshow.core.music.musicOutputFacts
 import app.pictureshow.core.music.musicOutputRepeats
 import app.pictureshow.core.music.musicPermutation
+import app.pictureshow.core.music.musicByHandWaiting
 import app.pictureshow.core.music.musicPlayDecision
 import app.pictureshow.core.music.musicUnreachable
 import app.pictureshow.core.music.musicUpcoming
@@ -78,6 +79,25 @@ data class DesktopMusicPlay(
 )
 
 /** Everything the music pages, the mini player and Now playing draw from. */
+/** A song taken out of Up next: where it stood in the order, and which entry it followed there and in the list. */
+data class DesktopMusicRemoved(val row: DesktopMusicRow, val entry: QueueEntry, val order: Int, val follows: String?, val after: String?, val automatic: Boolean) {
+    /** Where in Up next, as it is now, the song would go back. */
+    fun place(ui: DesktopMusicUi): Int {
+        val followed = ui.upNext.indexOfFirst { it.entry == follows }
+        val now = ui.queue?.let { it.order.indexOf(it.current) } ?: -1
+        return when {
+            ui.queue?.current == follows -> 0
+            followed >= 0 -> followed + 1
+            else -> (order - now - 1).coerceIn(0, ui.upNext.size)
+        }
+    }
+}
+
+/** What Clear took from Up next, as the queue needs it to put it back. */
+data class DesktopMusicCleared(val entries: List<QueueEntry>, val automatic: List<QueueEntry>, val byHand: Set<String>, val current: String?, val order: List<String>, val list: List<String>) {
+    val count: Int get() = entries.size + automatic.size
+}
+
 data class DesktopMusicUi(
     val account: Account? = null,
     val queue: QueueState? = null,
@@ -95,6 +115,9 @@ data class DesktopMusicUi(
     val message: String? = null,
     /** A play that would replace another context's queue, waiting on the viewer's answer. */
     val prompt: DesktopMusicPlay? = null,
+    /** The last song taken out by hand, while its Undo stands in the list. */
+    val removed: DesktopMusicRemoved? = null,
+    val cleared: DesktopMusicCleared? = null,
     val canRetrySave: Boolean = false
 ) {
     val current: DesktopMusicRow? get() = queue?.current?.let(::row)
@@ -105,7 +128,7 @@ data class DesktopMusicUi(
     val repeat: String get() = queue?.repeat ?: "off"
     val shuffled: Boolean get() = queue?.shuffled == true
 
-    private fun row(entry: String): DesktopMusicRow? {
+    internal fun row(entry: String): DesktopMusicRow? {
         val media = queue?.entries?.firstOrNull { it.id == entry }?.media ?: return null
         return DesktopMusicRow(entry, tracks[media] ?: DesktopMusicTrack(media, ""))
     }
@@ -179,6 +202,9 @@ class DesktopMusic internal constructor(
     /** Set by the downloads stream (MUS-10); null plays everything from the server. */
     @Volatile var local: DesktopMusicLocal? = null
 
+    /** A device that has the music takes what is added; true when it did. */
+    @Volatile var elsewhere: ((List<DesktopMusicTrack>, next: Boolean) -> Boolean)? = null
+
     private val mutable = MutableStateFlow(DesktopMusicUi(volume = store.volume()))
     val state: StateFlow<DesktopMusicUi> = mutable.asStateFlow()
 
@@ -190,6 +216,8 @@ class DesktopMusic internal constructor(
     private var session = MusicSessionState()
     private var reports = MusicReportState()
     private var playContext: String? = null
+    /** The rows the listener added or moved themselves. */
+    private var byHand: Set<String> = emptySet()
     private var contextName: String? = null
     private var sequence = 0L
     private var tracks: Map<String, DesktopMusicTrack> = emptyMap()
@@ -221,12 +249,26 @@ class DesktopMusic internal constructor(
 
     /** Play [play]: now, inside the playing context, or after the viewer confirms replacing another context's queue. */
     fun request(play: DesktopMusicPlay) = enqueueFor(play.owner) {
-        val decision = musicPlayDecision(MusicPlayRequest(play.context, queue.committed.entries.size, playContext))
+        val q = queue.committed
+        val decision = musicPlayDecision(
+            MusicPlayRequest(play.context, q.entries.size, playContext, byHandWaiting = musicByHandWaiting(q))
+        )
         when (decision) {
             "play" -> start(play)
-            "jump" -> jumpOrStart(play)
+            // Shuffling the list that plays replaces what was lined up by hand as another list would.
+            "jump" -> if (play.shuffle && musicUpcoming(queue.committed).any(byHand::contains)) publish { it.copy(prompt = play) } else jumpOrStart(play)
+            // What an album brought along can go; what the listener lined up by hand goes only when they say so.
+            "confirm-replace" -> if (musicUpcoming(queue.committed).any(byHand::contains)) publish { it.copy(prompt = play) } else start(play)
             else -> publish { it.copy(prompt = play) }
         }
+    }
+
+    /** What another device played goes on here: its list, at its place. The viewer asked for it there, so nothing is asked about the queue. */
+    internal fun comesBack(play: DesktopMusicPlay, positionMs: Long, repeat: String, paused: Boolean) = enqueueFor(play.owner) {
+        start(play)
+        commit { QueueEvent("repeat", revision = it.revision, generation = it.generation, repeat = repeat) }
+        commit { QueueEvent("position", revision = it.revision, generation = it.generation, ticks = positionMs * Ticks.PER_MILLISECOND) }
+        if (paused) commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
     }
 
     fun confirm() = enqueue {
@@ -238,25 +280,63 @@ class DesktopMusic internal constructor(
     fun dismissPrompt() = enqueue { publish { it.copy(prompt = null) } }
     fun dismissMessage() = enqueue { publish { it.copy(message = null) } }
 
-    fun playNext(owner: Account, items: List<DesktopMusicTrack>) = add(owner, items, "play-next")
-    fun append(owner: Account, items: List<DesktopMusicTrack>) = add(owner, items, "append")
+    fun playNext(owner: Account, items: List<DesktopMusicTrack>) { if (elsewhere?.invoke(items, true) != true) add(owner, items, "play-next") }
+    fun append(owner: Account, items: List<DesktopMusicTrack>) { if (elsewhere?.invoke(items, false) != true) add(owner, items, "append") }
 
     fun remove(entry: String) = enqueue {
-        commit { QueueEvent("remove", revision = it.revision, generation = it.generation, entry = entry) }
+        val before = queue.committed
+        val row = mutable.value.upNext.firstOrNull { it.entry == entry }
+        val removed = commit { QueueEvent("remove", revision = it.revision, generation = it.generation, entry = entry) }
         if (queue.committed.current == null) endOutput("queue-clear")
+        val at = before.entries.indexOfFirst { it.id == entry }
+        if (!removed || row == null || at < 0) return@enqueue
+        val order = before.order.indexOf(entry)
+        publish { it.copy(removed = DesktopMusicRemoved(row, before.entries[at], order, before.order.getOrNull(order - 1), before.entries.getOrNull(at - 1)?.id, entry in before.automatic)) }
     }
 
+    /** Puts the last removed song back where it stood. */
+    fun putBack() = enqueue {
+        val gone = mutable.value.removed ?: return@enqueue
+        publish { it.copy(removed = null) }
+        val back = listOf(gone.entry)
+        commit { QueueEvent("put-back", revision = it.revision, generation = it.generation, entries = if (gone.automatic) emptyList() else back,
+            automatic = if (gone.automatic) back else emptyList(), entry = gone.after, index = gone.order, follows = gone.follows) }
+    }
+
+    /** The viewer has moved on from the list, so its Undo goes. */
+    fun forgetRemoved() { if (mutable.value.removed != null || mutable.value.cleared != null) publish { it.copy(removed = null, cleared = null) } }
+
     fun move(entry: String, index: Int) = enqueue {
+        byHand = byHand + entry
         commit { QueueEvent("move", revision = it.revision, generation = it.generation, entry = entry, index = index) }
     }
 
-    fun clearUpcoming() = enqueue { commit { QueueEvent("clear-upcoming", revision = it.revision, generation = it.generation) } }
+    fun clearUpcoming() = enqueue {
+        forgetRemoved()
+        val before = queue.committed
+        if (!commit { QueueEvent("clear-upcoming", revision = it.revision, generation = it.generation) }) return@enqueue
+        val left = queue.committed.entries.map(QueueEntry::id).toSet()
+        val (automatic, chosen) = before.entries.filter { it.id !in left }.partition { it.id in before.automatic }
+        if (automatic.isEmpty() && chosen.isEmpty()) return@enqueue
+        publish { it.copy(cleared = DesktopMusicCleared(chosen, automatic, byHand, before.current, before.order, before.entries.map(QueueEntry::id))) }
+    }
+
+    /** Undoes Clear, whole and in order. */
+    fun putBackCleared() = enqueue {
+        val gone = mutable.value.cleared ?: return@enqueue
+        publish { it.copy(cleared = null) }
+        byHand = byHand + gone.byHand
+        commit { QueueEvent("put-back-upcoming", revision = it.revision, generation = it.generation, entries = gone.entries, automatic = gone.automatic,
+            entry = gone.current, permutation = gone.order, list = gone.list) }
+    }
 
     fun clear() = enqueue {
+        forgetRemoved()
         applySession("queue-clear")
         commit { QueueEvent("clear-all", revision = it.revision, generation = it.generation) }
         teardown()
         playContext = null
+        byHand = emptySet()
         contextName = null
         publish()
     }
@@ -403,6 +483,7 @@ class DesktopMusic internal constructor(
         reports = MusicReportState()
         session = MusicSessionState()
         playContext = null
+        byHand = emptySet()
         contextName = null
         sequence = 0
         tracks = emptyMap()
@@ -455,6 +536,7 @@ class DesktopMusic internal constructor(
         queue = restored
         tracks = saved.tracks.associateBy(DesktopMusicTrack::id)
         playContext = saved.context
+        byHand = saved.byHand
         contextName = saved.contextName
         sequence = saved.sequence
         val removed = restored.removed.size
@@ -475,10 +557,12 @@ class DesktopMusic internal constructor(
         if (play.owner != account?.key) return
         val limited = play.tracks.take(MUSIC_QUEUE_LIMIT)
         if (limited.isEmpty()) return
+        forgetRemoved()
         val entries = musicEntries(limited.map(DesktopMusicTrack::id), sequence)
         sequence += entries.size
         tracks = tracks + limited.associateBy(DesktopMusicTrack::id)
         playContext = play.context
+        byHand = emptySet()
         contextName = play.contextName
         val ids = entries.map(QueueEntry::id)
         val selected = play.start?.let(ids::getOrNull)
@@ -503,17 +587,21 @@ class DesktopMusic internal constructor(
         }
         val entries = musicEntries(limited.map(DesktopMusicTrack::id), sequence)
         sequence += entries.size
+        byHand = byHand + entries.map(QueueEntry::id)
         tracks = tracks + limited.associateBy(DesktopMusicTrack::id)
         // The first thing added to an empty queue is ready to play, and adding never starts it by itself.
         val added = if (queue.committed.current == null) {
-            commit { QueueEvent("play-now", revision = it.revision, generation = it.generation, entries = entries) } &&
+            commit { QueueEvent("play-now", revision = it.revision, generation = it.generation, entries = entries, byHand = true) } &&
                 commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
         } else {
             commit { QueueEvent(op, revision = it.revision, generation = it.generation, entries = entries) }
         }
         if (!added) return@enqueueFor
         val count = limited.size
-        publish { it.copy(message = if (count == 1) "Added ${limited[0].title} to the queue." else "Added $count tracks to the queue.") }
+        val said = if (count == 1) "Added ${limited[0].title} to the queue." else "Added $count tracks to the queue."
+        publish { it.copy(message = said) }
+        // Nothing to do about it, so it goes by itself.
+        scope.launch { delay(6_000); enqueue { publish { if (it.message == said) it.copy(message = null) else it } } }
     }
 
     private suspend fun shuffle(on: Boolean) {
@@ -604,7 +692,7 @@ class DesktopMusic internal constructor(
 
     private fun snapshot(q: QueueState): DesktopMusicSnapshot {
         val media = q.entries.map(QueueEntry::media).toSet()
-        return DesktopMusicSnapshot(q, playContext, contextName, sequence, media.mapNotNull(tracks::get))
+        return DesktopMusicSnapshot(q, playContext, contextName, sequence, media.mapNotNull(tracks::get), byHand.filterTo(linkedSetOf()) { id -> q.entries.any { it.id == id } })
     }
 
     private fun publish(change: (DesktopMusicUi) -> DesktopMusicUi = { it }) {

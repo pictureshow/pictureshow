@@ -41,6 +41,9 @@ interface JellyfinService {
 
     suspend fun me(account: Account): ClientResult<User>
 
+    /** Whether this person runs the server. Null: it can't be told. */
+    suspend fun ownsServer(account: Account): Boolean? = null
+
     /** Optional same-user credential rotation; unsupported services retain the original account. */
     suspend fun separateDevice(account: Account): ClientResult<Account> = ClientResult.Success(account)
 
@@ -227,6 +230,12 @@ class JellyfinClient(
             user(json.parseToJsonElement(it).jsonObject)
         }
 
+    override suspend fun ownsServer(account: Account): Boolean? = (
+        request(account.server.url, "Users/Me", token = account.accessToken, requestIdentity = identity.forAccount(account)) {
+            json.parseToJsonElement(it).jsonObject.getValue("Policy").jsonObject.getValue("IsAdministrator").jsonPrimitive.boolean
+        } as? ClientResult.Success
+        )?.value
+
     override suspend fun logout(account: Account): ClientResult<Unit> = request(
         account.server.url,
         "Sessions/Logout",
@@ -236,15 +245,18 @@ class JellyfinClient(
     ) {
     }
 
-    /** Existing authorization approves a fresh identity for the same user; no password is retained or requested. */
-    suspend fun renewDevice(account: Account, newDeviceId: String): ClientResult<Account> {
+    /**
+     * Existing authorization approves a fresh identity for the same user; no password is retained or requested. The short limits
+     * keep a start from waiting for it; whoever has the time to wait gives longer ones.
+     */
+    suspend fun renewDevice(account: Account, newDeviceId: String, stepMs: Long = 1_000, exchangeMs: Long = 2_000): ClientResult<Account> {
         val fresh = JellyfinClient(client, identity.copy(deviceId = newDeviceId))
-        val enabled = fresh.request(account.server.url, "QuickConnect/Enabled", timeoutMillis = 1_000) {
+        val enabled = fresh.request(account.server.url, "QuickConnect/Enabled", timeoutMillis = stepMs) {
             json.parseToJsonElement(it).jsonPrimitive.boolean
         }
         if (enabled is ClientResult.Failure) return enabled
         if (!(enabled as ClientResult.Success).value) return failure(ErrorKind.SERVER, "The server could not complete the request.")
-        val initiated = fresh.request(account.server.url, "QuickConnect/Initiate", HttpMethod.Post, timeoutMillis = 1_000) {
+        val initiated = fresh.request(account.server.url, "QuickConnect/Initiate", HttpMethod.Post, timeoutMillis = stepMs) {
             val value = json.parseToJsonElement(it).jsonObject
             val code = value.string("Code")
             require(code.length == 6 && code.all(Char::isDigit))
@@ -258,12 +270,12 @@ class JellyfinClient(
             HttpMethod.Post,
             token = account.accessToken,
             requestIdentity = identity.forAccount(account),
-            timeoutMillis = 1_000
+            timeoutMillis = stepMs
         ) { require(json.parseToJsonElement(it).jsonPrimitive.boolean) }
         if (approved is ClientResult.Failure && approved.error.kind == ErrorKind.INVALID_CREDENTIALS) {
             // Quick Connect can be disabled between Enabled and Authorize. Only expire the saved
             // credential when a normal authenticated endpoint also refuses it.
-            val checked = withTimeoutOrNull(1_000) { me(account) }
+            val checked = withTimeoutOrNull(stepMs) { me(account) }
             return if (checked is ClientResult.Failure && checked.error.kind == ErrorKind.INVALID_CREDENTIALS) {
                 approved
             } else {
@@ -273,19 +285,19 @@ class JellyfinClient(
         if (approved is ClientResult.Failure && approved.error.kind != ErrorKind.NETWORK) return approved
         // Exchange is cached by the server. A lost reply can safely be retried with the same
         // secret and identity, within one bounded window rather than minting another device.
-        val exchanged = withTimeoutOrNull(2_000) {
+        val exchanged = withTimeoutOrNull(exchangeMs) {
             suspend fun exchange() = fresh.request(
                 account.server.url,
                 "Users/AuthenticateWithQuickConnect",
                 HttpMethod.Post,
                 buildJsonObject { put("Secret", secret) },
-                timeoutMillis = 2_000
+                timeoutMillis = exchangeMs
             ) { fresh.account(account.server, it) }
             val first = exchange()
             if (first is ClientResult.Failure && first.error.kind == ErrorKind.NETWORK) exchange() else first
         } ?: failure(ErrorKind.NETWORK, "The server took too long to respond. Check your connection and try again.")
         return if (exchanged is ClientResult.Success && exchanged.value.user.id != account.user.id) {
-            withTimeoutOrNull(2_000) { fresh.logout(exchanged.value) }
+            withTimeoutOrNull(exchangeMs) { fresh.logout(exchanged.value) }
             failure(ErrorKind.INVALID_RESPONSE, "The server returned an unexpected response.")
         } else {
             exchanged

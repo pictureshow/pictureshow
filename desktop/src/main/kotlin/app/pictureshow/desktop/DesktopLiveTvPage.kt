@@ -4,6 +4,9 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.look.RadioButton
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.OutlinedTextField
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -23,6 +26,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import app.pictureshow.core.*
+import app.pictureshow.ui.WideLook
+import app.pictureshow.ui.LocalLook
 import app.pictureshow.core.livetv.*
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -68,7 +73,8 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
     CompositionLocalProvider(LocalModalOpen provides (LocalModalOpen.current || confirmation != null || s.selected != null || s.draft != null)) {
     Column(Modifier.fillMaxSize()) {
     PageHeader("Live TV") {
-        DesktopLiveTab.entries.forEach { tab -> PageTab(tab.name, s.tab == tab, "live:tab:${tab.name}") { owner.tab(tab) } }
+        // Schedules are for those who may record.
+        DesktopLiveTab.entries.filter { it != DesktopLiveTab.Schedules || s.policy == null || s.policy.manage || s.tab == it }.forEach { tab -> PageTab(if (tab == DesktopLiveTab.Channels) "On now" else tab.name, s.tab == tab, "live:tab:${tab.name}") { owner.tab(tab) } }
     }
     Column(Modifier.weight(1f).padding(horizontal = LocalPageInset.current), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (s.policy?.access == false) {
@@ -81,7 +87,8 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
                 if (s.tab in listOf(DesktopLiveTab.Channels, DesktopLiveTab.Guide)) LiveToggle(s.favorites, owner::favorites, "Favorites", Modifier.probe("live:favorites"))
                 ToolIcon("Refresh", app.pictureshow.tvIcon("restart"), "live:refresh", enabled = !s.loading && !s.writing) { owner.refresh() }
             }
-            if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp).semantics { contentDescription = "Loading Live TV" })
+            val first = s.loading && s.fetchedAt == null
+            if (s.loading && !first) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp).semantics { contentDescription = "Loading Live TV" })
             val stale = s.fetchedAt != null && !s.actionsAvailable(now)
             if (s.error != null || stale) Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -90,51 +97,24 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
                 }
             }
             s.notice?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium) }
-            s.fetchedAt?.let { Text("Updated ${liveClock(it)}${if (s.offline) " · Saved guide for reference" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (s.offline) s.fetchedAt?.let { Text("Saved guide from ${liveClock(it)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             val none = when {
-                s.loading && s.fetchedAt == null -> "Loading Live TV…"
                 s.offline && s.fetchedAt == null -> "Live TV couldn’t load"
                 s.channels.isEmpty() && s.tab in listOf(DesktopLiveTab.Channels, DesktopLiveTab.Guide) -> if (s.tunerEnabled == false) "Live TV is not set up" else "No channels available"
                 channels.isEmpty() && s.tab in listOf(DesktopLiveTab.Channels, DesktopLiveTab.Guide) -> if (s.favorites && s.search.isBlank()) "No favorite channels" else "No matching channels"
                 else -> null
             }
-            if (none != null) {
+            // The page around it is already inset.
+            if (first) CompositionLocalProvider(LocalPageInset provides 0.dp) { LoadingShapes(LoadingPage.List, Modifier.fillMaxSize(), words = "Loading Live TV") }
+            else if (none != null) {
                 val filtered = s.channels.isNotEmpty()
                 LiveEmpty(none, when {
-                    s.loading -> "Your channels and guide will appear here."
                     s.offline -> "Check the connection to your server, then retry."
                     filtered -> if (s.favorites) "Star channels to find them here." else "Try another channel name or number."
                     else -> "Your server administrator can add a tuner and channel source in Jellyfin’s Live TV settings."
                 }, if (filtered) "Show all channels" else "Retry", { if (filtered) owner.clearFilters() else owner.refresh() })
             } else when (s.tab) {
-                DesktopLiveTab.Channels -> LiveScroll(scroll) {
-                    items(channels, key = { "channel:${it.id}" }) { channel ->
-                        val programs = s.programs.filter { it.channelId == channel.id }.sortedBy { liveInstant(it.startDate) }
-                        val current = programs.firstOrNull { canTune(it, now) }
-                        val next = programs.firstOrNull { (liveInstant(it.startDate) ?: Long.MIN_VALUE) > now }
-                        val focus = "live:channel:${channel.id}"
-                        LiveCard { lit ->
-                                LiveChannelMark(channel, account)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(listOfNotNull(channel.number, channel.name).joinToString(" · "), style = MaterialTheme.typography.titleMedium)
-                                    Text(current?.let { "Now · ${it.name} · ${liveRange(it.startDate, it.endDate)}" } ?: if (s.offline) "Guide unavailable" else if (s.loading) "Updating guide…" else if (programs.isEmpty()) "No guide data" else "Nothing on now", style = MaterialTheme.typography.bodyMedium)
-                                    next?.let { Text("Next · ${liveClock(liveInstant(it.startDate))} · ${it.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                    current?.let { p ->
-                                        val start = liveInstant(p.startDate)!!; val end = liveInstant(p.endDate)!!
-                                        LinearProgressIndicator(progress = { ((now - start).toFloat() / (end - start)).coerceIn(0f, 1f) }, modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().height(3.dp))
-                                    }
-                                }
-                                LivePlayButton("Watch", focus, lit, fresh) { tune(channel) }
-                                Box(Modifier.size(40.dp)) { current?.let { p ->
-                                    IconButton({ owner.select(p, focus) }, modifier = Modifier.controlFocus().probe("live:details:${p.id}")) { Icon(DesktopGlyph.Info, "Program details") }
-                                } }
-                                IconToggleButton(channel.userData.isFavorite, { owner.favorite(channel) }, enabled = fresh && s.policy?.userData == true,
-                                    modifier = Modifier.controlFocus().probe("live:favorite:${channel.id}")) {
-                                    Icon(if (channel.userData.isFavorite) DesktopGlyph.Star else DesktopGlyph.StarOutline, "${if (channel.userData.isFavorite) "Remove" else "Add"} ${channel.name} ${if (channel.userData.isFavorite) "from" else "to"} favorites")
-                                }
-                        }
-                    }
-                }
+                DesktopLiveTab.Channels -> LiveNow(s, channels, account, now, fresh, owner, tune)
                 DesktopLiveTab.Guide -> DesktopGuide(s, channels, account, now, owner)
                 DesktopLiveTab.Recordings -> {
                     val recordings = s.recordings.filter { it.name.contains(s.search, true) }
@@ -229,12 +209,57 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
 
 private data class LiveConfirmation(val item: MediaItem? = null, val schedule: LiveSchedule? = null, val series: Boolean = false)
 
-@Composable private fun ColumnScope.LiveEmpty(title: String, message: String, action: String, click: () -> Unit) {
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        EmptyPage(app.pictureshow.tvIcon("live-tv"), title, message)
-        QuietButton(click, modifier = Modifier.controlFocus().probe("live:empty-action")) { Text(action) }
+/** What every channel shows at this moment, as pictures to click. A channel without a guide or a picture shows its own mark. */
+@Composable private fun ColumnScope.LiveNow(s: DesktopLiveState, channels: List<LiveChannel>, account: Account?, now: Long, fresh: Boolean, owner: DesktopLiveTv, tune: (LiveChannel) -> Unit) {
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Adaptive(WideLook.wideCardWidth), Modifier.fillMaxSize().padding(end = 12.dp), grid,
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(WideLook.cardGap), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            items(channels.size, key = { "channel:${channels[it].id}" }) { at ->
+                val channel = channels[at]
+                val program = s.programs.firstOrNull { it.channelId == channel.id && canTune(it, now) }
+                val tag = "live:channel:${channel.id}"
+                val name = listOfNotNull(channel.number, channel.name).joinToString(" ")
+                Column {
+                    DesktopTile({ tune(channel) }, listOfNotNull(name, program?.name, program?.let { "on now" }).joinToString(", "), tag, ArtShape, 16f / 9f, Modifier.probe(tag), enabled = fresh,
+                        over = { HoverButton("Watch", app.pictureshow.touchActionIcon("play"), WideLook.mousePlay, WideLook.mousePlayIcon, app.pictureshow.ui.DarkLook.main, app.pictureshow.ui.DarkLook.onMain, Modifier.align(Alignment.Center)) { tune(channel) } },
+                        art = {
+                            Box(Modifier.align(Alignment.Center)) { LiveChannelMark(channel, account, 72.dp) }
+                            if (account != null && program != null) livePicture(account, program)?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                            program?.let { p ->
+                                val start = liveInstant(p.startDate); val end = liveInstant(p.endDate)
+                                if (start != null && end != null && end > start) DesktopProgressLine(((now - start).toFloat() / (end - start)).coerceIn(0f, 1f), Modifier.align(Alignment.BottomCenter))
+                            }
+                        }) {
+                        Text(program?.name ?: name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val line = if (program != null) "$name · until ${liveClock(liveInstant(program.endDate))}" else if (s.offline) "Guide unavailable" else "No guide data"
+                        Text(line, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (program != null) IconButton({ owner.select(program, tag) }, modifier = Modifier.size(32.dp).controlFocus().probe("live:details:${program.id}")) {
+                            Icon(DesktopGlyph.Info, "Program details", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (s.policy?.userData == true) IconToggleButton(channel.userData.isFavorite, { owner.favorite(channel) }, enabled = fresh, modifier = Modifier.size(32.dp).controlFocus().probe("live:favorite:${channel.id}")) {
+                            Icon(if (channel.userData.isFavorite) DesktopGlyph.Star else DesktopGlyph.StarOutline, "${if (channel.userData.isFavorite) "Remove" else "Add"} ${channel.name} ${if (channel.userData.isFavorite) "from" else "to"} favorites",
+                                Modifier.size(18.dp), tint = if (channel.userData.isFavorite) LocalLook.current.amber else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
+
+private fun livePicture(account: Account, program: LiveProgram): String? {
+    val (kind, tag) = program.imageTags["Thumb"]?.let { "Thumb" to it } ?: program.backdropImageTags.firstOrNull()?.let { "Backdrop" to it } ?: program.imageTags["Primary"]?.let { "Primary" to it } ?: return null
+    return imageRefUrl(account.server, ImageRef(program.id, kind, tag), 640)
+}
+
+@Composable private fun ColumnScope.LiveEmpty(title: String, message: String, action: String, click: () -> Unit) =
+    EmptyPage(app.pictureshow.tvIcon("live-tv"), title, message, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        QuietButton(click, modifier = Modifier.controlFocus().probe("live:empty-action")) { Text(action) }
+    }
 /** One channel, recording or schedule. Its main button lights up while the pointer or the keyboard is on the row. */
 @Composable private fun LiveCard(content: @Composable RowScope.(lit: Boolean) -> Unit) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -260,12 +285,12 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
         VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
-@Composable private fun LiveChannelMark(channel: LiveChannel, account: Account?) {
+@Composable private fun LiveChannelMark(channel: LiveChannel, account: Account?, size: Dp = 48.dp) {
     var loaded by remember(channel.id, channel.imageTags) { mutableStateOf(false) }
-    Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
         if (!loaded) Text(channel.name.take(1), style = MaterialTheme.typography.titleLarge)
         if (account != null && channel.imageTags["Primary"] != null) AsyncImage(
-            model = "${account.server.url.trimEnd('/')}/Items/${channel.id}/Images/Primary?tag=${channel.imageTags["Primary"]}&maxWidth=96",
+            model = "${account.server.url.trimEnd('/')}/Items/${channel.id}/Images/Primary?tag=${channel.imageTags["Primary"]}&maxWidth=192",
             contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(), onSuccess = { loaded = true }, onError = { loaded = false })
     }
 }
@@ -291,7 +316,7 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
         channels.forEach { channel ->
             item(key = "heading:${channel.id}") { Text(listOfNotNull(channel.number, channel.name).joinToString(" · "), Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
             items(programs.filter { it.channelId == channel.id }, key = { "linear:${it.id}" }) { program ->
-                Surface(onClick = { owner.select(program, "live:program:${program.id}") }, modifier = Modifier.fillMaxWidth().controlFocus().probe("live:program:${program.id}"), shape = RoundedCornerShape(8.dp)) {
+                Surface(onClick = { owner.select(program, "live:program:${program.id}") }, modifier = Modifier.fillMaxWidth().pressed().controlFocus().probe("live:program:${program.id}"), shape = RoundedCornerShape(8.dp)) {
                     Column(Modifier.padding(12.dp)) { Text(program.name); Text(liveRange(program.startDate, program.endDate), style = MaterialTheme.typography.bodySmall) }
                 }
             }
@@ -323,16 +348,16 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
                             val current = canTune(program, now)
                             val text = liveGuideTextWindow((timelineWidth * cell.startFraction).value, (timelineWidth * cell.widthFraction - 4.dp).value, viewportStart.value, viewportWidth.value)
                             Surface(onClick = { owner.select(program, "live:program:${program.id}") },
-                                modifier = Modifier.offset(x = timelineWidth * cell.startFraction, y = (cell.lane * 72).dp).width((timelineWidth * cell.widthFraction - 4.dp).coerceAtLeast(1.dp)).height(68.dp).controlFocus(RoundedCornerShape(6.dp)).probe("live:program:${program.id}")
+                                modifier = Modifier.pressed().offset(x = timelineWidth * cell.startFraction, y = (cell.lane * 72).dp).width((timelineWidth * cell.widthFraction - 4.dp).coerceAtLeast(1.dp)).height(68.dp).controlFocus(RoundedCornerShape(6.dp)).probe("live:program:${program.id}")
                                     .semantics { contentDescription = "${channel.name}, ${program.name}, ${liveRange(program.startDate, program.endDate)}${if (current) ", on now" else ""}" },
-                                shape = RoundedCornerShape(6.dp), color = if (current) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                shape = RoundedCornerShape(6.dp), color = if (current) LocalLook.current.raised else LocalLook.current.panel, contentColor = if (current) LocalLook.current.text else LocalLook.current.second) {
                                 Column(Modifier.offset(x = text.inset.dp).width(text.width.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(program.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                     Text(liveTimes(program), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
-                        if (now >= s.start && now < s.start + DesktopLiveTv.WINDOW) Box(Modifier.offset(x = timelineWidth * ((now - s.start).toFloat() / DesktopLiveTv.WINDOW)).width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary.copy(alpha = .6f)))
+                        if (now >= s.start && now < s.start + DesktopLiveTv.WINDOW) Box(Modifier.offset(x = timelineWidth * ((now - s.start).toFloat() / DesktopLiveTv.WINDOW)).width(2.dp).fillMaxHeight().background(LocalLook.current.amber))
                     }
                     }
                 }

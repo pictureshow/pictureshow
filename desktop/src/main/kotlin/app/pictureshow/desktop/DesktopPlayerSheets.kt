@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.playback.*
+import app.pictureshow.core.tr
 
 /** "In sync", or how far and which way: the buttons beside it say the direction. */
 internal fun delayWords(ms: Int): String = if (SubtitleTiming.normalize(ms) == 0) "In sync" else "%s%.1f s".format(if (ms > 0) "+" else "−", kotlin.math.abs(ms) / 1000.0)
@@ -92,8 +93,9 @@ internal fun BoxScope.OptionsSheet(page: String?, p: DesktopPlaybackState, state
     val tuning = state.settings.playback.tuning
     // Sound that goes to the receiver undecoded can't be shaped here.
     val encoded = remember(page, p.audioIndex, p.ready) { page == "options" && c.soundPassesThrough() }
+    val outputs = if (page != null) rememberSoundOutputs(c) else null
     fun chapterName(i: Int) = chapters[i].name.trim().ifEmpty { "Chapter ${i + 1}" }
-    val title = when (page) { "speed" -> "Speed"; "quality" -> "Quality"; "sleep" -> "Sleep timer"; "chapters" -> "Chapters"; "info" -> "Playback info"; "boost" -> "Dialogue boost"; "stereo" -> "Stereo volume"; "together" -> "Watch together"; else -> "Options" }
+    val title = when (page) { "speed" -> "Speed"; "quality" -> "Quality"; "sleep" -> "Sleep timer"; "chapters" -> "Chapters"; "info" -> "Playback info"; "boost" -> "Dialogue boost"; "stereo" -> "Stereo volume"; "together" -> "Watch together"; "sound" -> tr("Sound output"); else -> "Options" }
     DesktopSheet(page != null, title, opener, { show(null) }, width = if (page == "info" || page == "together") 480.dp else 380.dp, tag = "options-sheet", page = page, onBack = if (page == "options") null else ({ show("options") })) {
         when (page) {
             "speed" -> {
@@ -111,6 +113,9 @@ internal fun BoxScope.OptionsSheet(page: String?, p: DesktopPlaybackState, state
                 SheetChoice(desktopLoudnessLabel(db), db == tuning.downmixBoostDb, "stereo:$i") { c.tunePlaying { it.copy(tuning = it.tuning.copy(downmixBoostDb = db)) } }
             }
             "together" -> DesktopTogetherInPlayer(c)
+            "sound" -> soundOutputChoices(outputs.orEmpty(), state.settings.soundOutput).forEachIndexed { i, (output, label) ->
+                SheetChoice(label, output == state.settings.soundOutput, "sound:$i") { c.keepSettings { it.copy(soundOutput = output) } }
+            }
             "chapters" -> chapters.forEachIndexed { i, item -> SheetChoice(chapterName(i), i == chapter, "chapters:$i", trailing = clock(item.startMs / 1000.0)) { show(null); c.seekChapter(i) } }
             "info" -> { c.loweredNotice(p)?.let { SheetNote(it) }; PlaybackInfo(playbackInfoSections(p, p.extras.qualityMbps ?: state.settings.bitrateMbps)) }
             else -> {
@@ -119,6 +124,8 @@ internal fun BoxScope.OptionsSheet(page: String?, p: DesktopPlaybackState, state
                     if (p.decision.localFile() == null) SheetRow("Quality", PlaybackQualityPresentation.choiceLabel(p.extras.qualityMbps), "option-quality", note = c.loweredNotice(p)) { show("quality") }
                     SheetRow("Sleep timer", sleepTimerLabel(state.sleep.choice, movie), "option-sleep") { show("sleep") }
                 }
+                if (outputs != null && (outputs.size > 1 || state.settings.soundOutput != null))
+                    SheetRow(tr("Sound output"), soundOutputChoices(outputs, state.settings.soundOutput).first { it.first == state.settings.soundOutput }.second, "option-sound") { show("sound") }
                 val passes = "Unavailable with passthrough".takeIf { encoded }
                 SheetRow("Dialogue boost", desktopBoostLabel(tuning.dialogueBoost).takeIf { passes == null }, "option-boost", note = passes, enabled = passes == null, entry = p.isLiveChannel) { show("boost") }
                 if (tuning.downmix) SheetRow("Stereo volume", desktopLoudnessLabel(tuning.downmixBoostDb), "option-stereo") { show("stereo") }

@@ -6,6 +6,8 @@
 
 package app.pictureshow.desktop
 
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.composed
 import androidx.compose.foundation.*
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.rememberScrollbarAdapter
@@ -55,6 +57,7 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
     val account = state.account ?: return
     val listState = rememberLazyListState()
     val heading = remember { CatalogHeadingTarget() }
+    val toTop = rememberCoroutineScope()
     val topAtFirst = remember { state.catalog.homeTop }
     LaunchedEffect(state.catalog.homeTop) { if (state.catalog.homeTop != topAtFirst) listState.animateScrollToItem(0) }
     val frames = remember(account) { c.homeFrames(account) }
@@ -75,18 +78,21 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
     }
     val busy by rememberUpdatedState(state.busy)
     LaunchedEffect(account.key, lost, front) {
-        if (!front) return@LaunchedEffect
         if (!lost) {
+            if (!front) return@LaunchedEffect
             delay(60_000)
             attempts = 0
             reloads = 0
         } else while (true) {
-            delay(homeReachRetryMillis(attempts++))
+            c.explainHome(account)
+            // Beside another window too, only less often.
+            delay(if (front) homeReachRetryMillis(attempts++) else 30_000)
             if (busy) continue
             val answer = c.client.me(account)
             if ((answer as? ClientResult.Failure)?.error?.kind == ErrorKind.NETWORK) reloads = 0
             else if (!busy && reloads < 3) {
                 reloads++
+                c.offline.engine.syncSoon()
                 c.retryHome(account.key)
             }
         }
@@ -125,23 +131,30 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
     CatalogTabScope(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize().catalogPage()) {
             val page = maxWidth
-            // The first shelf stands on the picture's foot, so it is whole on the first screen of any window.
-            val words = ((maxHeight * .47f).coerceIn(300.dp, 560.dp) - (maxHeight * .11f).coerceIn(56.dp, 112.dp))
-            if (hero != null) DesktopHomePicture(account, hero, Modifier.fillMaxWidth().height(maxHeight * .8f)) {
+            val density = LocalDensity.current
+            val start = LocalMenuWidth.current + LocalPageInset.current
+            val words = with(density) { androidx.compose.ui.geometry.Rect(start.toPx(), HERO_LOGO_FOOT.toPx(), (start + minOf(WideLook.textWidth, page - LocalPageInset.current * 2)).toPx(), (heroButtons() + WideLook.buttonHeight).toPx()) }
+            if (hero != null) DesktopPagePicture(account, hero, Shade.bottomHome, words, underRows = .88f) {
                 if (listState.firstVisibleItemIndex > 0) 1f else listState.firstVisibleItemScrollOffset / (listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 1).coerceAtLeast(1).toFloat()
             }
-            LazyColumn(Modifier.fillMaxSize().probe("home"), state = listState,
-                contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            val waiting = state.busy && !lost && state.homeRows.isEmpty()
+            if (waiting) LoadingShapes(LoadingPage.Home)
+            LazyColumn(Modifier.fillMaxSize().fadeUnderHeader(listState).probe("home"), state = listState,
+                contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
                 item(key = "hero") {
-                    Box(Modifier.fillMaxWidth().heightIn(min = if (hero != null) words else 0.dp).padding(start = LocalPageInset.current, end = LocalPageInset.current, top = HEADER_HEIGHT)) {
-                        if (hero != null) DesktopHeroWords(account, hero, page, Modifier.catalogHeadingTarget(heading).probe("home-heading"))
-                        else CatalogHeading("Home", Modifier.catalogHeadingTarget(heading).probe("home-heading"))
-                        HomeActions(state, c, Modifier.align(Alignment.TopEnd))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = LocalPageInset.current)) {
+                        if (hero != null) {
+                            DesktopHeroWords(account, hero, Modifier.probe("home-heading"))
+                            HeroButtons(hero, c, heading, Modifier.padding(top = heroButtons(), bottom = 18.dp).onFocusChanged { if (it.hasFocus && DesktopInputMode.keyboard) toTop.launch { listState.animateScrollToItem(0) } })
+                        } else Box(Modifier.padding(top = HEADER_HEIGHT).alpha(if (waiting) 0f else 1f)) { CatalogHeading("Home", Modifier.catalogHeadingTarget(heading).probe("home-heading")) }
+                        if (LocalWindowEdges.current.fullscreen) HomeClock(Modifier.align(Alignment.TopEnd).padding(top = 14.dp))
                     }
                 }
                 state.catalog.homeNotice?.let { item(key = "notice") { HomeNotice(it, state, c) } }
                 if (!state.busy && !lost && state.homeRows.isEmpty()) item(key = "empty") {
-                    Column(Modifier.padding(horizontal = LocalPageInset.current)) { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::refreshHome) }
+                    EmptyPage(app.pictureshow.tvIcon("movies"), "Nothing to watch yet", "Films and shows appear here once the server has them.", Modifier.fillMaxWidth().height(420.dp)) {
+                        QuietButton(c::refreshHome, Modifier.controlFocus().probe("home-refresh")) { Text("Refresh") }
+                    }
                 }
                 val rows = state.homeRows
                 items(rows, key = { it.key }) { shelf ->
@@ -151,9 +164,38 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
                         cardId = item.id
                     }
                 }
+                if (state.catalog.preferences != null && rows.isNotEmpty()) item(key = "edit") {
+                    QuietButton(c::openHomeEditor, Modifier.padding(start = LocalPageInset.current).controlFocus().probe("home-customize"), enabled = canOpenHomeEditor(true)) { Text("Edit Home") }
+                }
             }
             VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = HEADER_HEIGHT, bottom = 4.dp, end = 2.dp))
         }
+    }
+}
+
+/** A lane keeps six dp above and below its cards for the keyboard's ring; these make up the rest of the look's distances. */
+internal val HEADING_GAP = WideLook.headingToCards - 6.dp
+internal val ROW_GAP = WideLook.rowToRow - 2.dp
+
+/** Chosen by a mouse that stays: one on its way to the buttons above crosses other cards, and must not change what they are for. */
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun Modifier.restingMouse(chosen: () -> Unit): Modifier = composed {
+    var over by remember { mutableStateOf(false) }
+    val now by rememberUpdatedState(chosen)
+    if (over) LaunchedEffect(Unit) { delay(350); now() }
+    onPointerEvent(PointerEventType.Enter) { if (DesktopInputMode.moved) over = true }.onPointerEvent(PointerEventType.Move) { if (DesktopInputMode.moved) over = true }.onPointerEvent(PointerEventType.Exit) { over = false }
+}
+
+/** What to do with the title in the picture. */
+@Composable
+private fun HeroButtons(item: MediaItem, c: DesktopController, above: CatalogHeadingTarget, modifier: Modifier) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Up from the first row comes here, to the button that does what most people came for.
+    DisposableEffect(above) { above.attached = true; onDispose { above.attached = false } }
+    val first = Modifier.focusRequester(above.requester).focusProperties { up = FocusRequester.Cancel }
+    if (item.playsFromCard()) MainButton(if (item.isResumable) "Resume" else "Play", app.pictureshow.touchActionIcon("play"), first.probe("hero-play")) { c.play(item) }
+    QuietButton({ c.open(item) }, (if (item.playsFromCard()) Modifier.focusProperties { up = FocusRequester.Cancel } else first).height(WideLook.buttonHeight).controlFocus().probe("hero-details")) {
+        Icon(app.pictureshow.playerActionIcon("info"), null, Modifier.size(WideLook.buttonIcon))
+        Text("Details", Modifier.padding(start = WideLook.buttonIconGap))
     }
 }
 
@@ -163,7 +205,7 @@ private fun DesktopHomeShelf(
     state: DesktopState, c: DesktopController, account: Account, row: HomeRow, page: Dp,
     up: CatalogHeadingTarget?, frames: DesktopHomeFrames, onAlong: (Boolean) -> Unit, onSelect: (MediaItem) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
         HomeRowHeading(row, state, c)
         CatalogLane(row.key, row.items.firstOrNull()?.id, up, Modifier.testTag("row:${row.key}")) {
             val watching = row.key == "watching" || row.key == "resume"
@@ -213,8 +255,8 @@ private fun DesktopHomeShelf(
                     val frame = if (row.key in setOf("watching", "resume") && !artworkWithheld(item)) resumeTrickplayTarget(item) else null
                     val people = row.key == "personal:people"
                     DesktopCard(item, account, wide, { onSelect(item); c.open(item) },
-                        Modifier.width(if (people) 132.dp else if (wide) stillWidth(page) else posterWidth(page))
-                            .onPointerEvent(PointerEventType.Enter) { onSelect(item) }
+                        Modifier.width(if (people) WideLook.personWidth else if (wide) WideLook.wideCardWidth else WideLook.posterWidth)
+                            .restingMouse { onSelect(item) }
                             .onFocusChanged { if (it.isFocused) { pastFirst = item.id != row.items.firstOrNull()?.id; onSelect(item) } }
                             .catalogLaneItem(item.id).probe("card:${row.key}:${item.id}"),
                         announcement = (listOf(spoken) + extra).joinToString(", "), tag = "card:${row.key}:${item.id}",
@@ -231,15 +273,29 @@ private fun DesktopHomeShelf(
 
 /** A playlist's or library's card art, drawn from what it holds (BROWSE-09, CAT-20); null for every other card. */
 internal fun collageArtwork(item: MediaItem, account: Account, wide: Boolean, c: DesktopController): (@Composable (Modifier) -> Unit)? {
-    if (!hasCollage(item)) return null
+    val bare = item.type == "BoxSet" && item.imageTags["Primary"].isNullOrBlank()
+    if (!hasCollage(item) && !bare) return null
     return { modifier ->
         BoxWithConstraints(modifier) {
             CatalogArtwork(item, account, wide, Modifier.matchParentSize())
-            val refs = rememberCollage(item, account, c.client, c.client)
+            val refs = if (bare) rememberCollectionPosters(item, account, c) else rememberCollage(item, account, c.client, c.client)
             val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
             if (refs.isNotEmpty()) CollageArt(refs, account, pixels, Modifier.matchParentSize())
         }
     }
+}
+
+/** A collection nobody gave a picture shows the posters of its first four titles. */
+@Composable
+private fun rememberCollectionPosters(item: MediaItem, account: Account, c: DesktopController): List<ImageRef> {
+    val refs by produceState(CollageCache.get(account.key, item.id).orEmpty(), account.key, item.id) {
+        if (value.isNotEmpty()) return@produceState
+        val inside = (c.client.items(account, BrowseQuery(item.id, limit = 12)) as? ClientResult.Success)?.value?.items ?: return@produceState
+        val posters = inside.mapNotNull { title -> title.imageTags["Primary"]?.takeIf(String::isNotBlank)?.let { ImageRef(title.id, "Primary", it) } }
+        // Three would leave one of them tall and narrow.
+        value = posters.take(if (posters.size >= 4) 4 else 1).also { CollageCache.put(account.key, item.id, it) }
+    }
+    return refs
 }
 
 /**
@@ -364,10 +420,15 @@ internal fun ColumnScope.AllTitles(state: DesktopState, c: DesktopController) {
     LibraryToolbar(state, c)
     val inset = LocalPageInset.current
     state.catalog.queueMessage?.let { Text(it, Modifier.padding(horizontal = inset).semantics { liveRegion = LiveRegionMode.Polite }.probe("queue-message")) }
-    if (state.items.isEmpty() && !state.busy) Text(libraryEmptyLine(state), Modifier.padding(horizontal = inset, vertical = 16.dp).probe("library-empty"))
+    if (state.items.isEmpty()) {
+        if (state.busy) LoadingShapes(LoadingPage.Grid, Modifier.weight(1f))
+        else EmptyPage(app.pictureshow.tvIcon(app.pictureshow.libraryIconKind(state.library?.collectionType, state.library?.name.orEmpty())), libraryEmptyLine(state), "", Modifier.weight(1f).fillMaxWidth().probe("library-empty"),
+            if (state.catalog.filters.active) ({ QuietButton({ c.setLibraryFilters(LibraryFilters()) }, Modifier.controlFocus().probe("library-empty:clear")) { Text("Clear filters") } }) else null)
+        return
+    }
     BoxWithConstraints(Modifier.weight(1f)) {
         val wide = state.catalog.wideView
-        val card = (if (wide) stillWidth(maxWidth) else posterWidth(maxWidth)) * state.catalog.posterSize.scale
+        val card = (if (wide) WideLook.wideCardWidth else WideLook.posterWidth) * state.catalog.posterSize.scale
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 val around = PaddingValues(start = inset, end = 20.dp, top = 6.dp, bottom = 32.dp)

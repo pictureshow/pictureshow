@@ -72,19 +72,35 @@ data class MusicPlayRequest(
     val queueEntries: Int,
     val queueContext: String?,
     val remoteAttached: Boolean = false,
-    val castAttached: Boolean = false
+    val castAttached: Boolean = false,
+    /** Whether something the listener put in by hand hasn't played yet ([musicByHandWaiting]). A caller that doesn't say is asked. */
+    val byHandWaiting: Boolean = true
 )
 
 /**
- * "play": start now. "jump": the same context is playing, so move inside it. "confirm-replace": another context's
- * queue would be lost. "confirm-destination": something else is attached, and its queue is never overwritten silently.
+ * "play": start now. "jump": the same context is playing, so move inside it. "confirm-replace": songs the
+ * listener put in by hand would be lost; an album that only plays on is replaced at once. "confirm-destination": something else is attached, and its queue is never overwritten silently.
  */
 fun musicPlayDecision(r: MusicPlayRequest): String = when {
     r.remoteAttached || r.castAttached -> "confirm-destination"
     r.queueEntries == 0 -> "play"
     r.context != null && r.context == r.queueContext -> "jump"
-    else -> "confirm-replace"
+    r.byHandWaiting -> "confirm-replace"
+    else -> "play"
 }
+
+/** MUS-08: whether a song the listener added or moved is still to come. One that stands first and hasn't begun is, too. */
+fun musicByHandWaiting(q: QueueState): Boolean =
+    musicUpcoming(q).any { it in q.byHand } || q.current in q.byHand && q.paused && q.positionTicks == 0L
+
+/**
+ * MUS-08: whether Play goes on from somewhere, so its button says Continue. A list standing at the start of its first song,
+ * new or played out, starts there and says Play.
+ */
+fun musicCarriesOn(q: QueueState?, positionTicks: Long): Boolean =
+    q?.current != null && (q.current != q.order.firstOrNull() || positionTicks > CARRY_ON_TICKS)
+
+private const val CARRY_ON_TICKS = 10_000_000L
 
 /** What's left to play on this traversal, for the Now playing "up next" list. */
 fun musicUpcoming(q: QueueState): List<String> {

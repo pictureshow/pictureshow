@@ -1,19 +1,19 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) Legitimate LLC.
  */
-package app.pictureshow
+package app.pictureshow.core.cast
 
 import kotlinx.coroutines.flow.StateFlow
 
 /** A Cast device found on the network. The id is opaque and is never shown; no address reaches this type. */
-internal data class CastRoute(val id: String, val name: String, val detail: String? = null)
+data class CastRoute(val id: String, val name: String, val detail: String? = null)
 
 /** One sidecar subtitle. Its URL holds the token, so this never goes through a default toString. */
-internal class CastLoadTrack(val id: Long, val name: String, val language: String?, val url: String) {
+class CastLoadTrack(val id: Long, val name: String, val language: String?, val url: String) {
     override fun toString() = "CastLoadTrack(id=$id)"
 }
 
-internal class CastLoadItem(
+class CastLoadItem(
     val url: String,
     val contentType: String,
     val title: String,
@@ -31,7 +31,7 @@ internal class CastLoadItem(
     override fun toString() = "CastLoadItem(title=$title, tracks=${tracks.size})"
 }
 
-internal class CastLoadRequest(
+class CastLoadRequest(
     val items: List<CastLoadItem>,
     val startIndex: Int,
     val startMs: Long,
@@ -40,7 +40,7 @@ internal class CastLoadRequest(
 )
 
 /** What the receiver said, with nothing added. mediaSession < 0 means it holds no media. */
-internal data class CastStatus(
+data class CastStatus(
     val mediaSession: Long = -1,
     val playerState: String = "idle",
     val idleReason: String? = null,
@@ -63,7 +63,7 @@ internal data class CastStatus(
         "CastStatus(mediaSession=$mediaSession, playerState=$playerState, idleReason=$idleReason, positionMs=$positionMs)"
 }
 
-internal interface CastLinkListener {
+interface CastLinkListener {
     fun onConnecting()
 
     /** The session is up, whether it was just started or resumed. */
@@ -85,7 +85,7 @@ internal interface CastLinkListener {
  * The session the SDK last spoke about. Ending an old session is slow, so its end can arrive once a newer one is under way,
  * and that end says nothing about the newer one.
  */
-internal class NewestSession<T : Any> {
+class NewestSession<T : Any> {
     private var newest: T? = null
     fun note(session: T) {
         newest = session
@@ -98,10 +98,10 @@ internal class NewestSession<T : Any> {
  * The SDK raises several callbacks for one status. One empty status is asked about again, and a second is the end of the
  * viewing, so the same one twice over mustn't count as a second answer. A reply to that question always counts.
  */
-internal fun repeatsAnEmptyStatus(status: CastStatus, last: CastStatus?) = status.mediaSession < 0 && status == last
+fun repeatsAnEmptyStatus(status: CastStatus, last: CastStatus?) = status.mediaSession < 0 && status == last
 
 /** Everything the app asks of the Cast SDK. [GmsCastLink] is the only implementation and the only file with SDK types. */
-internal interface CastLink {
+interface CastLink {
     val routes: StateFlow<List<CastRoute>>
     fun setListener(listener: CastLinkListener?)
     fun startDiscovery()
@@ -136,16 +136,16 @@ internal interface CastLink {
 }
 
 /** The swap to a registered receiver later is this one value. */
-internal object CastReceiverConfig {
+object CastReceiverConfig {
     /** CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID, which [GmsCastLink] resolves. Null means that default. */
     val applicationId: String? = null
 }
 
 /** Where the local player stopped for the receiver, and whether it was already paused: one moment, so the two can't disagree. */
-internal data class CastLocalMoment(val positionMs: Long, val paused: Boolean)
+data class CastLocalMoment(val positionMs: Long, val paused: Boolean)
 
 /** The local player during a handoff. Absent when the viewer casts from a detail screen with nothing playing. */
-internal interface CastLocalOutput {
+interface CastLocalOutput {
     /** Pauses and returns the moment it stopped at. It returns only once the pause has taken effect. */
     suspend fun pauseAndRead(): CastLocalMoment
 

@@ -52,7 +52,7 @@ internal fun interface RemoteSocketFactory {
 }
 
 /** The token goes in the header: 12.4 refuses it in the query (measured), and URLs end up in logs. */
-internal class OkHttpRemoteSocketFactory(private val client: OkHttpClient = OkHttpClient()) : RemoteSocketFactory {
+internal class OkHttpRemoteSocketFactory(private val client: OkHttpClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).addNetworkInterceptor(ServerHeaders.interceptor).build()) : RemoteSocketFactory {
     override fun open(url: String, authorization: String, events: RemoteSocketEvents): RemoteSocket {
         val request = Request.Builder().url(
             url.replaceFirst("ws", "http", ignoreCase = true)

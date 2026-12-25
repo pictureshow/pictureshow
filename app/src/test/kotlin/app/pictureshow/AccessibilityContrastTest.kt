@@ -31,6 +31,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
+import app.pictureshow.ui.TvLook
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.assertTrue
@@ -54,31 +55,29 @@ class AccessibilityContrastTest {
     private fun ratio(a: Color, b: Color): Float =
         (maxOf(a.luminance(), b.luminance()) + .05f) / (minOf(a.luminance(), b.luminance()) + .05f)
 
-    /**
-     * CAT-02a: the focus ring (white, 3dp) and a selected season's ring (2dp) sit on the art's own edge, inside it, with
-     * at least 3:1 against the page around the card and against the art they frame (here a season's tint placeholder).
-     */
-    private fun assertArtworkRing(focused: Boolean) {
-        val outline = if (focused) Color.White else SelectedSeasonOutline
+    /** CAT-02a: the white focus ring stands clear of the art, with at least 3:1 against the page on both of its sides. */
+    @Test
+    fun focusedCardRingStandsClearOfTheArtWithContrast() {
+        val outline = Color.White
         val account = Account(Server("s", "Screen room", "https://media.example.test", "12.0.0"), User("u", "Viewer"), "fake")
         compose.setContent {
             PictureshowTheme {
                 Box(Modifier.fillMaxSize().background(Color(0xFF10131C)).padding(40.dp)) {
                     CatalogCard(MediaItem("season", "Season 1", "Season"), account, false, {
-                    }, Modifier.testTag("card"), selected = !focused)
+                    }, Modifier.testTag("card"))
                 }
             }
         }
         val node = compose.onNodeWithTag("card")
-        if (focused) node.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        node.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.mainClock.advanceTimeBy(1000)
         compose.waitForIdle()
         val bounds = node.getUnclippedBoundsInRoot()
         val width = bounds.right.value - bounds.left.value
-        val scale = if (focused) CARD_FOCUS_SCALE else 1f
-        // The art is the card's 2:3 top; focus scales the whole card about its centre.
+        val scale = TvLook.focusCardScale
+        // The art is the card's 2:3 top; focus scales it alone, about its own centre.
         val centreX = (bounds.left.value + bounds.right.value) / 2
-        val centreY = (bounds.top.value + bounds.bottom.value) / 2
+        val centreY = bounds.top.value + width * .75f
         fun x(v: Float) = centreX + (v - centreX) * scale
         fun y(v: Float) = centreY + (v - centreY) * scale
         val left = x(bounds.left.value)
@@ -87,13 +86,13 @@ class AccessibilityContrastTest {
         val bottom = y(bounds.top.value + width * 1.5f)
         val midX = (left + right) / 2
         val midY = (top + bottom) / 2
-        val inset = if (focused) 1.5f else 1f
+        val out = (TvLook.focusRingGap + TvLook.focusRingWidth / 2).value
         val density = compose.activity.resources.displayMetrics.density
         val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         compose.runOnIdle { compose.activity.window.decorView.draw(Canvas(bitmap)) }
         fun at(px: Float, py: Float) = Color(bitmap.getPixel((px * density).roundToInt(), (py * density).roundToInt()))
         try {
-            listOf(left + inset to midY, right - inset to midY, midX to top + inset, midX to bottom - inset).forEach { (px, py) ->
+            listOf(left - out to midY, right + out to midY, midX to top - out, midX to bottom + out).forEach { (px, py) ->
                 val pixel = at(px, py)
                 assertTrue(
                     listOf(pixel.red to outline.red, pixel.green to outline.green, pixel.blue to outline.blue)
@@ -101,16 +100,16 @@ class AccessibilityContrastTest {
                     "Ring missing at ($px,$py): ${Integer.toHexString(pixel.toArgb())}"
                 )
             }
-            val gutter = at(left - 4f, midY)
+            val gutter = at(left - 8f, midY)
             assertTrue(ratio(outline, gutter) >= 3f, "Ring lost contrast against the page")
-            val art = at(midX, top + 16f)
-            assertTrue(ratio(outline, art) >= 3f, "Ring lost contrast against the art: ${Integer.toHexString(art.toArgb())}")
+            val gap = at(left - 1f, midY)
+            assertTrue(ratio(outline, gap) >= 3f, "No gap between the ring and the art: ${Integer.toHexString(gap.toArgb())}")
         } finally {
             bitmap.recycle()
         }
     }
 
-    /** CAT-02a: the watched mark is a dark check on a solid light disc, so it reads over any artwork, focused or not. */
+    /** CAT-02a: the watched mark is a dark check on a solid amber disc, so it reads over any artwork, focused or not. */
     @Test
     fun focusedWatchedMarkKeepsItsCheckAgainstItsOwnDisc() {
         compose.setContent {
@@ -153,12 +152,6 @@ class AccessibilityContrastTest {
         val ratio = (lums.max() + .05f) / (lums.min() + .05f)
         kotlin.test.assertTrue(ratio >= 4.5f, "watched mark contrast $ratio")
     }
-
-    @Test
-    fun focusedCardRingSitsOnTheArtsEdgeWithContrast() = assertArtworkRing(true)
-
-    @Test
-    fun selectedSeasonRingSitsOnTheArtsEdgeWithContrast() = assertArtworkRing(false)
 
     /** A music row's artist line and track number follow the row, so they stay readable when focus turns it light. */
     private fun assertMusicRowSecondaryText(focused: Boolean) {

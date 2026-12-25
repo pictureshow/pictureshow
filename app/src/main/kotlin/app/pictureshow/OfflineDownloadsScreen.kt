@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,36 +46,31 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.OfflineResourceRole
-import app.pictureshow.core.offline.watchedPreview
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Button
+import app.pictureshow.tv.ProgressLine
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 import java.io.File
 import org.koin.compose.koinInject
 
-private val OfflineMuted = Color(0xFFB9C1D6)
-private val OfflinePage = Color(0xFF10131C)
-private val OfflineCard = Color(0xFF1F2433)
-private val OfflineSelected = Color(0xFF9DB7FF)
+private val OfflineMuted = DarkLook.second
+private val OfflinePage = DarkLook.page
+private val OfflineCard = DarkLook.panel
+
+internal const val OFFLINE_EMPTY = "Nothing downloaded yet"
+internal const val OFFLINE_EMPTY_MORE = "Open a movie, an episode or an album and choose Download."
 
 /** Home's error coral, so anything that can't be undone or went wrong reads the same across the app. */
-internal val OfflineErrorTone = Color(0xFFFFCCB8)
-
-@Composable
-private fun offlineDestructiveColors() = ButtonDefaults.colors(
-    contentColor = OfflineErrorTone,
-    focusedContainerColor = OfflineErrorTone,
-    focusedContentColor = OfflinePage
-)
+internal val OfflineErrorTone = DarkLook.error
 
 internal fun offlineActionLabel(action: OfflineAction, tv: Boolean = false): String = when (action) {
     OfflineAction.Play -> "Play"
@@ -200,13 +194,13 @@ internal fun OfflineDownloadsTvScreen(
                     },
                     modifier = Modifier.focusRequester(storage).testTag("downloads:storage")
                 ) {
-                    Text("Storage and Wi-Fi")
+                    Text(tr("Storage"))
                 }
                 if (offline) Button(onClick = onOnline, modifier = Modifier.testTag("downloads:online")) { Text("Open the library") }
             }
         }
         if (view.library.recoverable) {
-            item(key = "recoverable") { Text(OFFLINE_RECOVERABLE_TEXT, color = OfflineMuted) }
+            item(key = "recoverable") { Text(offlineRecoverableText, color = OfflineMuted) }
         }
         if (passwordNeeded) item(key = "password") { OfflinePasswordTv(controller, initial = !viewerMoved) }
         view.conflicts.keys.forEach { itemId ->
@@ -228,7 +222,7 @@ internal fun OfflineDownloadsTvScreen(
         }
         if (sections.isEmpty && !view.library.recoverable) {
             item(key = "empty") {
-                Text("Nothing downloaded yet. Open a movie, an episode or an album and choose Download.", color = OfflineMuted)
+                EmptyPage(tvIcon("downloads"), OFFLINE_EMPTY, tv = true, more = OFFLINE_EMPTY_MORE)
             }
         }
         sections.ordered.forEach { (title, rows) ->
@@ -300,7 +294,7 @@ internal fun OfflineDownloadsTvScreen(
 @Composable
 internal fun OfflineConflictTv(text: String, focus: FocusRequester? = null, onDismiss: () -> Unit) {
     Row(
-        Modifier.background(OfflineCard, RoundedCornerShape(8.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.background(OfflineCard, RoundedCornerShape(TvLook.pictureRadius)).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -342,10 +336,10 @@ internal fun OfflineRowTv(
         }
         Box(artSize.background(OfflineCard)) {
             if (art != null) AsyncImage(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            row.watched?.let { CardProgressLine(it, Modifier.align(Alignment.BottomStart).testTag("downloads:watched:${row.key}")) }
+            row.watched?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart).testTag("downloads:watched:${row.key}")) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(row.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
+            Text(row.title, style = MaterialTheme.typography.titleMedium)
             row.subtitle?.let { Text(it, color = OfflineMuted, style = MaterialTheme.typography.bodyMedium) }
             Text(
                 row.status,
@@ -353,16 +347,14 @@ internal fun OfflineRowTv(
                 modifier = Modifier.testTag("downloads:status:${row.key}")
             )
             row.fraction?.let { fraction ->
-                Box(Modifier.fillMaxWidth(0.6f).height(6.dp).background(Color(0xFF2B3144))) {
-                    Box(Modifier.fillMaxWidth(fraction).height(6.dp).background(OfflineSelected))
+                Box(Modifier.fillMaxWidth(0.6f).height(6.dp).background(DarkLook.raised)) {
+                    Box(Modifier.fillMaxWidth(fraction).height(6.dp).background(DarkLook.amber))
                 }
             }
             if (row.indeterminate) {
                 // A still line reads as stuck from a couch. Explicit colours: this is compose-material3, outside the TV theme.
-                androidx.compose.material3.LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(0.6f).height(6.dp).testTag("downloads:working:${row.key}"),
-                    color = OfflineSelected,
-                    trackColor = Color(0xFF2B3144)
+                app.pictureshow.ui.look.LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(0.6f).height(6.dp).testTag("downloads:working:${row.key}")
                 )
             }
             row.entry.warning?.let { Text(it, color = OfflineMuted) }
@@ -389,7 +381,7 @@ internal fun OfflineRowTv(
                             returnToDelete = false
                             onDeleteConfirmed { controller.confirmed(emptyList()) }
                         },
-                        colors = offlineDestructiveColors(),
+                        tint = DarkLook.error,
                         modifier = Modifier.testTag("downloads:confirm")
                     ) { Text("Delete") }
                 }
@@ -422,7 +414,7 @@ internal fun OfflineRowTv(
                     }
                     if (offlineOffersStorage(row.entry.job)) {
                         Button(onClick = onStorage, modifier = Modifier.testTag("downloads:open-storage:${row.key}")) {
-                            Text("Storage and Wi-Fi")
+                            Text(tr("Storage"))
                         }
                     }
                 }
@@ -451,129 +443,6 @@ private fun OfflinePasswordTv(controller: OfflineDownloadsController, initial: B
             Text("Continue")
         }
         if (controller.passwordFailed) Text(OFFLINE_PASSWORD_FAILED, color = OfflineErrorTone)
-    }
-}
-
-/** Selected reads at a glance from across the room, not just by a small tick. */
-@Composable
-private fun offlineChoiceColors(selected: Boolean) =
-    if (selected) ButtonDefaults.colors(containerColor = OfflineSelected, contentColor = OfflinePage) else ButtonDefaults.colors()
-
-@Composable
-internal fun OfflineStorageTvScreen(account: Account, onBack: () -> Unit) {
-    val view = rememberOfflineDownloads(account, tv = true) { _, _ -> }
-    val controller = view.controller
-    val engine: OfflineEngine = koinInject()
-    val manifest = view.library.manifest
-    val first = remember { FocusRequester() }
-    val storage by engine.storage.collectAsState()
-    val steps = offlineCapChoices(offlineCapSteps(storage.totalBytes), manifest.budget.capBytes)
-    var confirmAll by remember { mutableStateOf(false) }
-    val played = rememberOfflineWatched(account, manifest.entries)
-    val preview = manifest.watchedPreview(played)
-    var showPreview by remember { mutableStateOf(false) }
-    BackHandler(onBack = onBack)
-    LazyColumn(
-        Modifier.fillMaxSize().background(OfflinePage).padding(horizontal = 48.dp).semantics { testTagsAsResourceId = true },
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item(key = "top") { Box(Modifier.height(24.dp)) }
-        item(key = "heading") {
-            Text("Storage and Wi-Fi", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-        }
-        item(key = "limit") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Limit for this viewer: ${manifest.budget.capBytes?.let(
-                        ::offlineBytes
-                    ) ?: "not set. Choose one to download."}. Used: ${offlineBytes(manifest.budget.usedBytes)}."
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // First focus sits on what's set, so one OK on arrival changes nothing.
-                    val focused = manifest.budget.capBytes ?: steps.first()
-                    steps.forEach { step ->
-                        Button(
-                            onClick = { controller.setCap(step) },
-                            colors = offlineChoiceColors(step == manifest.budget.capBytes),
-                            modifier = (if (step == focused) Modifier.focusRequester(first) else Modifier).testTag("storage:cap:$step")
-                        ) { Text((if (step == manifest.budget.capBytes) "✓ " else "") + offlineBytes(step)) }
-                    }
-                }
-            }
-        }
-        item(key = "wifi") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    if (manifest.wifiOnly) {
-                        "Downloads use Wi-Fi or Ethernet only."
-                    } else {
-                        "Downloads can use any connection, including a hotspot."
-                    }
-                )
-                Button(onClick = { controller.setWifiOnly(!manifest.wifiOnly) }, modifier = Modifier.testTag("storage:wifi")) {
-                    Text(if (manifest.wifiOnly) "Allow any connection" else "Use Wi-Fi or Ethernet only")
-                }
-            }
-        }
-        item(key = "clean") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Remove watched downloads", style = MaterialTheme.typography.titleMedium)
-                if (preview.entryIds.isEmpty()) {
-                    Text("Nothing here has been watched yet.", color = OfflineMuted)
-                } else if (showPreview) {
-                    Text("This removes ${offlineBytes(preview.bytes)}: ${preview.titles.joinToString(", ")}")
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val cancel = remember { FocusRequester() }
-                        Button(onClick = { showPreview = false }, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") }
-                        Button(onClick = {
-                            showPreview = false
-                            controller.deleteEntries(preview.entryIds)
-                        }, colors = offlineDestructiveColors()) { Text("Remove") }
-                        LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
-                    }
-                } else {
-                    Button(onClick = { showPreview = true }) { Text("Review what would go") }
-                }
-            }
-        }
-        item(key = "all") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (manifest.entries.isNotEmpty()) {
-                    Text(
-                        "All downloads",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() }.padding(top = 10.dp)
-                    )
-                }
-                if (confirmAll) {
-                    Text("Delete all ${manifest.entries.size} downloads for this viewer?")
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val cancel = remember { FocusRequester() }
-                        Button(onClick = {
-                            confirmAll = false
-                        }, modifier = Modifier.focusRequester(cancel).testTag("storage:cancel-all")) { Text("Cancel") }
-                        Button(onClick = {
-                            confirmAll = false
-                            controller.deleteEntries(manifest.entries.map(OfflineEntry::id))
-                        }, colors = offlineDestructiveColors(), modifier = Modifier.testTag("storage:confirm-all")) { Text("Delete all") }
-                        LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
-                    }
-                } else if (manifest.entries.isNotEmpty()) {
-                    Button(onClick = {
-                        confirmAll = true
-                    }, colors = offlineDestructiveColors(), modifier = Modifier.testTag("storage:delete-all")) {
-                        Text("Delete all downloads")
-                    }
-                }
-            }
-        }
-        item(key = "back") { Button(onClick = onBack) { Text("Back") } }
-        item(key = "end") { Box(Modifier.height(32.dp)) }
-    }
-    LaunchedEffect(Unit) {
-        // The list's items attach during layout, so a request before the first frame finds nothing and focus is simply lost.
-        withFrameNanos { }
-        runCatching { first.requestFocus() }
     }
 }
 
@@ -625,8 +494,8 @@ internal fun OfflineDownloadTvContent(controller: OfflinePreviewController, titl
                                 val selected = controller.preset == choice.preset && choice.available
                                 Button(
                                     onClick = { controller.preset = choice.preset },
+                                    on = selected,
                                     enabled = choice.available,
-                                    colors = offlineChoiceColors(selected),
                                     modifier = Modifier.testTag("download:preset:${choice.preset}")
                                 ) {
                                     Text(

@@ -20,6 +20,7 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflineMediaKind
+import app.pictureshow.core.offline.OfflineProgressStore
 import app.pictureshow.core.offline.OfflineResourceRole
 import app.pictureshow.core.offline.OfflineTrack
 import app.pictureshow.core.offline.offlineNextEpisode

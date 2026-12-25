@@ -52,6 +52,8 @@ interface DesktopPlaybackEngine : AutoCloseable {
     fun subtitleFile(file: File): Boolean = false
     /** Stream A: subtitle look and audio output for the next [open] (SET-02..04, 15, 19). */
     fun preferences(prefs: PlaybackPreferences) {}
+    /** Where the sound goes: asked again while a title plays, so a change is heard at once. */
+    fun soundOutput(chosen: () -> DesktopSoundOutput?) {}
     /** The subtitle look and the sound's shaping, changed while the title plays. */
     fun restyle(prefs: PlaybackPreferences) = preferences(prefs)
     /** PLAY-25: playback rate. False when the engine can't play at it. */
@@ -115,7 +117,9 @@ data class EngineSnapshot(val positionSeconds: Double = 0.0, val durationSeconds
     /** The newest thing asked of the server for this title failed; what is loaded plays on. */
     val unreachable: Boolean = false,
     /** How far the title has been loaded, on its own clock; null when this player can't tell. */
-    val bufferedSeconds: Double? = null) {
+    val bufferedSeconds: Double? = null,
+    /** Bytes of the title since it was opened; null when this engine can't tell. */
+    val cameBytes: Long? = null) {
     /** Until a picture shows, and once the player has failed, it counts from zero. That is never where the viewer is. */
     fun place(known: Double): Double = if (ready) positionSeconds else known
 }
@@ -127,6 +131,8 @@ private const val GAVE_UP_AFTER_NANOS = 1_000_000_000L
 private const val AWAKE_ANSWER_SECONDS = 20L
 /** A connection that goes away without a word sends nothing more, and says nothing either. */
 private const val SILENT_BODY_MS = 10_000L
+private const val PRESSES_NANOS = 350_000_000L
+private const val LIST_SECONDS = 5L
 private const val TICKS_PER_SECOND = 10_000_000
 
 /**
@@ -134,8 +140,28 @@ private const val TICKS_PER_SECOND = 10_000_000
  * from wherever the player goes; only a plain converted stream begins at the place that was asked for.
  */
 internal fun streamOffset(decision: PlayDecision, position: Double): Double {
-    val listed = decision.mediaSource.transcodingSubProtocol == app.pictureshow.core.playback.MediaStreamProtocol.Hls || decision.url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
-    return if (decision.method == PlayMethod.Transcode && !listed) position else 0.0
+    return if (decision.method == PlayMethod.Transcode && !listsPieces(decision)) position else 0.0
+}
+internal fun listsPieces(decision: PlayDecision) = decision.localFile() == null &&
+    (decision.mediaSource.transcodingSubProtocol == app.pictureshow.core.playback.MediaStreamProtocol.Hls || decision.url.substringBefore('?').endsWith(".m3u8", ignoreCase = true))
+
+/** What makes a list more than a row of pieces that can each stand first. */
+private val BOUND_TOGETHER = listOf("#EXT-X-MAP", "#EXT-X-KEY", "#EXT-X-BYTERANGE", "#EXT-X-DISCONTINUITY")
+
+/** The list of a converted film from the piece that holds [place] on, and where in the film that piece begins. Null: it has to stay whole. */
+internal fun piecesFrom(list: String, place: Double): Pair<String, Double>? {
+    val lines = list.lines()
+    if (lines.none { it.startsWith("#EXT-X-ENDLIST") } || lines.any { line -> BOUND_TOGETHER.any(line::startsWith) }) return null
+    val pieces = lines.indices.filter { lines[it].startsWith("#EXTINF:") }
+    var begins = 0.0
+    var first = 0
+    while (first < pieces.lastIndex) {
+        val seconds = lines[pieces[first]].removePrefix("#EXTINF:").substringBefore(',').toDoubleOrNull() ?: return null
+        if (begins + seconds > place) break
+        begins += seconds; first++
+    }
+    if (pieces.isEmpty()) return null
+    return (lines.take(pieces.first()) + lines.drop(pieces[first])).joinToString("\n") to begins
 }
 
 /** A per-viewing loopback capability. Every redirect and HLS reference is checked before credentials leave the process. */
@@ -147,6 +173,9 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val secret = UUID.randomUUID().toString()
     private val bodies = ConcurrentHashMap.newKeySet<java.io.InputStream>()
+    /** The film's own list of pieces with its address, read while the player is still being set up. */
+    private val list = java.util.concurrent.FutureTask { runCatching { readList(decision.url, 0) }.getOrNull() }
+    @Volatile private var handedList: Pair<String, String>? = null
     /** True from the first byte of the title itself. Subtitle files come from elsewhere on the server and prove nothing about it. */
     @Volatile var heard = false
         private set
@@ -159,6 +188,8 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
     @Volatile private var pieceLost = false
     private val came = java.util.concurrent.atomic.AtomicLong()
     private val waited = java.util.concurrent.atomic.AtomicLong()
+    @Volatile var total = 0L
+        private set
     /** The title's bytes since the last call, and how long the reads for them took. Time the player spent not asking is in neither. */
     fun arrived() = DesktopArrived(came.getAndSet(0), waited.getAndSet(0))
     /** The bodies being read right now, since when. */
@@ -170,6 +201,13 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
         server.createContext("/$secret/") { exchange ->
             try {
                 val id = exchange.requestURI.path.substringAfterLast('/')
+                handedList?.takeIf { it.first == id }?.let { (_, text) ->
+                    val bytes = text.toByteArray(Charsets.UTF_8)
+                    exchange.responseHeaders.set("Content-Type", "application/vnd.apple.mpegurl")
+                    if (exchange.requestMethod == "HEAD") exchange.sendResponseHeaders(200, -1)
+                    else { exchange.sendResponseHeaders(200, bytes.size.toLong()); exchange.responseBody.write(bytes) }
+                    return@createContext
+                }
                 val target = requests[id] ?: run { exchange.sendResponseHeaders(404, -1); return@createContext }
                 if (exchange.requestMethod !in listOf("GET", "HEAD")) { exchange.sendResponseHeaders(405, -1); return@createContext }
                 val turn = if (exchange.requestMethod == "GET" && ofTitle(target)) synchronized(turns) { turns.incrementAndGet() } else null
@@ -199,7 +237,7 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
                         while (true) {
                             val since = System.nanoTime()
                             val n = fromServer(turn) { arriving(body, buffer) }
-                            if (n > 0 && ofTitle(target)) { came.addAndGet(n.toLong()); waited.addAndGet(System.nanoTime() - since) }
+                            if (n > 0 && ofTitle(target)) { synchronized(came) { total += n }; came.addAndGet(n.toLong()); waited.addAndGet(System.nanoTime() - since) }
                             if (n < 0) break
                             heard(target)
                             exchange.responseBody.write(buffer, 0, n)
@@ -210,6 +248,7 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
             finally { exchange.close() }
         }
         server.start()
+        if (!decision.isLive && listsPieces(decision)) executor.execute(list) else list.cancel(false)
         watch.scheduleWithFixedDelay(::dropSilent, silentBodyMs / 4, silentBodyMs / 4, TimeUnit.MILLISECONDS)
     }
     private fun arriving(body: java.io.InputStream, buffer: ByteArray): Int {
@@ -231,6 +270,28 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
         val id = existing ?: UUID.randomUUID().toString().also { requests[it] = url }
         return "http://127.0.0.1:${server.address.port}/$secret/$id"
     }
+    private fun readList(url: String, depth: Int): Pair<String, String>? {
+        val response = fetch(url, "GET", null, 0)
+        val text = response.body().use { it.readNBytes(4 * 1024 * 1024 + 1) }.takeIf { response.statusCode() in 200..299 && it.size <= 4 * 1024 * 1024 }?.toString(Charsets.UTF_8) ?: return null
+        val from = response.uri().toString()
+        if ("#EXTINF:" in text) return from to text
+        // One way to watch it, and nothing beside it: anything more is the player's to choose from.
+        val only = text.lines().filter { it.isNotBlank() && !it.startsWith("#") }.singleOrNull()
+        return if (depth > 0 || only == null || "#EXT-X-MEDIA:" in text) null else readList(URI(from).resolve(only.trim()).toString(), depth + 1)
+    }
+    /** Waits for the list, once. A server that takes longer than this gets the film asked for the long way. */
+    fun awaitList() { runCatching { list.get(LIST_SECONDS, TimeUnit.SECONDS) } }
+    /**
+     * An address that plays the film from the piece holding [place], and where that piece begins. The server makes the piece
+     * it is asked for first, so a player that has to look at the film's beginning before it goes there waits twice.
+     */
+    fun from(place: Double): Pair<String, Double>? {
+        val (origin, text) = (if (list.isDone) runCatching { list.get() }.getOrNull() else null) ?: return null
+        val (pieces, begins) = piecesFrom(text, place) ?: return null
+        val id = UUID.randomUUID().toString()
+        handedList = id to rewriteManifest(pieces, origin)
+        return "http://127.0.0.1:${server.address.port}/$secret/$id" to begins
+    }
     private fun ofTitle(url: String) = !url.contains("/Subtitles/", ignoreCase = true)
     private fun heard(url: String) { if (ofTitle(url)) heard = true }
     /** What fails in here failed on the server's side; a player that hangs up fails in the writing. */
@@ -240,6 +301,7 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
     private fun fetch(url: String, method: String, range: String?, redirects: Int): HttpResponse<java.io.InputStream> {
         require(redirects <= 8 && PlayDecisions.isSameOrigin(account.server, url)) { "Unsafe media redirect" }
         val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(if (heard && !inPieces && ofTitle(url)) AWAKE_ANSWER_SECONDS else SERVER_ANSWER_SECONDS)).method(method, HttpRequest.BodyPublishers.noBody())
+        request.serverHeaders(url)
         decision.headers.forEach { (name, value) -> request.header(name, value) }
         if (range != null) request.header("Range", range)
         val response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream())
@@ -411,24 +473,35 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         }
         viewportReady.set(true)
         applyViewport()
+        sound?.keep(player)
+        proxy?.awaitList()
         load(player, account, decision, position, audio, subtitle)
     }
-    @Synchronized override fun reopen(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, paused: Boolean) {
-        val player = checkNotNull(mpv)
-        check(!stopped.get())
+    override fun reopen(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, paused: Boolean) {
+        val next = DesktopMediaProxy(account, decision)
+        // The server's answer is waited for before the player is held: pause and volume keep working meanwhile.
+        next.awaitList()
+        reopen(next, account, decision, position, audio, subtitle, paused)
+    }
+    @Synchronized private fun reopen(next: DesktopMediaProxy, account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, paused: Boolean) {
+        val player = mpv
+        if (player == null || stopped.get()) { next.close(); error("The player has closed") }
         audioSwitch.cancel()
         val before = proxy
-        proxy = DesktopMediaProxy(account, decision)
+        proxy = next
         before?.close()
         sourceDecision = decision; sourceAccount = account; initialSubtitleIndex = subtitle
         selectedAudioIndex = audio; selectedSubtitleIndex = subtitle
-        pendingExternalSubtitle = null; subtitleArrived = true; reloadingAt = null; idleSince = null; waitingSeek = null
+        reloadingAt = null
+        loadAgain(player, account, decision, position)
+        player.set("pause", if (paused) "yes" else "no")
+    }
+    private fun loadAgain(player: Mpv, account: Account, decision: PlayDecision, position: Double) {
+        pendingExternalSubtitle = null; subtitleArrived = true; idleSince = null; waitingSeek = null
         playedTo = position
         subtitleAsk++
-        load(player, account, decision, position, audio, subtitle, again = true)
-        if (offset > 0) ownSubtitle = null
+        load(player, account, decision, position, selectedAudioIndex, selectedSubtitleIndex, again = true)
         ownSubtitle?.let { pendingExternalSubtitle = it.absolutePath }
-        player.set("pause", if (paused) "yes" else "no")
     }
     private fun load(player: Mpv, account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, again: Boolean = false) {
         val local = decision.localFile()
@@ -437,12 +510,14 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         fun ordinal(index: Int, type: MediaStreamType) = streams.filter { it.type == type && !it.isExternal }
             .indexOfFirst { it.index == index }.takeIf { it >= 0 }?.plus(1)
         val localTracks = local?.let { desktopLocalTracks(streams, audio, subtitle) }
-        offset = streamOffset(decision, position)
+        val from = if (position > 0 && local == null) proxy!!.from(position) else null
+        offset = from?.second ?: streamOffset(decision, position)
+        val address = if (local == null) from?.first ?: proxy!!.url() else null
         val start = if (position > offset) (position - offset).toString() else "none"
         val aid = ordinal(audio, MediaStreamType.Audio)?.toString() ?: "auto"
         val sid = nativeSubtitleOrdinal(streams, subtitle)?.toString() ?: "no"
         if (again) {
-            val url = proxy!!.url()
+            val url = address!!
             handedOver = url
             // Told as the new stream's own: set on the player they would still switch the tracks of the one before.
             player.command("loadfile", url, "replace", "-1", "start=$start,aid=$aid,sid=$sid")
@@ -460,7 +535,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             pendingExternalSubtitle = localTracks?.subtitleFile?.absolutePath
             return
         }
-        if (!again) player.command("loadfile", proxy!!.url())
+        if (!again) player.command("loadfile", address!!)
+        subtitleClock(player)
         // External subtitle responses receive the same origin checks and headers as media.
         streams.firstOrNull { it.type == MediaStreamType.Subtitle && it.index == subtitle && it.requiresExternalSubtitleDelivery() }?.deliveryUrl?.let { delivery ->
             val file = PlayDecisions.resolve(account.server, delivery)
@@ -476,12 +552,14 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     }
     @Synchronized override fun snapshot(): EngineSnapshot {
         val p = mpv ?: return EngineSnapshot(error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true)
+        sound?.keep(p)
+        waitingSeek?.takeIf(::beforeFirstPiece)?.let { goBefore(p, it) }
         if (handedOver != null && p.get("path") == handedOver) handedOver = null
         val before = handedOver != null
         val position = if (before) null else p.get("time-pos")?.toDoubleOrNull()
         val ready = p.get("vo-configured") == "yes" && position != null
         val jumping = waitingSeek
-        if (ready && jumping != null) jump(p)
+        if (ready && jumping != null && !beforeFirstPiece(jumping)) jump(p)
         if (ready) reloadingAt = null
         // PLAY-63: a placement not yet on screen, or one made for another shape, stored size or subtitle state (an
         // adaptive stream, a subtitle switched on or off), is placed again.
@@ -491,7 +569,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             pendingExternalSubtitle = null
             loadSubtitle(p, url)
         }
-        val duration = (p.get("duration")?.toDoubleOrNull() ?: 0.0) + offset
+        val duration = if (before) 0.0 else p.get("duration")?.toDoubleOrNull()?.takeIf { it > 0 }?.plus(offset) ?: 0.0
         // Read before the end is: the player pauses itself there.
         val paused = p.get("pause") == "yes"
         val eof = !before && p.get("eof-reached") == "yes"
@@ -505,7 +583,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             ended = eof && !brokeOff, error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true,
             liveWindow = if (sourceDecision?.isLive == true) desktopLiveWindow(p.get("demuxer-cache-state"), p.get("seekable") == "yes") else null,
             received = if (ready) receivedFormats(p::get, currentHdrOutput()) else DesktopReceivedFormats(),
-            heard = proxy?.heard ?: true,
+            heard = proxy?.heard ?: true, cameBytes = proxy?.total,
             subtitleArrived = subtitleArrived && pendingExternalSubtitle == null,
             subtitleLoading = subtitlesLoading > 0,
             gaveUp = idleFor(p, ready) >= GAVE_UP_AFTER_NANOS,
@@ -543,8 +621,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         return true
     }
     @Synchronized override fun subtitleFile(file: File): Boolean {
-        val player = mpv?.takeIf { !stopped.get() && offset == 0.0 } ?: return false
-        return runCatching { player.command("sub-add", file.absolutePath, "select", file.name) }.isSuccess.also { if (it) { ownSubtitle = file; subtitleAsk++; pendingExternalSubtitle = null; subtitleArrived = true } }
+        val player = mpv?.takeIf { !stopped.get() } ?: return false
+        return runCatching { player.command("sub-add", file.absolutePath, "select", file.name) }.isSuccess.also { if (it) { ownSubtitle = file; subtitleClock(player); subtitleAsk++; pendingExternalSubtitle = null; subtitleArrived = true } }
     }
     /** A subtitle file can take as long as the server does. The player's other calls, a pause or a seek, don't wait for it. */
     private fun loadSubtitle(p: Mpv, url: String) {
@@ -608,7 +686,19 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             target = seconds.coerceIn(w.offsetMs / 1000.0, (w.offsetMs + (w.goLivePosition() ?: return)) / 1000.0)
         }
         waitingSeek = target
-        jump(mpv ?: return)
+        val player = mpv ?: return
+        jumpedAt = System.nanoTime()
+        // The title before this one must not take the jump; it waits for the picture.
+        if (handedOver == null && !beforeFirstPiece(target)) jump(player)
+    }
+    private var jumpedAt = 0L
+    private fun beforeFirstPiece(target: Double) = target < offset && sourceDecision?.let(::listsPieces) == true
+    /** Asks for the film again from an earlier piece. Every new beginning costs the server a conversion, so a row of presses is one. */
+    private fun goBefore(p: Mpv, target: Double) {
+        val decision = sourceDecision ?: return
+        if (System.nanoTime() - jumpedAt < PRESSES_NANOS) return
+        loadAgain(p, sourceAccount ?: return, decision, target)
+        reloadingAt = target - offset
     }
     /** While a title loads the player takes no jump. The last one asked for is kept, and made as soon as there is a picture. */
     private fun jump(p: Mpv) {
@@ -618,6 +708,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     override fun volume(value: Int) { runCatching { mpv?.set("volume", value.coerceIn(0, 100).toString()) } }
     @Volatile private var playbackPreferences = PlaybackPreferences.decode(passthrough = false)
     override fun preferences(prefs: PlaybackPreferences) { playbackPreferences = prefs }
+    @Volatile private var sound: DesktopSoundRoute? = null
+    override fun soundOutput(chosen: () -> DesktopSoundOutput?) { sound = DesktopSoundRoute(chosen) }
     private var restyled = emptyMap<String, String>()
     private fun whilePlaying(option: String) = option.startsWith("sub-") || option == "af"
     @Synchronized override fun restyle(prefs: PlaybackPreferences) {
@@ -636,7 +728,13 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     }
     override fun speed(value: Float): Boolean = !stopped.get() && runCatching { mpv?.set("speed", value.toString()) }.isSuccess && mpv != null
     override fun audioDelay(ms: Int) { if (!stopped.get()) runCatching { mpv?.set("audio-delay", (ms / 1000.0).toString()) } }
-    override fun subtitleDelay(ms: Int) { if (!stopped.get()) runCatching { mpv?.set("sub-delay", (ms / 1000.0).toString()) } }
+    @Volatile private var subtitleDelayMs = 0
+    override fun subtitleDelay(ms: Int) { subtitleDelayMs = ms; if (!stopped.get()) mpv?.let(::subtitleClock) }
+    /** A subtitle file counts from the film's beginning, whatever piece the stream begins with. */
+    private fun subtitleClock(p: Mpv) {
+        val file = ownSubtitle != null || sourceDecision?.mediaSource?.mediaStreams?.firstOrNull { it.type == MediaStreamType.Subtitle && it.index == selectedSubtitleIndex }?.requiresExternalSubtitleDelivery() == true
+        runCatching { p.set("sub-delay", (subtitleDelayMs / 1000.0 - if (file) offset else 0.0).toString()) }
+    }
     @Volatile private var lifted = 0
     @Volatile private var lift = 0.0
     /** mpv counts from the top in percent of the window; black under the picture already keeps captions that far up. */

@@ -292,7 +292,7 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
         compose.setContent {
             TvEnvironment {
                 PlayerItemScreen(account, MediaItem("film", c.text("title"), "Movie"), 0, catalog, {
-                }, { exitCalls++ }, providedOutput = output)
+                }, { exitCalls++ }, providedOutput = output, opened = true)
             }
         }
         compose.waitUntil(10_000) {
@@ -537,7 +537,7 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
             "Actual title glyph ink, independently of layout box: $ink expectedLeft=$expectedLeft"
         )
         assertEquals(expectedLeft, nativeBounds(compose.onNodeWithTag("player:position")).left, 1f)
-        // Round 4: the row starts with Options at the safe edge; Play/Pause sits centred.
+        // The row starts with Audio & subtitles at the safe edge and ends with Options; Play/Pause sits centred.
         assertEquals(expectedLeft, nativeBounds(action(labels(c).first())).left, 1f)
         primary().assertIsDisplayed()
         val skip = compose.onNodeWithTag("skip:Intro").assertIsDisplayed()

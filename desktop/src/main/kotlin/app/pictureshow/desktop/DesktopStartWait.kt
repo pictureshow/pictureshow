@@ -5,8 +5,9 @@ package app.pictureshow.desktop
 
 /**
  * How long a title may take to open. A server that has to wake its disks sends nothing at all for a while, and that says
- * nothing about the file: the thirty seconds a file gets to show a picture start at its first byte. Until then the
- * viewer is told what the wait is for, and after 45 silent seconds that the server never answered.
+ * nothing about the file. The viewer is told what the wait is for, and after 45 silent seconds that the server never answered.
+ * How long an original gets once data comes is [app.pictureshow.core.playback.StartPatience]'s to say; a conversion, and a title
+ * that stalls later, get the thirty seconds here.
  */
 internal class DesktopStartWait(private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
     /** [say] is the line under the spinner; [stop] ends the viewing with that message. */
@@ -15,7 +16,7 @@ internal class DesktopStartWait(private val now: () -> Long = { System.nanoTime(
     private var openingSince: Long? = null
 
     /** [gaveUp]: the player itself has already said that it can't open the title, so there is nothing left to wait for. */
-    fun poll(ready: Boolean, heard: Boolean, played: Boolean, gaveUp: Boolean = false): Step {
+    fun poll(ready: Boolean, heard: Boolean, played: Boolean, gaveUp: Boolean = false, patient: Boolean = false): Step {
         val at = now()
         if (ready) { silentSince = null; openingSince = null; return Step() }
         if (gaveUp) return Step(stop = notOpened(played))
@@ -28,7 +29,7 @@ internal class DesktopStartWait(private val now: () -> Long = { System.nanoTime(
             }
         }
         val waited = at - (openingSince ?: at.also { openingSince = it })
-        if (waited < OPEN_LIMIT_MS) return Step()
+        if (patient || waited < OPEN_LIMIT_MS) return Step()
         return Step(stop = notOpened(played))
     }
 

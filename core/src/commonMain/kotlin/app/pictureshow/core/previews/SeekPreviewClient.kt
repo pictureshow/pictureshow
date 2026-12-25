@@ -10,6 +10,7 @@ import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
+import app.pictureshow.core.tr
 import io.ktor.client.HttpClient
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -133,7 +134,7 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
             is ClientResult.Failure -> return result
         }
         val trickplay = configuration["TrickplayOptions"] as? JsonObject
-            ?: return ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, "This server has no seek preview settings."))
+            ?: return ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, tr("This server has no seek preview settings.")))
         val next = JsonObject(
             configuration + (
                 "TrickplayOptions" to JsonObject(
@@ -154,9 +155,11 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
             is ClientResult.Failure -> return result
         }
         val folder = folders.mapNotNull { it as? JsonObject }.firstOrNull { (it["ItemId"] as? JsonPrimitive)?.content == libraryId }
-            ?: return ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, "That library is no longer on the server."))
+            ?: return ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, tr("That library is no longer on the server.")))
         val options = folder["LibraryOptions"] as? JsonObject
-            ?: return ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, "This server didn't return that library's settings."))
+            ?: return ClientResult.Failure(
+                ClientError(ErrorKind.INVALID_RESPONSE, tr("This server didn't return that library's settings."))
+            )
         val body = buildJsonObject {
             put("Id", libraryId)
             put("LibraryOptions", JsonObject(options + ("EnableTrickplayImageExtraction" to JsonPrimitive(enabled))))
@@ -165,7 +168,7 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
     }
 
     private fun invalid(): ClientResult.Failure =
-        ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, "The server sent an unexpected reply."))
+        ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, tr("The server sent an unexpected reply.")))
 
     /** Gives the task Jellyfin's own default trigger, daily at 3:00, when it has none. */
     suspend fun scheduleNightly(account: Account, taskId: String): ClientResult<Unit> = send(
@@ -265,15 +268,26 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
                     val text = response.bodyAsText()
                     ClientResult.Success(if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text))
                 }
-                status == 401 -> ClientResult.Failure(ClientError(ErrorKind.INVALID_CREDENTIALS, "Sign in again to change this.", status))
-                status == 403 -> ClientResult.Failure(ClientError(ErrorKind.SERVER, "Only a server admin can change this.", status))
-                else -> ClientResult.Failure(ClientError(ErrorKind.SERVER, "The server didn't accept that ($status). Try again.", status))
+                status == 401 -> ClientResult.Failure(
+                    ClientError(ErrorKind.INVALID_CREDENTIALS, tr("Sign in again to change this."), status)
+                )
+                status == 403 -> ClientResult.Failure(ClientError(ErrorKind.SERVER, tr("Only a server admin can change this."), status))
+                else -> ClientResult.Failure(
+                    ClientError(
+                        ErrorKind.SERVER,
+                        tr(
+                            "The server didn't accept that ({status}). Try again.",
+                            "status" to status
+                        ),
+                        status
+                    )
+                )
             }
-        } ?: ClientResult.Failure(ClientError(ErrorKind.NETWORK, "The server didn't answer in time. Try again."))
+        } ?: ClientResult.Failure(ClientError(ErrorKind.NETWORK, tr("The server didn't answer in time. Try again.")))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Couldn't reach the server. Try again."))
+        ClientResult.Failure(ClientError(ErrorKind.NETWORK, tr("Couldn't reach the server. Try again.")))
     }
 
     companion object {

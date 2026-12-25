@@ -23,6 +23,15 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.printToString
+import app.pictureshow.core.cast.CHOOSER_ROUTE
+import app.pictureshow.core.cast.CastPlayItem
+import app.pictureshow.core.cast.CastPlayRequest
+import app.pictureshow.core.cast.CastRoute
+import app.pictureshow.core.cast.CastUi
+import app.pictureshow.core.cast.detachedCastSender
+import app.pictureshow.core.cast.inertCastSender
+import app.pictureshow.core.cast.signedInCastSender
+import app.pictureshow.core.cast.stopUnknownCastSender
 import app.pictureshow.core.control.CastState
 import app.pictureshow.core.control.OwnerState
 import app.pictureshow.core.control.ViewingIdentity
@@ -128,7 +137,7 @@ class TouchCastScreenTest {
 
     @Test fun waitingForFreshReceiverCommandsExplainsDisabledControls() {
         val ui = controlsUi(true)
-        val waiting = ui.copy(cast = ui.cast!!.copy(commands = ui.cast.commands!!.copy(fresh = false)))
+        val waiting = ui.copy(cast = ui.cast!!.copy(commands = ui.cast!!.commands!!.copy(fresh = false)))
         compose.setContent { TouchTheme { TouchCastScreen(waiting, inertCastSender(), {}) } }
         compose.onNodeWithTag("cast:waiting").assertIsDisplayed().assert(
             androidx.compose.ui.test.SemanticsMatcher.expectValue(

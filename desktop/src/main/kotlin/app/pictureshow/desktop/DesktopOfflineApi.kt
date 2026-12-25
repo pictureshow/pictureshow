@@ -193,7 +193,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
 
     /** Opens a media response; the caller reads and closes it. [onCall] gets what ends the request from another thread. */
     open fun open(url: String, headers: Map<String, String>, range: String?, onCall: (cancel: () -> Unit) -> Unit): DesktopOfflineHttpResponse {
-        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(180)).GET().apply {
+        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(180)).GET().serverHeaders(url).apply {
             headers.forEach { (name, value) -> header(name, value) }
             // A compressed body would make Content-Length and resume offsets lie.
             header("Accept-Encoding", "identity")
@@ -215,7 +215,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
     protected open suspend fun call(url: String, authorization: String, body: String? = null, method: String? = null): String =
         withContext(Dispatchers.IO) {
             desktopWithCallCancel { onCall ->
-                val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).header("Authorization", authorization).apply {
+                val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).serverHeaders(url).header("Authorization", authorization).apply {
                     when {
                         method != null -> method(method, HttpRequest.BodyPublishers.noBody())
                         body != null -> header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body))
@@ -283,6 +283,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
         val body = buildJsonObject {
             write.positionTicks?.let { put("PlaybackPositionTicks", it) }
             write.played?.let { put("Played", it) }
+            write.lastPlayedDate?.let { put("LastPlayedDate", it) }
         }
         call("${server(account)}/UserItems/$itemId/UserData?userId=${account.user.id}", interactive(account), body.toString())
     }
@@ -349,11 +350,15 @@ internal sealed interface DesktopOfflineSetToken {
  * written before the server call, so a crash after the issue still leaves something to revoke; sign-out revokes it, and a revocation
  * the server didn't hear stays pending and is retried.
  */
-internal class DesktopOfflineSessions(private val file: File, private val api: DesktopOfflineApi, private val installationDeviceId: () -> String) {
+internal class DesktopOfflineSessions(private val file: File, private val api: DesktopOfflineApi, private val tokens: DesktopTokenCipher? = null, private val installationDeviceId: () -> String) {
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private fun load(): DesktopOfflineSessionsFile = runCatching { json.decodeFromString<DesktopOfflineSessionsFile>(file.readText()) }.getOrDefault(DesktopOfflineSessionsFile())
-    private fun save(value: DesktopOfflineSessionsFile) = atomicPrivateWrite(file, json.encodeToString(DesktopOfflineSessionsFile.serializer(), value).toByteArray())
+    private fun load(): DesktopOfflineSessionsFile = runCatching { json.decodeFromString<DesktopOfflineSessionsFile>(file.readText()) }.getOrDefault(DesktopOfflineSessionsFile()).let { saved ->
+        // A set whose token can't be opened gets a new one, as one that never had any.
+        saved.copy(tokens = saved.tokens.mapNotNull { (ref, token) -> (tokens?.open(ref, token) ?: token.takeIf { tokens == null })?.let { ref to it } }.toMap())
+    }
+    private fun save(value: DesktopOfflineSessionsFile) = atomicPrivateWrite(file, json.encodeToString(DesktopOfflineSessionsFile.serializer(),
+        value.copy(tokens = value.tokens.mapValues { (ref, token) -> tokens?.seal(ref, token) ?: token })).toByteArray())
 
     private fun binding(account: Account, generation: Long) = TemporarySession(account.server.id, account.user.id,
         offlineDownloadSetDevice(installationDeviceId(), account.server.id, account.user.id), SENDER, generation)

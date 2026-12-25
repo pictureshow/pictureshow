@@ -3,6 +3,8 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.look.Slider
+import app.pictureshow.ui.look.LinearProgressIndicator
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
