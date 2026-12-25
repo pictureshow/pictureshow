@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 // BROWSE-06 and BROWSE-12: a video playlist's page and a collection's, and what plays from them.
+import { Waiting } from "./waiting";
 import React, { useEffect, useRef, useState } from "react";
 import {
+    ClientError,
     encode,
-    resumeStartMs,
     type Item,
     type Jellyfin,
 } from "@pictureshow/core";
@@ -19,6 +20,7 @@ import {
 } from "../core/src/detail-family";
 import {
     LIST_LIMIT,
+    ListReader,
     listQueue,
     playsInList,
 } from "../core/src/title-lists";
@@ -30,7 +32,11 @@ import {
     type CatalogDestination,
     type CatalogItem,
 } from "./catalog";
+import type { HomePreferences } from "../core/src/home-editor";
+import { pageInFront } from "./front";
 import { useHomePreferences } from "./home-store";
+import { resumeRoute } from "./last-stop";
+import { goOnReading, LIST_START_FAILED } from "./playing-list";
 import { Icon } from "./icons";
 import { defaultDescending } from "./library-browse";
 import { projectCompletion } from "./completion-intents";
@@ -51,6 +57,52 @@ const ORDERS: [sort: string, label: string][] = [
 ];
 const read = (client: Jellyfin, values: Record<string, string>) =>
     client.catalog<Page>("Items?" + new URLSearchParams(values));
+/** The order a viewer chose for a playlist; a collection always has its own. */
+export function orderOf(
+    prefs: Required<HomePreferences>,
+    { Id, Type }: { Id: string; Type?: string },
+) {
+    const order =
+            Type === "Playlist" ? prefs.libraries[Id + ":order"] : undefined,
+        sort = order?.sortBy ?? "";
+    return { sort, descending: !!sort && !!order?.descending };
+}
+/** Every title of a list, in its own order unless `sort` says another; `part` hears of each page as it comes. */
+export async function readList(
+    client: Jellyfin,
+    id: string,
+    sort = "",
+    descending = false,
+    part?: (titles: CatalogItem[], total: number, done: boolean) => boolean,
+) {
+    const titles: CatalogItem[] = [];
+    for (;;) {
+        const page = await read(client, {
+                parentId: id,
+                // Asked for without an order, the server gives the list's own.
+                ...(sort
+                    ? {
+                          sortBy: sort,
+                          sortOrder: descending ? "Descending" : "Ascending",
+                      }
+                    : {}),
+                startIndex: String(titles.length),
+                limit: String(PAGE),
+                enableTotalRecordCount: "true",
+                fields: FIELDS,
+            }),
+            total = page.TotalRecordCount;
+        titles.push(...page.Items);
+        const done =
+            !page.Items.length ||
+            titles.length >= MOST ||
+            (total === undefined
+                ? page.Items.length < PAGE
+                : titles.length >= total);
+        const on = part?.([...titles], total ?? titles.length, done) ?? true;
+        if (done || !on) return titles;
+    }
+}
 /** What each list held when it was last on screen, so going back finds it in place. */
 const kept = new Map<string, CatalogItem[]>();
 
@@ -64,9 +116,7 @@ export function useTitleList(
 ) {
     const { prefs, ready, change } = useHomePreferences(client, onError),
         orderKey = id + ":order",
-        order = type === "Playlist" ? prefs.libraries[orderKey] : undefined,
-        sort = order?.sortBy ?? "",
-        descending = !!sort && !!order?.descending,
+        { sort, descending } = orderOf(prefs, { Id: id, Type: type }),
         key = [client.server.id, client.account!.user.Id, id, sort, descending]
             .map(String)
             .join(":");
@@ -78,7 +128,8 @@ export function useTitleList(
             error: string;
         }>(),
         [attempt, setAttempt] = useState(0),
-        whole = useRef<Promise<CatalogItem[]>>(Promise.resolve([]));
+        whole = useRef<Promise<CatalogItem[]>>(Promise.resolve([])),
+        reload = useRef(() => whole.current);
     const waits = type === "Playlist" && !ready;
     useEffect(() => {
         if (!type || waits) return;
@@ -95,48 +146,15 @@ export function useTitleList(
                       error: "",
                   },
         );
-        whole.current = (async () => {
-            const titles: CatalogItem[] = [];
-            for (;;) {
-                const page = await read(client, {
-                        parentId: id,
-                        // Asked for without an order, the server gives the list's own.
-                        ...(sort
-                            ? {
-                                  sortBy: sort,
-                                  sortOrder: descending
-                                      ? "Descending"
-                                      : "Ascending",
-                              }
-                            : {}),
-                        startIndex: String(titles.length),
-                        limit: String(PAGE),
-                        enableTotalRecordCount: "true",
-                        fields: FIELDS,
-                    }),
-                    total = page.TotalRecordCount;
-                titles.push(...page.Items);
-                const done =
-                    !page.Items.length ||
-                    titles.length >= MOST ||
-                    (total === undefined
-                        ? page.Items.length < PAGE
-                        : titles.length >= total);
+        reload.current = () => (whole.current = load());
+        const load = () =>
+            readList(client, id, sort, descending, (titles, total, done) => {
                 if (live && (done || !before))
-                    setState({
-                        key,
-                        titles: [...titles],
-                        total: total ?? titles.length,
-                        done,
-                        error: "",
-                    });
-                if (done) {
-                    kept.set(key, titles);
-                    return titles;
-                }
-                if (!live) return titles;
-            }
-        })();
+                    setState({ key, titles, total, done, error: "" });
+                if (done) kept.set(key, titles);
+                return live;
+            });
+        whole.current = load();
         whole.current.catch((e) => {
             if (!live) return;
             setState((s) => ({
@@ -169,46 +187,57 @@ export function useTitleList(
                 return {
                     ...p,
                     libraries: sortBy
-                        ? { ...libraries, [orderKey]: { sortBy, descending: down } }
+                        ? {
+                              ...libraries,
+                              [orderKey]: { sortBy, descending: down },
+                          }
                         : libraries,
                 };
             }),
         retry: () => setAttempt((n) => n + 1),
-        whole: () => whole.current,
+        whole: () => listToPlay(() => whole.current, reload.current),
     };
 }
 
-/** The episodes of a show or season in order, its specials left out unless it has nothing else. */
-async function episodesOf(client: Jellyfin, id: string) {
-    const { Items } = await read(client, {
-            parentId: id,
-            includeItemTypes: "Episode",
-            recursive: "true",
-            isMissing: "false",
-            sortBy: "ParentIndexNumber,IndexNumber,SortName",
-            sortOrder: "Ascending",
-            limit: String(LIST_LIMIT),
-            fields: "Overview",
-        }),
-        regular = Items.filter((e) => e.ParentIndexNumber !== 0);
-    return regular.length ? regular : Items;
-}
-/** What plays from `titles`, with the row each came from. */
-async function queueOf(client: Jellyfin, titles: CatalogItem[], from: number) {
-    const rows = new Map<Item, number>(),
-        open: CatalogItem[] = [];
-    for (let i = from; i < titles.length && open.length < LIST_LIMIT; i++)
-        for (const title of ["Series", "Season"].includes(titles[i].Type)
-            ? await episodesOf(client, titles[i].Id)
-            : [titles[i]]) {
-            // A title can stand in a list twice; each stands for its own row.
-            const own = { ...title };
-            rows.set(own, i);
-            open.push(own);
+/** What can play in `titles` from one place on, with the parts of a show, season or collection among them. */
+const listReader = (client: Jellyfin, titles: CatalogItem[], from: number) =>
+    new ListReader(titles.slice(from), async (title, offset) => {
+        const shows = ["Series", "Season"].includes(title.Type);
+        try {
+            const page = await read(client, {
+                parentId: title.Id,
+                includeItemTypes: shows ? "Episode" : "Movie,Episode,Video",
+                recursive: "true",
+                isMissing: "false",
+                ...(shows && {
+                    sortBy: "ParentIndexNumber,IndexNumber,SortName",
+                    sortOrder: "Ascending",
+                }),
+                startIndex: String(offset),
+                limit: String(PAGE),
+                enableTotalRecordCount: "true",
+                fields: "Overview",
+            });
+            return {
+                items: page.Items,
+                total: page.TotalRecordCount ?? offset + page.Items.length,
+            };
+        } catch {
+            return null;
         }
-    const queue = listQueue(open);
-    return { queue, rows: queue.map((t) => rows.get(t)!) };
-}
+    });
+/** What a press says when the server can't give what plays; a sign-in that has ended says so itself. */
+const startFailed = (error?: unknown) =>
+    error instanceof ClientError && error.kind === "EXPIRED"
+        ? error
+        : new ClientError("NETWORK", LIST_START_FAILED);
+/** A whole list for its Play: the server is asked twice before it is given up. */
+export const listToPlay = (read: () => Promise<CatalogItem[]>, again = read) =>
+    read()
+        .catch(again)
+        .catch((error) => {
+            throw startFailed(error);
+        });
 function shuffled<T>(titles: T[]) {
     const mixed = [...titles];
     for (let i = mixed.length - 1; i > 0; i--) {
@@ -227,27 +256,39 @@ export async function startList(
     navigate: (route: CatalogDestination) => void,
     how: { row?: number; shuffle?: boolean } = {},
 ) {
-    const list = how.shuffle ? shuffled(titles) : titles,
-        { queue, rows } = await queueOf(client, list, how.row ?? 0);
+    const inFront = pageInFront(),
+        list = how.shuffle ? shuffled(titles) : titles,
+        from = how.row ?? 0,
+        reader = listReader(client, list, from),
+        queue = listQueue(await reader.read(LIST_LIMIT)),
+        // Started from a row, Back stands on the row of the title reached.
+        keys =
+            how.row === undefined
+                ? undefined
+                : (some: CatalogItem[]) =>
+                      some.map((title) => {
+                          const place = from + reader.places.get(title)!;
+                          return rowKey(place, titles[place]);
+                      });
+    if (!inFront()) return true;
+    // Another title never starts in place of one the server couldn't give.
+    if (reader.failed) throw startFailed();
     if (!queue.length) return false;
     navigate({
-        kind: "player",
-        item: queue[0],
+        ...resumeRoute(client, queue[0]),
         // A shuffle starts its first title afresh; an order goes on where the viewer left it.
-        start: how.shuffle
-            ? 0
-            : resumeStartMs(queue[0].UserData?.PlaybackPositionTicks ?? 0) /
-              1000,
+        ...(how.shuffle && { start: 0, resume: false }),
         queue: {
             ids: queue.map((t) => t.Id),
             titles: queue,
             index: 0,
             name: parent.Name,
-            // Started from a row, Back stands on the row of the title reached.
-            keys:
-                how.row === undefined
+            keys: keys?.(queue),
+            // The list goes on past its first titles, however long a show inside it is.
+            list:
+                how.shuffle || reader.finished
                     ? undefined
-                    : rows.map((place) => rowKey(place, titles[place])),
+                    : goOnReading(reader, queue, keys),
         },
     });
     return true;
@@ -284,7 +325,9 @@ export function ListButtons({
                           parent,
                           await list.whole(),
                           navigate,
-                          { shuffle: kind === "shuffle" },
+                          {
+                              shuffle: kind === "shuffle",
+                          },
                       );
             if (!started) setNote("Nothing here can be played.");
         } catch (e) {
@@ -399,7 +442,9 @@ export function ListRows({
                     parent,
                     await list.whole(),
                     navigate,
-                    { row: place },
+                    {
+                        row: place,
+                    },
                 ))
             )
                 setNote("Nothing here can be played.");
@@ -418,10 +463,7 @@ export function ListRows({
             )}
             <ol>
                 {list.titles.map((raw, place) => {
-                    const item = projectCompletion(
-                            client,
-                            own.get(raw) ?? raw,
-                        ),
+                    const item = projectCompletion(client, own.get(raw) ?? raw),
                         art = imagePath(item, 480, true),
                         length = runtimeLabel(item.RunTimeTicks),
                         about =
@@ -529,7 +571,14 @@ export function ListRows({
                     );
                 })}
             </ol>
-            {!list.done && <p role="status">Loading titles…</p>}
+            {!list.done &&
+                (list.titles.length ? (
+                    <p role="status" className="sr-only">
+                        Loading titles…
+                    </p>
+                ) : (
+                    <Waiting as="lines">Loading titles…</Waiting>
+                ))}
         </section>
     );
 }

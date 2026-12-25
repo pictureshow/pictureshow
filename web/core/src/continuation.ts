@@ -44,6 +44,8 @@ export const sleepLabel = (choice: SleepChoice, movie: boolean) =>
         : choice === "Off"
           ? "Off"
           : choice.slice(7) + " minutes";
+/** A timer that runs: "End of episode", or the date it ends at. */
+export type KeptSleep = { choice: SleepChoice; ends?: number };
 export class SleepTimer {
     choice: SleepChoice = "Off";
     private end = 0;
@@ -68,6 +70,19 @@ export class SleepTimer {
     }
     wake() {
         this.asleep = false;
+    }
+    /** For a page that is about to be loaded again; the clocks of two pages have only the date in common. */
+    keep(now: number, date: number): KeptSleep | undefined {
+        if (this.choice === "Off") return;
+        return {
+            choice: this.choice,
+            ends: this.end ? date + this.end - now : undefined,
+        };
+    }
+    /** Goes on where that page's timer stood. */
+    goOn(kept: KeptSleep, now: number, date: number) {
+        this.choice = kept.choice;
+        this.end = kept.ends === undefined ? 0 : now + kept.ends - date;
     }
     allowsNext(item: string) {
         return (

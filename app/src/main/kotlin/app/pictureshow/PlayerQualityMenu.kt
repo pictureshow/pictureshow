@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.pictureshow.core.playback.PlaybackQualityPresentation
+import app.pictureshow.ui.TouchLook
 
 internal const val QUALITY_SCROLL_DIVIDER_DP = 1
 
@@ -80,7 +81,7 @@ internal fun PlayerQualityMenu(
             Box(Modifier.padding(horizontal = 24.dp, vertical = if (compact) 16.dp else 24.dp)) {
                 Surface(
                     modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().semantics { paneTitle = "Quality" },
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(TouchLook.panelRadius),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Column(

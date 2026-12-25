@@ -57,6 +57,7 @@ export function LibraryViewButton({
                 onClick={() => setOpen(true)}
             >
                 <Icon name={look === "list" ? "list" : "grid"} />
+                <span>View</span>
             </button>
             {/* The sheet stays: the library behind it changes at once, so sizes can be compared. */}
             {open && (

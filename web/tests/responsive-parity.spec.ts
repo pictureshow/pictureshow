@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { test, expect, type Locator } from "@playwright/test";
-import { fixture, signIn, signedInAs, openSettings } from "./fixtures";
+import {
+    fixture,
+    movieCard,
+    signIn,
+    signedInAs,
+    openSettings,
+} from "./fixtures";
 
 async function focusedColors(target: Locator) {
     return target.evaluate((element: HTMLElement) => {
@@ -22,8 +28,18 @@ async function focusedColors(target: Locator) {
                 channels[2] * 0.0722
             );
         };
+        // A see-through fill is seen over what lies behind it.
+        const seen = (at: Element | null): number[] => {
+            if (!at) return [0, 0, 0];
+            const [r, g, b, alpha = 1] = getComputedStyle(at)
+                .backgroundColor.match(/[\d.]+/g)!
+                .map(Number);
+            if (alpha === 1) return [r, g, b];
+            const under = seen(at.parentElement);
+            return [r, g, b].map((c, i) => c * alpha + under[i] * (1 - alpha));
+        };
         const style = getComputedStyle(element),
-            background = luminance(style.backgroundColor);
+            background = luminance(seen(element).join(" "));
         return {
             background: style.backgroundColor,
             color: style.color,
@@ -73,7 +89,7 @@ test("130 percent layout budget keeps phone, desktop and TV keyboard targets rea
             width: Math.round(width / 1.3),
             height: Math.round(height / 1.3),
         });
-        const card = page.locator('[data-focus="resume:movie"]');
+        const card = movieCard(page);
         await card.focus();
         await expect(card).toBeFocused();
         await page.keyboard.press("Enter");
@@ -134,7 +150,7 @@ test("focused TV card metadata and selected track rows keep WCAG text contrast",
     const firstFrame = await focusedColors(card);
     expect(firstFrame).toMatchObject({
         background: "rgba(0, 0, 0, 0)",
-        color: "rgb(230, 225, 229)",
+        color: "rgb(243, 244, 248)",
     });
     expect(firstFrame.secondary).toHaveLength(1);
     for (const line of firstFrame.secondary) {
@@ -147,7 +163,12 @@ test("focused TV card metadata and selected track rows keep WCAG text contrast",
     // The direct sample checks the first paint; axe checks the settled rendered
     // text after the scale animation.
     await card.evaluate((el) =>
-        Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))),
+        // The page's own words may still be coming in as well.
+        Promise.all(
+            [...el.getAnimations(), ...document.getAnimations()]
+                .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+                .map((a) => a.finished.catch(() => {})),
+        ),
     );
     await contrast();
     await page.keyboard.press("Enter");
@@ -190,7 +211,7 @@ test("wide keyboard-focused license rows keep their secondary text readable", as
     await page
         .getByRole("button", { name: "Open-source licenses", exact: true })
         .click();
-    await expect(page.getByText("5 bundled dependencies")).toBeVisible();
+    await expect(page.getByText("7 bundled dependencies")).toBeVisible();
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.keyboard.press("Shift");
     const colors = await focusedColors(

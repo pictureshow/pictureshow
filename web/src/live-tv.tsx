@@ -41,6 +41,8 @@ import {
     DvrRecordingActions,
 } from "./live-dvr-actions";
 import { LivePlayback } from "./live-playback";
+import { Icon } from "./icons";
+import { imagePath, PrivateImage, type CatalogItem } from "./catalog";
 import "./live-tv.css";
 type Rule = { schedule: Schedule; series: boolean };
 type Listing = {
@@ -56,6 +58,36 @@ const blank = (): Listing => ({
     rules: [],
 });
 const time = (stamp?: string) => guideClock(Date.parse(stamp ?? ""));
+/** How far a programme has come, as a width. */
+const gone = (p: Program, now: number) => {
+    const from = Date.parse(p.StartDate ?? ""),
+        to = Date.parse(p.EndDate ?? "");
+    return to > from
+        ? Math.min(100, Math.max(0, (100 * (now - from)) / (to - from))) + "%"
+        : 0;
+};
+/** The programme's picture; without one the channel's logo, small, on the panel. */
+function LiveArt({
+    client,
+    channel,
+    program,
+}: {
+    client: Jellyfin;
+    channel: Channel;
+    program?: Program;
+}) {
+    const picture = imagePath((program ?? {}) as CatalogItem, 640, true),
+        logo = imagePath(channel as CatalogItem, 320);
+    return picture || logo ? (
+        <PrivateImage
+            client={client}
+            path={(picture || logo)!}
+            className={picture ? "live-picture" : "live-logo"}
+        />
+    ) : (
+        <Icon name="live-tv" />
+    );
+}
 export function LiveTelevision({
     client,
     openRecording,
@@ -285,7 +317,7 @@ export function LiveTelevision({
         <section className="live-tv">
             <h1>Live TV</h1>
             {permitted && (
-                <nav aria-label="Live TV sections">
+                <nav aria-label="Live TV sections" className="catalog-tabs">
                     {(
                         [
                             "Channels",
@@ -301,12 +333,16 @@ export function LiveTelevision({
                                 if (t !== tab) dest(t);
                             }}
                         >
-                            {t}
+                            {t === "Channels" ? "On now" : t}
                         </button>
                     ))}
                 </nav>
             )}
-            {reading && <p role="status">Updating {tab.toLowerCase()}…</p>}
+            {reading && (
+                <p role="status" className="sr-only">
+                    Updating {tab.toLowerCase()}…
+                </p>
+            )}
             {failure && !empty && (
                 <div role="status">
                     <p>{failure}</p>
@@ -328,14 +364,19 @@ export function LiveTelevision({
             )}
             {permitted && (
                 <>
-                    <h2>{tab}</h2>
+                    <h2 className="sr-only">
+                        {tab === "Channels" ? "On now" : tab}
+                    </h2>
                     {(tab === "Guide" || tab === "Channels") && (
                         <>
                             <div className="live-tools">
                                 <label>
-                                    Find a channel{" "}
+                                    <span className="sr-only">
+                                        Find a channel
+                                    </span>
                                     <input
                                         type="search"
+                                        placeholder="Find a channel"
                                         value={search}
                                         onChange={(e) =>
                                             setSearch(e.target.value)
@@ -400,7 +441,9 @@ export function LiveTelevision({
                                 </div>
                             )}
                             {updated != null && (
-                                <p>{freshnessLabel(updated, !!failure)}</p>
+                                <p className="live-fresh">
+                                    {freshnessLabel(updated, !!failure)}
+                                </p>
                             )}
                             {guideReference(updated, !!failure, now) && (
                                 <p role="status">
@@ -444,27 +487,40 @@ export function LiveTelevision({
                                         );
                                         return (
                                             <article key={c.Id}>
-                                                <div>
-                                                    <button
-                                                        data-live-channel={c.Id}
-                                                        onClick={() => tune(c)}
-                                                        aria-label={
-                                                            "Watch " + c.Name
-                                                        }
-                                                    >
-                                                        {c.ChannelNumber && (
-                                                            <small>
-                                                                {
-                                                                    c.ChannelNumber
-                                                                }{" "}
-                                                            </small>
-                                                        )}
-                                                        {c.Name}
-                                                    </button>
-                                                </div>
+                                                <button
+                                                    className="live-card"
+                                                    data-live-channel={c.Id}
+                                                    onClick={() => tune(c)}
+                                                    aria-label={
+                                                        "Watch " + c.Name
+                                                    }
+                                                >
+                                                    <LiveArt
+                                                        client={client}
+                                                        channel={c}
+                                                        program={current}
+                                                    />
+                                                    {current && (
+                                                        <i
+                                                            className="live-gone"
+                                                            style={{
+                                                                width: gone(
+                                                                    current,
+                                                                    now,
+                                                                ),
+                                                            }}
+                                                        />
+                                                    )}
+                                                </button>
                                                 <div>
                                                     {current ? (
                                                         <button
+                                                            className="live-name"
+                                                            aria-label={guidePreview(
+                                                                current,
+                                                                c.Name,
+                                                                now,
+                                                            )}
                                                             onClick={(event) =>
                                                                 inspect(
                                                                     current,
@@ -472,14 +528,10 @@ export function LiveTelevision({
                                                                 )
                                                             }
                                                         >
-                                                            {guidePreview(
-                                                                current,
-                                                                c.Name,
-                                                                now,
-                                                            )}
+                                                            {current.Name}
                                                         </button>
                                                     ) : (
-                                                        <p>
+                                                        <p className="live-name">
                                                             {channelIdle(
                                                                 !!failure,
                                                                 shows.length >
@@ -487,8 +539,17 @@ export function LiveTelevision({
                                                             )}
                                                         </p>
                                                     )}
+                                                    <p className="live-on">
+                                                        {[
+                                                            c.ChannelNumber,
+                                                            c.Name,
+                                                        ]
+                                                            .filter(Boolean)
+                                                            .join(" · ")}
+                                                    </p>
                                                     {next && (
                                                         <button
+                                                            className="live-next"
                                                             onClick={(event) =>
                                                                 inspect(
                                                                     next,

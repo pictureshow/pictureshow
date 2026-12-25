@@ -38,6 +38,8 @@ export function needsPin(a: Account, switching = false) {
             profilePinNeeded(lock, switching ? "SWITCH" : "START", false))
     );
 }
+/** Told on `window` when somebody is back after five minutes or more (AUTH-18). */
+const CAME_BACK = "pictureshow:came-back";
 export function useRelock(a: Account | undefined, lock: () => void) {
     const latest = useRef(lock);
     latest.current = lock;
@@ -61,6 +63,7 @@ export function useRelock(a: Account | undefined, lock: () => void) {
             }
             if (profilePinRelock(away, now)) {
                 proof.delete(a!);
+                window.dispatchEvent(new Event(CAME_BACK));
                 if (needsPin(a!)) latest.current();
             }
             away = null;
@@ -319,7 +322,14 @@ export function ProfileSettings({
     const account = client.account!,
         lock = read(account);
     const [action, setAction] = useState<Action>(),
-        [approve, setApprove] = useState(false);
+        [approve, setApprove] = useState(false),
+        // Letting a device in takes the PIN each time, and again after five minutes away.
+        [entered, setEntered] = useState(false);
+    useEffect(() => {
+        const ask = () => setEntered(false);
+        window.addEventListener(CAME_BACK, ask);
+        return () => window.removeEventListener(CAME_BACK, ask);
+    }, []);
     useEffect(
         () => () => {
             proof.delete(account);
@@ -363,7 +373,13 @@ export function ProfileSettings({
                     </button>
                 </>
             )}
-            <button className="ps-choice" onClick={() => setApprove(true)}>
+            <button
+                className="ps-choice"
+                onClick={() => {
+                    setEntered(false);
+                    setApprove(true);
+                }}
+            >
                 Approve a sign-in<span>Quick Connect</span>
             </button>
             {action && (
@@ -375,7 +391,16 @@ export function ProfileSettings({
                     forgot={forgot}
                 />
             )}
-            {approve && (
+            {approve && lock && !entered && (
+                <Pin
+                    action="unlock"
+                    account={account}
+                    close={() => setApprove(false)}
+                    done={() => setEntered(true)}
+                    forgot={forgot}
+                />
+            )}
+            {approve && (!lock || entered) && (
                 <Approval client={client} close={() => setApprove(false)} />
             )}
         </>

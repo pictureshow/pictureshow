@@ -513,7 +513,8 @@ export function GuideDay({
     }
     return (
         <label>
-            Guide day{" "}
+            <span className="sr-only">Guide day</span>
+
             <select
                 value={selected}
                 onChange={(e) => {

@@ -13,6 +13,7 @@ import {
     type SeerrTitle,
     type SeerrMode,
 } from "../core/src/seerr";
+import { Icon } from "./icons";
 import { Sheet } from "./sheet";
 
 const sessions = new WeakMap<
@@ -366,7 +367,7 @@ export function Requests({
         <>
             <button
                 disabled={!ready}
-                className={settings ? "ps-choice" : "request-tab"}
+                className={settings ? "ps-choice" : "requests-open"}
                 onClick={() => O(true)}
             >
                 {settings ? (
@@ -381,13 +382,7 @@ export function Requests({
                     </>
                 ) : (
                     <>
-                        <svg
-                            className="navigation-icon"
-                            viewBox="0 0 24 24"
-                            aria-hidden
-                        >
-                            <path d="M3 4h18v15H3zM8 11h8m-4-4v8" />
-                        </svg>
+                        <Icon className="navigation-icon" name="requests" />
                         <span>Requests</span>
                     </>
                 )}

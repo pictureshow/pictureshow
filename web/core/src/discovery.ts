@@ -43,9 +43,25 @@ export function youTubeId(url: string) {
         return null;
     }
 }
-export function trailerThumbnail(url: string) {
-    const id = youTubeId(url);
-    return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+/**
+ * CAT-30a: the picture an online trailer's own address gives its card: none, whatever the address. Asking YouTube for a
+ * still would tell it which titles somebody looks at, so nothing outside is asked before a trailer is opened.
+ */
+export function trailerThumbnail(_url: string): string | null {
+    return null;
+}
+/** CAT-30a: the tag of the title's second backdrop, for its online trailers; the first one is behind the page. */
+export function secondBackdrop(item: { BackdropImageTags?: string[] }) {
+    const [first, second] = item.BackdropImageTags ?? [];
+    return second?.trim() && second !== first ? second : null;
+}
+/** A dim, slightly coloured gradient for a card that has no picture; the same title always has the same. */
+export function placeholderTint(seed: string) {
+    let hash = 0;
+    for (let i = 0; i < seed.length; i++)
+        hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+    const hue = (hash & 0x7fffffff) % 360;
+    return `linear-gradient(135deg, hsl(${hue} 28% 22%), hsl(${(hue + 24) % 360} 30% 14%))`;
 }
 export function trailerChoices(
     local: DiscoveryItem[],
@@ -199,11 +215,7 @@ export function photoRequest(
 }
 
 export type StillWatchingPolicy =
-    | "Off"
-    | "TwoEpisodes"
-    | "ThreeEpisodes"
-    | "FiveEpisodes"
-    | "EightEpisodes";
+    "Off" | "TwoEpisodes" | "ThreeEpisodes" | "FiveEpisodes" | "EightEpisodes";
 
 const STILL_WATCHING_THRESHOLDS: Record<
     StillWatchingPolicy,

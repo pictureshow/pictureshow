@@ -8,6 +8,7 @@ import {
 } from "../core/src/remote-wire";
 import { remoteTrackSelected } from "../core/src/remote-targets";
 import { useRemoteEngine, type RemotePolicy } from "./remote-engine";
+import { Icon } from "./icons";
 import { ChoiceRow } from "./settings-rows";
 import { Sheet } from "./sheet";
 
@@ -33,16 +34,22 @@ export function Devices({
     settings = false,
     player = false,
     face,
+    open = false,
+    onClose,
 }: {
+    /** Opened from somewhere else, such as a title's More. */
+    open?: boolean;
+    onClose?: () => void;
     /** Draws the button that opens the sheet; its name stays "Devices". */
-    face?: { className: string; children: React.ReactNode };
+    face?: { className: string; children: React.ReactNode } | null;
     id?: string;
     start?: number;
     settings?: boolean;
     player?: boolean;
 }) {
     const engine = useContext(remote);
-    const [opened, setOpened] = useState(false),
+    const [own, setOwn] = useState(false),
+        opened = own || open,
         [selected, select] = useState(""),
         [text, setText] = useState("");
     const target = engine.targets.find((t) => t.session === selected),
@@ -65,12 +72,10 @@ export function Devices({
             {settings && (
                 <ChoiceRow
                     label="Who can control this browser"
-                    help={
+                    note={
                         engine.enabled && !engine.connected
                             ? "Reconnecting…"
-                            : engine.policy === "server-allowed"
-                              ? "People your server lets control other devices."
-                              : "From Pictureshow or Jellyfin on another device."
+                            : undefined
                     }
                     focus="setting:phone-remote"
                     value={engine.policy}
@@ -82,7 +87,7 @@ export function Devices({
                     onChange={(v) => engine.setPolicy(v as RemotePolicy)}
                 />
             )}
-            {!settings && (
+            {!settings && face !== null && (
                 <button
                     className={
                         face?.className ?? (id ? undefined : "devices-icon")
@@ -90,33 +95,14 @@ export function Devices({
                     aria-label="Devices"
                     title="Watch together or control another device"
                     data-focus="devices"
-                    onClick={() => setOpened(true)}
+                    onClick={() => setOwn(true)}
                 >
                     {face ? (
                         face.children
                     ) : id ? (
                         "Devices"
                     ) : (
-                        <svg
-                            viewBox="0 0 24 24"
-                            width="24"
-                            height="24"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            fill="none"
-                            aria-hidden="true"
-                        >
-                            <rect x="2" y="4" width="19" height="13" rx="2" />
-                            <path d="M8 20h6" />
-                            <rect
-                                x="15"
-                                y="9"
-                                width="7"
-                                height="12"
-                                rx="1"
-                                fill="var(--color-app-window)"
-                            />
-                        </svg>
+                        <Icon name="cast" />
                     )}
                 </button>
             )}
@@ -124,7 +110,8 @@ export function Devices({
                 <Sheet
                     title="Devices"
                     close={() => {
-                        setOpened(false);
+                        setOwn(false);
+                        onClose?.();
                         select("");
                         setText("");
                     }}
@@ -135,7 +122,6 @@ export function Devices({
                             ? "Play on another device"
                             : "Control another device"}
                     </h3>
-                    <p>Choose a device on this server.</p>
                     {engine.targets.map((t) => (
                         <button
                             className="ps-choice device-line"

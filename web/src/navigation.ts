@@ -68,23 +68,28 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
                     ? "ArrowRight"
                     : e.key;
         const step = homeStep(key, active, shelf);
-        if (step === null && key === "ArrowRight") {
-            const edit = document.querySelector<HTMLElement>(".edit-home");
-            if (edit) {
-                e.preventDefault();
-                edit.focus();
-                return;
-            }
-        }
-        const root =
-            step === "start" ? "home" : step === "top" ? "search" : null;
-        const target = root
-            ? sideRail
-                ? rail.querySelector<HTMLElement>(`[data-root="${root}"]`)
-                : null
-            : step === "bottom"
-              ? null
-              : (step as HTMLElement | null);
+        // Above the first row: what can be done with the title it shows.
+        const above =
+                step === "top"
+                    ? document.querySelector<HTMLElement>(
+                          ".home-page .hero-actions button",
+                      )
+                    : null,
+            root =
+                step === "start"
+                    ? "home"
+                    : step === "top" && !above
+                      ? "search"
+                      : null;
+        const target =
+            above ??
+            (root
+                ? sideRail
+                    ? rail.querySelector<HTMLElement>(`[data-root="${root}"]`)
+                    : null
+                : step === "bottom"
+                  ? null
+                  : (step as HTMLElement | null));
         if (target && root) railOpener = active;
         // The first row's Up and the last row's Down have the rest of the page beyond them.
         if (target || (step !== "top" && step !== "bottom")) {
@@ -92,6 +97,16 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
             target?.focus();
             if (!root)
                 target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            return;
+        }
+    }
+    if (e.key === "ArrowDown" && active?.closest(".home-page .hero-actions")) {
+        const first = document.querySelector<HTMLElement>(
+            '.home-page .catalog-shelf .catalog-card[tabindex="0"]',
+        );
+        if (first) {
+            e.preventDefault();
+            first.focus();
             return;
         }
     }
@@ -145,8 +160,8 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
         (n) =>
             n.getClientRects().length &&
             !n.closest("[inert]") &&
-            // Tab reaches a card's ⋯; arrows go from card to card.
-            !n.matches(".card-more") &&
+            // Tab reaches a card's More; arrows go from card to card.
+            !n.matches(".card-more, .card-play") &&
             (!sideRail ||
                 !["ArrowDown", "ArrowUp"].includes(e.key) ||
                 !!rail.contains(n) === inRail),

@@ -94,7 +94,7 @@ export function FindSubtitles(props: Props) {
         </>
     );
 }
-function SubtitleSearch({
+export function SubtitleSearch({
     client,
     item,
     source,

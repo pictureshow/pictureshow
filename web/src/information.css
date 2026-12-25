@@ -2,6 +2,9 @@
 .license-list button {
     width: 100%;
 }
+.license-list button:focus-visible .muted {
+    color: inherit;
+}
 .license-text {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -11,38 +14,28 @@
 .information a {
     display: inline-flex;
     align-items: center;
-    min-height: 48px;
-    padding: 8px 0;
+    min-height: 3rem;
+    padding: 0.5rem 0;
 }
-@media (min-width: 1500px) {
-    .information,
-    .information pre,
-    .license-text {
-        font-size: 24px;
-    }
-    .information p,
-    .information pre {
-        max-width: 75ch;
-    }
-}
+
 @media (max-width: 599px) {
     .information a {
         display: flex;
         width: 100%;
-        min-height: 48px;
-        padding: 12px 16px;
-        margin-top: 8px;
-        border: 1px solid var(--border);
-        border-radius: 24px;
-        background: var(--surface);
+        min-height: 3rem;
+        padding: 0.75rem 1rem;
+        margin-top: 0.5rem;
+        border: 1px solid var(--raise);
+        border-radius: 1.5rem;
+        background: var(--panel);
     }
 }
-/* Headings, text chunks and the disclosure take focus too: same lavender ring as controls. */
+/* Headings, text chunks and the disclosure take focus too: the same ring as controls. */
 .information [tabindex]:focus-visible,
 .information summary:focus-visible {
-    outline: 3px solid var(--ring);
-    outline-offset: 5px;
-    box-shadow: 0 0 0 8px var(--ring-halo);
+    outline: 0.125rem solid var(--ring);
+    outline-offset: 0.125rem;
+    box-shadow: 0 0 0 0.5rem var(--page);
 }
 .information .verdict {
     font-weight: 600;
@@ -52,5 +45,5 @@
 }
 .information details.technical summary {
     cursor: pointer;
-    padding: 14px 0;
+    padding: 0.875rem 0;
 }

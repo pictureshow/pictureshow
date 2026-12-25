@@ -51,6 +51,8 @@ import app.pictureshow.core.subtitles.RemoteSubtitlePolicy
 import app.pictureshow.core.subtitles.RemoteSubtitleSearch
 import app.pictureshow.core.subtitles.RemoteSubtitleState
 import app.pictureshow.core.subtitles.RemoteSubtitleTarget
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import io.ktor.client.HttpClient
 import java.text.NumberFormat
 import java.util.Locale
@@ -158,7 +160,7 @@ internal fun TvSubtitleDownloadContent(
             )
         }
         when {
-            state.finished() -> androidx.tv.material3.Button(
+            state.finished() -> app.pictureshow.tv.Button(
                 onClick = onClose,
                 modifier = Modifier.focusRequester(first).testTag("subtitle-download:close")
             ) {
@@ -168,7 +170,7 @@ internal fun TvSubtitleDownloadContent(
             choosingLanguage -> LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.languages, key = { it.threeLetter.orEmpty() }) { culture ->
                     val code = culture.threeLetter.orEmpty().lowercase()
-                    androidx.tv.material3.Button(
+                    app.pictureshow.tv.Button(
                         onClick = {
                             choosingLanguage = false
                             search.language(code)
@@ -181,19 +183,19 @@ internal fun TvSubtitleDownloadContent(
             else -> {
                 // Rows stay enabled while a download runs and ignore presses instead: disabling the focused row would
                 // drop focus, and the Close that follows came up looking unfocused (OBSERVED, leg 163).
-                androidx.tv.material3.Button(
+                app.pictureshow.tv.Button(
                     onClick = { if (state.phase != RemoteSubtitlePhase.Downloading) choosingLanguage = true },
                     modifier = (if (state.results.isEmpty()) Modifier.focusRequester(first) else Modifier)
                         .testTag("subtitle-download:language")
                 ) { androidx.tv.material3.Text(stringResource(R.string.subtitle_download_language, state.languageName)) }
                 if (state.retryable()) {
-                    androidx.tv.material3.Button(onClick = search::retry, modifier = Modifier.testTag("subtitle-download:retry")) {
+                    app.pictureshow.tv.Button(onClick = search::retry, modifier = Modifier.testTag("subtitle-download:retry")) {
                         androidx.tv.material3.Text(stringResource(R.string.subtitle_download_retry))
                     }
                 }
                 LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.results, key = { it.id }) { result ->
-                        androidx.tv.material3.Button(
+                        app.pictureshow.tv.Button(
                             onClick = {
                                 if (state.phase == RemoteSubtitlePhase.Results) {
                                     search.download(result) { adopted -> onAdopted?.invoke(adopted) }
@@ -234,7 +236,7 @@ internal fun TvSubtitleDownloadDialog(account: Account, item: app.pictureshow.co
     val search = rememberRemoteSubtitleSearch(account) ?: return
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier.width(640.dp).background(Color(0xFF1B2130), RoundedCornerShape(16.dp)).padding(24.dp),
+            Modifier.width(640.dp).background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius)).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             androidx.tv.material3.Text(
@@ -242,7 +244,7 @@ internal fun TvSubtitleDownloadDialog(account: Account, item: app.pictureshow.co
                 style = androidx.tv.material3.MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.semantics { heading() }
             )
-            androidx.tv.material3.Text(item.name, color = Color(0xFFB9C1D6))
+            androidx.tv.material3.Text(item.name, color = DarkLook.second)
             TvSubtitleDownloadContent(
                 search,
                 RemoteSubtitleTarget(item.id, item.type, subtitleDownloadOffered(item.type)),
@@ -273,7 +275,7 @@ internal fun TouchSubtitleDownloadContent(
             )
         }
         if (state.phase in setOf(RemoteSubtitlePhase.Searching, RemoteSubtitlePhase.Downloading, RemoteSubtitlePhase.Checking)) {
-            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+            app.pictureshow.ui.look.LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         when {
             state.finished() -> androidx.compose.material3.TextButton(
@@ -297,7 +299,7 @@ internal fun TouchSubtitleDownloadContent(
                 }
             }
             else -> {
-                androidx.compose.material3.OutlinedButton(
+                app.pictureshow.ui.look.OutlinedButton(
                     onClick = { choosingLanguage = true },
                     enabled = state.phase != RemoteSubtitlePhase.Downloading,
                     modifier = Modifier.heightIn(min = 48.dp).testTag("subtitle-download:language")

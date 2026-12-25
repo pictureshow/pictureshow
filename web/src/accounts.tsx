@@ -14,6 +14,8 @@ import {
 import { serverLabel } from "@pictureshow/core/parity";
 import { displayServer } from "../core/src/shell";
 import { Icon } from "./icons";
+import { Wall } from "./wall";
+import { findOwnServer, onRealHost, type OwnServer } from "./own-server";
 export const accountKey = (a: Account) => a.server.id + ":" + a.user.Id;
 export const newDevice = () =>
     globalThis.crypto?.randomUUID?.() ??
@@ -270,70 +272,149 @@ export function ServerForm({
     onSubmit: (s: string) => void;
 }) {
     const [address, setAddress] = useState(""),
-        [missing, setMissing] = useState(false);
+        [missing, setMissing] = useState(false),
+        // Asked once, where the app has an address of its own to ask.
+        [asking, setAsking] = useState(() => onRealHost(location)),
+        [own, setOwn] = useState<OwnServer>(),
+        [typing, setTyping] = useState(false);
+    useEffect(() => {
+        if (!asking) return;
+        let live = true;
+        void findOwnServer().then((found) => {
+            if (!live) return;
+            setOwn(found);
+            setAsking(false);
+        });
+        return () => {
+            live = false;
+        };
+    }, []);
+    const offered =
+            own && !remembered.some((s) => s.id === own.id) ? own : undefined,
+        // Typing is the last way in, and the first only when there is no other.
+        field = typing || (!asking && !offered && !remembered.length),
+        page = useRef<HTMLElement>(null);
+    useEffect(() => {
+        // What came late takes the focus nobody has used yet.
+        if (
+            page.current &&
+            !page.current.contains(document.activeElement) &&
+            !document.querySelector("dialog[open]")
+        )
+            page.current
+                .querySelector<HTMLElement>("[data-autofocus]")
+                ?.focus();
+    }, [asking, field]);
     return (
-        <section className="welcome">
-            <h1>Connect to Jellyfin</h1>
-            <p>Your library, on your server.</p>
+        <section className="welcome" ref={page}>
+            <Wall />
+            <h1>
+                {remembered.length
+                    ? "Choose your server"
+                    : offered
+                      ? "Your server"
+                      : "Connect to your server"}
+            </h1>
             {remembered.length > 0 && (
-                <section>
-                    <h2>Remembered servers</h2>
-                    {remembered.map((s) => (
-                        <button key={s.id} onClick={() => onRemembered(s)}>
-                            {serverLabel(s, remembered)}
+                <section className="server-cards" aria-label="Your servers">
+                    {remembered.map((s, i) => (
+                        <button
+                            key={s.id}
+                            data-autofocus={(!i && !typing) || undefined}
+                            onClick={() => onRemembered(s)}
+                        >
+                            <Icon name="server" />
+                            <span>
+                                {serverLabel(s, remembered)}
+                                <small>
+                                    {s.url.replace(/^https?:\/\//, "")}
+                                </small>
+                            </span>
+                            <Icon name="chevron-right" />
                         </button>
                     ))}
                 </section>
             )}
-            <form
-                noValidate
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!address.trim()) {
-                        setMissing(true);
-                        document.getElementById("server")?.focus();
-                        return;
-                    }
-                    if (!busy) onSubmit(address);
-                }}
-            >
-                <label htmlFor="server">Server address</label>
-                <input
-                    data-autofocus
-                    id="server"
-                    inputMode="url"
-                    autoComplete="url"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    placeholder="https://jellyfin.example.com"
-                    aria-required="true"
-                    aria-invalid={missing || undefined}
-                    value={address}
-                    onChange={(e) => {
-                        setAddress(e.target.value);
-                        if (e.target.value.trim()) setMissing(false);
+            {offered && (
+                <section className="server-cards" aria-label="Your server">
+                    {remembered.length > 0 && <h2>Your server</h2>}
+                    <button
+                        data-autofocus={
+                            (!remembered.length && !typing) || undefined
+                        }
+                        aria-disabled={busy}
+                        onClick={() => {
+                            if (!busy) onSubmit(offered.url);
+                        }}
+                    >
+                        <Icon name="server" />
+                        <span>
+                            {offered.name}
+                            <small>
+                                {offered.url.replace(/^https?:\/\//, "")}
+                            </small>
+                        </span>
+                        <Icon name="chevron-right" />
+                    </button>
+                </section>
+            )}
+            {asking && !field && !remembered.length && (
+                <p role="status">Looking for your server…</p>
+            )}
+            {field ? (
+                <form
+                    noValidate
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!address.trim()) {
+                            setMissing(true);
+                            document.getElementById("server")?.focus();
+                            return;
+                        }
+                        if (!busy) onSubmit(address);
                     }}
-                    aria-describedby={
-                        missing ? "server-missing server-help" : "server-help"
-                    }
-                />
-                {missing && (
-                    <p id="server-missing" className="field-error" role="alert">
-                        Type your server's address, like jellyfin.example.com.
-                    </p>
-                )}
-                <p id="server-help" className="muted">
-                    Use the address you open Jellyfin with, including the port
-                    and any path after it, for example http://myserver:8096.
-                    Browsers can't search your network for servers
-                    {remembered.length
-                        ? ", so type it or choose a remembered server above."
-                        : ", so type it here."}
-                </p>
-                <button className="primary" aria-disabled={busy}>
-                    {busy ? "Connecting…" : "Connect to server →"}
+                >
+                    <label htmlFor="server" className="sr-only">
+                        Server address
+                    </label>
+                    <input
+                        data-autofocus
+                        id="server"
+                        inputMode="url"
+                        autoComplete="url"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        placeholder="Server address"
+                        aria-required="true"
+                        aria-invalid={missing || undefined}
+                        value={address}
+                        onChange={(e) => {
+                            setAddress(e.target.value);
+                            if (e.target.value.trim()) setMissing(false);
+                        }}
+                        aria-describedby={
+                            missing ? "server-missing" : undefined
+                        }
+                    />
+                    {missing && (
+                        <p
+                            id="server-missing"
+                            className="field-error"
+                            role="alert"
+                        >
+                            Type your server's address, like
+                            jellyfin.example.com.
+                        </p>
+                    )}
+                    <button className="primary" aria-disabled={busy}>
+                        {busy ? "Connecting…" : "Connect"}
+                    </button>
+                </form>
+            ) : (
+                <button className="link" onClick={() => setTyping(true)}>
+                    Type an address
                 </button>
-            </form>
+            )}
             {onAccounts && (
                 <button className="secondary" onClick={onAccounts}>
                     Remembered accounts
@@ -345,12 +426,14 @@ export function ServerForm({
 export function SignIn({
     client,
     label = client.server.name,
+    accounts,
     initialUsername = "",
     onAccount,
     onError,
     onBack,
 }: {
     client: Jellyfin;
+    accounts?: Account[];
     label?: string;
     initialUsername?: string;
     onAccount: (a: Account) => void;
@@ -363,16 +446,9 @@ export function SignIn({
         [shown, setShown] = useState(false),
         [busy, setBusy] = useState(false),
         [users, setUsers] = useState<{ Id: string; Name: string }[]>([]),
-        [quick, setQuick] = useState(() => {
-            try {
-                return (
-                    sessionStorage.getItem("pictureshow.quick-open") ===
-                    client.server.id
-                );
-            } catch {
-                return false;
-            }
-        }),
+        [way, setWay] = useState<"code" | "password">(),
+        /** The code opened by itself, so Back leaves sign-in from there. */
+        [own, setOwn] = useState(false),
         [code, setCode] = useState(""),
         [announcement, setAnnouncement] = useState(""),
         [enabled, setEnabled] = useState<boolean>(),
@@ -397,17 +473,42 @@ export function SignIn({
                 }
             })(),
         );
-    const key = "pictureshow.quick." + client.server.id;
+    const key = "pictureshow.quick." + client.server.id,
+        quick = way === "code",
+        setQuick = (on: boolean) => {
+            setOwn(false);
+            setWay(on ? "code" : "password");
+        };
+    useEffect(() => {
+        // The code comes first: nobody has to type. A server that doesn't say whether it has them gets the form.
+        if (way || enabled === undefined) return;
+        setOwn(enabled);
+        setWay(enabled ? "code" : "password");
+    }, [way, enabled]);
+    useEffect(() => {
+        const late = setTimeout(
+            () => setEnabled((known) => known ?? false),
+            4000,
+        );
+        return () => clearTimeout(late);
+    }, []);
+    const page = useRef<HTMLElement>(null);
+    useEffect(() => {
+        if (way && !page.current?.contains(document.activeElement))
+            page.current
+                ?.querySelector<HTMLElement>("[data-autofocus]")
+                ?.focus();
+    }, [way]);
     useEffect(() => {
         alive.current = true;
-        Promise.allSettled([
-            client.request<boolean>("QuickConnect/Enabled"),
-            client.request<{ Id: string; Name: string }[]>("Users/Public"),
-        ]).then(([q, u]) => {
-            if (!alive.current) return;
-            setEnabled(q.status === "fulfilled" ? q.value : false);
-            if (u.status === "fulfilled") setUsers(u.value);
-        });
+        client.request<boolean>("QuickConnect/Enabled").then(
+            (on) => alive.current && setEnabled(on),
+            () => alive.current && setEnabled(false),
+        );
+        client.request<{ Id: string; Name: string }[]>("Users/Public").then(
+            (all) => alive.current && setUsers(all),
+            () => {},
+        );
         return () => {
             alive.current = false;
         };
@@ -421,9 +522,8 @@ export function SignIn({
             ) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                if (quick) {
+                if (quick && !own) {
                     setQuick(false);
-                    sessionStorage.removeItem("pictureshow.quick-open");
                 } else {
                     sessionStorage.removeItem(key);
                     onBack();
@@ -432,12 +532,11 @@ export function SignIn({
         };
         window.addEventListener("keydown", back, true);
         return () => window.removeEventListener("keydown", back, true);
-    }, [quick, onBack]);
+    }, [quick, own, onBack]);
     useEffect(() => {
         if (!quick) return;
         let cancelled = false,
             timer: ReturnType<typeof setTimeout>;
-        sessionStorage.setItem("pictureshow.quick-open", client.server.id);
         async function poll() {
             try {
                 let pending = JSON.parse(sessionStorage.getItem(key) ?? "null");
@@ -478,7 +577,6 @@ export function SignIn({
                     );
                     if (cancelled) return;
                     sessionStorage.removeItem(key);
-                    sessionStorage.removeItem("pictureshow.quick-open");
                     onAccount(client.accept(dto));
                     return;
                 }
@@ -506,22 +604,35 @@ export function SignIn({
             clearTimeout(timer);
         };
     }, [quick, retry, client.server.id]);
-    const spoken = announcement;
+    const spoken = announcement,
+        passwordInstead = (
+            <button
+                className="secondary"
+                data-autofocus
+                onClick={() => {
+                    setQuick(false);
+                }}
+            >
+                Use a password
+            </button>
+        );
     return (
-        <section className="signin">
-            <p className="eyebrow">{label}</p>
-            <h1>Welcome back.</h1>
-            {quick ? (
+        <section className="signin" ref={page}>
+            <Wall server={client.server} accounts={accounts} />
+            <h1>Sign in</h1>
+            <p className="eyebrow">
+                {quick && initialUsername
+                    ? `${initialUsername} · ${label}`
+                    : label}
+            </p>
+            {!way ? (
+                passwordInstead
+            ) : quick ? (
                 <>
-                    <h2>Quick Connect</h2>
-                    <p>
-                        Approve this code on a device that's already signed in
-                        to this server:
-                    </p>
                     <div className="quick-code">
                         <output
                             aria-live="off"
-                            className="code"
+                            className={code ? "code" : undefined}
                             aria-label={
                                 code
                                     ? code.split("").join(" ")
@@ -537,32 +648,24 @@ export function SignIn({
                             />
                         )}
                     </div>
-                    <ul className="quick-steps">
-                        <li>
-                            In a Jellyfin app where you're signed in, open your
-                            profile or Settings, choose Quick Connect, and enter
-                            the code.
-                        </li>
-                        <li>
-                            Or, in any web browser, go to your Jellyfin server's
-                            own website at {client.server.url}, sign in there,
-                            then choose your user icon → Quick Connect.
-                        </li>
-                    </ul>
-                    <p className="muted">
-                        In Pictureshow, choose Settings → Account → Approve a TV
-                        sign-in.
+                    <p>
+                        Enter this code where you are signed in already: in
+                        Pictureshow under Settings → Account, in another
+                        Jellyfin app under your profile, or at{" "}
+                        {client.server.url}.
                     </p>
                     <p className="sr-only" role="status">
                         {spoken
                             ? `${renewed ? "New code. The old code expired. " : ""}${spoken}`
                             : ""}
                     </p>
-                    <p>
-                        {renewed
-                            ? "The previous code expired. Use the new code."
-                            : "Waiting for approval."}
-                    </p>
+                    {!quickError && (
+                        <p>
+                            {renewed
+                                ? "The previous code expired. Use the new code."
+                                : "Waiting for approval."}
+                        </p>
+                    )}
                     {quickError && (
                         <div role="alert">
                             <p>{quickError}</p>
@@ -576,15 +679,7 @@ export function SignIn({
                             </button>
                         </div>
                     )}
-                    <button
-                        data-autofocus
-                        onClick={() => {
-                            setQuick(false);
-                            sessionStorage.removeItem("pictureshow.quick-open");
-                        }}
-                    >
-                        Back to password
-                    </button>
+                    {passwordInstead}
                 </>
             ) : (
                 <>
@@ -610,9 +705,6 @@ export function SignIn({
                                     onAccount(a);
                                     setPassword("");
                                     sessionStorage.removeItem(key);
-                                    sessionStorage.removeItem(
-                                        "pictureshow.quick-open",
-                                    );
                                 }
                             } catch (e) {
                                 if (alive.current) {
@@ -631,10 +723,13 @@ export function SignIn({
                             }
                         }}
                     >
-                        <label htmlFor="username">Username</label>
+                        <label htmlFor="username" className="sr-only">
+                            Username
+                        </label>
                         <input
-                            data-autofocus
+                            data-autofocus={!initialUsername || undefined}
                             id="username"
+                            placeholder="Username"
                             autoComplete="username"
                             autoCapitalize="none"
                             enterKeyHint="next"
@@ -685,10 +780,14 @@ export function SignIn({
                                 </button>
                             </p>
                         )}
-                        <label htmlFor="password">Password</label>
+                        <label htmlFor="password" className="sr-only">
+                            Password
+                        </label>
                         <div className="password-field">
                             <input
+                                data-autofocus={!!initialUsername || undefined}
                                 id="password"
+                                placeholder="Password"
                                 type={shown ? "text" : "password"}
                                 autoComplete="current-password"
                                 enterKeyHint="go"
@@ -718,7 +817,7 @@ export function SignIn({
                                 }
                                 onClick={() => setShown(!shown)}
                             >
-                                {shown ? "Hide" : "Show"}
+                                <Icon name="eye" />
                             </button>
                         </div>
                         <button className="primary" aria-disabled={busy}>
@@ -735,13 +834,13 @@ export function SignIn({
                                 setQuickError("");
                             }}
                         >
-                            Use Quick Connect
+                            Quick Connect
                         </button>
                     ) : (
                         <p className="muted">
                             {enabled === undefined
-                                ? "Checking Quick Connect…"
-                                : "Quick Connect is unavailable. Sign in with your username and password."}
+                                ? ""
+                                : "Quick Connect is off on this server."}
                         </p>
                     )}
                     {users.length > 0 && (

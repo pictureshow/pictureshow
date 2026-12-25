@@ -79,6 +79,7 @@ export type Item = {
         PlaybackPositionTicks?: number;
         PlayedPercentage?: number;
         LastPlayedDate?: string;
+        PlayCount?: number;
         Played?: boolean;
         IsFavorite?: boolean;
         UnplayedItemCount?: number;
@@ -322,17 +323,19 @@ export function networkOptions(url: string): RequestInit {
 export async function fetchMedia(
     account: Account,
     path: string,
-    init: RequestInit = {},
+    /** `patient`: whoever asks watches for a silent server; otherwise all of it has to be there in 30 seconds. */
+    { patient, ...init }: RequestInit & { patient?: boolean } = {},
 ) {
     let r: Response;
     try {
-        const timeout = AbortSignal.timeout(30000);
+        const timeout = patient ? undefined : AbortSignal.timeout(30000);
         r = await fetch(
             authenticatedMediaRequest(account, path, {
                 ...init,
-                signal: init.signal
-                    ? AbortSignal.any([init.signal, timeout])
-                    : timeout,
+                signal:
+                    init.signal && timeout
+                        ? AbortSignal.any([init.signal, timeout])
+                        : (init.signal ?? timeout),
             }),
         );
     } catch {
@@ -349,6 +352,98 @@ export async function fetchMedia(
             r.status,
         );
     return r;
+}
+/** More zeros than this at the end of a file are room the server hasn't written to yet. */
+const ZEROS_AT_END = 16;
+/** APP-11: whether a picture's file is all there: each kind says at its end, or in its head, where it stops. */
+export function wholePicture(bytes: Uint8Array): boolean {
+    const n = bytes.length,
+        says = (at: number, text: string) =>
+            at >= 0 &&
+            String.fromCharCode(...bytes.subarray(at, at + text.length)) ===
+                text;
+    if (
+        !n ||
+        (n >= ZEROS_AT_END && bytes.subarray(-ZEROS_AT_END).every((b) => !b))
+    )
+        return false;
+    if (bytes[0] === 0xff && bytes[1] === 0xd8)
+        return n >= 4 && bytes[n - 2] === 0xff && bytes[n - 1] === 0xd9;
+    if (says(1, "PNG")) return says(n - 8, "IEND");
+    if (says(0, "RIFF"))
+        return (
+            says(8, "WEBP") &&
+            new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true) +
+                8 ===
+                n
+        );
+    return true;
+}
+/**
+ * A picture's file. Jellyfin makes a size the first time it is asked for, and whoever asks in that moment gets the file
+ * half written; the browser may keep that. So one that isn't whole is asked for once more a moment later, past the
+ * cache (`again`); what comes then is shown if it can be drawn.
+ */
+export async function askForPicture(
+    ask: (again: boolean) => Promise<Response>,
+    signal?: AbortSignal | null,
+): Promise<Blob> {
+    const first = await ask(false);
+    if (!first.ok) return first.blob();
+    const blob = await first.blob().catch(() => undefined);
+    signal?.throwIfAborted();
+    if (blob && wholePicture(new Uint8Array(await blob.arrayBuffer())))
+        return blob;
+    await new Promise((done) => setTimeout(done, 700));
+    signal?.throwIfAborted();
+    return (await ask(true)).blob();
+}
+/** The pictures being asked for now: the same one on several cards is one request, let go when nobody waits any more. */
+const asked = new Map<
+    string,
+    { picture: Promise<Blob>; waiting: number; stop: AbortController }
+>();
+export function fetchPicture(
+    account: Account,
+    path: string,
+    { signal }: { signal?: AbortSignal } = {},
+): Promise<Blob> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    const key = [account.server.url, account.accessToken, path].join("\n");
+    let one = asked.get(key);
+    if (!one) {
+        const stop = new AbortController(),
+            made = {
+                stop,
+                waiting: 0,
+                picture: askForPicture(
+                    (again) =>
+                        fetchMedia(account, path, {
+                            signal: stop.signal,
+                            ...(again && { cache: "reload" }),
+                        }),
+                    stop.signal,
+                ).finally(() => {
+                    if (asked.get(key) === made) asked.delete(key);
+                }),
+            };
+        asked.set(key, (one = made));
+    }
+    const { picture, stop } = one,
+        mine = one;
+    mine.waiting++;
+    return new Promise<Blob>((resolve, reject) => {
+        const leave = () => {
+            reject(signal!.reason);
+            if (--mine.waiting) return;
+            if (asked.get(key) === mine) asked.delete(key);
+            stop.abort();
+        };
+        signal?.addEventListener("abort", leave, { once: true });
+        picture
+            .then(resolve, reject)
+            .finally(() => signal?.removeEventListener("abort", leave));
+    });
 }
 // Normalize the browser clock to integral nanoseconds before protocol truncation.
 export const ticks = (seconds: number) =>

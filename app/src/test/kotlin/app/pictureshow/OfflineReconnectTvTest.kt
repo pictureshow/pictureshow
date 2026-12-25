@@ -126,7 +126,7 @@ class OfflineReconnectTvTest {
                 )
             }
             CompositionLocalProvider(LocalOfflinePlayback provides binding) {
-                PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, { exits++ }, providedOutput = output) }
+                PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, { exits++ }, providedOutput = output, opened = true) }
             }
         }
         idle { output.player.value != null }

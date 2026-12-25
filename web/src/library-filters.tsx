@@ -436,7 +436,7 @@ export function FilterDialog({
                     <h2 id={`${id}-title`}>Filters</h2>
                     <button
                         type="button"
-                        className="sheet-close"
+                        className="sheet-close sheet-done"
                         aria-label="Cancel"
                         title="Close"
                         onClick={() => ref.current?.close()}

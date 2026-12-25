@@ -99,20 +99,22 @@ export function mediaFacts(
                     ? "SD"
                     : null;
     const spatial = audios[a]?.AudioSpatialFormat ?? audios[a]?.Profile ?? "";
-    const badges = [
-        resolution,
-        codec ? (codecs[codec] ?? codec.toUpperCase()) : null,
-        // Dolby Vision outside its own rules is named by the picture under it.
+    // Dolby Vision outside its own rules is named by the picture under it.
+    const look =
         range === "DOVIInvalid"
             ? ({ smpte2084: "HDR10", "arib-std-b67": "HLG" }[
                   video?.ColorTransfer?.toLowerCase() ?? ""
               ] ?? null)
             : range &&
-            (/^DOVI(?:With(?:HDR10(?:Plus)?|HLG|SDR|EL(?:HDR10Plus)?))?$/.test(
-                range,
-            )
-                ? "Dolby Vision"
-                : ranges[range]),
+              (/^DOVI(?:With(?:HDR10(?:Plus)?|HLG|SDR|EL(?:HDR10Plus)?))?$/.test(
+                  range,
+              )
+                  ? "Dolby Vision"
+                  : ranges[range]);
+    const badges = [
+        resolution,
+        codec ? (codecs[codec] ?? codec.toUpperCase()) : null,
+        look,
         /Dolby\s?Atmos/i.test(spatial)
             ? "Atmos"
             : /DTS:?X/i.test(spatial)
@@ -157,6 +159,11 @@ export function mediaFacts(
             .join(". "),
     };
 }
+/** Of a file's badges, what a viewer can see: its size, and its colours when they are more than usual. */
+export const pictureFacts = (badges: string[]) =>
+    badges.filter((b) =>
+        /^(8K|4K|1080p|720p|SD|Dolby Vision|HDR10\+?|HLG)$/.test(b),
+    );
 export function creditsChoices(people: { Name: string; Type?: string }[]) {
     const names = (type: string) => [
         ...new Set(

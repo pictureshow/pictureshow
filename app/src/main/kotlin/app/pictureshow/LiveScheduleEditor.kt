@@ -31,12 +31,14 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.livetv.LiveSchedule
 import app.pictureshow.core.livetv.editSchedule
+import app.pictureshow.ui.TvLook
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -137,7 +139,7 @@ internal fun LiveScheduleEditor(
                 if (!tv && confirmed) {
                     Modifier.background(
                         androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
-                        androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                        androidx.compose.foundation.shape.RoundedCornerShape(TvLook.panelRadius)
                     ).padding(vertical = 8.dp).testTag("live:review-receipt")
                 } else {
                     Modifier
@@ -339,15 +341,13 @@ private fun LiveOption(
     if (readOnly) {
         LiveOptionSummary(title, value, tv, changed)
     } else if (tv) {
-        androidx.tv.material3.ListItem(
+        app.pictureshow.tv.ListItem(
             selected = false,
             onClick = { open = true },
             headlineContent = { LiveText(title, true) },
             modifier = modifier.fillMaxWidth(),
             enabled = enabled,
-            trailingContent = { LiveText(value, true) },
-            scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f),
-            colors = androidx.tv.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+            trailingContent = { LiveText(value, true) }
         )
     } else {
         BoxOption(modifier) {
@@ -429,7 +429,7 @@ internal fun LiveTvReadOnlySummaryRow(title: String, value: String?, modifier: M
             modifier.fillMaxWidth().heightIn(min = LIVE_REVIEW_SUMMARY_MIN_HEIGHT_DP.dp)
                 .background(
                     if (focused) colors.inverseSurface else androidx.compose.ui.graphics.Color.Transparent,
-                    androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                    androidx.compose.foundation.shape.RoundedCornerShape(TvLook.panelRadius)
                 ).semantics(mergeDescendants = true) {}
                 .onFocusChanged { focused = it.isFocused }
                 .focusable(enabled = liveReviewSummaryFocusable(true))
@@ -463,15 +463,13 @@ private fun LiveOptionsDisclosure(expanded: Boolean, tv: Boolean, enabled: Boole
         }
     }
     if (tv) {
-        androidx.tv.material3.ListItem(
+        app.pictureshow.tv.ListItem(
             selected = false,
             onClick = onClick,
             headlineContent = { LiveText("More options", true) },
             trailingContent = icon,
             modifier = modifier.fillMaxWidth(),
-            enabled = enabled,
-            scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f),
-            colors = androidx.tv.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+            enabled = enabled
         )
     } else {
         Row(

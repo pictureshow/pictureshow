@@ -10,6 +10,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.isMissing
+import app.pictureshow.core.join.JoinTicket
 import kotlinx.coroutines.CancellationException
 
 internal const val PLAY_ACTION = "app.pictureshow.action.PLAY"
@@ -28,6 +29,10 @@ internal sealed interface ParsedPlaybackEntry {
     data object Ignore : ParsedPlaybackEntry
     data object Invalid : ParsedPlaybackEntry
     data class Play(val entry: PlaybackEntry) : ParsedPlaybackEntry
+
+    /** JOIN-04: the code on a new screen, read with the phone's own camera. Never saved: it holds a secret. */
+    /** [ticket] is null when this version can't read the code. */
+    data class Join(val ticket: JoinTicket?) : ParsedPlaybackEntry
 }
 
 /** External input supplies an item identity, never a stream URL, server or credential. */
@@ -52,7 +57,17 @@ internal fun parsePlaybackEntry(intent: Intent): ParsedPlaybackEntry = try {
                 validatedEntry(id, position as Long?)
             }
         }
-        Intent.ACTION_VIEW -> parsePlaybackUri(intent.data)
+        Intent.ACTION_VIEW -> {
+            // Opened again from the recent apps, the same link would come once more, long run out.
+            val again = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+            val link = intent.dataString
+            when {
+                link?.startsWith("https://pictureshow.app/join") != true -> parsePlaybackUri(intent.data)
+                again -> ParsedPlaybackEntry.Ignore
+                else -> ParsedPlaybackEntry.Join(JoinTicket.parse(link))
+            }
+        }
+
         else -> ParsedPlaybackEntry.Ignore
     }
 } catch (_: RuntimeException) {

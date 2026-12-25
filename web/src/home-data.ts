@@ -27,6 +27,8 @@ import { personalRows, type PersonalRow } from "./personal-rows";
 import { catalogAccountRevision } from "./detail-reads";
 import { changeHomePreferences } from "./home-store";
 import { goneFromWatching, onWatchingChanged } from "./watching";
+import { rowsAfter } from "./home-after";
+import { offerRefused, playedSince } from "./last-stop";
 
 const fields =
     "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Settings";
@@ -46,30 +48,54 @@ export type HomeData = {
     settled: boolean;
     resumeIds: Set<string>;
 };
-type Cache = { data: HomeData };
+type Cache = {
+    /** As the server gave it. */
+    data: HomeData;
+    /** When its reads began (performance.now()). */
+    readAt: number;
+    layOut: (raw: HomeRow[], more?: Evidence) => HomeRow[];
+};
 const cache = new WeakMap<Jellyfin, Cache>();
-export const cachedHome = (client: Jellyfin) => cache.get(client)?.data;
+/** The server's answer with what was watched here since it was asked. */
+function upToDate(client: Jellyfin, { data, readAt, layOut }: Cache): HomeData {
+    const played = playedSince(client, readAt);
+    if (!played.length) return data;
+    const { raw, ...more } = rowsAfter(data.raw, played);
+    return {
+        ...data,
+        raw,
+        rows: layOut(raw, more),
+        resumeIds: resumeIds(raw),
+    };
+}
+const resumeIds = (raw: HomeRow[]) =>
+    new Set(raw.find((r) => r.key === "resume")?.items.map((i) => i.Id));
+export const cachedHome = (client: Jellyfin) => {
+    const kept = cache.get(client);
+    return kept && upToDate(client, kept);
+};
 /** HOME-32: a title taken out leaves the kept Home too, so going back to it doesn't flash the card. */
 export function withoutWatching(data: HomeData, out: HomeItem): HomeData {
     const without = (rows: HomeRow[]) =>
-        rows
-            .map((r) =>
-                ["watching", "resume", "nextup"].includes(r.key)
-                    ? {
-                          ...r,
-                          items: r.items.filter(
-                              (i) => !goneFromWatching(i, out),
-                          ),
-                      }
-                    : r,
-            )
-            .filter((r) => r.items.length);
-    return { ...data, rows: without(data.rows) };
+        rows.map((r) =>
+            ["watching", "resume", "nextup"].includes(r.key)
+                ? {
+                      ...r,
+                      items: r.items.filter((i) => !goneFromWatching(i, out)),
+                  }
+                : r,
+        );
+    return {
+        ...data,
+        rows: without(data.rows).filter((r) => r.items.length),
+        // An empty one stays: what is watched next goes there.
+        raw: without(data.raw),
+    };
 }
 onWatchingChanged(({ client, item, out }) => {
     const kept = cache.get(client);
     if (out && kept)
-        cache.set(client, { data: withoutWatching(kept.data, item) });
+        cache.set(client, { ...kept, data: withoutWatching(kept.data, item) });
 });
 const views = new WeakMap<Jellyfin, Promise<HomeItem[]>>();
 export function viewerLibraries(client: Jellyfin, refresh = false) {
@@ -245,6 +271,7 @@ export async function streamHome(
     publish: (data: HomeData) => void,
 ) {
     const previous = cache.get(client),
+        began = performance.now(),
         revision = catalogAccountRevision(client);
     const config = (client.account?.user as { Configuration?: Config })
         ?.Configuration;
@@ -294,23 +321,39 @@ export async function streamHome(
             waiting.push(
                 ...(prefs.order ?? []).filter((k) => k.startsWith("latest:")),
             );
-        const fresh = homeRows(rawRows, prefs, evidence, waiting);
+        const layOut: Cache["layOut"] = (rows, more) =>
+                homeRows(
+                    rows,
+                    prefs,
+                    {
+                        ...evidence,
+                        showWatched: {
+                            ...evidence.showWatched,
+                            ...more?.showWatched,
+                        },
+                        history: [
+                            ...(evidence.history ?? []),
+                            ...(more?.history ?? []),
+                        ],
+                    },
+                    waiting,
+                ).map((r) => ({
+                    ...r,
+                    items: r.items.map((i) =>
+                        watchedLabels.has(i.Id)
+                            ? { ...i, LibraryName: watchedLabels.get(i.Id) }
+                            : i,
+                    ),
+                })),
+            rows = layOut(rawRows);
         // A return refresh holds the laid-out cards until all their sources resolve.
         if (previous?.data.settled && !finished) return;
         if (
             previous &&
             !finished &&
-            previous.data.rows.some((r) => !fresh.some((f) => f.key === r.key))
+            previous.data.rows.some((r) => !rows.some((f) => f.key === r.key))
         )
             return;
-        const rows = fresh.map((r) => ({
-            ...r,
-            items: r.items.map((i) =>
-                watchedLabels.has(i.Id)
-                    ? { ...i, LibraryName: watchedLabels.get(i.Id) }
-                    : i,
-            ),
-        }));
         const data = {
             rows,
             raw: rawRows,
@@ -319,14 +362,20 @@ export async function streamHome(
             errors: [...errors],
             earlier,
             settled: finished,
-            resumeIds: new Set(raw.get("resume")?.items.map((i) => i.Id)),
+            resumeIds: resumeIds(rawRows),
         };
-        publish(data);
+        // Rows kept from an earlier read are as old as that one.
+        const now: Cache = {
+            data,
+            readAt: earlier && previous ? previous.readAt : began,
+            layOut,
+        };
+        publish(upToDate(client, now));
         if (
             (finished || rows.length) &&
             revision === catalogAccountRevision(client)
         )
-            cache.set(client, { data });
+            cache.set(client, now);
     };
     async function read(
         key: string,
@@ -383,13 +432,17 @@ export async function streamHome(
             emit();
         }
     }
-    const resumed = read("resume", "Continue watching", () =>
-        client
-            .catalog<Page>(
-                "UserItems/Resume?mediaTypes=Video&limit=24&fields=" +
-                    encode(fields + ",Trickplay"),
-            )
-            .then((p) => p.Items),
+    const resumed = read(
+        "resume",
+        "Continue watching",
+        () =>
+            client
+                .catalog<Page>(
+                    "UserItems/Resume?mediaTypes=Video&limit=24&fields=" +
+                        encode(fields + ",Trickplay"),
+                )
+                .then((p) => p.Items),
+        () => offerRefused(client),
     );
     const next = read("nextup", "Next up", async () => {
         const { Items } = await client.catalog<Page>(

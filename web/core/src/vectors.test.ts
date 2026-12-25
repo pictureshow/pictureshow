@@ -22,6 +22,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import {
+    wholePicture,
     LumaFrame,
     PictureBand,
     PictureBandRules,
@@ -102,6 +103,8 @@ import * as choices from "./viewer-settings";
 import * as playChoice from "./play-choice";
 import { heldSeekStep } from "./player-input";
 import { narrowedSearch, searchTypes } from "./catalog-search";
+import { reduceOutbox, type OutboxEntry, type OutboxEvent } from "./outbox";
+import { lookWaitMs, playbackReachText, serverReach } from "./server-reach";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
 import { lyricLineAt, parseLyrics } from "./music-lyrics";
@@ -173,6 +176,10 @@ const spec =
     fileURLToPath(new URL("../../../spec", import.meta.url));
 // Suites intentionally excluded on web, each with why a browser cannot or should not run it.
 const browserExcludedSuites: Record<string, string> = {
+    "join-exchange":
+        "owed: letting a device in by joining (JOIN-02) isn't on the web yet",
+    "hdr10-base":
+        "a page can't choose the browser's decoder, so it never asks for a faulty Dolby Vision layer",
     "frame-rate-match": "a browser has no control of the display refresh rate",
     "playback-engine": "a browser has one HTML5 media engine",
     "music-offline": "no in-app offline downloads in the browser at launch",
@@ -180,7 +187,6 @@ const browserExcludedSuites: Record<string, string> = {
     "offline-budget": "no in-app offline downloads in the browser at launch",
     "offline-resume": "no in-app offline downloads in the browser at launch",
     "offline-manifest": "no in-app offline downloads in the browser at launch",
-    "offline-outbox": "no in-app offline downloads in the browser at launch",
     "offline-plan": "no in-app offline downloads in the browser at launch",
     "offline-reconnect": "no in-app offline downloads in the browser at launch",
     "offline-next": "no in-app offline downloads in the browser at launch",
@@ -306,6 +312,8 @@ const viewerSettingsExcluded: Record<string, string> = {
     "downloads-starting-limit": "no in-app offline downloads in the browser",
     "discovered-server-label":
         "a browser cannot look for servers on the network",
+    "server-choices":
+        "a browser cannot look for servers on the network, so it has only the servers used before to offer",
     "louder-sample": "the browser mixes the sound down itself",
 };
 const viewerSettings: Record<string, (i: any) => unknown> = {
@@ -323,6 +331,7 @@ const viewerSettings: Record<string, (i: any) => unknown> = {
                 Episodes: "EPISODES",
                 People: "PEOPLE",
                 Collections: "COLLECTIONS",
+                Playlists: "PLAYLISTS",
                 Albums: "ALBUMS",
                 Songs: "SONGS",
                 Artists: "ARTISTS",
@@ -440,6 +449,7 @@ for (const file of files) {
             ...Object.keys(browserExcludedSuites),
             ...playerSuites,
             "playback-settings",
+            "offline-outbox",
             "playback-start",
             "playback-info-reasons",
             "settings-presentation",
@@ -450,6 +460,7 @@ for (const file of files) {
             "account-sign-out",
             "music-lyrics",
             "sync-stay",
+            "whole-picture",
         ].includes(suite.suite) ||
         !Array.isArray(suite.cases)
     )
@@ -2590,6 +2601,45 @@ for (const file of files) {
         });
         continue;
     }
+    if (suite.suite === "offline-outbox") {
+        // A sequence is a decimal string in the shared cases, as ticks are.
+        const plain = (value: any): any => {
+            if (Array.isArray(value)) return value.map(plain);
+            if (!value || typeof value !== "object") return value;
+            return Object.fromEntries(
+                Object.entries(value).map(([k, v]) => [
+                    k,
+                    k === "sequence" ? Number(v) : plain(v),
+                ]),
+            );
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                if (c.operation !== "outbox") {
+                    it.todo(`${c.id} (no in-app downloads in the browser)`);
+                    continue;
+                }
+                it(c.id, () => {
+                    let entry: OutboxEntry | null = c.state && {
+                        conflict: null,
+                        writing: null,
+                        watchedAt: null,
+                        sent: [],
+                        ...plain(c.state),
+                    };
+                    for (const step of c.steps) {
+                        const done = reduceOutbox(
+                            entry,
+                            plain(step.event) as OutboxEvent,
+                        );
+                        expect(done).toMatchObject(plain(step.expected));
+                        entry = done.entry;
+                    }
+                });
+            }
+        });
+        continue;
+    }
     if (suite.suite === "playback-start") {
         describe("shared " + file, () => {
             for (const c of suite.cases) {
@@ -2618,11 +2668,61 @@ for (const file of files) {
                                 i.cardTicks,
                             );
                             break;
+                        case "server-reach":
+                            actual = serverReach(
+                                i.connected,
+                                i.status,
+                                i.network,
+                            );
+                            break;
+                        case "reach-text":
+                            actual = playbackReachText(
+                                i.reach,
+                                i.failed,
+                                i.played,
+                                i.watching,
+                                i.device,
+                                i.serverName,
+                            );
+                            break;
+                        case "look-wait":
+                            actual = lookWaitMs(i.looks, i.forMs, i.network);
+                            break;
+                        case "start-wait": {
+                            const patience = new playbackStart.StartPatience();
+                            let after = 0,
+                                next = "Wait";
+                            for (const s of i.seconds)
+                                for (
+                                    let n = 0;
+                                    n < s.times && next === "Wait";
+                                    n++, after++
+                                )
+                                    next = patience.wait(1000, {
+                                        answered: s.answered,
+                                        opened: s.opened,
+                                        short:
+                                            s.taking &&
+                                            s.kbps != null &&
+                                            i.neededKbps != null &&
+                                            s.kbps < i.neededKbps,
+                                    });
+                            actual = { next, after };
+                            break;
+                        }
                         case "stop-report":
                             actual = playbackStart.stopReports(
                                 i.started,
                                 i.failed,
                                 i.live,
+                            );
+                            break;
+                        case "stop-failed":
+                            actual = playbackStart.stopFailed(
+                                i.started,
+                                i.failed,
+                                i.live,
+                                i.runtimeTicks,
                             );
                             break;
                         case "played": {
@@ -2670,6 +2770,19 @@ for (const file of files) {
                     expect(actual).toEqual(c.expected);
                 });
             }
+        });
+        continue;
+    }
+    if (suite.suite === "whole-picture") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases)
+                it(c.id, () =>
+                    expect({
+                        whole: wholePicture(
+                            Uint8Array.from(Buffer.from(c.input.hex, "hex")),
+                        ),
+                    }).toEqual(c.expected),
+                );
         });
         continue;
     }
@@ -4725,7 +4838,11 @@ for (const file of files) {
                                     );
                                     break;
                                 case "catalog.played":
-                                    await client.played(i.itemId, i.value);
+                                    await client.played(
+                                        i.itemId,
+                                        i.value,
+                                        i.at,
+                                    );
                                     break;
                                 case "catalog.favorite":
                                     await client.favorite(i.itemId, i.value);

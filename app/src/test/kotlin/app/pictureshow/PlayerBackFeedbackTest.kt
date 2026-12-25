@@ -80,6 +80,8 @@ class PlayerBackFeedbackTest {
     private var exits = 0
     private val playbackRequested = CompletableDeferred<Unit>()
 
+    @Volatile private var streamsAsked = 0
+
     @After fun cleanup() {
         compose.runOnIdle { if (::output.isInitialized) output.release() }
         stopKoin()
@@ -151,6 +153,22 @@ class PlayerBackFeedbackTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:quality").fetchSemanticsNodes().isEmpty() }
     }
 
+    /** PLAY-02: nothing on the opening page shows a new starting place, so the arrows don't move it. */
+    @Test fun theArrowsOnTheOpeningPageLeaveTheStartingPlaceAlone() {
+        launch(false, opened = false)
+        compose.onNodeWithTag("player:wait").assertExists()
+        repeat(3) { compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) } }
+        repeat(20) {
+            compose.mainClock.advanceTimeBy(100)
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+        }
+        compose.runOnIdle {
+            assertEquals(1, streamsAsked, "A new place asks the server for a new stream")
+            assertEquals(0, output.position().milliseconds)
+        }
+        compose.onNodeWithTag("player:transport").assertDoesNotExist()
+    }
+
     @Test fun ordinaryFirstBackKeepsItsExistingSilentHideAndPlaybackIntent() {
         launch(false)
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
@@ -158,7 +176,7 @@ class PlayerBackFeedbackTest {
         compose.onNodeWithContentDescription("Video player")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         compose.onNodeWithTag("player:back-hint").assertIsDisplayed()
-        compose.onNodeWithText("BACK again stops playback").assertIsDisplayed()
+        compose.onNodeWithText("Press Back again to stop").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(0, exits)
             assertTrue(output.player.value!!.playWhenReady)
@@ -336,7 +354,7 @@ class PlayerBackFeedbackTest {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             compose.onAllNodesWithTag("delay:later").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithText("Back to details").assertExists()
+        compose.onNodeWithText("Go back").assertExists()
     }
 
     /** PLAY-11: burned-in subtitles have no timing control or explanatory caption. */
@@ -556,7 +574,8 @@ class PlayerBackFeedbackTest {
         pendingDecision: CompletableDeferred<Unit>? = null,
         sourceWithId: Boolean = true,
         transcodeReasons: String? = null,
-        subtitleDeliveryMethod: String? = null
+        subtitleDeliveryMethod: String? = null,
+        opened: Boolean = true
     ) {
         val account = Account(Server("server", "Test", "https://example.test", "12"), User("viewer", "Viewer"), "fake")
         val item = MediaItem("episode", "An episode", "Episode", seriesId = "series")
@@ -573,6 +592,7 @@ class PlayerBackFeedbackTest {
                 addHandler { request ->
                     if (request.url.encodedPath.endsWith("/PlaybackInfo")) {
                         playbackRequested.complete(Unit)
+                        streamsAsked++
                         pendingDecision?.await()
                     }
                     val json = when {
@@ -616,7 +636,9 @@ class PlayerBackFeedbackTest {
         val catalog = CatalogSession(CatalogModelsTest.FakeCatalog(), accounts)
         output = Media3PlaybackOutput(compose.activity, account.server, upstream = DataSource.Factory { WaitingSource() })
         shadowOf(compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).setScreenReader(accessible)
-        compose.setContent { PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, { exits++ }, providedOutput = output) } }
+        compose.setContent {
+            PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, { exits++ }, providedOutput = output, opened = opened) }
+        }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             if (pendingDecision == null) output.player.value != null else playbackRequested.isCompleted

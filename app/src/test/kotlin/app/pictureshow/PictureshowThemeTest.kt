@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.tv.material3.Text
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,5 +41,22 @@ class PictureshowThemeTest {
         val contrast = (maxOf(text.luminance(), window.luminance()) + 0.05f) /
             (minOf(text.luminance(), window.luminance()) + 0.05f)
         assertTrue(contrast >= 7f, "text $text on the window background has contrast $contrast")
+    }
+
+    // Material picks a surface's ink by comparing colours: an error box the colour of a panel turned every panel's words pink.
+    @Test
+    fun aPanelIsWrittenOnInTheTextColourInBothThemes() {
+        val inks = mutableMapOf<String, Pair<Color, Color>>()
+        compose.setContent {
+            listOf(false, true).forEach { light ->
+                app.pictureshow.ui.PictureshowTheme(light) {
+                    val look = app.pictureshow.ui.LocalLook.current
+                    mapOf("page" to look.page, "panel" to look.panel, "raised" to look.raised).forEach { (name, colour) ->
+                        inks["$name, light $light"] = look.text to androidx.compose.material3.contentColorFor(colour)
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { inks.forEach { (where, ink) -> assertEquals(ink.first, ink.second, where) } }
     }
 }

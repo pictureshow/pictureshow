@@ -8,7 +8,7 @@ import {
     type Source,
 } from "@pictureshow/core";
 import type { CatalogItem } from "./catalog";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import { playerTrackLabels } from "./player-track-labels";
 import { Sheet } from "./sheet";
 import { ActionFace } from "./title-parts";
@@ -155,6 +155,13 @@ function fileFacts(source: Source & { Path?: string; Size?: number }) {
     return facts;
 }
 
+export type MenuExtra = {
+    label: string;
+    icon: IconName;
+    run: () => void;
+    /** Only where the page itself has no room for it. */
+    phone?: boolean;
+};
 /** Everything a title offers beyond its buttons, in one order, and only what applies to it. */
 export function TitleMenu({
     client,
@@ -163,7 +170,10 @@ export function TitleMenu({
     playAll,
     season,
     changed,
+    more = [],
 }: {
+    /** What the page offers besides, first. */
+    more?: MenuExtra[];
     client: Jellyfin;
     item: CatalogItem;
     /** The file the page is about to play. */
@@ -303,13 +313,15 @@ export function TitleMenu({
         onClick: () => void,
         extra?: React.ReactNode,
         first = false,
+        icon?: IconName,
     ) => (
         <button
             className="ps-choice"
             data-first={first || undefined}
             onClick={onClick}
         >
-            {label}
+            {icon && <Icon className="lead" name={icon} />}
+            <span className="choice-name">{label}</span>
             {extra}
         </button>
     );
@@ -352,6 +364,27 @@ export function TitleMenu({
                     <div ref={page} key={place}>
                         {place === "menu" && (
                             <>
+                                {more.map((offer) => (
+                                    <button
+                                        key={offer.label}
+                                        className={
+                                            "ps-choice" +
+                                            (offer.phone ? " phone-only" : "")
+                                        }
+                                        onClick={() => {
+                                            go(undefined);
+                                            offer.run();
+                                        }}
+                                    >
+                                        <Icon
+                                            className="lead"
+                                            name={offer.icon}
+                                        />
+                                        <span className="choice-name">
+                                            {offer.label}
+                                        </span>
+                                    </button>
+                                ))}
                                 {season?.map(({ label, run }, index) => (
                                     <button
                                         key={label}
@@ -362,7 +395,17 @@ export function TitleMenu({
                                             run();
                                         }}
                                     >
-                                        {label}
+                                        <Icon
+                                            className="lead"
+                                            name={
+                                                index
+                                                    ? "heart-outline"
+                                                    : "check"
+                                            }
+                                        />
+                                        <span className="choice-name">
+                                            {label}
+                                        </span>
                                     </button>
                                 ))}
                                 {playAll &&
@@ -374,13 +417,16 @@ export function TitleMenu({
                                         },
                                         undefined,
                                         true,
+                                        "play",
                                     )}
-                                {!season && row(
-                                    "Add to playlist",
-                                    () => go("playlists"),
-                                    opens,
-                                    !playAll,
-                                )}
+                                {item.Type !== "Season" &&
+                                    row(
+                                        "Add to playlist",
+                                        () => go("playlists"),
+                                        opens,
+                                        !playAll,
+                                        "playlist",
+                                    )}
                                 {collects &&
                                     ["Movie", "Series", "Video"].includes(
                                         item.Type,
@@ -389,32 +435,51 @@ export function TitleMenu({
                                         "Add to collection",
                                         () => go("collections"),
                                         opens,
+                                        undefined,
+                                        "collections",
                                     )}
-                                {!season && row(
-                                    "Rate",
-                                    () => go("rating"),
-                                    <>
-                                        {likes !== null && (
-                                            <span>
-                                                {likes ? "Liked" : "Not for me"}
-                                            </span>
-                                        )}
-                                        {opens}
-                                    </>,
-                                )}
+                                {item.Type !== "Season" &&
+                                    row(
+                                        "Rate",
+                                        () => go("rating"),
+                                        <>
+                                            {likes !== null && (
+                                                <span>
+                                                    {likes
+                                                        ? "Liked"
+                                                        : "Not for me"}
+                                                </span>
+                                            )}
+                                            {opens}
+                                        </>,
+                                        undefined,
+                                        "thumb",
+                                    )}
                                 {(started || out) &&
                                     row(
                                         out
                                             ? "Put back in Continue watching"
                                             : "Remove from Continue watching",
                                         move,
+                                        undefined,
+                                        undefined,
+                                        "history",
                                     )}
-                                {!season && row("Share", () => void share())}
+                                {item.Type !== "Season" &&
+                                    row(
+                                        "Share",
+                                        () => void share(),
+                                        undefined,
+                                        undefined,
+                                        "share",
+                                    )}
                                 {source &&
                                     row(
                                         "File details",
                                         () => go("file"),
                                         opens,
+                                        undefined,
+                                        "info",
                                     )}
                             </>
                         )}

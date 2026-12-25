@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,11 +18,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.livetv.LiveChannel
 import app.pictureshow.core.livetv.LiveProgram
+import app.pictureshow.tv.Rest
+import app.pictureshow.ui.look.SegmentedButton
 import java.time.Instant
 import java.time.ZoneId
 
@@ -117,16 +117,12 @@ internal fun LiveQuietAction(
     onClick: () -> Unit
 ) {
     if (tv) {
-        androidx.tv.material3.Button(
+        app.pictureshow.tv.Button(
             onClick,
             modifier.height((40 * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp),
             enabled = enabled,
-            colors = androidx.tv.material3.ButtonDefaults.colors(
-                containerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = androidx.tv.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)
-            ),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+            rest = Rest.Clear
         ) {
             Box(
                 Modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier).height(
@@ -154,17 +150,13 @@ internal fun LiveQuietAction(
 private fun LiveQuietIcon(kind: String, label: String, tv: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val icon = remember(kind) { if (kind == "now") null else liveIcon(kind) }
     if (tv) {
-        androidx.tv.material3.IconButton(
+        app.pictureshow.tv.IconButton(
             onClick,
             Modifier.size(
                 (40 * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
             ).testTag("live:guide-$kind"),
             enabled = enabled,
-            colors = androidx.tv.material3.IconButtonDefaults.colors(
-                containerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = androidx.tv.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)
-            )
+            rest = Rest.Clear
         ) {
             if (icon == null) {
                 androidx.tv.material3.Text("Now", maxLines = 1, style = androidx.tv.material3.MaterialTheme.typography.bodySmall)

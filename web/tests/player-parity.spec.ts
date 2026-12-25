@@ -658,10 +658,10 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
                 .click();
             await asked;
             if (outcome === "sends no picture") {
-                // Data arrives, and nothing can be shown from it: the file's own fault.
+                // Data arrives, and the browser never finds out what the file is: the file's own fault, after 45 seconds.
                 await page.clock.runFor(15000);
                 expect(f.negotiations).toHaveLength(1);
-                for (let second = 0; second < 12; second++) {
+                for (let second = 0; second < 50; second++) {
                     await page
                         .locator("video")
                         .evaluate((v) =>
@@ -690,7 +690,7 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
             }
             await page.clock.runFor(20000);
             await expect(
-                page.getByText("Waiting for the server to send this title."),
+                page.getByText("The server is slow to answer. Still trying…"),
             ).toBeVisible();
             if (outcome === "never answers") {
                 await page.clock.runFor(27000);
@@ -712,7 +712,7 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
                     )
                     .toBe(1);
                 await expect(
-                    page.getByText("Waiting for the server"),
+                    page.getByText("The server is slow to answer."),
                 ).toHaveCount(0);
             }
             // Sleeping disks are no reason to convert the picture.
@@ -722,11 +722,21 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
         }
     });
 
-test("failed completion Stop retries its frozen report then advances once", async ({
+test("a finished episode whose Stop is refused doesn't hold up the next one, and is saved behind it once", async ({
     page,
 }) => {
     const f = await creditsEpisode(page, false);
-    const bodies: any[] = [];
+    const bodies: any[] = [],
+        saved: any[] = [];
+    await page.route(/\/UserItems\/episode\/UserData/, async (route) => {
+        if (route.request().method() === "POST")
+            saved.push(route.request().postDataJSON());
+        if (!saved.length) return route.fallback();
+        await route.fulfill({
+            headers: jsonHeaders,
+            body: JSON.stringify(saved.at(-1)),
+        });
+    });
     await page.route(
         "https://jellyfin.example/Sessions/Playing/Stopped",
         async (route) => {
@@ -743,18 +753,30 @@ test("failed completion Stop retries its frozen report then advances once", asyn
     );
     await page.getByRole("button", { name: "Play now", exact: true }).click();
     await expect(
-        page.getByRole("button", { name: "Try again", exact: true }),
-    ).toBeVisible();
-    expect(f.completed()).toBe(0);
-    await page.getByRole("button", { name: "Try again", exact: true }).click();
-    await expect.poll(f.completed).toBe(1);
-    await expect(
         page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
-    expect(bodies).toHaveLength(3);
+    expect(f.completed()).toBe(0);
+    await expect.poll(f.completed, { timeout: 15000 }).toBe(1);
+    // The second try saves the place itself: another Stop would count the viewing twice.
+    expect(bodies).toHaveLength(2);
     expect(bodies[1]).toEqual(bodies[0]);
-    expect(bodies[2]).toEqual(bodies[0]);
+    expect(saved).toHaveLength(1);
     await page.getByRole("button", { name: "Stop and go back" }).click();
+});
+
+test("an episode left at the credits is watched by its Stop alone: the page may close right then", async ({
+    page,
+}) => {
+    await creditsEpisode(page, false);
+    const stop = page.waitForRequest((r) =>
+        r.url().endsWith("/Sessions/Playing/Stopped"),
+    );
+    await page.getByRole("button", { name: "Play now", exact: true }).click();
+    // Its whole length, not the eleventh second it was left at.
+    expect((await stop).postDataJSON()).toMatchObject({
+        ItemId: "episode",
+        PositionTicks: movie.RunTimeTicks,
+    });
 });
 
 test("accepted Stop is not resent when only encoding cleanup fails", async ({
@@ -794,17 +816,7 @@ test("accepted Stop is not resent when only encoding cleanup fails", async ({
         },
     );
     await page.getByRole("button", { name: "Play now", exact: true }).click();
-    await expect(
-        page.getByRole("button", { name: "Try again", exact: true }),
-    ).toBeVisible();
-    expect(f.completed()).toBe(0);
-    expect(
-        f.reports.filter(
-            (r) => r.path.endsWith("/Stopped") && r.body.ItemId === "episode",
-        ),
-    ).toHaveLength(1);
-    await page.getByRole("button", { name: "Try again", exact: true }).click();
-    await expect.poll(f.completed).toBe(1);
+    await expect.poll(f.completed, { timeout: 15000 }).toBe(1);
     await expect(
         page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
@@ -2174,20 +2186,11 @@ test("rc26 server-declared text with unknown codec loads converted cues and swit
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
-for (const action of ["Play now", "Cancel next episode", "background"] as const)
-    test(`background continuation during committed Stop: ${action}`, async ({
+for (const action of ["put to sleep", "background"] as const)
+    test(`the next episode doesn't wait for the last one's Stop: ${action}`, async ({
         page,
     }) => {
-        await page.clock.install();
-        const f = await creditsEpisode(page, true);
-        const successorRequests: string[] = [];
-        page.on("request", (request) => {
-            if (
-                new URL(request.url()).pathname ===
-                "/Items/episode2/PlaybackInfo"
-            )
-                successorRequests.push(request.url());
-        });
+        const f = await creditsEpisode(page, false);
         let release!: () => void, entered!: () => void;
         const gate = new Promise<void>((resolve) => (release = resolve)),
             stopped = new Promise<void>((resolve) => (entered = resolve));
@@ -2201,71 +2204,33 @@ for (const action of ["Play now", "Cancel next episode", "background"] as const)
                 await route.fallback();
             },
         );
+        const video = page.locator("video");
         try {
-            await page.clock.runFor(11000);
+            await page
+                .getByRole("button", { name: "Play now", exact: true })
+                .click();
             await stopped;
-            await page.evaluate(() => {
+            await expect(
+                page.getByRole("heading", { name: /The Next Morning$/ }),
+            ).toBeVisible();
+            await page.evaluate((sleeps) => {
                 Object.defineProperty(document, "hidden", {
                     configurable: true,
                     value: true,
                 });
                 document.dispatchEvent(new Event("visibilitychange"));
-            });
-            if (action !== "background")
-                await page.evaluate(() =>
-                    document.dispatchEvent(new Event("freeze")),
-                );
+                if (sleeps) document.dispatchEvent(new Event("freeze"));
+            }, action === "put to sleep");
+            expect(f.completed()).toBe(0);
             release();
             await expect.poll(f.completed).toBe(1);
-            if (action === "background") {
-                await expect.poll(() => successorRequests.length).toBe(1);
-                await expect(
-                    page.getByRole("heading", { name: /The Next Morning$/ }),
-                ).toBeVisible();
-                await expect
-                    .poll(() =>
-                        page
-                            .locator("video")
-                            .evaluate((v: HTMLVideoElement) => !v.paused),
-                    )
-                    .toBe(true);
-                await page
-                    .getByRole("button", { name: "Stop and go back" })
-                    .click();
-                return;
+            // Nothing plays on by itself on a device that went to sleep.
+            if (action === "put to sleep") {
+                await page.waitForTimeout(1500);
+                expect(
+                    await video.evaluate((v: HTMLVideoElement) => v.paused),
+                ).toBe(true);
             }
-            await expect(page.getByRole("status")).toContainText(
-                "Choose Play now",
-            );
-            expect(successorRequests).toHaveLength(0);
-            await page.evaluate(() => {
-                Object.defineProperty(document, "hidden", {
-                    configurable: true,
-                    value: false,
-                });
-                document.dispatchEvent(new Event("visibilitychange"));
-            });
-            await page.clock.runFor(15000);
-            await expect(
-                page.getByRole("heading", { name: /The Next Morning$/ }),
-            ).toBeHidden();
-            await page
-                .getByRole("button", { name: action, exact: true })
-                .click();
-            if (action === "Play now") {
-                await expect(
-                    page.getByRole("heading", { name: /The Next Morning$/ }),
-                ).toBeVisible();
-                await page
-                    .getByRole("button", { name: "Stop and go back" })
-                    .click();
-            } else {
-                await expect(page.locator("video")).toBeHidden();
-                await expect(
-                    page.getByRole("heading", { name: /The Next Morning$/ }),
-                ).toBeHidden();
-            }
-            expect(f.completed()).toBe(1);
             expect(
                 f.reports.filter(
                     (r) =>

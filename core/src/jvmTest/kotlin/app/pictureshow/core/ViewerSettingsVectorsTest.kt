@@ -82,6 +82,19 @@ class ViewerSettingsVectorsTest {
                 )
             )
 
+            "server-choices" -> {
+                val remembered = Json.decodeFromJsonElement<List<Server>>(input.getValue("remembered"))
+                val choices = serverChoices(
+                    remembered,
+                    remembered.getOrNull(input.getValue("last").jsonPrimitive.intOrNull ?: -1),
+                    Json.decodeFromJsonElement(input.getValue("discovered"))
+                )
+                buildJsonObject {
+                    put("order", JsonArray((choices.used.map { it.url } + choices.found.map { it.address }).map(::JsonPrimitive)))
+                    put("start", JsonPrimitive(choices.start))
+                }
+            }
+
             "held-step" -> JsonPrimitive(SeekSteps.heldStepMs(long("heldMs"), long("durationMs"), long("baseMs")))
 
             "controls-timeout" -> JsonPrimitive(
