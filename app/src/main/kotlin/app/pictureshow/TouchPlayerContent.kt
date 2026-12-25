@@ -44,10 +44,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,7 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -88,7 +84,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -109,18 +104,27 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import app.pictureshow.core.Account
+import app.pictureshow.core.NextCard
 import app.pictureshow.core.SegmentMode
 import app.pictureshow.core.activeSegment
+import app.pictureshow.core.cast.CastLocalMoment
+import app.pictureshow.core.cast.CastLocalOutput
+import app.pictureshow.core.cast.CastPlayRequest
+import app.pictureshow.core.cast.CastSenderHost
+import app.pictureshow.core.cast.MS_TO_TICKS
+import app.pictureshow.core.cast.castIsCasting
+import app.pictureshow.core.cast.castPlayItem
+import app.pictureshow.core.cast.castStatusLine
 import app.pictureshow.core.chooseTrickplay
 import app.pictureshow.core.creditsStartMs
 import app.pictureshow.core.displayRuntimeMillis
 import app.pictureshow.core.nextEpisodeCardSeconds
+import app.pictureshow.core.nextEpisodeWillAutoAdvance
 import app.pictureshow.core.playback.ConversionNotice
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PictureInPictureState
@@ -131,7 +135,14 @@ import app.pictureshow.core.playback.pictureInPictureAllowed
 import app.pictureshow.core.playback.pictureOrientation
 import app.pictureshow.core.playback.sleepTimerLabel
 import app.pictureshow.core.playback.touchPlayerBack
+import app.pictureshow.core.tr
 import app.pictureshow.core.trickplayTile
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
+import app.pictureshow.ui.TouchLook
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.Slider
+import app.pictureshow.ui.titleStyle
 import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -139,15 +150,27 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The player's two sheets, named as on TV, and the pages Options opens. */
-internal enum class TouchPlayerSheet(val title: String) {
-    Tracks("Audio & subtitles"),
-    Options("Options"),
-    Speed("Playback speed"),
-    Quality("Quality"),
-    Sleep("Sleep timer"),
-    Boost("Dialogue boost"),
-    Chapters("Chapters"),
-    Info("Playback info");
+internal enum class TouchPlayerSheet {
+    Tracks,
+    Options,
+    Speed,
+    Quality,
+    Sleep,
+    Boost,
+    Chapters,
+    Info;
+
+    val title: String
+        get() = when (this) {
+            Tracks -> tr("Audio & subtitles")
+            Options -> tr("Options")
+            Speed -> tr("Playback speed")
+            Quality -> tr("Quality")
+            Sleep -> tr("Sleep timer")
+            Boost -> tr("Dialogue boost")
+            Chapters -> tr("Chapters")
+            Info -> tr("Playback info")
+        }
 
     val parent: TouchPlayerSheet? get() = Options.takeUnless { this == Tracks || this == Options }
 }
@@ -165,8 +188,14 @@ internal class TouchPlayerSizes(tablet: Boolean) {
     val panel = if (tablet) 480.dp else 260.dp
 }
 
-/** What the viewer calls this device; PLAY-27 names it in the conversion notice. */
-internal fun touchDeviceNoun(smallestWidthDp: Int): String = if (smallestWidthDp >= 600) "this tablet" else "this phone"
+// Not shown: core tells the devices apart by it.
+internal const val TOUCH_PHONE_DEVICE = "this phone"
+
+// Not shown: core tells the devices apart by it.
+internal const val TOUCH_TABLET_DEVICE = "this tablet"
+
+/** Which device this is, as [CONVERSION_NOTICE_DEVICE] is for a TV; [forDevice] has the sentence for it. */
+internal fun touchDeviceNoun(smallestWidthDp: Int): String = if (smallestWidthDp >= 600) TOUCH_TABLET_DEVICE else TOUCH_PHONE_DEVICE
 
 /**
  * A phone's player opens landscape and offers the toggle. A large screen follows the device and offers neither: asked to
@@ -175,7 +204,7 @@ internal fun touchDeviceNoun(smallestWidthDp: Int): String = if (smallestWidthDp
 internal fun touchPlayerLocksOrientation(smallestWidthDp: Int): Boolean = smallestWidthDp < 600
 
 /** Same wording as web's touch line (PLAY-27): the note is the path to Playback info. */
-internal const val TOUCH_CONVERSION_NOTICE_ACTION = "Tap this note for details and fixes."
+internal val TOUCH_CONVERSION_NOTICE_ACTION get() = tr("Tap this note for details and fixes.")
 
 internal class TouchControlsState {
     var visible by mutableStateOf(true)
@@ -307,8 +336,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     } else {
         touchPlayerPrimaryAction(host.sync, groupPresentation, playback.showPlayButton)
     }
-    val playLabel = stringResource(R.string.sync_play)
-    val pauseLabel = stringResource(R.string.sync_pause)
+    val playLabel = tr("Play")
+    val pauseLabel = tr("Pause")
     val primaryState = if (host.sync?.participating == true && host.deferredNext == null && groupPresentation != null) {
         syncPhaseText(groupPresentation)
     } else {
@@ -364,11 +393,12 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     // A font change now arrives in place, and a gap held from the old size would be a guess at the new one.
     var heldNoticeGap by remember(density.fontScale) { mutableStateOf(0.dp) }
     var playerTop by remember { mutableStateOf(0) }
-    val qualityFixed = "Quality is fixed for this download."
-    val downloadLabel = stringResource(
-        R.string.player_playing_download,
-        touchDeviceNoun(LocalConfiguration.current.smallestScreenWidthDp)
-    )
+    val qualityFixed = tr("Quality is fixed for this download.")
+    val downloadLabel = if (touchDeviceNoun(LocalConfiguration.current.smallestScreenWidthDp) == TOUCH_TABLET_DEVICE) {
+        tr("Playing the download on this tablet")
+    } else {
+        tr("Playing the download on this phone")
+    }
     // TOUCH-15: picture-in-picture follows the player's own state; its window shows only the picture and captions.
     val context = LocalContext.current
     var videoSize by remember(host.player) { mutableStateOf(host.player?.videoSize ?: VideoSize.UNKNOWN) }
@@ -445,7 +475,18 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             wake()
         }
     }
+    // PLAY-02: with nothing to watch the title's own picture stands here, and no controls.
+    var pictureSeen by remember(host) { mutableStateOf(false) }
+    val stuck = host.state.reconnecting || host.state.bufferingSlow
+    val coming = host.state.preparing || stuck
+    LaunchedEffect(host.player != null && !coming && host.error == null) {
+        if (host.player != null && !coming && host.error == null) pictureSeen = true
+    }
+    val waiting = rememberUntilLeft(!host.switching && (host.error != null || coming && (stuck || !pictureSeen)), host.exitRequested)
+    val longWait = key(host.attempt) { rememberAfterDelay(waiting && host.error == null, PLAYER_LONG_WAIT_MS) }
+    val whyDue = key(host.attempt) { rememberAfterDelay(waiting && host.error == null, PLAYER_USUAL_WAIT_MS) }
     val controlsVisible = ui.visible &&
+        !waiting &&
         ui.sheet == null &&
         host.error == null &&
         !host.switching &&
@@ -494,7 +535,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         }
     }
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color.Black).testTag("touch:player").onGloballyPositioned {
+        Modifier.fillMaxSize().background(PlayerLook.shade).testTag("touch:player").onGloballyPositioned {
             playerTop = it.positionInRoot().y.toInt()
             playerLeft = it.positionInRoot().x.toInt()
             playerBounds = it.boundsInWindow()
@@ -519,7 +560,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         } else {
             videoContent()
         }
-        if (controlsVisible) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)))
+        if (controlsVisible) Box(Modifier.fillMaxSize().background(PlayerLook.shade.copy(alpha = .35f)))
         // Skip and the next card sit at the top, so only the controls panel lifts the captions.
         val overlayTop = controlsTop.takeIf { controlsVisible }
         PlayerSubtitles(
@@ -553,8 +594,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     }
                 )
             }.semantics {
-                contentDescription = "Video player"
-                onClick(label = if (latestControlsVisible) "Hide controls" else "Show controls") {
+                contentDescription = tr("Video player")
+                onClick(label = if (latestControlsVisible) tr("Hide controls") else tr("Show controls")) {
                     ui.visible = !ui.visible
                     ui.interact()
                     true
@@ -598,7 +639,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         // rather than covering them. Measured as the card lays out: its width, the title and the line at this font.
         val noticeMeasurer = rememberTextMeasurer()
         val titleStyle = MaterialTheme.typography.titleMedium
-        val lineStyle = LocalTextStyle.current.copy(fontSize = 16.sp)
+        val lineStyle = MaterialTheme.typography.bodyLarge
         val noticeBottom = conversionNotice?.let { notice ->
             val cardWidth = minOf(480.dp, noticeCap ?: (maxWidth - safeSides - TOUCH_PLAYER_EDGE * 2))
             val text = Constraints(maxWidth = with(density) { (cardWidth - 24.dp).roundToPx() }.coerceAtLeast(0))
@@ -772,7 +813,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     Surface(
                         Modifier.testTag("touch:thumbnail"),
                         color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(TouchLook.pictureRadius)
                     ) {
                         if (pictureFits) {
                             // A long name ends with the picture it belongs to.
@@ -833,24 +874,38 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             val transportGap = if (next != null && maxWidth < TOUCH_PLAYER_TIGHT) 12.dp else sizes.gap
             val transportSides = if (next == null) 2 else 4
             val transportWidth = sizes.play + (sizes.skip + transportGap) * transportSides
-            val transportOffset = touchTransportPlacement(
+            val playHeight = with(density) { sizes.play.roundToPx() }
+            val safeTop = WindowInsets.safeDrawing.getTop(density)
+            val safeArea = Rect(
+                WindowInsets.safeDrawing.getLeft(density, layoutDirection).toFloat(),
+                safeTop.toFloat(),
+                (constraints.maxWidth - WindowInsets.safeDrawing.getRight(density, layoutDirection)).toFloat(),
+                (constraints.maxHeight - WindowInsets.safeDrawing.getBottom(density)).toFloat()
+            )
+            fun place(keptForCaptions: Int) = touchTransportPlacement(
                 constraints.maxWidth,
                 constraints.maxHeight,
-                controlsHeight,
+                controlsHeight + keptForCaptions,
                 Rect(frame.left.toFloat(), frame.top.toFloat(), frame.right.toFloat(), frame.bottom.toFloat()),
                 listOfNotNull(noticeBounds, actionsBounds?.takeIf { actionsHeight > 0 }, chipBounds?.takeIf { chipExpected }).map {
                     it.translate(-playerLeft.toFloat(), -playerTop.toFloat())
                 },
                 with(density) { transportWidth.roundToPx() },
-                with(density) { sizes.play.roundToPx() },
-                safeArea = Rect(
-                    WindowInsets.safeDrawing.getLeft(density, layoutDirection).toFloat(),
-                    WindowInsets.safeDrawing.getTop(density).toFloat(),
-                    (constraints.maxWidth - WindowInsets.safeDrawing.getRight(density, layoutDirection)).toFloat(),
-                    (constraints.maxHeight - WindowInsets.safeDrawing.getBottom(density)).toFloat()
-                ),
+                playHeight,
+                safeArea = safeArea,
                 clearance = with(density) { 16.dp.toPx() }
             )
+            val middle = place(0)
+            val captioned = (host.state.subtitleIndex ?: -1) >= 0 && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex)
+            val captions = if (!captioned) {
+                0
+            } else {
+                remember(host.localPreferences.appearance, frame.height()) {
+                    host.localPreferences.appearance.twoLines(context, frame.height())
+                } + with(density) { 16.dp.roundToPx() }
+            }
+            val kept = captionRoom(middle.y + playHeight, constraints.maxHeight - controlsHeight, captions, playHeight, safeTop)
+            val transportOffset = if (kept == 0) middle else place(kept)
             Row(
                 Modifier.align(Alignment.TopCenter).offset { transportOffset }.then(stepsAside)
                     .testTag("touch:transport").onGloballyPositioned { transportBounds = it.boundsInRoot() },
@@ -933,7 +988,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 sleepTimer.caption(sleepNow, movie = host.item.type != "Episode")?.let {
                     Text(
                         it,
-                        color = Color.White.copy(alpha = .74f),
+                        color = DarkLook.second,
                         style = if (locksOrientation) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
                         modifier = stepsAside.testTag("touch:sleep-caption")
                     )
@@ -947,7 +1002,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     endsAt?.let {
                         Text(
                             it,
-                            color = Color.White.copy(alpha = .74f),
+                            color = DarkLook.second,
                             style = if (locksOrientation) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             modifier = modifier.testTag("touch:ends-at")
@@ -958,10 +1013,10 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     // P-4: a visible way out, first in the row, leaving through Stop's cleanup and report.
                     IconButton(
                         onClick = { host.finish(reason = "close-button") },
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = DarkLook.text),
                         modifier = Modifier.offset(x = (sizes.icon - sizes.button) / 2).size(sizes.button).testTag("touch:close")
                     ) {
-                        Icon(touchActionIcon("back"), stringResource(R.string.player_close), Modifier.size(sizes.icon))
+                        Icon(touchActionIcon("back"), tr("Close player"), Modifier.size(sizes.icon))
                     }
                     // An episode says which show and which one it is, as on TV (CAT-02b); anything else has the one name.
                     val episode = !host.isLive && host.item.type == "Episode" && !host.item.seriesName.isNullOrBlank()
@@ -972,7 +1027,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                 episode -> host.item.seriesName.orEmpty()
                                 else -> app.pictureshow.core.episodeTitle(host.item)
                             },
-                            color = Color.White,
+                            color = DarkLook.text,
                             style = if (locksOrientation) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                             maxLines = if (episode) 1 else 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -984,7 +1039,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     app.pictureshow.core.episodeCode(host.item),
                                     app.pictureshow.core.episodeTitle(host.item).takeIf(String::isNotBlank)
                                 ).joinToString(" · "),
-                                color = Color.White.copy(alpha = .8f),
+                                color = DarkLook.second,
                                 style = if (locksOrientation) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -1014,7 +1069,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 if (offlineQuality) {
                     Text(
                         downloadLabel,
-                        color = Color.White,
+                        color = DarkLook.text,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag("touch:quality-notice")
                     )
@@ -1026,7 +1081,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                             host.liveChannel?.name ?: host.item.name,
                             host.liveProgram?.let { time.range(it.startDate, it.endDate) }
                         ).joinToString(" · "),
-                        color = Color.White.copy(alpha = .74f),
+                        color = DarkLook.second,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -1071,7 +1126,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                             // A turning phone held the way the screen will go, not the zoom's corner arrows: the zoom
                             // ("Whole frame") is its own control.
                             if (landscape) "rotate-portrait" else "rotate-landscape",
-                            stringResource(if (landscape) R.string.player_rotate_portrait else R.string.player_rotate_landscape),
+                            if (landscape) tr("Rotate to portrait") else tr("Rotate to landscape"),
                             Modifier.testTag("touch:orientation")
                         ) {
                             orientationChoice = if (landscape) PictureOrientation.Portrait else PictureOrientation.Landscape
@@ -1079,7 +1134,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                         }
                     }
                 }
-                host.state.reportError?.let { Text("Could not save progress: $it", color = Color.White) }
+                host.state.reportError?.let { Text(progressNotSaved(it), color = DarkLook.text) }
             }
         }
         if (host.error == null && !host.switching) {
@@ -1122,8 +1177,9 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val next = (host.deferredNext ?: host.nextEpisode)?.takeUnless { host.nextCancelled }
-                val trigger = host.nextTriggerMs()
-                val eligible = host.deferredNext != null || (trigger != null && host.position >= trigger)
+                val nextCard = host.nextCard()
+                val quiet = host.deferredNext == null && !host.ended && nextCard == NextCard.Quiet
+                val eligible = host.deferredNext != null || nextCard != NextCard.None
                 val cardVisible = actionsVisible
                 // With the card up its Play now is the one primary, and Skip travels inside it, quietly.
                 val cardUp = next != null && cardVisible && (eligible || host.ended)
@@ -1167,7 +1223,16 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     creditsCountdown,
                                     host.duration.takeIf { it > 0 }?.let { (it - host.position).coerceAtLeast(0) } ?: 0,
                                     speed.speed.toDouble(),
-                                    autoPlay,
+                                    // Also where only the end of the file moves on: whoever is taken along sees it coming.
+                                    sleepTimer.allowsAutomaticNext(host.item.id) &&
+                                        nextEpisodeWillAutoAdvance(
+                                            host.localPreferences.tuning.nextEpisodeCountdownSeconds,
+                                            host.sync?.participating == true,
+                                            accessible,
+                                            foreground,
+                                            pauseIntent,
+                                            host.deferredNext != null
+                                        ),
                                     host.ended,
                                     suspended
                                 )
@@ -1179,40 +1244,46 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     )
                                         .joinToString(" · "),
                                     shown ?: 0,
-                                    shown != null,
+                                    shown != null && !quiet,
                                     play,
                                     cancel,
                                     announcement = catalogAnnouncement(next),
-                                    skipLabel = skip?.let { "Skip ${segmentLabel(it.type)}" },
+                                    skipLabel = skip?.let { skipSegmentLabel(it.type) },
                                     onSkip = { skip?.let { host.seekTo(it.endMs) } },
                                     picture = app.pictureshow.core.imageUrl(account.server, next, 480, wide = true),
-                                    heading = nextTitleWord(next)
+                                    isTitle = nextIsTitle(next),
+                                    quiet = quiet
                                 )
-                            }
+                            },
+                            quiet = quiet,
+                            onPutAway = { host.nextPutAway = true }
                         )
                     }
                 }
             }
         }
+        if (waiting) {
+            TouchPlayerWait(
+                host,
+                account,
+                pictureSeen,
+                longWait,
+                why = if (whyDue && !pictureSeen) openingConversion(host) else null,
+                onQuality = { ui.sheet = TouchPlayerSheet.Quality }.takeUnless { offlineQuality }
+            )
+        }
+        // PLAY-02: a wait in the middle of a film says why once it is longer than a moment.
+        val midWait = rememberAfterDelay(host.state.preparing && !waiting && !host.exitRequested, PLAYER_PREPARING_INDICATOR_DELAY_MS)
         val message = when {
-            host.switching -> "Starting ${nextTitleWord(host.nextEpisode).lowercase()}…"
-            host.findingNext && !host.exitRequested -> "Finding next episode…"
-            host.error != null -> host.error
-            host.state.bufferingSlow -> slowPlaybackMessage(host.state)
-            host.state.preparing || host.state.reconnecting -> host.preparingMessage
+            host.switching -> startingNextWords(host.nextEpisode)
+            host.findingNext && !host.exitRequested -> tr("Finding next episode…")
+            host.state.preparing && !waiting && (host.loweringQuality || midWait) -> host.preparingMessage
             else -> null
         }
         if (message != null) {
             Surface(Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 480.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(16.dp)) {
                     Text(message)
-                    if (host.error != null) {
-                        playbackReportError(host.state)?.let { Text("Could not save progress: $it") }
-                        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (host.retries) Button(onClick = host::retry) { Text("Try again") }
-                            TextButton(onClick = { host.finish(reason = "error-back") }) { Text("Back to details") }
-                        }
-                    }
                 }
             }
         }
@@ -1220,8 +1291,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     ui.sheet?.let { sheet ->
         val offered = !host.isLive
         val watchable = when {
-            host.isLive -> stringResource(R.string.sync_live_unavailable)
-            offlineQuality -> stringResource(R.string.sync_download_unavailable)
+            host.isLive -> tr("Watch together is unavailable for live streams.")
+            offlineQuality -> tr("Watch together isn't available for downloads. Stream it from your server to watch together.")
             else -> null
         }
         val device = touchDeviceNoun(LocalConfiguration.current.smallestScreenWidthDp)
@@ -1254,12 +1325,66 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     if (asleep && !pip.active) TouchAsleepCover(wake)
 }
 
+/** PLAY-02 on touch: [PlayerWait] with a way out in the corner from the first moment. */
+@Composable
+private fun TouchPlayerWait(
+    host: PlaybackHostState,
+    account: Account,
+    pictureSeen: Boolean,
+    longWait: Boolean,
+    why: OpeningConversion?,
+    onQuality: (() -> Unit)?
+) {
+    val error = host.error
+    val offers = error != null || longWait || host.state.reconnecting || host.state.bufferingSlow || host.reachWait != null
+    val leave = { host.finish(reason = if (error != null) "error-back" else "close-button") }
+    PlayerWait(
+        host.item,
+        account,
+        overPicture = pictureSeen && error == null,
+        moving = error == null,
+        words = listOfNotNull(
+            playerWaitWords(host, longWait, converting = why != null),
+            if (error != null) playbackReportError(host.state)?.let { progressNotSaved(it) } else null
+        ).joinToString("\n").ifEmpty { null },
+        spoken = host.preparingMessage,
+        nameStyle = titleStyle(),
+        wordStyle = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
+        why = why,
+        leave = {
+            IconButton(
+                onClick = leave,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = DarkLook.text),
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp).testTag("touch:wait-close")
+            ) { Icon(touchActionIcon("back"), tr("Close player"), Modifier.size(24.dp)) }
+        },
+        buttons = if (offers) {
+            {
+                if (host.retries || host.startsOver) {
+                    Button(onClick = host::tryAgain, modifier = Modifier.testTag("player:try-again")) {
+                        Icon(tvIcon("restart"), contentDescription = null, modifier = Modifier.size(20.dp))
+                        Text(tr("Try again"), Modifier.padding(start = 8.dp))
+                    }
+                }
+                // What cures a stall most often. A failure asks for the original again, and a download has one file.
+                if (onQuality != null && host.startsOver && pictureSeen) {
+                    OutlinedButton(onClick = onQuality, modifier = Modifier.testTag("player:wait-quality")) { Text(tr("Quality")) }
+                }
+                OutlinedButton(onClick = leave, modifier = Modifier.testTag("player:go-back")) { Text(tr("Go back")) }
+            }
+        } else {
+            null
+        }
+    )
+}
+
 /** PLAY-34: the timer has fired. Dark enough to sleep by, and the first touch anywhere only brings the controls back. */
 @Composable
 private fun TouchAsleepCover(onWake: () -> Unit) {
     val wake by rememberUpdatedState(onWake)
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = ASLEEP_DIM)).testTag("touch:asleep")
+        Modifier.fillMaxSize().background(PlayerLook.shade.copy(alpha = ASLEEP_DIM)).testTag("touch:asleep")
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
@@ -1268,10 +1393,10 @@ private fun TouchAsleepCover(onWake: () -> Unit) {
                     }
                 )
             }.semantics {
-                contentDescription = "Paused by the sleep timer"
+                contentDescription = tr("Paused by the sleep timer")
                 liveRegion = LiveRegionMode.Polite
                 role = Role.Button
-                onClick(label = "Show controls") {
+                onClick(label = tr("Show controls")) {
                     wake()
                     true
                 }
@@ -1325,7 +1450,8 @@ internal fun TouchPlayOnMark(status: String?, filled: Boolean, enabled: Boolean,
     IconButton(
         onClick,
         Modifier.offset(x = (sizes.button - sizes.icon) / 2).size(sizes.button).testTag("touch:play-on").semantics {
-            contentDescription = "Play on"
+            // For translators: the button that sends the video to another screen, as in "Play on the TV".
+            contentDescription = tr("Play on")
             status?.let { stateDescription = it }
         },
         enabled = enabled
@@ -1340,13 +1466,13 @@ internal fun TouchPlayOnMark(status: String?, filled: Boolean, enabled: Boolean,
  */
 @Composable
 private fun TouchPlayerBar(sizes: TouchPlayerSizes, modifier: Modifier, onOpen: (TouchPlayerSheet) -> Unit, end: @Composable () -> Unit) {
-    val style = if (sizes.button > 48.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge
+    val style = if (sizes.button > 48.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall
     val measurer = rememberTextMeasurer()
     val inset = (sizes.button - sizes.icon) / 2
     val sheets = listOf("cc" to TouchPlayerSheet.Tracks, "options" to TouchPlayerSheet.Options)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val names = with(LocalDensity.current) { sheets.sumOf { measurer.measure(it.second.title, style, maxLines = 1).size.width }.toDp() }
-        val named = names + (sizes.icon + inset * 2 + 8.dp) * 2 + sizes.button <= maxWidth + inset * 2
+        val named = names + (sizes.icon + inset * 2 + 8.dp) * 2 + 4.dp + sizes.button <= maxWidth
         Row(Modifier.fillMaxWidth().testTag("touch:secondary"), verticalAlignment = Alignment.CenterVertically) {
             sheets.forEachIndexed { index, (icon, sheet) ->
                 TextButton(
@@ -1354,7 +1480,7 @@ private fun TouchPlayerBar(sizes: TouchPlayerSizes, modifier: Modifier, onOpen: 
                     modifier = Modifier.offset(x = -inset).heightIn(min = sizes.button).widthIn(min = sizes.button)
                         .testTag("touch:open:$sheet").semantics { contentDescription = sheet.title },
                     contentPadding = PaddingValues(horizontal = inset),
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                    colors = ButtonDefaults.textButtonColors(contentColor = DarkLook.text)
                 ) {
                     Icon(playerActionIcon(icon), null, Modifier.size(sizes.icon))
                     if (named) {
@@ -1399,14 +1525,14 @@ internal fun TouchPlayerScrubber(
     val elapsedClock: @Composable () -> Unit = {
         Text(
             elapsed,
-            color = Color.White,
+            color = DarkLook.text,
             style = clockStyle,
             modifier = Modifier.testTag("touch:seek-time").clearAndSetSemantics {}
         )
     }
     val totalClock: @Composable () -> Unit = {
         total?.let {
-            Text(it, color = Color.White, style = clockStyle, modifier = Modifier.testTag("touch:total-time").clearAndSetSemantics {})
+            Text(it, color = DarkLook.text, style = clockStyle, modifier = Modifier.testTag("touch:total-time").clearAndSetSemantics {})
         }
     }
     val sliderInteraction = remember { MutableInteractionSource() }
@@ -1418,18 +1544,10 @@ internal fun TouchPlayerScrubber(
             valueRange = 0f..limit.toFloat(),
             enabled = duration > 0,
             interactionSource = sliderInteraction,
-            thumb = {
-                Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
-                    SliderDefaults.Thumb(
-                        interactionSource = sliderInteraction,
-                        enabled = duration > 0
-                    )
-                }
-            },
             modifier = modifier.heightIn(min = 48.dp).onGloballyPositioned {
                 onTrack(it.boundsInRoot())
             }.testTag("touch:scrubber").semantics {
-                contentDescription = "Playback position"
+                contentDescription = tr("Playback position")
                 stateDescription = spoken
             }
         )
@@ -1469,12 +1587,16 @@ internal fun TouchNextEpisodeCard(
     skipLabel: String? = null,
     onSkip: () -> Unit = {},
     picture: String? = null,
-    heading: String = "Next episode"
+    /** The next one is a title of its own, not an episode. */
+    isTitle: Boolean = false,
+    /** There with the credits: it can be sent away, and comes back with the countdown. */
+    quiet: Boolean = false
 ) {
+    val heading = if (isTitle) tr("Next title") else tr("Next episode")
     Surface(Modifier.fillMaxWidth().testTag("next:card"), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (counting) {
-                Text("$heading · $seconds s left", style = MaterialTheme.typography.labelLarge)
+                Text("$heading · " + tr("{n} s left", "n" to seconds), style = MaterialTheme.typography.labelLarge)
             } else {
                 // Nothing is counting; with a reader nothing advances by itself, so the card announces that it arrived.
                 Text(
@@ -1509,12 +1631,17 @@ internal fun TouchNextEpisodeCard(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onPlay,
-                    Modifier.testTag("next:play").semantics { contentDescription = "Play now, ${heading.lowercase()}, $announcement" }
-                ) { Text("Play now") }
+                    Modifier.testTag("next:play").semantics {
+                        val play = if (isTitle) tr("Play now, next title") else tr("Play now, next episode")
+                        contentDescription = "$play, $announcement"
+                    }
+                ) { Text(tr("Play now")) }
                 TextButton(
                     onClick = onCancel,
-                    Modifier.testTag("next:cancel").semantics { contentDescription = "Cancel ${heading.lowercase()}" }
-                ) { Text("Cancel") }
+                    Modifier.testTag("next:cancel").semantics {
+                        if (!quiet) contentDescription = if (isTitle) tr("Cancel next title") else tr("Cancel next episode")
+                    }
+                ) { Text(if (quiet) tr("Not now") else tr("Cancel")) }
                 if (skipLabel != null) {
                     // At the card's end, so its inner margin is the same both sides; Cancel stays where it was.
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
@@ -1544,18 +1671,18 @@ internal fun TouchConversionNoticeCard(
         onClick = onDetails,
         modifier = modifier.widthIn(max = 480.dp).testTag("touch:conversion-notice").semantics(mergeDescendants = true) {
             if (announce) liveRegion = LiveRegionMode.Polite
-            onClick(label = "Open Playback info") {
+            onClick(label = tr("Open Playback info")) {
                 onDetails()
                 true
             }
         },
-        color = Color(0xE610131C),
-        contentColor = Color.White,
+        color = DarkLook.panel,
+        contentColor = DarkLook.text,
         shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(notice.title, style = MaterialTheme.typography.titleMedium)
-            Text(touchConversionNoticeLine(notice), fontSize = 16.sp)
+            Text(touchConversionNoticeLine(notice), style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

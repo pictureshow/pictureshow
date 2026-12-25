@@ -9,9 +9,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.pictureshow.core.Account
 import app.pictureshow.core.offline.OfflineEntry
+import app.pictureshow.core.offline.OfflineProgressRemote
+import app.pictureshow.core.offline.OfflineProgressStore
 import app.pictureshow.core.offline.OfflineReconnectFacts
 import app.pictureshow.core.offline.OfflineServerSource
 import app.pictureshow.core.offline.OfflineServerTrack
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.offline.OfflineTrack
 import app.pictureshow.core.offline.offlineHandoffSelection
 import app.pictureshow.core.offline.offlineReconnectDecision
@@ -20,6 +23,8 @@ import app.pictureshow.core.offline.undownloadedTracks
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlaybackHttpOutcome
 import app.pictureshow.core.playback.PlaybackStopInfo
+import app.pictureshow.core.sentences
+import app.pictureshow.core.tr
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -46,21 +51,28 @@ internal sealed interface OfflineReconnectState {
 }
 
 internal fun offlineReconnectMessage(state: OfflineReconnectState): String {
-    val label = state.track?.label.orEmpty()
+    val label = state.track?.shownLabel().orEmpty()
     return when (state) {
         OfflineReconnectState.Idle -> ""
-        is OfflineReconnectState.Checking -> "Checking the server for $label…"
+        is OfflineReconnectState.Checking -> tr("Checking the server for {track}…", "track" to label)
         is OfflineReconnectState.Offer ->
-            "$label isn't in this download. You can stream it from the server from this point, or stay on the download." +
-                if (state.metered) " Streaming uses your mobile data. The Wi-Fi only setting is for downloads." else ""
+            sentences(
+                listOfNotNull(
+                    tr(
+                        "{track} isn't in this download. You can stream it from the server from this point, or stay on the download.",
+                        "track" to label
+                    ),
+                    if (state.metered) tr("Streaming uses your mobile data. The Wi-Fi setting is only for downloads.") else null
+                )
+            )
         is OfflineReconnectState.Refused -> when (state.outcome) {
-            "no-connection" -> "There's no connection, so $label can't play right now. You're still on the download."
-            "signed-out" -> "Sign in to this server again to stream $label. You're still on the download."
-            "not-allowed" -> "This account isn't allowed to stream from the server. You're still on the download."
-            "track-gone" -> "$label is no longer on the server. You're still on the download."
-            else -> "The server isn't answering, so $label can't play right now. You're still on the download."
+            "no-connection" -> tr("There's no connection, so {track} can't play right now. You're still on the download.", "track" to label)
+            "signed-out" -> tr("Sign in to this server again to stream {track}. You're still on the download.", "track" to label)
+            "not-allowed" -> tr("This account isn't allowed to stream from the server. You're still on the download.")
+            "track-gone" -> tr("{track} is no longer on the server. You're still on the download.", "track" to label)
+            else -> tr("The server isn't answering, so {track} can't play right now. You're still on the download.", "track" to label)
         }
-        is OfflineReconnectState.Connecting, is OfflineReconnectState.Leaving -> "Saving your place on the server…"
+        is OfflineReconnectState.Connecting, is OfflineReconnectState.Leaving -> tr("Saving your place on the server…")
     }
 }
 

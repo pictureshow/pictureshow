@@ -53,6 +53,17 @@ class PlaybackLoadDiagnosticsTest {
         assertEquals(false, log.unanswered)
     }
 
+    /** PLAY-02: a conversion whose list arrives and whose pieces don't has sent nothing. */
+    @Test
+    fun aPlaylistIsNotFilm() {
+        val log = PlaybackLoadDiagnostics({}) { 0L }
+        val source = androidx.media3.datasource.PlaceholderDataSource.INSTANCE
+        log.onBytesTransferred(source, DataSpec(Uri.parse("https://private.invalid/videos/1/master.m3u8?a=b")), true, 900)
+        assertEquals(0L, log.received)
+        log.onBytesTransferred(source, spec, true, 900)
+        assertEquals(900L, log.received)
+    }
+
     @Test
     fun formatPinsErrorsRetriesSlowLoadsCancellationAndPrivateFieldsStayOut() {
         val lines = mutableListOf<String>()

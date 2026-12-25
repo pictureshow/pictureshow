@@ -19,12 +19,13 @@ data class MovieRecommendation(
  * HOME-15: optional personalized Home rows, off by default in the Home editor. Each row loads on its own via HOME-14
  * only when the viewer turns it on in Edit Home.
  */
-val OPTIONAL_HOME_ROWS: List<Pair<String, String>> = listOf(
-    "personal:because-you-watched" to "Because you watched",
-    "personal:top-genres" to "Unwatched in your top genres",
-    "personal:continue-series" to "Continue this series",
-    "personal:people" to "Cast you watch"
-)
+val OPTIONAL_HOME_ROWS: List<Pair<String, String>>
+    get() = listOf(
+        "personal:because-you-watched" to tr("Because you watched"),
+        "personal:top-genres" to tr("Unwatched in your top genres"),
+        "personal:continue-series" to tr("Continue this series"),
+        "personal:people" to tr("Cast you watch")
+    )
 
 val OPTIONAL_HOME_ROW_KEYS: Set<String> = OPTIONAL_HOME_ROWS.map { it.first }.toSet()
 
@@ -49,13 +50,13 @@ fun toggleHomeRowVisibility(preferences: HomePreferences, key: String): HomePref
 /** Human-readable shelf heading for one `/Movies/Recommendations` category. */
 fun movieRecommendationTitle(type: String, baselineName: String?): String {
     val baseline = baselineName?.trim().orEmpty()
-    if (baseline.isEmpty()) return "Recommended for you"
+    if (baseline.isEmpty()) return tr("Recommended for you")
     return when (type) {
-        "SimilarToRecentlyPlayed" -> "Because you watched $baseline"
-        "SimilarToLikedItem" -> "Because you liked $baseline"
-        "HasDirectorFromRecentlyPlayed", "HasLikedDirector" -> "Directed by $baseline"
-        "HasActorFromRecentlyPlayed", "HasLikedActor" -> "Starring $baseline"
-        else -> "Because you watched $baseline"
+        "SimilarToRecentlyPlayed" -> tr("Because you watched {title}", "title" to baseline)
+        "SimilarToLikedItem" -> tr("Because you liked {title}", "title" to baseline)
+        "HasDirectorFromRecentlyPlayed", "HasLikedDirector" -> tr("Directed by {names}", "names" to baseline)
+        "HasActorFromRecentlyPlayed", "HasLikedActor" -> tr("Starring {name}", "name" to baseline)
+        else -> tr("Because you watched {title}", "title" to baseline)
     }
 }
 
@@ -90,7 +91,11 @@ fun movieRecommendationRows(
 fun becauseYouWatchedRow(key: String, seed: MediaItem, similar: List<MediaItem>, liked: Boolean = false, limit: Int = 12): HomeRow? {
     val picked = moreLikeThis(seed, similar, limit = limit)
     if (picked.isEmpty()) return null
-    val title = if (liked) "Because you liked ${seed.name}" else "Because you watched ${seed.name}"
+    val title = if (liked) {
+        tr("Because you liked {title}", "title" to seed.name)
+    } else {
+        tr("Because you watched {title}", "title" to seed.name)
+    }
     return HomeRow(key, title, picked)
 }
 
@@ -239,7 +244,12 @@ fun topCastFromHistory(history: List<MediaItem>, limit: Int = 16, perTitle: Int 
         )
     }
     val captions = ranked.associate { acc ->
-        acc.id to if (acc.titles.size > 1) "${acc.titles.size} titles" else "In ${acc.titles.keys.first()}"
+        acc.id to if (acc.titles.size > 1) {
+            trn(acc.titles.size, "{n} title", "{n} titles")
+        } else {
+            // For translators: under an actor's face, the one title they are in.
+            tr("In {title}", "title" to acc.titles.keys.first())
+        }
     }
     return TopCast(items, captions, ranked.associate { acc -> acc.id to acc.titles.values.first() })
 }

@@ -259,10 +259,11 @@ class SearchFollowupTest {
     }
 
     @Test
-    fun detailUsesOneDecimalRatingInTheCurrentLocale() {
+    fun detailUsesOneDecimalRatingInTheAppsLanguage() {
         val previous = Locale.getDefault()
         try {
             Locale.setDefault(Locale.GERMANY)
+            app.pictureshow.core.Words.use("de")
             compose.setContent {
                 MaterialTheme {
                     CatalogDetail(
@@ -279,8 +280,9 @@ class SearchFollowupTest {
                     )
                 }
             }
-            compose.onNodeWithText("2012 · R · ★ 6,9 · 2h 51m").assertExists()
+            compose.onNodeWithText("2012 · 2h 51m · R · ★ 6,9", useUnmergedTree = true).assertExists()
         } finally {
+            app.pictureshow.core.Words.use(app.pictureshow.core.Words.ENGLISH)
             Locale.setDefault(previous)
         }
     }

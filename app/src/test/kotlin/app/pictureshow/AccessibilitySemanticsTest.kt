@@ -89,7 +89,7 @@ class AccessibilitySemanticsTest {
     }
 
     @Test
-    fun selectedSeasonHasSelectionAndUnplayedCount() {
+    fun aSeasonSaysHowManyAreUnplayed() {
         compose.setContent {
             PictureshowTheme {
                 CatalogCard(
@@ -97,12 +97,11 @@ class AccessibilitySemanticsTest {
                     account,
                     false,
                     {},
-                    Modifier.testTag("card"),
-                    selected = true
+                    Modifier.testTag("card")
                 )
             }
         }
-        compose.onNodeWithTag("card").assertIsSelected().assertContentDescriptionEquals("Season 2, 4 unplayed")
+        compose.onNodeWithTag("card").assertContentDescriptionEquals("Season 2, 4 unplayed")
     }
 
     @Test

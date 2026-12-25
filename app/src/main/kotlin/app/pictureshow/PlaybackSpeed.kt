@@ -6,6 +6,7 @@ package app.pictureshow
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import app.pictureshow.core.playback.PlaybackSpeeds
+import app.pictureshow.core.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -57,7 +58,7 @@ internal class ViewingPlaybackSpeed {
     fun apply(player: Player?) {
         if (player == null) return
         if (!player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
-            mutable.value = mutable.value.copy(speed = 1f, message = "This player cannot change playback speed.")
+            mutable.value = mutable.value.copy(speed = 1f, message = tr("This player cannot change playback speed."))
             return
         }
         val rate = if (mutable.value.encodedAudio) 1f else temporaryRate ?: mutable.value.speed
@@ -70,7 +71,10 @@ internal class ViewingPlaybackSpeed {
             mutable.value =
                 mutable.value.copy(
                     speed = parameters.speed,
-                    message = "The current audio output adjusted playback speed to ${PlaybackSpeeds.label(parameters.speed)}."
+                    message = tr(
+                        "The current audio output adjusted playback speed to {speed}.",
+                        "speed" to PlaybackSpeeds.label(parameters.speed)
+                    )
                 )
         }
     }

@@ -35,6 +35,8 @@ open class PictureshowRenderersFactory internal constructor(
     private val audioDelay: AudioDelay = AudioDelay(),
     /** SET-34: ask for a software video decoder first; the device's own stays the fallback. */
     private val softwareVideo: Boolean = false,
+    /** PLAY-68: the file's Dolby Vision layer is outside Dolby's rules, so its HDR10 picture is decoded as ordinary HEVC. */
+    private val plainHevc: Boolean = false,
     private val onEncodedAudio: (Boolean) -> Unit = {}
 ) : DefaultRenderersFactory(context) {
     init {
@@ -77,7 +79,8 @@ open class PictureshowRenderersFactory internal constructor(
                         .setEventHandler(eventHandler)
                         .setEventListener(eventListener)
                         .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
-                    probe
+                    probe,
+                    plainHevc
                 )
             }
         }

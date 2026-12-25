@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.foundation.layout.size
 import androidx.core.content.edit
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -117,7 +118,8 @@ internal class Media3PlaybackOutput(
     var onAudioFailure: (PlayDecision, Boolean) -> Unit = { source, _ -> onFailure(false, source) }
 
     /** The server's side of the stream broke off while it played, and the player's own retries are used up. */
-    var onConnectionLost: (Boolean, PlayDecision) -> Unit = { retryable, source -> onFailure(retryable, source) }
+    /** The last one: the line stood and was cut, instead of nobody answering. */
+    var onConnectionLost: (Boolean, PlayDecision, Boolean) -> Unit = { retryable, source, _ -> onFailure(retryable, source) }
     var onEnded: (PlayDecision) -> Unit = {}
     var onStop: () -> Unit = {}
     var onBandwidthEstimate: (Long, Long) -> Unit = { _, _ -> }
@@ -304,6 +306,8 @@ internal class Media3PlaybackOutput(
 
     override fun received(): Long? = mpvProxy?.received ?: loadDiagnostics?.received
     override fun unanswered(): Boolean = mpvProxy == null && loadDiagnostics?.unanswered == true
+    override fun opened(): Boolean = mpvProxy != null || mutablePlayer.value?.currentTracks?.isEmpty != true
+    override fun taking(): Boolean = mpvProxy == null && mutablePlayer.value?.isLoading == true
 
     override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
         releasePlayer(closeSession = false)
@@ -453,7 +457,8 @@ internal class Media3PlaybackOutput(
                     disabledPassthrough,
                     dialogueBoost,
                     audioDelay,
-                    softwareVideo
+                    softwareVideo,
+                    app.pictureshow.core.playback.Hdr10Base.has(decision.mediaSource)
                 ) { encoded ->
                     loadHandler.post {
                         onSourceAudioOutput(decision, sourceGeneration, next, encoded)
@@ -719,7 +724,7 @@ internal class Media3PlaybackOutput(
                         PlaybackDiagnostics.write(decision, "audio-recovery", "encoding=${refusal?.encoding ?: -1} rejected=$changed")
                         onAudioFailure(decision, changed)
                     } else if (!decision.isLive && serverUnanswered(error)) {
-                        onConnectionLost(retryable, decision)
+                        onConnectionLost(retryable, decision, lineWasCut(error))
                     } else {
                         onFailure(retryable, decision)
                     }
@@ -913,8 +918,9 @@ internal class Media3PlaybackOutput(
                     "player-error",
                     "engine=mpv code=${error.errorCode} positionMs=${position().milliseconds}"
                 )
-                if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) {
-                    onConnectionLost(false, decision)
+                val nothingCame = mpvProxy?.let { it.unanswered && it.received == 0L } == true
+                if (nothingCame || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) {
+                    onConnectionLost(false, decision, nothingCame && mpvProxy?.lineCut == true)
                 } else {
                     onFailure(false, decision)
                 }
@@ -1024,6 +1030,10 @@ internal class Media3PlaybackOutput(
         val viewer = viewerPaused()
         pause()
         pausedBeforeApp = viewer
+    }
+
+    override fun playAgain() {
+        playIntent(true)
     }
 
     override fun pause() {

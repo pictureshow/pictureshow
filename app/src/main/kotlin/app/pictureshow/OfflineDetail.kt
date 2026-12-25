@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +42,12 @@ import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.committedBytes
 import app.pictureshow.core.offline.offlineDetailStartTicks
 import app.pictureshow.core.offline.offlineReadyEntry
+import app.pictureshow.core.sentences
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.quietButtonColors
 import kotlinx.coroutines.launch
 
 /** This title's download as its own page shows it. [entry] is the ready copy when there is one, else the newest attempt. */
@@ -66,18 +70,18 @@ internal fun offlineDetailPlaysDownload(type: String?): Boolean = type in listOf
 internal fun touchDetailOffline(library: OfflineLibrary?, itemId: String, network: OfflineNetwork): TouchDetailOffline? {
     val entries = library?.manifest?.entries.orEmpty()
     offlineReadyEntry(entries, itemId, OfflinePreset.original)?.let { ready ->
-        return TouchDetailOffline(ready, true, "Downloaded · ${offlineBytes(ready.committedBytes())}", null, false, false)
+        return TouchDetailOffline(ready, true, tr("Downloaded") + " · " + offlineBytes(ready.committedBytes()), null, false, false)
     }
     val entry = entries.filter { it.itemId == itemId && it.job.phase != OfflinePhase.deleting }.maxByOrNull { it.createdSequence }
         ?: return null
     val live = library?.progress?.get(entry.id)
     val words = offlineStatus(entry.job, live, library?.manifest?.wifiOnly ?: true, network, entry.committedBytes())
     val status = when (entry.job.phase) {
-        OfflinePhase.transferring -> "Downloading · $words"
-        OfflinePhase.queued -> "Download queued"
-        OfflinePhase.preparing -> "Preparing the download"
-        OfflinePhase.paused -> "Download paused" + if (entry.job.pausedByCap) ": over your storage limit" else ""
-        OfflinePhase.failed -> "Download stopped. $words"
+        OfflinePhase.transferring -> tr("Downloading") + " · " + words
+        OfflinePhase.queued -> tr("Download queued")
+        OfflinePhase.preparing -> tr("Preparing the download")
+        OfflinePhase.paused -> if (entry.job.pausedByCap) tr("Download paused: over your storage limit") else tr("Download paused")
+        OfflinePhase.failed -> sentences(listOf(tr("Download stopped."), words))
         else -> words
     }
     val fraction = live?.total?.takeIf { it > 0 && entry.job.phase == OfflinePhase.transferring }?.let {
@@ -175,7 +179,7 @@ internal fun TouchDetailDownloadPanel(
             onClick = onDownload,
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("touch:detail:download")
-        ) { Text("Download") }
+        ) { Text(tr("Download")) }
         return
     }
     var confirming by rememberSaveable(offline.entry.id) { mutableStateOf(false) }
@@ -190,29 +194,29 @@ internal fun TouchDetailDownloadPanel(
         if (offline.indeterminate) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (offline.ready && !confirming) {
             Text(
-                "Play uses the copy on this phone, with or without your server.",
+                tr("Play uses the copy on this phone, with or without your server."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (confirming) {
             Text(
-                "Remove $title from this phone? You can still stream it from your server.",
+                tr("Remove {title} from this phone? You can still stream it from your server.", "title" to title),
                 Modifier.testTag("touch:detail:offline:question")
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { confirming = false },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("touch:detail:offline:cancel")
-                ) { Text("Cancel") }
+                ) { Text(tr("Cancel")) }
                 OutlinedButton(
                     onClick = {
                         confirming = false
                         download.remove()
                     },
-                    colors = offlineDestructiveTouchColors(),
+                    colors = quietButtonColors(MaterialTheme.colorScheme.error),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("touch:detail:offline:confirm")
-                ) { Text("Remove") }
+                ) { Text(trIn("downloads", "Remove")) }
             }
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -220,17 +224,17 @@ internal fun TouchDetailDownloadPanel(
                     TextButton(
                         onClick = { confirming = true },
                         modifier = Modifier.heightIn(min = 48.dp).testTag("touch:detail:offline:remove")
-                    ) { Text("Remove download") }
+                    ) { Text(tr("Remove download")) }
                     streamInstead?.let {
                         TextButton(onClick = it, modifier = Modifier.heightIn(min = 48.dp).testTag("touch:detail:offline:stream")) {
-                            Text("Stream from server instead")
+                            Text(tr("Stream from server instead"))
                         }
                     }
                 } else {
                     TextButton(
                         onClick = download.openDownloads,
                         modifier = Modifier.heightIn(min = 48.dp).testTag("touch:detail:offline:open")
-                    ) { Text("Open Downloads") }
+                    ) { Text(tr("Open Downloads")) }
                 }
             }
         }

@@ -32,6 +32,13 @@ import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.cast.CastLocalMoment
+import app.pictureshow.core.cast.CastLocalOutput
+import app.pictureshow.core.cast.CastLocalStart
+import app.pictureshow.core.cast.CastPlayItem
+import app.pictureshow.core.cast.CastPlayRequest
+import app.pictureshow.core.cast.CastSenderHost
+import app.pictureshow.core.cast.MS_TO_TICKS
 import app.pictureshow.core.control.CastViewedItem
 import app.pictureshow.core.control.QueueEntry
 import app.pictureshow.core.control.QueueEvent
@@ -51,6 +58,7 @@ import app.pictureshow.core.music.MusicRequest
 import app.pictureshow.core.music.MusicSessionEvent
 import app.pictureshow.core.music.MusicSessionState
 import app.pictureshow.core.music.musicBitrateCeiling
+import app.pictureshow.core.music.musicByHandWaiting
 import app.pictureshow.core.music.musicDeviceProfile
 import app.pictureshow.core.music.musicEntries
 import app.pictureshow.core.music.musicIdBatches
@@ -84,6 +92,8 @@ import app.pictureshow.core.sync.syncRepeat
 import app.pictureshow.core.sync.syncSelect
 import app.pictureshow.core.sync.syncShuffle
 import app.pictureshow.core.sync.syncSourceEligible
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import com.google.common.util.concurrent.ListenableFuture
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -99,9 +109,23 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A row of what the listener sees: the entry's identity and what to show for it. */
 internal data class MusicRow(val entry: String, val track: MusicTrack)
+
+/** What Clear took: [coming] of it was still to play. With the queue as it stood: its playing order, what played, the list's own order. */
+internal data class MusicCleared(
+    internal val entries: List<QueueEntry>,
+    internal val automatic: List<QueueEntry>,
+    internal val coming: List<String>,
+    internal val order: List<String>,
+    internal val current: String?,
+    internal val list: List<String>
+)
+
+/** After these the queue is another one, or in another order, and a removed song has no place to go back to. */
+private val REMOVAL_ENDS = setOf("play-now", "clear-upcoming", "clear-all", "shuffle", "unshuffle")
 
 /** A choice only the listener can make before a play replaces something. */
 internal data class MusicPrompt(val kind: String, val play: MusicPlay, val destination: String? = null)
@@ -115,6 +139,27 @@ internal data class MusicPlay(
     val contextName: String?,
     val shuffle: Boolean
 )
+
+/** A song taken out of Up next: where it stood in the order, and which entry it followed there and in the list. */
+internal data class MusicRemoved(
+    val row: MusicRow,
+    internal val entry: QueueEntry,
+    internal val order: Int,
+    internal val follows: String?,
+    internal val after: String?,
+    internal val automatic: Boolean
+) {
+    /** Where in Up next, as it is now, the song would go back. */
+    fun place(ui: MusicUi): Int {
+        val followed = ui.upNext.indexOfFirst { it.entry == follows }
+        val now = ui.queue?.let { it.order.indexOf(it.current) } ?: -1
+        return when {
+            ui.queue?.current == follows -> 0
+            followed >= 0 -> followed + 1
+            else -> (order - now - 1).coerceIn(0, ui.upNext.size)
+        }
+    }
+}
 
 internal data class MusicUi(
     val account: Account? = null,
@@ -131,7 +176,11 @@ internal data class MusicUi(
     val prompt: MusicPrompt? = null,
     val canRetrySave: Boolean = false,
     /** The viewer took this queue off Home (MUS-14). It stays under Music, and the next play clears this. */
-    val putAway: Boolean = false
+    val putAway: Boolean = false,
+    /** The last song taken out of Up next here, for as long as it can be put back. */
+    val removed: MusicRemoved? = null,
+    /** What Clear took, while it can still be put back. At most one of the two is set. */
+    val cleared: MusicCleared? = null
 ) {
     val current: MusicRow? get() = queue?.current?.let(::row)
     val paused: Boolean get() = !isPlaying
@@ -173,7 +222,8 @@ internal interface MusicLocal {
 
 /** The server side of the host, narrow so tests can answer with a real file on a mock server. */
 internal interface MusicGateway {
-    suspend fun negotiate(account: Account, media: String, ceiling: Int): ClientResult<PlayOutcome>
+    /** [converting]: the original didn't open here, so only what the server converts will do. */
+    suspend fun negotiate(account: Account, media: String, ceiling: Int, converting: Boolean = false): ClientResult<PlayOutcome>
 
     suspend fun start(account: Account, info: PlaybackProgressInfo)
 
@@ -193,12 +243,17 @@ internal class ClientMusicGateway(
     private val music: app.pictureshow.core.music.MusicService,
     private val decoders: () -> Set<AudioCodec>
 ) : MusicGateway {
-    override suspend fun negotiate(account: Account, media: String, ceiling: Int) = client(account).prepareFor(
+    override suspend fun negotiate(account: Account, media: String, ceiling: Int, converting: Boolean) = client(account).prepareFor(
         account,
         media,
         musicDeviceProfile(decoders(), ceiling),
         ceiling,
-        PlaybackRequest(audio = true)
+        PlaybackRequest(
+            enableDirectPlay = !converting,
+            enableDirectStream = !converting,
+            allowAudioStreamCopy = !converting,
+            audio = true
+        )
     )
 
     override suspend fun start(account: Account, info: PlaybackProgressInfo) {
@@ -239,6 +294,9 @@ internal class ClientMusicGateway(
 private const val POSITION_SAVE_MS = 5_000L
 private const val PROGRESS_REPORT_MS = 10_000L
 
+/** How long a paused queue waits, coming back, to hear from the server what it still lets this viewer open. */
+private const val RESTORE_CHECK_MS = 4_000L
+
 /**
  * The one music player: the reducer owns the queue, this file owns the output, and every change takes the same road.
  * An edit is reduced, saved, published, and only then reaches the player, so what's on disk is never behind what's heard.
@@ -268,8 +326,9 @@ internal class MusicHost(
     private var castUpdates: Job? = null
     private fun remoteMusic(): CastSenderHost? = castHost?.takeIf { host ->
         val ui = host.state.value
-        ui.cast?.owner?.owner?.kind == "cast" &&
-            ui.queue.any { it.music && it.entry == (ui.cast.observed?.entry ?: ui.cast.owner.intent.entry) }
+        val cast = ui.cast
+        cast?.owner?.owner?.kind == "cast" &&
+            ui.queue.any { it.music && it.entry == (cast.observed?.entry ?: cast.owner.intent.entry) }
     }
 
     internal fun castDestination(): String? = remoteMusic()?.state?.value?.deviceName
@@ -365,7 +424,7 @@ internal class MusicHost(
             host.queueRequest(edit)
         } else {
             publish {
-                it.copy(message = "Open Watch together to edit the server's current queue.")
+                it.copy(message = tr("Open Watch together to edit the server's current queue."))
             }
         }
         return true
@@ -405,7 +464,13 @@ internal class MusicHost(
     private var mediaSession: MediaSession? = null
     private var controller: ListenableFuture<MediaController>? = null
     private val prepared = HashMap<String, PreparedTrack>()
+
+    /** Songs whose original file didn't open here, by media: the server converts them (MUS-06, [convertInstead]). */
+    private val converted = HashSet<String>()
     private val viewings = HashMap<Long, PreparedTrack>()
+
+    /** The queue entry being opened again as the server converts it: still the same listen, with one start and one stop. */
+    private var converting: String? = null
     private var preparing: Job? = null
     private var ticker: Job? = null
     private var syncUpdates: Job? = null
@@ -472,6 +537,7 @@ internal class MusicHost(
         }
         account = next
         binding++
+        converted.clear()
         restoring?.cancel()
         reports = MusicReportState()
         session = MusicSessionState()
@@ -529,14 +595,17 @@ internal class MusicHost(
         val saved = store.load(account) ?: return
         if (saved.queue.server != account.server.id || saved.queue.viewer != account.user.id) return
         val media = saved.queue.entries.map(QueueEntry::media).distinct()
-        val pages = mutableListOf<ClientResult<List<String>>>()
-        for (batch in musicIdBatches(media)) {
-            val page = gateway.check(account, batch)
-            pages += page
-            // One failure already means every saved track stays, so the rest needn't be asked.
-            if (page !is ClientResult.Success) break
-        }
-        val accessible = accessibleAfter(media.toSet(), pages)
+        // A server that doesn't answer mustn't keep the paused song away: like a failure, it can't say what's gone.
+        val accessible = withTimeoutOrNull(RESTORE_CHECK_MS) {
+            val pages = mutableListOf<ClientResult<List<String>>>()
+            for (batch in musicIdBatches(media)) {
+                val page = gateway.check(account, batch)
+                pages += page
+                // One failure already means every saved track stays, so the rest needn't be asked.
+                if (page !is ClientResult.Success) break
+            }
+            accessibleAfter(media.toSet(), pages)
+        } ?: media.toSet()
         jobs.trySend {
             if (binding == bound && this.account?.key == account.key && queue === empty) applyRestore(account, saved, accessible)
         }
@@ -557,7 +626,11 @@ internal class MusicHost(
         if (removed >
             0
         ) {
-            publish { it.copy(message = "$removed saved ${if (removed == 1) "track is" else "tracks are"} no longer available.") }
+            publish {
+                it.copy(
+                    message = trn(removed, "{n} saved track is no longer available.", "{n} saved tracks are no longer available.")
+                )
+            }
         }
     }
 
@@ -571,6 +644,7 @@ internal class MusicHost(
                 context = play.context,
                 queueEntries = q.entries.size,
                 queueContext = playContext,
+                byHandWaiting = musicByHandWaiting(q),
                 remoteAttached = remoteAttached() != null,
                 castAttached = castAttached() != null
             )
@@ -587,7 +661,7 @@ internal class MusicHost(
         val prompt = mutable.value.prompt ?: return@enqueue
         publish { it.copy(prompt = null) }
         val q = queue.committed
-        if (prompt.kind == "destination" && q.entries.isNotEmpty() && prompt.play.context != playContext) {
+        if (prompt.kind == "destination" && musicByHandWaiting(q) && prompt.play.context != playContext) {
             // Choosing this device is one question; replacing its own queue is still another.
             publish { it.copy(prompt = MusicPrompt("replace", prompt.play)) }
         } else {
@@ -650,6 +724,7 @@ internal class MusicHost(
                 paused = true
             )
             val before = snapshot(queue.committed)
+            // Not shown: kept with the queue, whose own list is the group's.
             val saved = store.save(owner, MusicSnapshot(next, null, "Watch together", sequence, listOf(track)))
             if (
                 !host.participating ||
@@ -663,7 +738,7 @@ internal class MusicHost(
             }
             if (!saved) {
                 host.resolved(SyncOpen(generation, entry.playlistItemId, id, ticks), false)
-                publish { it.copy(message = "Couldn't save this device's paused music position. Leave the group and try again.") }
+                publish { it.copy(message = tr("Couldn't save this device's paused music position. Leave the group and try again.")) }
                 return@enqueueFor
             }
             restoring?.cancel()
@@ -671,6 +746,7 @@ internal class MusicHost(
             queue = QueueStoreState(next)
             tracks = mapOf(id to track)
             playContext = null
+            // Not shown: as saved above.
             contextName = "Watch together"
             applySession("viewer-play")
             applySession("viewer-pause")
@@ -690,7 +766,10 @@ internal class MusicHost(
         val q = queue.committed
         val media = play.start?.let(play.tracks::getOrNull)?.id
         val entry = q.entries.firstOrNull { it.media == media }?.id
-        if (play.shuffle || entry == null) return start(play)
+        if (play.shuffle || entry == null) {
+            if (musicByHandWaiting(q)) return publish { it.copy(prompt = MusicPrompt("replace", play)) }
+            return start(play)
+        }
         activate()
         commit { QueueEvent("jump", revision = it.revision, generation = it.generation, entry = entry) }
     }
@@ -725,7 +804,9 @@ internal class MusicHost(
                 permutation = order
             )
         }
-        if (limited.size < play.tracks.size) publish { it.copy(message = "Playing the first $MUSIC_QUEUE_LIMIT tracks.") }
+        if (limited.size < play.tracks.size) {
+            publish { it.copy(message = trn(MUSIC_QUEUE_LIMIT, "Playing the first {n} track.", "Playing the first {n} tracks.")) }
+        }
     }
 
     private fun add(owner: Account, items: List<MusicTrack>, op: String) = enqueueFor(owner.key) {
@@ -757,7 +838,7 @@ internal class MusicHost(
         }
         val limited = items.take((MUSIC_QUEUE_LIMIT - queue.committed.entries.size).coerceAtLeast(0))
         if (limited.isEmpty()) {
-            if (items.isNotEmpty()) publish { it.copy(message = "The queue is full.") }
+            if (items.isNotEmpty()) publish { it.copy(message = tr("The queue is full.")) }
             return@enqueueFor
         }
         val entries = musicEntries(limited.map(MusicTrack::id), sequence)
@@ -766,8 +847,9 @@ internal class MusicHost(
         val wasEmpty = queue.committed.current == null
         // The first thing added to an empty queue is ready to play, and adding never starts it by itself.
         val added = if (wasEmpty) {
-            commit {
-                QueueEvent("play-now", revision = it.revision, generation = it.generation, entries = entries)
+            // Unseen until it is paused: followed in between, the player took the sound from another app and could start the song.
+            commit(settled = false) {
+                QueueEvent("play-now", revision = it.revision, generation = it.generation, entries = entries, byHand = true)
             } &&
                 commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
         } else {
@@ -776,7 +858,15 @@ internal class MusicHost(
         // A refused or unsaved edit has already said so; claiming it was added would hide that.
         if (!added) return@enqueueFor
         val count = limited.size
-        publish { it.copy(message = if (count == 1) "Added ${limited[0].title} to the queue." else "Added $count tracks to the queue.") }
+        publish {
+            it.copy(
+                message = if (count == 1) {
+                    tr("Added {title} to the queue.", "title" to limited[0].title)
+                } else {
+                    trn(count, "Added {n} track to the queue.", "Added {n} tracks to the queue.")
+                }
+            )
+        }
     }
 
     fun playNext(owner: Account, items: List<MusicTrack>) = add(owner, items, "play-next")
@@ -789,8 +879,66 @@ internal class MusicHost(
             return@enqueue
         }
         if (groupEdit { host -> groupEntry(host, entry)?.let { syncRemove(listOf(it)) } }) return@enqueue
-        commit { QueueEvent("remove", revision = it.revision, generation = it.generation, entry = entry) }
+        val before = queue.committed
+        val upcoming = mutable.value.upNext
+        val index = upcoming.indexOfFirst { it.entry == entry }
+        val removed = commit { QueueEvent("remove", revision = it.revision, generation = it.generation, entry = entry) }
         if (queue.committed.current == null) endOutput("stop-clear")
+        val at = before.entries.indexOfFirst { it.id == entry }
+        if (!removed || index < 0 || at < 0) return@enqueue
+        val gone = MusicRemoved(
+            upcoming[index],
+            before.entries[at],
+            before.order.indexOf(entry),
+            before.order.getOrNull(before.order.indexOf(entry) - 1),
+            before.entries.getOrNull(at - 1)?.id,
+            entry in before.automatic
+        )
+        publish { it.copy(removed = gone, cleared = null) }
+    }
+
+    /** Puts the last removed song back where it stood. */
+    fun putBack() = enqueue {
+        val gone = mutable.value.removed ?: return@enqueue
+        publish { it.copy(removed = null) }
+        if (remoteMusic() != null || group() != null) return@enqueue
+        val back = listOf(gone.entry)
+        commit {
+            QueueEvent(
+                "put-back",
+                revision = it.revision,
+                generation = it.generation,
+                entries = if (gone.automatic) emptyList() else back,
+                automatic = if (gone.automatic) back else emptyList(),
+                entry = gone.after,
+                index = gone.order,
+                follows = gone.follows
+            )
+        }
+    }
+
+    /** Puts back what Clear took: the songs before this one too, and the coming ones after whatever has come in since. */
+    fun putBackCleared() = enqueue {
+        val gone = mutable.value.cleared ?: return@enqueue
+        publish { it.copy(cleared = null) }
+        if (remoteMusic() != null || group() != null) return@enqueue
+        commit {
+            QueueEvent(
+                "put-back-upcoming",
+                revision = it.revision,
+                generation = it.generation,
+                entries = gone.entries,
+                automatic = gone.automatic,
+                permutation = gone.order,
+                entry = gone.current,
+                list = gone.list
+            )
+        }
+    }
+
+    /** The viewer has moved on from the list, so its Undo goes. */
+    fun forgetRemoved() {
+        if (mutable.value.removed != null || mutable.value.cleared != null) publish { it.copy(removed = null, cleared = null) }
     }
 
     fun move(entry: String, index: Int) = enqueue {
@@ -816,7 +964,22 @@ internal class MusicHost(
         ) {
             return@enqueue
         }
-        commit { QueueEvent("clear-upcoming", revision = it.revision, generation = it.generation) }
+        val before = queue.committed
+        val cleared = commit { QueueEvent("clear-upcoming", revision = it.revision, generation = it.generation) }
+        // One heard already stays in the queue, wherever it stands.
+        val gone = before.order.toSet() - queue.committed.order.toSet()
+        val upcoming = before.order.drop(before.order.indexOf(before.current) + 1)
+        if (!cleared || upcoming.none { it in gone }) return@enqueue
+        val (automatic, chosen) = before.entries.filter { it.id in gone }.partition { it.id in before.automatic }
+        val taken = MusicCleared(
+            chosen,
+            automatic,
+            coming = upcoming.filter { it in gone },
+            order = before.order,
+            current = before.current,
+            list = before.entries.map { it.id }
+        )
+        publish { it.copy(cleared = taken) }
     }
 
     fun clear() = enqueue {
@@ -863,7 +1026,8 @@ internal class MusicHost(
             activate()
             val existing = player
             commit { QueueEvent("play", revision = it.revision, generation = it.generation) }
-            if (!fromIdle && existing?.playbackState == Player.STATE_IDLE) existing.prepare()
+            // An empty player would be "ended" at once, which reads as the song finishing; it is prepared when it gets one.
+            if (!fromIdle && existing?.playbackState == Player.STATE_IDLE && existing.mediaItemCount > 0) existing.prepare()
         }
     }
 
@@ -1028,7 +1192,7 @@ internal class MusicHost(
 
     fun retrySave() = enqueue {
         if (group() != null) {
-            publish { it.copy(message = "The server owns the Watch together queue. Leave the group before retrying a local edit.") }
+            publish { it.copy(message = tr("The server owns the Watch together queue. Leave the group before retrying a local edit.")) }
             return@enqueue
         }
         val active = account ?: return@enqueue
@@ -1111,42 +1275,47 @@ internal class MusicHost(
         if (!queue.committed.paused) activate()
     }
 
-    private suspend fun commit(event: (QueueState) -> QueueEvent): Boolean {
+    private suspend fun commit(settled: Boolean = true, event: (QueueState) -> QueueEvent): Boolean {
         val active = account ?: return false
         val edit = event(queue.committed)
         val outcome = reduceQueue(queue.committed, edit).outcome
         val next = reduceQueueStore(queue, QueueStoreEvent("edit", edit = edit))
         if (next.effect != "persist") {
+            // Not shown: a log line.
             android.util.Log.w("MusicHost", "${edit.op} refused: ${next.reason ?: outcome}")
             return false
         }
         queue = next
-        if (!commitPending(active)) return false
+        // The player still holds the song that ended; following the queue to its first song would load that one.
+        val playedOut = outcome == "stopped" && edit.op == "end"
+        if (!commitPending(active, follow = !playedOut, settled)) return false
+        if (edit.op in REMOVAL_ENDS) forgetRemoved()
         when (outcome) {
-            // The queue ran out: Play starts its last track again rather than landing on its final second.
-            "stopped" -> endOutput("stop", 0)
+            // Next on the last song: Play starts it again. A queue that played out stands at its first song (MUS-08).
+            "stopped" -> if (playedOut) endPlayedOut(active) else endOutput("stop", 0)
 
             "exhausted" -> {
                 endOutput("stop")
-                publish { it.copy(message = "None of the tracks left in this queue could play.") }
+                publish { it.copy(message = tr("None of the tracks left in this queue could play.")) }
             }
 
-            "skipped-unavailable" -> publish { it.copy(message = "Skipped a track that couldn't play.") }
+            "skipped-unavailable" -> publish { it.copy(message = tr("Skipped a track that couldn't play.")) }
         }
         return true
     }
 
-    private suspend fun commitPending(active: Account): Boolean {
+    private suspend fun commitPending(active: Account, follow: Boolean = true, settled: Boolean = true): Boolean {
         val pending = queue.pending ?: return false
         val saved = store.save(active, snapshot(pending))
         val acknowledged = reduceQueueStore(queue, QueueStoreEvent(if (saved) "persisted" else "persist-failed", ticket = queue.ticket))
         queue = acknowledged
         if (!saved) {
-            publish { it.copy(message = "Couldn't save the queue on this device, so that change didn't apply.", canRetrySave = true) }
+            publish { it.copy(message = tr("Couldn't save the queue on this device, so that change didn't apply."), canRetrySave = true) }
             return false
         }
+        if (!settled) return true
         publish { it.copy(canRetrySave = false) }
-        sync()
+        if (follow) sync()
         return true
     }
 
@@ -1210,7 +1379,10 @@ internal class MusicHost(
                     outputActive = cast.cast?.owner?.phase == "active",
                     isPlaying = observed?.playerState == "playing",
                     buffering = observed?.playerState in listOf("loading", "buffering"),
-                    output = MusicOutput("Playing on ${cast.deviceName.orEmpty()}", false, false)
+                    output = MusicOutput(tr("Playing on {device}", "device" to cast.deviceName.orEmpty()), false, false),
+                    // Another list is played there, so a song taken out of this one has no Undo.
+                    removed = null,
+                    cleared = null
                 )
             }
             return
@@ -1233,7 +1405,10 @@ internal class MusicHost(
             }
         }
         mutable.update {
-            change(it).copy(
+            val changed = change(it)
+            changed.copy(
+                removed = changed.removed.takeIf { shared == null },
+                cleared = changed.cleared.takeIf { shared == null },
                 account = account,
                 queue = q.takeIf { account != null },
                 context = playContext,
@@ -1292,7 +1467,7 @@ internal class MusicHost(
                 val media = entries[entry]?.media ?: return
                 // A downloaded track plays from this device and asks the server nothing, connected or not (MUS-10).
                 val offline = local?.decision(active, media)
-                val outcome = if (offline == null) gateway.negotiate(active, media, ceiling) else null
+                val outcome = if (offline == null) gateway.negotiate(active, media, ceiling, media in converted) else null
                 when {
                     offline != null -> prepared[entry] = PreparedTrack(offline, entry, media, local = true)
 
@@ -1362,14 +1537,35 @@ internal class MusicHost(
         return true
     }
 
+    /**
+     * MUS-06: a streamed file that doesn't open is asked for once more as the server converts it, from the same place. False when
+     * it was converted already or lies on this device; then it is skipped.
+     */
+    private suspend fun convertInstead(entry: String?, at: Long): Boolean {
+        val running = player ?: return false
+        val track = prepared[entry]?.takeIf { it.entry == queue.committed.current } ?: return false
+        if (track.local || track.decision.method == PlayMethod.Transcode || !converted.add(track.media)) return false
+        // Also the same song further on, which would fail the same way.
+        prepared.values.removeAll { !it.local && it.media == track.media }
+        converting = track.entry
+        running.stop()
+        running.clearMediaItems()
+        commit { QueueEvent("position", revision = it.revision, generation = it.generation, ticks = at) }
+        sync()
+        return true
+    }
+
     private suspend fun failCurrent() {
         val host = group()
+        if (host == null && reports.viewing?.entry == queue.committed.current) {
+            report(MusicReportEvent("stop", ticks = currentTicks(), failed = true))
+        }
         if (host != null) {
             player?.playWhenReady = false
             host.membership.queue?.current?.let {
                 host.resolved(SyncOpen(host.membership.generation, it.playlistItemId, it.itemId, currentTicks()), false)
             }
-            publish { it.copy(message = "This track could not play. Watch together is paused; leave the group to recover.") }
+            publish { it.copy(message = tr("This track could not play. Watch together is paused; leave the group to recover.")) }
             return
         }
         commit { QueueEvent("error", revision = it.revision, generation = it.generation, completion = it.completion, music = true) }
@@ -1383,7 +1579,7 @@ internal class MusicHost(
         val active = account
         endOutput("revoked")
         if (active != null && active.accessToken.isNotEmpty()) accounts.expire(active.key, active.accessToken)
-        publish { it.copy(message = "This account needs to sign in again. Your queue is saved for when it does.") }
+        publish { it.copy(message = tr("This account needs to sign in again. Your queue is saved for when it does.")) }
     }
 
     /**
@@ -1424,16 +1620,21 @@ internal class MusicHost(
         updateOutputLabel()
     }
 
-    private fun source(active: Account, track: PreparedTrack) = DefaultMediaSourceFactory(context)
-        .apply { if (!track.local) setDataSourceFactory(PlaybackMedia.httpFactory(active.server, track.decision)) }
-        .createMediaSource(
-            ExoItem.Builder()
-                .setUri(track.decision.url)
-                .setMediaId(track.entry)
-                .setMimeType(if (track.decision.method == PlayMethod.Transcode) MimeTypes.APPLICATION_M3U8 else null)
-                .setMediaMetadata(metadata(shownTracks()[track.media]))
-                .build()
-        )
+    private fun source(active: Account, track: PreparedTrack) = run {
+        val ticks = track.decision.mediaSource.runTimeTicks?.takeIf { it > 0 }
+            ?: tracks[track.media]?.durationTicks?.takeIf { it > 0 }
+        val lengthUs = ticks?.div(10)?.takeIf { it > 0 } ?: C.TIME_UNSET
+        DefaultMediaSourceFactory(context, MusicExtractorsFactory(lengthUs))
+            .apply { if (!track.local) setDataSourceFactory(PlaybackMedia.httpFactory(active.server, track.decision)) }
+            .createMediaSource(
+                ExoItem.Builder()
+                    .setUri(track.decision.url)
+                    .setMediaId(track.entry)
+                    .setMimeType(if (track.decision.method == PlayMethod.Transcode) MimeTypes.APPLICATION_M3U8 else null)
+                    .setMediaMetadata(metadata(shownTracks()[track.media]))
+                    .build()
+            )
+    }
 
     private fun metadata(track: MusicTrack?) = MediaMetadata.Builder()
         .setTitle(track?.title)
@@ -1454,7 +1655,12 @@ internal class MusicHost(
             ceiling,
             track.decision.transcodeReasons
         )
-        publish { it.copy(output = facts) }
+        val said = if (track.media in converted && facts.converted) {
+            facts.copy(reason = tr("The original file didn't open, so the server converts it."))
+        } else {
+            facts
+        }
+        publish { it.copy(output = said) }
     }
 
     private fun currentRoute(): String {
@@ -1607,6 +1813,13 @@ internal class MusicHost(
             val leaving = tracks[previous?.media]?.durationTicks ?: 0
             val natural = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
             val track = prepared[entry]
+            val again = converting == entry && previous?.entry == entry && track?.decision?.method == PlayMethod.Transcode
+            converting = null
+            if (track != null && previous != null && again) {
+                viewings[previous.serial] = track
+                updateOutputLabel()
+                return
+            }
             if (track != null) {
                 report(MusicReportEvent("load", entry, track.media, ticks = lastTicks, natural = natural, durationTicks = leaving))
                 reports.viewing?.let { viewings[it.serial] = track }
@@ -1707,13 +1920,19 @@ internal class MusicHost(
                         // A stream that drops in a queue with downloads in it follows the offline rule, not a bare pause.
                         if (unreachable(failed, always = false)) return@enqueue
                         commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
-                        publish { it.copy(message = "Lost the connection. Your place is saved: press Play to try again.") }
+                        publish { it.copy(message = tr("Lost the connection. Your place is saved: press Play to try again.")) }
                     }
                 }
 
-                else -> enqueue {
-                    report(MusicReportEvent("stop", ticks = currentTicks(), failed = true))
-                    failCurrent()
+                else -> {
+                    val failed = player?.currentMediaItem?.mediaId
+                    val at = currentTicks()
+                    enqueue {
+                        // The viewer went on to another song just then: it isn't the one that failed.
+                        if (failed != null && failed != queue.committed.current) return@enqueue
+                        if (convertInstead(failed, at)) return@enqueue
+                        failCurrent()
+                    }
                 }
             }
         }
@@ -1721,7 +1940,11 @@ internal class MusicHost(
 
     private var lastTicks = 0L
 
-    private fun currentTicks() = (player?.currentPosition ?: 0) * Ticks.PER_MILLISECOND
+    /** Where the song is. A player that is empty while its song is asked for again says zero; the queue still knows. */
+    private fun currentTicks(): Long {
+        val running = player ?: return 0
+        return if (running.mediaItemCount > 0) running.currentPosition * Ticks.PER_MILLISECOND else queue.committed.positionTicks
+    }
 
     private suspend fun tick() {
         var sinceReport = 0L
@@ -1748,7 +1971,7 @@ internal class MusicHost(
     private suspend fun savePosition() {
         val active = account ?: return
         val running = player ?: return
-        store.savePosition(active, MusicPosition(running.currentMediaItem?.mediaId, currentTicks()))
+        store.savePosition(active, MusicPosition(running.currentMediaItem?.mediaId ?: queue.committed.current, currentTicks()))
     }
 
     private fun report(event: MusicReportEvent) {
@@ -1816,6 +2039,14 @@ internal class MusicHost(
             commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
             commit { QueueEvent("position", revision = it.revision, generation = it.generation, ticks = ticks) }
         }
+        teardown()
+    }
+
+    private suspend fun endPlayedOut(active: Account) {
+        val ended = tracks[reports.viewing?.media]?.durationTicks ?: 0
+        report(MusicReportEvent("ended", ticks = currentTicks(), natural = true, durationTicks = ended))
+        applySession("stop")
+        store.savePosition(active, MusicPosition(queue.committed.current, 0))
         teardown()
     }
 
@@ -1932,6 +2163,7 @@ internal class MusicHost(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
+                    // Not shown: a log line.
                     android.util.Log.w("MusicHost", "A music step failed", failure)
                 }
             }

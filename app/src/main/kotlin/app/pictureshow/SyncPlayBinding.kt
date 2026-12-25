@@ -22,6 +22,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.SegmentMode
 import app.pictureshow.core.SegmentType
 import app.pictureshow.core.sync.syncSourceEligible
+import app.pictureshow.core.tr
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
@@ -79,6 +80,7 @@ internal fun SyncPlayCoordinator(
             if (BuildConfig.DEBUG) {
                 android.util.Log.d(
                     "PictureshowSyncNative",
+                    // Not shown: a trace.
                     "trace-coordinator elapsedMs=${android.os.SystemClock.elapsedRealtime()} lifecycle=$event"
                 )
             }
@@ -90,6 +92,7 @@ internal fun SyncPlayCoordinator(
             if (BuildConfig.DEBUG) {
                 android.util.Log.d(
                     "PictureshowSyncNative",
+                    // Not shown: a trace.
                     "trace-coordinator elapsedMs=${android.os.SystemClock.elapsedRealtime()} lifecycle=dispose"
                 )
             }
@@ -130,24 +133,25 @@ internal fun SyncLeaveForCastConsent(onDismiss: () -> Unit, onConfirm: () -> Uni
             androidx.compose.foundation.layout.Column {
                 fixtureLabel?.let {
                     androidx.compose.material3.Text(
-                        androidx.compose.ui.res.stringResource(R.string.sync_fixture, it),
+                        // Not shown: only in the debug fixture.
+                        "UI fixture · $it",
                         style = androidx.compose.material3.MaterialTheme.typography.labelLarge
                     )
                 }
-                androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.sync_cast_title))
+                androidx.compose.material3.Text(tr("Leave the group to cast?"))
             }
         },
         text = {
-            androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.sync_cast_explanation))
+            androidx.compose.material3.Text(tr("You’ll leave the group to watch on the other device. The others keep watching."))
         },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = onConfirm) {
-                androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.sync_cast_confirm))
+                androidx.compose.material3.Text(tr("Leave group and cast"))
             }
         },
         dismissButton = {
             androidx.compose.material3.TextButton(onClick = onDismiss) {
-                androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.sync_cancel))
+                androidx.compose.material3.Text(tr("Cancel"))
             }
         }
     )
@@ -194,6 +198,7 @@ internal fun PlaybackHostState.applySyncTimeline(
     correctionSampledAtMillis: Long? = null,
     executionNow: () -> Long = android.os.SystemClock::elapsedRealtime
 ): Boolean = output.applySync {
+    // Not shown: a trace.
     output.traceNative("sync-before", "requestedTicks=$positionTicks requestedPlaying=$playing rate=$rate")
     val active = player ?: return@applySync false
     val current = active.currentPosition.coerceAtLeast(0)
@@ -220,6 +225,7 @@ internal fun PlaybackHostState.applySyncTimeline(
     if (playing != null && active.playWhenReady != playing) active.playWhenReady = playing
     output.traceNative(
         "sync-after",
+        // Not shown: a trace.
         "requestedTicks=$positionTicks executionTicks=${target ?: -1} requestedPlaying=$playing sought=$changed rate=$rate"
     )
     changed

@@ -144,6 +144,46 @@ class PlayerExtrasTest {
         compose.onNodeWithText("Existing control").assertIsFocused()
     }
 
+    /** PLAY-17: Skip credits keeps OK when the card comes with them, and Not now sends the card away without ending the viewing. */
+    @Test
+    fun theQuietCardLeavesFocusWhereItWasStartsNothingAndGoesOnNotNow() {
+        var plays = 0
+        var cancels = 0
+        var away = 0
+        val existing = FocusRequester()
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    Button(onClick = {}, modifier = Modifier.focusRequester(existing)) { Text("Existing control") }
+                    NextEpisodeControl(
+                        account,
+                        MediaItem("next", "Next story"),
+                        eligible = true,
+                        ended = false,
+                        paused = false,
+                        onFocusRemoved = { existing.requestFocus() },
+                        onPlay = { plays++ },
+                        onCancel = { cancels++ },
+                        showCountdown = false,
+                        quiet = true,
+                        takesFocus = false,
+                        onPutAway = { away++ }
+                    )
+                }
+            }
+        }
+        compose.runOnIdle { existing.requestFocus() }
+        compose.mainClock.advanceTimeBy(30_000)
+        compose.onNodeWithText("Existing control").assertIsFocused()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNodeWithTag("next:play").assertIsFocused()
+        compose.onRoot().performKeyInput {
+            pressKey(Key.DirectionRight)
+            pressKey(Key.DirectionCenter)
+        }
+        compose.runOnIdle { assertEquals(listOf(0, 0, 1), listOf(plays, cancels, away)) }
+    }
+
     @Test
     fun offHidesSkipAndAutomaticSeeksOnlyOnceForAnActiveSegment() {
         var mode by mutableStateOf(SegmentMode.Off)
@@ -333,7 +373,7 @@ class PlayerExtrasTest {
         compose.setContent { MaterialTheme { ChapterPanel(account, "item", chapters, 0) {} } }
         compose.onNodeWithTag("chapter:0")
             .assertHeightIsEqualTo(TV_SHEET_ROW_HEIGHT)
-            .assertWidthIsEqualTo(TV_SHEET_WIDTH - 40.dp)
+            .assertWidthIsEqualTo(TV_SHEET_WIDTH - 24.dp)
         compose.onNodeWithTag("chapter:thumb:0", useUnmergedTree = true).assertDoesNotExist()
     }
 
@@ -343,7 +383,7 @@ class PlayerExtrasTest {
         compose.setContent { MaterialTheme { ChapterPanel(account, "item", chapters, 0) {} } }
         compose.onNodeWithTag("chapter:0")
             .assertHeightIsEqualTo(TV_CHAPTER_ROW_HEIGHT)
-            .assertWidthIsEqualTo(TV_CHAPTER_SHEET_WIDTH - 40.dp)
+            .assertWidthIsEqualTo(TV_CHAPTER_SHEET_WIDTH - 24.dp)
         compose.onNodeWithTag("chapter:thumb:0", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("chapter:thumb:1", useUnmergedTree = true).assertExists()
     }

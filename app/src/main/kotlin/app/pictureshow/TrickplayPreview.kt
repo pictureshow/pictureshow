@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -38,7 +37,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -52,6 +50,8 @@ import app.pictureshow.core.Chapter
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.TrickplayTile
 import app.pictureshow.core.trickplaySheetUrl
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 import io.ktor.client.HttpClient
 import io.ktor.client.request.prepareGet
@@ -265,15 +265,14 @@ internal fun seekChapterName(chapters: List<Chapter>, positionMs: Long): String?
 internal fun SeekPreviewLabel(positionMs: Long, chapterName: String?, modifier: Modifier = Modifier) {
     Text(
         playerTime(positionMs),
-        color = Color.White,
+        color = DarkLook.text,
         style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
         modifier = modifier
     )
     chapterName?.takeIf(String::isNotBlank)?.let { chapter ->
         Text(
             chapter,
-            color = Color(0xFFD0D5E2),
+            color = DarkLook.second,
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -306,7 +305,7 @@ internal fun TrickplayPreview(
                 null,
                 Modifier
                     .size(thumbnailHeight * 16 / 9, thumbnailHeight)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .clip(RoundedCornerShape(TvLook.pictureRadius)),
                 contentScale = ContentScale.Crop
             )
         }
@@ -347,8 +346,8 @@ internal fun TvSeekPreviewBubble(
                 .offset { IntOffset(offsetX, 0) }
                 .onSizeChanged { bubbleWidthPx = it.width }
                 .widthIn(min = 84.dp, max = if (hasVisual) thumbnailHeight * 16 / 9 + 16.dp else 280.dp)
-                .background(Color(0xF2121622), RoundedCornerShape(10.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(10.dp))
+                .background(DarkLook.panel, RoundedCornerShape(TvLook.pictureRadius))
+                .border(1.dp, DarkLook.track, RoundedCornerShape(TvLook.pictureRadius))
                 .padding(horizontal = if (hasVisual) 8.dp else 14.dp, vertical = 8.dp)
                 .testTag("player:seek-preview"),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -363,7 +362,7 @@ internal fun TvSeekPreviewBubble(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(thumbnailHeight * 16 / 9, thumbnailHeight)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(TvLook.pictureRadius))
                     )
                 }
                 SeekPreviewLabel(positionMs, chapterName, Modifier.padding(top = if (hasChapterThumb) 6.dp else 0.dp))

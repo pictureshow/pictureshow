@@ -3,7 +3,6 @@
  */
 package app.pictureshow
 
-import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pictureshow.core.Account
@@ -18,6 +17,7 @@ import app.pictureshow.core.seerr.SeerrStatus
 import app.pictureshow.core.seerr.SeerrTitle
 import app.pictureshow.core.seerr.seerrMovieRequestable
 import app.pictureshow.core.seerr.seerrSelectableSeasons
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -247,33 +247,35 @@ internal class SeerrViewModel(private val account: Account, private val store: S
     }
 }
 
-@StringRes
-internal fun seerrErrorText(error: SeerrError): Int = when (error) {
-    SeerrError.UNREACHABLE -> R.string.seerr_error_unreachable
-    SeerrError.PASSWORD -> R.string.seerr_error_password
-    SeerrError.API_KEY -> R.string.seerr_error_api_key
-    SeerrError.EXPIRED -> R.string.seerr_error_expired
-    SeerrError.PERMISSION -> R.string.seerr_error_permission
-    SeerrError.QUOTA -> R.string.seerr_error_quota
-    SeerrError.ALREADY_REQUESTED -> R.string.seerr_error_already
-    SeerrError.BLOCKED -> R.string.seerr_error_blocked
-    SeerrError.NOT_LINKED -> R.string.seerr_error_not_linked
-    SeerrError.SERVER -> R.string.seerr_error_server
-    SeerrError.ADDRESS -> R.string.seerr_error_address
-    SeerrError.STORAGE -> R.string.seerr_error_storage
+internal fun seerrErrorText(error: SeerrError): String = when (error) {
+    SeerrError.UNREACHABLE -> tr("Can't reach Seerr. Check the address and that this device is on the same network, then try again.")
+    SeerrError.PASSWORD -> tr("Seerr didn't accept that Jellyfin username and password.")
+    SeerrError.API_KEY -> tr("Seerr didn't accept that API key.")
+    SeerrError.EXPIRED -> tr("Your Seerr sign-in has ended. Connect again in Settings.")
+    SeerrError.PERMISSION -> tr("Your Seerr account doesn't have permission to request. Ask whoever runs Seerr.")
+    SeerrError.QUOTA -> tr("You've reached your request limit on Seerr. Try again later.")
+    SeerrError.ALREADY_REQUESTED -> tr("This was already requested.")
+    SeerrError.BLOCKED -> tr("Seerr has blocked requests for this title.")
+    SeerrError.NOT_LINKED -> tr(
+        "Your Jellyfin account isn't linked in Seerr, so requests can't be made as you. Ask whoever runs Seerr to import your Jellyfin user, or sign in with Jellyfin instead."
+    )
+    SeerrError.SERVER -> tr("Seerr answered with an error. Try again later.")
+    SeerrError.ADDRESS -> tr(
+        "That doesn't look like a Seerr address. Use the address you open Seerr with in a browser, including http:// if it doesn't use https."
+    )
+    SeerrError.STORAGE -> tr("The saved Seerr sign-in can't be read on this device. Connect again in Settings.")
 }
 
-@StringRes
-internal fun seerrStatusText(status: SeerrStatus): Int = when (status) {
-    SeerrStatus.UNKNOWN, SeerrStatus.DELETED -> R.string.seerr_status_none
-    SeerrStatus.PENDING -> R.string.seerr_status_pending
-    SeerrStatus.APPROVED -> R.string.seerr_status_approved
-    SeerrStatus.PROCESSING -> R.string.seerr_status_processing
-    SeerrStatus.PARTIAL -> R.string.seerr_status_partial
-    SeerrStatus.AVAILABLE, SeerrStatus.COMPLETED -> R.string.seerr_status_available
-    SeerrStatus.DECLINED -> R.string.seerr_status_declined
-    SeerrStatus.FAILED -> R.string.seerr_status_failed
-    SeerrStatus.BLOCKED -> R.string.seerr_status_blocked
+internal fun seerrStatusText(status: SeerrStatus): String = when (status) {
+    SeerrStatus.UNKNOWN, SeerrStatus.DELETED -> tr("Not requested")
+    SeerrStatus.PENDING -> tr("Pending approval")
+    SeerrStatus.APPROVED -> tr("Approved")
+    SeerrStatus.PROCESSING -> tr("Downloading")
+    SeerrStatus.PARTIAL -> tr("Partly available")
+    SeerrStatus.AVAILABLE, SeerrStatus.COMPLETED -> tr("Available")
+    SeerrStatus.DECLINED -> tr("Declined")
+    SeerrStatus.FAILED -> tr("Failed")
+    SeerrStatus.BLOCKED -> tr("Blocked")
 }
 
 /** A Seerr title as a catalog card's item, so Seerr rows reuse the library's cards; its id never reaches Jellyfin. */

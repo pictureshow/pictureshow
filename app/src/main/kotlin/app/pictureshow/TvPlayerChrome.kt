@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -40,7 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -49,6 +51,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -58,21 +61,26 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.RowShape
+import app.pictureshow.tv.Surface
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.Motion
+import app.pictureshow.ui.TvLook
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 /** Every TV player list (audio, subtitles, speed, settings, subtitle delay) is one right-hand sheet of this width. */
-internal val TV_SHEET_WIDTH = 420.dp
+internal val TV_SHEET_WIDTH = TvLook.sheetWidth
 
 /** Chapters carry a thumbnail, so their sheet is wider; the rows look the same. */
 internal val TV_CHAPTER_SHEET_WIDTH = 560.dp
@@ -80,17 +88,40 @@ internal val TV_CHAPTER_SHEET_WIDTH = 560.dp
 /** Playback info carries two-column technical facts on the same side-sheet surface. */
 internal val TV_INFO_SHEET_WIDTH = 480.dp
 
-/** One height for every sheet row, with or without a second line, so a list never looks ragged. */
-internal val TV_SHEET_ROW_HEIGHT = 56.dp
+/** The least height of every sheet row; larger type makes them taller. */
+internal val TV_SHEET_ROW_HEIGHT = TvLook.sheetRow
+
+/** A sheet's text stands this far in; a row's own white fill reaches [TV_SHEET_ROW_INSET] past it. */
+internal val TV_SHEET_ROW_INSET = 12.dp
+internal val TV_SHEET_EDGE = TvLook.sheetPadding - TV_SHEET_ROW_INSET
 internal val TV_CHAPTER_ROW_HEIGHT = 72.dp
 
 /** The app's one side-sheet look (TvSettingsPanel: Sort, Speed, genres, Quality), so the player's sheets match it. */
 @Composable
 internal fun tvSheetColor() = MaterialTheme.colorScheme.surface
 
+/** True once the open sheet is on its way out ([PlayerPanel]). */
+internal val LocalSheetLeaving = androidx.compose.runtime.compositionLocalOf { false }
+
+/** The sheet's surface; it slides in from the right as it opens and back as it closes. */
 @Composable
-internal fun Modifier.tvSheetSurface(width: androidx.compose.ui.unit.Dp): Modifier =
-    fillMaxHeight().width(width).background(tvSheetColor(), RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+internal fun Modifier.tvSheetSurface(width: androidx.compose.ui.unit.Dp): Modifier {
+    val shape = RoundedCornerShape(topStart = TvLook.panelRadius, bottomStart = TvLook.panelRadius)
+    return sheetSlide(LocalSheetLeaving.current).fillMaxHeight().width(width).background(tvSheetColor(), shape)
+}
+
+@Composable
+private fun Modifier.sheetSlide(leaving: Boolean): Modifier {
+    val away = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(leaving) {
+        if (leaving) {
+            away.animateTo(1f, androidx.compose.animation.core.tween(Motion.sheetOut, easing = Motion.curve))
+        } else {
+            away.animateTo(0f, androidx.compose.animation.core.tween(Motion.sheetIn, easing = Motion.curve))
+        }
+    }
+    return graphicsLayer { translationX = away.value * size.width }
+}
 
 /** Small round chrome buttons; Play/Pause is larger and anchors the transport. */
 internal val TV_CHROME_BUTTON = 44.dp
@@ -98,18 +129,26 @@ internal val TV_CHROME_PRIMARY = 56.dp
 
 /** Space under the row for the focused button's name, reserved so the row never moves when focus does. */
 internal val TV_CHROME_CAPTION = 22.dp
+private val TV_CHROME_WORD_GAP = 8.dp
+private val TV_CHROME_WORD_ICON = 20.dp
 
+/** Whether [labels] fit as words beside their icons in one end of the control row, with the transport whole in the middle. */
 @Composable
-internal fun tvSheetRowColors() = ButtonDefaults.colors(
-    containerColor = Color.Transparent,
-    contentColor = MaterialTheme.colorScheme.onSurface,
-    focusedContainerColor = MaterialTheme.colorScheme.inverseSurface,
-    focusedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
-    pressedContainerColor = MaterialTheme.colorScheme.inverseSurface,
-    pressedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
-    disabledContainerColor = Color.Transparent,
-    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-)
+internal fun tvChromeWorded(labels: List<String>, icons: Int = 0): Boolean {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val width = LocalWindowInfo.current.containerSize.width
+    return remember(labels, icons, style, density, width) {
+        with(density) {
+            val words = labels.sumOf { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } +
+                labels.size * (30.dp + TV_CHROME_WORD_GAP + TV_CHROME_WORD_ICON).roundToPx() +
+                icons * TV_CHROME_BUTTON.roundToPx() + (labels.size + icons - 1) * 12.dp.roundToPx()
+            val transport = (TV_CHROME_BUTTON * 3 + TV_CHROME_PRIMARY + 20.dp * 3).roundToPx()
+            words <= width / 2 - TvLook.margin.roundToPx() - transport / 2 - 16.dp.roundToPx()
+        }
+    }
+}
 
 /** The selected-choice marker: the settings pickers' own radio, at the row's end. */
 @Composable
@@ -147,12 +186,14 @@ internal val LocalTrackNameFit = compositionLocalOf<TrackNameFit?> { null }
 /** A detail line split into the part that may shorten (a title) and the badges after it, which stay whole. */
 internal fun trackDetailParts(detail: String): Pair<String?, String?> {
     val parts = detail.split(" · ")
-    val badges = parts.takeLastWhile { it in TRACK_BADGES }
+    val known = TRACK_BADGES
+    val badges = parts.takeLastWhile { it in known }
     val title = parts.dropLast(badges.size).joinToString(" · ").takeIf(String::isNotBlank)
     return title to badges.joinToString(" · ").takeIf(String::isNotBlank)
 }
 
-private val TRACK_BADGES = setOf("Default", "Forced", "SDH", "External")
+/** As core's track labels write them, in the app's language. */
+private val TRACK_BADGES get() = setOf(tr("Default"), tr("Forced"), tr("SDH"), tr("External"))
 
 @Composable
 internal fun TvSheetRowContent(
@@ -162,7 +203,7 @@ internal fun TvSheetRowContent(
     trailing: String? = null,
     track: Boolean = false
 ) {
-    val nameStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (selected == true) FontWeight.SemiBold else FontWeight.Normal)
+    val nameStyle = MaterialTheme.typography.bodyLarge
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     var nameWidth by remember { mutableIntStateOf(0) }
     val column = LocalTrackNameFit.current
@@ -241,14 +282,13 @@ internal fun TvSheetLinkRow(
     indent: Boolean = false,
     chevron: Boolean = true
 ) {
-    androidx.tv.material3.Button(
+    app.pictureshow.tv.Button(
         onClick = onClick,
         enabled = enabled,
-        scale = ButtonDefaults.scale(focusedScale = 1f),
-        shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = tvSheetRowColors(),
         contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT)
+        modifier = modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT),
+        rest = Rest.Clear,
+        shape = RowShape
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT).padding(start = if (indent) 34.dp else 0.dp),
@@ -287,8 +327,40 @@ internal fun TvChromeButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     primary: Boolean = false,
-    caption: Boolean = true
+    caption: Boolean = true,
+    /** Its name stands beside the icon, always, instead of under it on focus. */
+    worded: Boolean = false,
+    /** The seconds a skip button moves by, said inside its arrow; back is negative. */
+    skipSeconds: Int? = null
 ) {
+    if (worded) {
+        // The caption's own room stays under it, so the row is as tall as its round neighbours and their middles line up.
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = modifier.height(TvLook.buttonHeight).semantics { text = AnnotatedString(label) },
+                shape = CircleShape
+            ) {
+                Row(
+                    Modifier.height(TvLook.buttonHeight).padding(start = 14.dp, end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(TV_CHROME_WORD_GAP)
+                ) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(TV_CHROME_WORD_ICON))
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
+                }
+            }
+            Spacer(Modifier.height(TV_CHROME_CAPTION))
+        }
+        return
+    }
     var focused by remember { mutableStateOf(false) }
     val size = if (primary) TV_CHROME_PRIMARY else TV_CHROME_BUTTON
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -297,32 +369,16 @@ internal fun TvChromeButton(
             enabled = enabled,
             modifier = modifier.size(size).onFocusChanged { focused = it.isFocused }
                 .semantics { text = AnnotatedString(label) },
-            shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (primary) Color.White.copy(alpha = 0.22f) else Color.Transparent,
-                contentColor = Color(0xFFE6E9F0),
-                focusedContainerColor = Color.White,
-                focusedContentColor = Color(0xFF10131C),
-                pressedContainerColor = Color.White,
-                pressedContentColor = Color(0xFF10131C),
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = Color.White.copy(alpha = 0.3f)
-            ),
-            border = ClickableSurfaceDefaults.border(
-                border = if (primary) {
-                    androidx.tv.material3.Border(
-                        androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                        shape = CircleShape
-                    )
-                } else {
-                    androidx.tv.material3.Border.None
-                },
-                focusedBorder = androidx.tv.material3.Border.None
-            ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = if (rememberAssistiveServiceInUse()) 1f else 1.1f)
+            shape = CircleShape
         ) {
             Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(if (primary) 30.dp else 24.dp))
+                if (skipSeconds != null) {
+                    CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides LocalContentColor.current) {
+                        LiveSeekMark(skipSeconds > 0, abs(skipSeconds), live = false, scale = .9f)
+                    }
+                } else {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(if (primary) 30.dp else 24.dp))
+                }
             }
         }
         Box(Modifier.height(TV_CHROME_CAPTION), contentAlignment = Alignment.BottomCenter) {
@@ -330,7 +386,7 @@ internal fun TvChromeButton(
                 Text(
                     label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
+                    color = DarkLook.text,
                     maxLines = 1,
                     // Laid out at zero width and centred under the icon, so a long name never widens the row.
                     modifier = Modifier.testTag("player:caption").clearAndSetSemantics { }.layout { measurable, constraints ->
@@ -360,10 +416,10 @@ internal fun TvPlayerToast(message: String?, modifier: Modifier = Modifier, tag:
         Text(
             message.orEmpty(),
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White,
+            color = DarkLook.text,
             modifier = Modifier.widthIn(max = 520.dp)
-                .background(Color(0xF0161B27), RoundedCornerShape(12.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                .background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius))
+                .border(1.dp, DarkLook.quietButton, RoundedCornerShape(TvLook.panelRadius))
                 .padding(horizontal = 18.dp, vertical = 12.dp)
                 .testTag(tag)
                 .semantics { liveRegion = LiveRegionMode.Polite }
@@ -385,19 +441,46 @@ internal fun TvVodControlRow(
     Box(
         modifier.fillMaxWidth().height(TV_CHROME_PRIMARY + TV_CHROME_CAPTION).focusGroup().testTag("player:transport")
     ) {
-        Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(16.dp), content = start)
+        Row(
+            Modifier.align(Alignment.CenterStart),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = start
+        )
         Row(
             Modifier.align(Alignment.Center),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = center
         )
-        Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(16.dp), content = end)
+        Row(
+            Modifier.align(Alignment.CenterEnd),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = end
+        )
     }
 }
 
-/** The sheet of everything that isn't a track, by the same name on every screen. */
-internal const val TV_PLAYER_OPTIONS = "Options"
+/** The sheet of everything that isn't a track, by the same name on every screen, and the sheets it opens. */
+internal enum class TvPlayerSheet {
+    Options,
+    Speed,
+    Quality,
+    Info,
+    Boost,
+    Sleep;
+
+    val title: String
+        get() = when (this) {
+            Options -> tr("Options")
+            Speed -> tr("Playback speed")
+            Quality -> tr("Quality")
+            Info -> tr("Playback info")
+            Boost -> tr("Dialogue boost")
+            Sleep -> tr("Sleep timer")
+        }
+}
 
 /**
  * The sheet behind the gear: the actions whose icon alone wouldn't say what they do, as worded rows with
@@ -415,8 +498,8 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
     onInfo: () -> Unit,
     onWatchTogether: () -> Unit,
     onStop: () -> Unit,
-    /** Sub-sheet title being returned from so focus lands on the row that opened it. */
-    returnFrom: String? = null,
+    /** The sheet being returned from, so focus lands on the row that opened it. */
+    returnFrom: TvPlayerSheet? = null,
     /** PLAY-35: current mode, or "Unavailable with passthrough" when disabled on encoded audio. */
     dialogueBoost: String? = null,
     dialogueBoostEnabled: Boolean = true,
@@ -442,7 +525,7 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
     var returnPending by remember(returnFrom) { mutableStateOf(true) }
     Column(
         Modifier.tvSheetSurface(TV_SHEET_WIDTH)
-            .padding(horizontal = 20.dp, vertical = 28.dp)
+            .padding(horizontal = TV_SHEET_EDGE, vertical = TvLook.marginTop)
             .onPreviewKeyEvent {
                 returnPending = false
                 false
@@ -459,13 +542,14 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            TV_PLAYER_OPTIONS,
+            TvPlayerSheet.Options.title,
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(start = 12.dp, bottom = 12.dp).clearAndSetSemantics { }
         )
-        TvSheetLinkRow("Speed", onSpeed, Modifier.focusRequester(speedFocus).testTag("player:speed"), value = speed, indent = false)
+        // For translators: how fast the video plays.
+        TvSheetLinkRow(tr("Speed"), onSpeed, Modifier.focusRequester(speedFocus).testTag("player:speed"), value = speed, indent = false)
         TvSheetLinkRow(
-            "Quality",
+            TvPlayerSheet.Quality.title,
             onQuality,
             Modifier.focusRequester(qualityFocus).testTag("player:quality"),
             value = quality,
@@ -475,7 +559,7 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
         )
         sleepTimer?.let {
             TvSheetLinkRow(
-                "Sleep timer",
+                TvPlayerSheet.Sleep.title,
                 onSleepTimer,
                 Modifier.focusRequester(sleepTimerFocus).testTag("player:sleep-timer"),
                 value = it,
@@ -485,7 +569,7 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
         }
         dialogueBoost?.let {
             TvSheetLinkRow(
-                "Dialogue boost",
+                TvPlayerSheet.Boost.title,
                 onDialogueBoost,
                 Modifier.focusRequester(dialogueBoostFocus).testTag("player:dialogue-boost"),
                 value = it,
@@ -495,7 +579,7 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
             )
         }
         TvSheetLinkRow(
-            "Playback info",
+            TvPlayerSheet.Info.title,
             onInfo,
             Modifier.focusRequester(infoFocus).testTag("player:info"),
             detail = converting,
@@ -507,16 +591,22 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
             Modifier.focusRequester(watchTogetherFocus).testTag("player:syncplay"),
             indent = false
         )
-        TvSheetLinkRow("Stop playback", onStop, Modifier.focusRequester(stopFocus).testTag("player:stop"), indent = false, chevron = false)
+        TvSheetLinkRow(
+            tr("Stop playback"),
+            onStop,
+            Modifier.focusRequester(stopFocus).testTag("player:stop"),
+            indent = false,
+            chevron = false
+        )
     }
     LaunchedEffect(returnFrom, windowFocused, placed, returnPending, qualityEnabled, dialogueBoostEnabled, sleepTimer != null) {
         if (!placed || !windowFocused || !returnPending) return@LaunchedEffect
         val target = when (returnFrom) {
-            "Playback speed" -> speedFocus
-            "Quality" -> if (qualityEnabled) qualityFocus else speedFocus
-            "Dialogue boost" -> if (dialogueBoost != null && dialogueBoostEnabled) dialogueBoostFocus else speedFocus
-            "Sleep timer" -> if (sleepTimer != null) sleepTimerFocus else speedFocus
-            "Playback info" -> infoFocus
+            TvPlayerSheet.Speed -> speedFocus
+            TvPlayerSheet.Quality -> if (qualityEnabled) qualityFocus else speedFocus
+            TvPlayerSheet.Boost -> if (dialogueBoost != null && dialogueBoostEnabled) dialogueBoostFocus else speedFocus
+            TvPlayerSheet.Sleep -> if (sleepTimer != null) sleepTimerFocus else speedFocus
+            TvPlayerSheet.Info -> infoFocus
             else -> speedFocus
         }
         // A dialog can release native focus a layout before Compose will accept the request.
@@ -541,7 +631,7 @@ internal fun TvSubtitleDelayRow(
     onClick: () -> Unit
 ) {
     if (subtitle != null && subtitle >= 0 && delivery != app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode) {
-        TvSheetLinkRow("Subtitle delay", onClick, Modifier.testTag("player:subtitle-delay"), value = value)
+        TvSheetLinkRow(tr("Subtitle delay"), onClick, Modifier.testTag("player:subtitle-delay"), value = value)
     }
 }
 
@@ -549,7 +639,7 @@ internal fun TvSubtitleDelayRow(
 @Composable
 internal fun TvSubtitleAppearanceRow(subtitle: Int?, delivery: app.pictureshow.core.playback.SubtitleDeliveryMethod?, onClick: () -> Unit) {
     if (subtitle != null && subtitle >= 0 && delivery != app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode) {
-        TvSheetLinkRow(SUBTITLE_APPEARANCE, onClick, Modifier.testTag("player:subtitle-appearance"))
+        TvSheetLinkRow(SettingsPage.SubtitleLook.title, onClick, Modifier.testTag("player:subtitle-appearance"))
     }
 }
 
@@ -563,7 +653,9 @@ internal val TV_TRACKS_SHEET_WIDTH = 700.dp
 @Composable
 internal fun TvTracksSheet(audio: @Composable () -> Unit, subtitles: @Composable () -> Unit) {
     Row(
-        Modifier.tvSheetSurface(TV_TRACKS_SHEET_WIDTH).padding(horizontal = 20.dp, vertical = 28.dp).testTag("player:tracks-sheet"),
+        Modifier.tvSheetSurface(
+            TV_TRACKS_SHEET_WIDTH
+        ).padding(horizontal = TV_SHEET_EDGE, vertical = TvLook.marginTop).testTag("player:tracks-sheet"),
         horizontalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Box(Modifier.weight(1f).fillMaxHeight()) { audio() }
@@ -581,7 +673,7 @@ internal fun TvTracksEmptyColumn(title: String, notice: String?, actions: @Compo
             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).clearAndSetSemantics { }
         )
         notice?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB8BFCE), modifier = Modifier.padding(start = 12.dp))
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = DarkLook.second, modifier = Modifier.padding(start = 12.dp))
         }
         Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
     }

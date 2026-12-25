@@ -73,6 +73,11 @@ internal interface SyncPlayGateway {
     suspend fun send(account: Account, request: SyncRequest): Int
 }
 
+/** Sent by the player itself. */
+private val REPORTS = setOf("Ready", "Buffering", "Ping", "SetIgnoreWait")
+private const val REPORT_MS = 10_000L
+private const val REPORT_AGAIN_MS = 1_000L
+
 /** Actual underlying renderer facts, independent of exposed player wrappers and paused intent. */
 internal data class SyncNativeRendererState(
     val generation: Long,
@@ -242,6 +247,9 @@ internal class SyncPlayHost(
     private var preparedUnpause: PreparedUnpause? = null
     private var drift = SyncDriftState()
     private var readiness = SyncReadinessState()
+
+    /** The clock can be measured before the server says that this player is in; the group has to know its delay all the same. */
+    private var earlyPing: SyncRequest? = null
     private var stoppedEntry: String? = null
     private var requestedOpen: String? = null
     private var openingEntry: String? = null
@@ -435,6 +443,13 @@ internal class SyncPlayHost(
             return
         }
         membership = after
+        requestAnswered()
+        if (event is SyncEvent.Joined) {
+            earlyPing?.let {
+                earlyPing = null
+                send(it)
+            }
+        }
         if (event is SyncEvent.Left) following = false
         if (event is SyncEvent.Joined && !following && renderer == null) {
             // A stayed device that rejoined after reconnecting must not hold the group's wait barrier.
@@ -654,18 +669,7 @@ internal class SyncPlayHost(
                 }
                 membershipSocket?.invoke(membership.generation, false)
                 publish()
-                note(
-                    if (status == 401 ||
-                        status == 403
-                    ) {
-                        "The server denied this group request."
-                    } else {
-                        "Group request not confirmed. Refresh before trying again."
-                    },
-                    SyncNoticeKind.REQUEST_FAILED,
-                    SyncNoticeTone.ERROR,
-                    SyncNoticeAction.REFRESH
-                )
+                requestFailed(status, SyncNoticeAction.REFRESH)
                 return@launch
             }
             // The server leaves any earlier group before it joins or creates this one, so an unconfirmed Leave is settled.
@@ -1014,7 +1018,7 @@ internal class SyncPlayHost(
                 waitRequest = scope.launch {
                     previous?.join()
                     if (version != sequence) return@launch
-                    send(syncIgnoreWait(requested)) {
+                    send(syncIgnoreWait(requested), pressed = true) {
                         ignoreWait = requested
                         publish()
                     }?.join()
@@ -1037,38 +1041,57 @@ internal class SyncPlayHost(
         return true
     }
 
-    private fun send(request: SyncRequest, confirmed: (() -> Unit)? = null): Job? {
+    /** @param pressed the viewer asked for it; otherwise the player says it of itself. */
+    private fun send(request: SyncRequest, pressed: Boolean = request.operation !in REPORTS, confirmed: (() -> Unit)? = null): Job? {
         val target = account ?: run {
             trace("request-rejected", "operation=${request.operation} gate=no-account")
             return null
         }
         if (!connected || membership.group == null || membership.phase in setOf("Error", "Reconnecting")) {
             trace("request-rejected", "operation=${request.operation} gate=membership connected=$connected phase=${membership.phase}")
-            note(
-                "Group controls are unavailable until membership and synchronization are refreshed.",
-                SyncNoticeKind.REJOIN,
-                SyncNoticeTone.ERROR,
-                SyncNoticeAction.REJOIN
-            )
-            return null
-        }
-        val version = sequence
-        return scope.launch {
-            val status = tracedSend(target, request)
-            if (current(target, version) && status in 200..299) confirmed?.invoke()
-            if (current(target, version) && status !in 200..299) {
+            // What the player says of itself before the group is there isn't the viewer's to repair.
+            if (request.operation == "Ping") earlyPing = request
+            if (pressed) {
                 note(
-                    if (status == 401 || status == 403) {
-                        "The server denied this group request."
-                    } else {
-                        "Group request not confirmed. Refresh before repeating it."
-                    },
-                    SyncNoticeKind.REQUEST_FAILED,
+                    "Group controls are unavailable until membership and synchronization are refreshed.",
+                    SyncNoticeKind.REJOIN,
                     SyncNoticeTone.ERROR,
                     SyncNoticeAction.REJOIN
                 )
             }
+            return null
         }
+        val version = sequence
+        return scope.launch {
+            // What the player says of itself is said again, so it isn't waited for long.
+            val status = if (pressed) tracedSend(target, request) else withTimeoutOrNull(REPORT_MS) { tracedSend(target, request) } ?: 0
+            if (!current(target, version)) return@launch
+            when {
+                status in 200..299 -> {
+                    requestAnswered()
+                    confirmed?.invoke()
+                }
+
+                pressed || status == 401 || status == 403 -> requestFailed(status, null)
+
+                // Nothing the viewer did, and nothing they could do.
+                request.operation == "Ready" || request.operation == "Buffering" -> {
+                    delay(REPORT_AGAIN_MS)
+                    if (current(target, version)) readiness = readiness.afterPositionApplied(true)
+                }
+            }
+        }
+    }
+
+    private fun requestFailed(status: Int, action: SyncNoticeAction?) = if (status == 401 || status == 403) {
+        note("The server denied this group request.", SyncNoticeKind.REQUEST_DENIED, SyncNoticeTone.ERROR, action)
+    } else {
+        note("The server didn't answer the group.", SyncNoticeKind.REQUEST_FAILED, SyncNoticeTone.ERROR, action)
+    }
+
+    /** The group answers or moves: what seemed to go unanswered has arrived, or no longer matters. */
+    private fun requestAnswered() {
+        if (mutable.value.notice?.kind == SyncNoticeKind.REQUEST_FAILED) mutable.value = mutable.value.copy(notice = null)
     }
 
     private suspend fun calibrate() {
@@ -1557,6 +1580,7 @@ internal class SyncPlayHost(
         timelinePlaying = false
         timelineApplied = false
         drift = stopSyncDrift()
+        earlyPing = null
         readiness = SyncReadinessState()
         stoppedEntry = null
         requestedOpen = null

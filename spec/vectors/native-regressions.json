@@ -1639,7 +1639,7 @@
                 "viewer"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount"
               ],
               "includeHidden": [
                 "true"

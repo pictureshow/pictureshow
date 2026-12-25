@@ -4,6 +4,7 @@
 package app.pictureshow.core.livetv
 
 import app.pictureshow.core.ItemUserData
+import app.pictureshow.core.tr
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -21,7 +22,7 @@ data class LivePage<T>(
 @Serializable
 data class LiveProgram(
     @SerialName("Id") val id: String,
-    @SerialName("Name") val name: String = "Untitled program",
+    @SerialName("Name") val name: String = tr("Untitled program"),
     @SerialName("ChannelId") val channelId: String = "",
     @SerialName("ChannelName") val channelName: String? = null,
     @SerialName("StartDate") val startDate: String? = null,
@@ -41,7 +42,7 @@ data class LiveProgram(
 @Serializable
 data class LiveChannel(
     @SerialName("Id") val id: String,
-    @SerialName("Name") val name: String = "Unnamed channel",
+    @SerialName("Name") val name: String = tr("Unnamed channel"),
     @SerialName("ChannelNumber") val number: String? = null,
     @SerialName("ImageTags") val imageTags: Map<String, String> = emptyMap(),
     @SerialName("UserData") val userData: ItemUserData = ItemUserData(),
@@ -91,17 +92,23 @@ data class LiveGuideInfo(@SerialName("StartDate") val startDate: String? = null,
 /** A timer/rule is kept intact, including provider-specific fields the editor cannot understand. */
 data class LiveSchedule(val fields: JsonObject, val dirtyFields: Set<String> = emptySet()) {
     val id: String get() = string("Id").orEmpty()
-    val name: String get() = string("Name") ?: "Recording"
+
+    // For translators: stands where a TV recording's own name would.
+    val name: String get() = string("Name") ?: tr("Recording")
     val channelId: String get() = string("ChannelId").orEmpty()
     val channelName: String? get() = string("ChannelName")
     val programId: String get() = string("ProgramId").orEmpty()
     val startDate: String? get() = string("StartDate")
     val endDate: String? get() = string("EndDate")
+
+    // Not shown: a status like the server's own.
     val status: String get() = string("Status") ?: "Unknown"
     val errorMessage: String? get() = string("ErrorMessage") ?: string("Error")
     val seriesTimerId: String? get() = string("SeriesTimerId")
     fun string(key: String): String? = (fields[key] as? JsonPrimitive)?.contentOrNull
     fun boolean(key: String): Boolean? = (fields[key] as? JsonPrimitive)?.booleanOrNull
+
+    // Not shown: for logs.
     override fun toString(): String = "LiveSchedule(id=$id, status=$status, fields=${fields.keys})"
 }
 

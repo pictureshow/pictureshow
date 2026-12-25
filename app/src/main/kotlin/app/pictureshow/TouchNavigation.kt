@@ -17,10 +17,13 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -38,8 +42,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import app.pictureshow.core.tr
 
-internal val touchTabs = listOf("home" to "Home", "libraries" to "Libraries", "search" to "Search", "settings" to "Settings")
+/** The bar's tabs: the route each opens, which is its name in the code, and its label. */
+internal val touchTabs: List<Pair<String, String>>
+    get() = listOf(
+        // For translators: the app's start page, as a tab at the foot of the phone's screen. As short as you can.
+        "home" to tr("Home"),
+        // For translators: a tab at the foot of the phone's screen: the film, show and music libraries. As short as you can.
+        "libraries" to tr("Libraries"),
+        // For translators: a tab at the foot of the phone's screen. As short as you can.
+        "search" to tr("Search"),
+        // For translators: a tab at the foot of the phone's screen. As short as you can.
+        "settings" to tr("Settings")
+    )
 
 /** The bar with Requests before Settings, shown only while the account is connected to Seerr. */
 internal fun touchTabsWithRequests(label: String) = touchTabs.dropLast(1) + (SEERR_ROUTE to label) + touchTabs.last()
@@ -183,6 +199,8 @@ internal fun TouchShell(
     selected: String?,
     onTab: (String) -> Unit,
     fullscreen: Boolean = false,
+    /** A title's page is all picture on a tablet, so it stands without the rail; a phone keeps its bar. */
+    titlePage: Boolean = false,
     above: @Composable () -> Unit = {},
     tabs: List<Pair<String, String>> = touchTabs,
     /** [over] hides everything here: it isn't drawn, and a screen reader doesn't wander into it. */
@@ -198,15 +216,22 @@ internal fun TouchShell(
         val rail = maxWidth >= 600.dp
         val navigationVisible = showNavigation && WindowInsets.ime.getBottom(LocalDensity.current) == 0
         Row(Modifier.fillMaxSize()) {
-            if (navigationVisible && rail) {
+            if (navigationVisible && rail && !titlePage) {
                 val labels = rememberTouchNavLabelSize(tabs.map { it.second }, 80.dp)
-                NavigationRail {
+                NavigationRail(containerColor = MaterialTheme.colorScheme.background) {
                     tabs.forEach { (route, label) ->
                         NavigationRailItem(
                             selected = selected == route,
                             onClick = { onTab(route) },
                             icon = { Icon(touchNavIcon(route), contentDescription = null) },
-                            label = { TouchNavLabel(label, labels) }
+                            label = { TouchNavLabel(label, labels) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                indicatorColor = Color.Transparent,
+                                unselectedIconColor = MaterialTheme.colorScheme.outline,
+                                unselectedTextColor = MaterialTheme.colorScheme.outline
+                            )
                         )
                     }
                 }
@@ -222,13 +247,20 @@ internal fun TouchShell(
                 above()
                 if (navigationVisible && !rail) {
                     val labels = rememberTouchNavLabelSize(tabs.map { it.second }, this@BoxWithConstraints.maxWidth)
-                    NavigationBar {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.background) {
                         tabs.forEach { (route, label) ->
                             NavigationBarItem(
                                 selected = selected == route,
                                 onClick = { onTab(route) },
                                 icon = { Icon(touchNavIcon(route), contentDescription = null) },
-                                label = { TouchNavLabel(label, labels) }
+                                label = { TouchNavLabel(label, labels) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    indicatorColor = Color.Transparent,
+                                    unselectedIconColor = MaterialTheme.colorScheme.outline,
+                                    unselectedTextColor = MaterialTheme.colorScheme.outline
+                                )
                             )
                         }
                     }
