@@ -51,10 +51,22 @@ class PlaybackReconnectTest {
     private class Output : PlaybackOutput {
         var snapshot = PlaybackPosition(0, false)
         var opens = 0
+        var received: Long? = null
         override fun position() = snapshot
+        override fun received() = received
         override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
-            snapshot = PlaybackPosition(positionMs, paused)
+            snapshot = PlaybackPosition(positionMs, paused || held)
             opens++
+        }
+
+        /** As the real one: what the app stopped stays stopped, also when something else is opened. */
+        private var held = false
+        override fun pauseForApp() {
+            held = true
+            pause()
+        }
+        override fun playAgain() {
+            held = false
         }
         override fun select(type: MediaStreamType, index: Int) = true
         override fun pause() {
@@ -201,6 +213,30 @@ class PlaybackReconnectTest {
     }
 
     @Test
+    fun aSlowStartIsAskedForAgainFromTheSamePlace() = runTest {
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        // A server that sends nothing: a start whose data does come is converted by itself instead.
+        output.received = 0
+        session.start(600_000)
+        runCurrent()
+        // Nothing is slow yet, so there is nothing to start over.
+        session.startOver()
+        runCurrent()
+        assertEquals(1, gateway.requests.size)
+        session.buffering(true)
+        advanceTimeBy(11_000)
+        runCurrent()
+        assertTrue(session.state.value.bufferingSlow)
+        session.startOver()
+        runCurrent()
+        assertEquals(2, gateway.requests.size)
+        assertEquals(600_000, gateway.requests.last().startPosition.inWholeMilliseconds)
+        assertTrue(gateway.requests.last().enableDirectPlay, "It was slow, not the file: no conversion")
+        assertFalse(session.state.value.bufferingSlow)
+        assertEquals(2, output.opens)
+    }
+
+    @Test
     fun leavingWhileReconnectingStopsAskingAndKeepsThePlace() = runTest {
         val session = playing()
         gateway.failure = offline
@@ -216,6 +252,41 @@ class PlaybackReconnectTest {
     }
 
     @Test
+    fun aServerThatIsBackIsAskedAtOnceAndAPauseIsKept() = runTest {
+        val session = playing()
+        output.snapshot = PlaybackPosition(600_000, true)
+        gateway.failure = offline
+        session.failed(false, reason = CONNECTION_LOST)
+        advanceTimeBy(60.seconds)
+        runCurrent()
+        val asked = gateway.requests.size
+        gateway.failure = null
+        session.serverBack()
+        runCurrent()
+        assertEquals(asked + 1, gateway.requests.size)
+        assertEquals(PlaybackPosition(600_000, true), output.snapshot)
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aServerBackAfterThePlayerGaveUpGoesOnWhereItStoppedAsTheViewerLeftIt() = runTest {
+        val session = playing()
+        output.snapshot = PlaybackPosition(600_000, true)
+        gateway.failure = offline
+        session.failed(false, reason = CONNECTION_LOST)
+        advanceTimeBy(600.seconds)
+        runCurrent()
+        assertEquals(PLAYBACK_SERVER_UNREACHED, session.state.value.error)
+        gateway.failure = null
+        session.retry(asLeft = true)
+        runCurrent()
+        assertEquals(PlaybackPosition(600_000, true), output.snapshot)
+        session.close()
+        runCurrent()
+    }
+
+    @Test
     fun aTitleThatNeverPlayedFailsAtOnceAndCanBeTriedAgain() = runTest {
         gateway.failure = offline
         val session = PlaybackSession(gateway, output, backgroundScope, "en")
@@ -227,6 +298,19 @@ class PlaybackReconnectTest {
         runCurrent()
         assertEquals(30_000, output.snapshot.milliseconds)
         assertTrue(gateway.stops.isEmpty())
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aFilmThatFailedPlaysWhenAskedForAgain() = runTest {
+        val session = playing()
+        session.failed(false)
+        runCurrent()
+        assertTrue(session.state.value.error != null)
+        session.retry()
+        runCurrent()
+        assertEquals(PlaybackPosition(600_000, false), output.snapshot)
         session.close()
         runCurrent()
     }

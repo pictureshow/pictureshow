@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 object DesktopGlyph {
     val Dice by lazy { outlineGlyph("Dice") { moveTo(6f, 4f); lineTo(18f, 4f); curveTo(19.1f, 4f, 20f, 4.9f, 20f, 6f); lineTo(20f, 18f); curveTo(20f, 19.1f, 19.1f, 20f, 18f, 20f); lineTo(6f, 20f); curveTo(4.9f, 20f, 4f, 19.1f, 4f, 18f); lineTo(4f, 6f); curveTo(4f, 4.9f, 4.9f, 4f, 6f, 4f); close(); moveTo(8.5f, 8.5f); lineTo(8.6f, 8.6f); moveTo(15.4f, 8.5f); lineTo(15.5f, 8.6f); moveTo(12f, 12f); lineTo(12.1f, 12.1f); moveTo(8.5f, 15.4f); lineTo(8.6f, 15.5f); moveTo(15.4f, 15.4f); lineTo(15.5f, 15.5f) } }
     val Minus by lazy { outlineGlyph("Minus") { moveTo(5f, 12f); lineTo(19f, 12f) } }
+    /** Three dots side by side: more to do with this. */
+    val More by lazy { glyph("More") { for (x in listOf(5.5f, 12f, 18.5f)) { moveTo(x - 1.7f, 12f); arcTo(1.7f, 1.7f, 0f, true, true, x + 1.7f, 12f); arcTo(1.7f, 1.7f, 0f, true, true, x - 1.7f, 12f); close() } } }
     /** Six dots: a row that can be dragged. */
     val Grip by lazy { glyph("Grip") { for (x in listOf(9f, 15f)) for (y in listOf(6f, 12f, 18f)) { moveTo(x - 1.6f, y); arcTo(1.6f, 1.6f, 0f, true, true, x + 1.6f, y); arcTo(1.6f, 1.6f, 0f, true, true, x - 1.6f, y); close() } } }
     val Plus by lazy { outlineGlyph("Plus") { moveTo(5f, 12f); lineTo(19f, 12f); moveTo(12f, 5f); lineTo(12f, 19f) } }

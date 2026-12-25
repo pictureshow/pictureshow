@@ -3,7 +3,10 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.core.commas
 import app.pictureshow.core.playback.DeviceProfile
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import java.awt.GraphicsEnvironment
 import java.io.File
 import kotlinx.coroutines.*
@@ -28,13 +31,17 @@ internal fun desktopLicenseCatalog(loader: ClassLoader = DesktopLicense::class.j
         val sources = desktopPlaybackSources() ?: return libraries
         val lgpl = File(sources, "COPYING.LGPLv2.1").readText()
         val included = DesktopLicense(
-            "bundled-playback", "mpv (libmpv) and FFmpeg", "mpv 0.42.0 · FFmpeg 8.0", "LGPL-2.1-or-later",
-            "This copy of Pictureshow includes mpv and FFmpeg built without their GPL or nonfree parts. " +
-                "The source archives, changes and third-party notices are included in Playback Sources.\n\n$lgpl"
+            // Not shown: product versions.
+            "bundled-playback", tr("mpv (libmpv) and FFmpeg"), "mpv 0.42.0 · FFmpeg 8.0", "LGPL-2.1-or-later",
+            tr(
+                "This copy of Pictureshow includes mpv and FFmpeg built without their GPL or nonfree parts. " +
+                    "The source archives, changes and third-party notices are included in Playback Sources."
+            ) + "\n\n$lgpl"
         )
         val temurin = File(sources, "Temurin-LICENSE").takeIf(File::isFile)?.let {
+            // Not shown: product and license names.
             DesktopLicense("temurin-jre", "Eclipse Temurin", "21.0.13+9", "GPL-2.0 with Classpath Exception",
-                "The runtime notices and matching source links are in Playback Sources.\n\n" + it.readText())
+                tr("The runtime notices and matching source links are in Playback Sources.") + "\n\n" + it.readText())
         }
         (libraries.filterNot { it.id == "mpv-system" || (com.sun.jna.Platform.isMac() && it.id.startsWith("org.jogamp.")) } +
             listOfNotNull(included, temurin)).sortedBy { it.name.lowercase() }
@@ -128,11 +135,24 @@ internal fun desktopDisplays(): List<DesktopDisplay> = runCatching {
 
 /** The plain answer that opens the report: what most files will do here. */
 internal fun desktopComputerVerdict(report: DesktopComputerReport): String = when {
-    report.mpvVersion == null -> "Pictureshow can't play video on this computer yet: it couldn't load libmpv. Install mpv, or set MPV_LIBRARY to a libmpv file, then reopen Pictureshow."
+    report.mpvVersion == null -> tr("Pictureshow can't play video on this computer yet: it couldn't load libmpv. Install mpv, or set MPV_LIBRARY to a libmpv file, then reopen Pictureshow.")
     else -> {
         val v = report.videoDecoders.map { it.codec }.toSet()
         val named = listOf("h264" to "H.264", "hevc" to "HEVC", "av1" to "AV1", "vp9" to "VP9").filter { it.first in v }.map { it.second }
-        "This computer plays ${named.joinToString(", ").ifEmpty { "few common formats" }} and ${report.audioDecoders.size} audio formats without the server converting them."
+        if (named.isEmpty()) {
+            trn(
+                report.audioDecoders.size,
+                "This computer plays few common formats and {n} audio format without the server converting them.",
+                "This computer plays few common formats and {n} audio formats without the server converting them."
+            )
+        } else {
+            trn(
+                report.audioDecoders.size,
+                "This computer plays {formats} and {n} audio format without the server converting them.",
+                "This computer plays {formats} and {n} audio formats without the server converting them.",
+                "formats" to commas(named)
+            )
+        }
     }
 }
 
@@ -174,6 +194,7 @@ class DesktopInformation(
                 mpvLgpl = desktopMpvLgpl(values["mpv-configuration"]), hwdec = values["hwdec"],
                 videoDecoders = video, audioDecoders = audio, displays = desktopDisplays(),
                 profileJson = profile?.let { Json { prettyPrint = true }.encodeToString(DeviceProfile.serializer(), it) },
+                // Not shown: internal report field, never displayed.
                 mpvError = answers.exceptionOrNull()?.let { "libmpv couldn't be loaded" })
             mutable.update { it.copy(report = report, reportLoading = false) }
         }

@@ -8,9 +8,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$version = $env:PICTURESHOW_VERSION ?? '1.0.0'
+# The number every Pictureshow carries, without a test build's suffix.
+$version = $env:PICTURESHOW_VERSION ?? [regex]::Match((Get-Content app/build.gradle.kts -Raw), 'versionName = "([0-9.]+)').Groups[1].Value
 $build = $env:PICTURESHOW_BUILD_NUMBER ?? '0'
-if ($version -notmatch '^[1-9][0-9]*\.[0-9]+\.[0-9]+$' -or $build -ne '0') {
+if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $build -ne '0') {
     throw 'Use a three-part Pictureshow version. The Store reserves the fourth field, which must be zero.'
 }
 $env:JAVA_HOME = $Jdk
@@ -18,22 +19,28 @@ $msvc = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
 $env:PATH = "$Jdk/bin;$msvc;$env:PATH"
 & ./gradlew.bat --no-daemon :desktop:spikeRuntime
 
-# Generate native installer and Store artwork from the same source icon.
+# The program's icon holds every size the running window uses; Store artwork comes from the largest.
 Add-Type -AssemblyName System.Drawing
-$icon = [System.Drawing.Image]::FromFile((Resolve-Path app/src/main/res/mipmap-xxxhdpi/ic_launcher.png))
+$iconFolder = (Resolve-Path desktop/src/main/resources/icon).Path
+$icon = [System.Drawing.Image]::FromFile("$iconFolder/256.png")
 function Export-SquareIcon([int] $Size, [string] $Path) {
     $bitmap = [System.Drawing.Bitmap]::new($icon, $Size, $Size)
     try { $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png) }
     finally { $bitmap.Dispose() }
 }
-Export-SquareIcon 192 "$Work/launcher.png"
-$png = [IO.File]::ReadAllBytes("$Work/launcher.png")
+$sizes = 16, 20, 24, 32, 40, 48, 64, 128, 256
 $ico = [IO.BinaryWriter]::new([IO.File]::Create("$Work/Pictureshow.ico"))
 try {
-    $ico.Write([byte[]](0, 0, 1, 0, 1, 0, 192, 192, 0, 0, 1, 0, 32, 0))
-    $ico.Write([int]$png.Length)
-    $ico.Write([int]22)
-    $ico.Write($png)
+    $ico.Write([uint16]0); $ico.Write([uint16]1); $ico.Write([uint16]$sizes.Count)
+    $offset = 6 + 16 * $sizes.Count
+    foreach ($size in $sizes) {
+        $length = (Get-Item "$iconFolder/$size.png").Length
+        # A side of 256 is written as 0.
+        $ico.Write([byte[]](($size % 256), ($size % 256), 0, 0, 1, 0, 32, 0))
+        $ico.Write([int]$length); $ico.Write([int]$offset)
+        $offset += $length
+    }
+    foreach ($size in $sizes) { $ico.Write([IO.File]::ReadAllBytes("$iconFolder/$size.png")) }
 } finally { $ico.Dispose() }
 
 & jpackage --type app-image --name Pictureshow --dest $Work --input desktop/build/spike-runtime/lib `
@@ -47,8 +54,8 @@ try {
     --java-options '-Dpictureshow.windows.music.library=$APPDIR/../pictureshow-music.dll' `
     --java-options '-Dpictureshow.playback.sources=$APPDIR/PlaybackSources'
 $image = "$Work/Pictureshow"
-if (!(Select-String -Quiet -Pattern '\bjdk\.httpserver\b' "$image/runtime/release")) {
-    throw 'The runtime needs jdk.httpserver for the playback proxy.'
+foreach ($module in 'jdk.httpserver', 'jdk.accessibility') {
+    if (!(Select-String -Quiet -Pattern "\b$([regex]::Escape($module))\b" "$image/runtime/release")) { throw "The runtime needs $module." }
 }
 
 $header = "$Work/native/prefix/include/mpv/client.h"
@@ -77,6 +84,9 @@ if ($wix) { $env:PATH = "$($wix.FullName)/bin;$env:PATH" }
     --dest $Output --win-per-user-install --win-menu --win-menu-group Pictureshow `
     --win-upgrade-uuid 2fcb61b8-69fc-4e9a-a890-9b9764839790
 $msi = Get-Item "$Output/Pictureshow-$version.msi"
+# In a process of its own: Windows keeps the file open until that process ends, and the hash below reads it.
+& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File desktop/tools/windows/finish-installer.ps1 $msi.FullName
+if ($LASTEXITCODE -ne 0) { throw 'The installer could not be finished.' }
 
 # Build the Store package from the exact same runtime with the Store-only bridge.
 $sdk = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin" -Directory |
@@ -97,7 +107,8 @@ $config = (Get-Content -LiteralPath $cfg -Raw).Replace('[JavaOptions]', $storeOp
 Set-Content -LiteralPath $cfg -Value $config
 [xml] $manifest = Get-Content "$PSScriptRoot/AppxManifest.xml"
 $identity = $manifest.Package.Identity
-$identity.Version = "$version.0"
+# The Store takes no version that begins with 0.
+$identity.Version = ($version -replace '^0\.', '1.') + '.0'
 if ([bool]$env:PICTURESHOW_STORE_IDENTITY_NAME -ne [bool]$env:PICTURESHOW_STORE_PUBLISHER) {
     throw 'Supply both Store package identity fields from Partner Center.'
 }

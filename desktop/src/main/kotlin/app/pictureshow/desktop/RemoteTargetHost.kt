@@ -52,10 +52,11 @@ internal fun interface RemoteSocketFactory {
 }
 
 /** The token goes in the header: 12.4 refuses it in the query (measured), and URLs end up in logs. */
-internal class OkHttpRemoteSocketFactory(private val client: OkHttpClient = OkHttpClient()) : RemoteSocketFactory {
+internal class OkHttpRemoteSocketFactory(private val client: OkHttpClient = OkHttpClient.Builder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).addInterceptor(DesktopWhoAnswers.interceptor).addNetworkInterceptor(DesktopWhoAnswers.interceptor).addNetworkInterceptor(ServerHeaders.interceptor).build()) : RemoteSocketFactory {
     override fun open(url: String, authorization: String, events: RemoteSocketEvents): RemoteSocket {
         val request = Request.Builder().url(
             url.replaceFirst("ws", "http", ignoreCase = true)
+        // Not shown: HTTP header name.
         ).header("Authorization", authorization).build()
         val socket = client.newWebSocket(
             request,
@@ -227,6 +228,7 @@ internal class RemoteTargetHost(
         registration = scope.launch {
             prior?.join()
             val status = register(target, advertised())
+            // Not shown: trace log.
             if (status !in 200..299) trace("remote capabilities status=$status")
         }
     }
@@ -296,6 +298,7 @@ internal class RemoteTargetHost(
             prior?.join()
             val status = register(target, emptyList())
             if (status !in 200..299) {
+                // Not shown: trace log.
                 trace("remote capabilities status=$status")
                 // Offline: the next bind or return to the foreground tries again.
                 if (withdrawnFor == target.key) withdrawnFor = null
@@ -347,6 +350,7 @@ internal class RemoteTargetHost(
                             if (!live) return@launch
                             failures = 0
                             socketConnected = true
+                            // Not shown: trace log.
                             trace("remote socket-open")
                             beat(DEFAULT_KEEPALIVE_SECONDS)
                             ticker = scope.launch {
@@ -358,6 +362,7 @@ internal class RemoteTargetHost(
                             // Capabilities follow every socket: a new connection has none until told.
                             registration = scope.launch {
                                 val status = register(target, advertised())
+                                // Not shown: trace log.
                                 if (status !in 200..299) trace("remote capabilities status=$status")
                             }
                         }
@@ -373,6 +378,7 @@ internal class RemoteTargetHost(
                                 // Jellyfin sends this only after attaching the socket to its session controller.
                                 if (!syncSocketReady) {
                                     syncSocketReady = true
+                                    // Not shown: trace log.
                                     trace("remote socket-session-ready")
                                     syncConnection(true)
                                 }
@@ -401,6 +407,7 @@ internal class RemoteTargetHost(
                 ticker?.cancel()
             }
             state = state?.let { reduceRemoteReceive(it, RemoteReceiveEvent("disconnect")) }
+            // Not shown: trace log.
             trace("remote socket-closed")
             delay(backoffMs(failures++))
         }
@@ -410,6 +417,7 @@ internal class RemoteTargetHost(
         // A command already on the wire when the lock came up is dropped, not saved for later.
         val current = account ?: return
         if (!admitted(current)) {
+            // Not shown: trace log.
             trace("remote refused reason=profile-locked")
             return
         }
@@ -420,6 +428,7 @@ internal class RemoteTargetHost(
         val before = state ?: return
         val after = reduceRemoteReceive(before, event)
         state = after
+        // Not shown: trace log.
         after.rejection?.let { trace("remote refused reason=$it") }
         after.effects.forEach(::apply)
     }
@@ -493,6 +502,7 @@ internal class RemoteTargetHost(
         val after = reduceRemoteReceive(current, RemoteReceiveEvent("resolved", generation = generation, ok = ok))
         state = after
         if (after.rejection == "stale-generation") {
+            // Not shown: trace log.
             trace("remote refused reason=stale-generation")
             return false
         }

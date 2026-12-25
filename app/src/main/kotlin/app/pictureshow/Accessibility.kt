@@ -28,13 +28,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.tr
 
 /** Shared catalog identity and state, identical in desktop and Android accessibility trees. */
 internal fun catalogAnnouncement(item: MediaItem): String = app.pictureshow.core.catalogAnnouncement(item)
 
 /** A read-only TV field must open the IME through an accessibility click too, without a hardware key event. */
 internal fun Modifier.editWithKeyboard(onEdit: () -> Unit): Modifier = semantics {
-    onClick(label = "Edit with keyboard") {
+    onClick(label = tr("Edit with keyboard")) {
         onEdit()
         true
     }

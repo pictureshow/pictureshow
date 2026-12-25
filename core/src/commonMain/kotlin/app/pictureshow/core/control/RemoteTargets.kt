@@ -6,6 +6,7 @@
 package app.pictureshow.core.control
 
 import app.pictureshow.core.playback.MediaStream
+import app.pictureshow.core.tr
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
@@ -88,7 +89,13 @@ private fun tracks(streams: JsonElement?): List<RemoteTrack> = (streams as? Json
     RemoteTrack(
         type,
         index,
-        stream["DisplayTitle"].text() ?: stream["Language"].text() ?: "$type $index",
+        stream["DisplayTitle"].text() ?: stream["Language"].text() ?: if (type == "Audio") {
+            // For translators: a sound track nobody named, with its number.
+            tr("Audio {n}", "n" to index)
+        } else {
+            // For translators: a subtitle track nobody named, with its number.
+            tr("Subtitle {n}", "n" to index)
+        },
         runCatching { trackJson.decodeFromJsonElement<MediaStream>(stream) }.getOrNull()
     )
 }
@@ -119,7 +126,7 @@ fun remoteTargets(sessions: JsonArray, viewer: String, selfDevice: String): List
         RemoteTarget(
             session = session,
             device = device,
-            name = row["DeviceName"].text() ?: "Unnamed device",
+            name = row["DeviceName"].text() ?: tr("Unnamed device"),
             client = row["Client"].text().orEmpty(),
             viewer = user,
             viewerName = row["UserName"].text().takeIf { user != null },

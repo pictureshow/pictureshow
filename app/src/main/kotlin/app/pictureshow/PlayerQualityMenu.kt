@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.pictureshow.core.playback.PlaybackQualityPresentation
+import app.pictureshow.core.tr
+import app.pictureshow.ui.TouchLook
 
 internal const val QUALITY_SCROLL_DIVIDER_DP = 1
 
@@ -64,7 +66,7 @@ internal fun PlayerQualityMenu(
     }
     if (!touch) {
         TvSettingsChoicePicker(
-            title = "Quality",
+            title = tr("Quality"),
             value = value,
             values = PlaybackQualityPresentation.choices,
             label = PlaybackQualityPresentation::choiceLabel,
@@ -79,8 +81,8 @@ internal fun PlayerQualityMenu(
             val compact = maxHeight < 480.dp
             Box(Modifier.padding(horizontal = 24.dp, vertical = if (compact) 16.dp else 24.dp)) {
                 Surface(
-                    modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().semantics { paneTitle = "Quality" },
-                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().semantics { paneTitle = tr("Quality") },
+                    shape = RoundedCornerShape(TouchLook.panelRadius),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Column(
@@ -106,7 +108,7 @@ internal fun PlayerQualityMenu(
                             if (scroll.maxValue > 0) selected.bringIntoView()
                         }
                         Text(
-                            "Quality",
+                            tr("Quality"),
                             Modifier.semantics { heading() }.padding(bottom = if (compact) 8.dp else 12.dp),
                             style = MaterialTheme.typography.headlineSmall
                         )
@@ -118,7 +120,7 @@ internal fun PlayerQualityMenu(
                                         if (scroll.canScrollBackward ||
                                             scroll.canScrollForward
                                         ) {
-                                            stateDescription = "Scroll for more options"
+                                            stateDescription = tr("Scroll for more options")
                                         }
                                     }
                             ) {
@@ -196,7 +198,7 @@ internal fun PlayerQualityMenu(
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+                            TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Cancel")) }
                         }
                     }
                 }

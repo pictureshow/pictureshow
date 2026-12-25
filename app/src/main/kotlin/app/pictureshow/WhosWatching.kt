@@ -3,7 +3,6 @@
  */
 package app.pictureshow
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,19 +44,21 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.Server
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.Surface
+import app.pictureshow.tv.pictureFocus
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 
 /** A viewer's own colour behind their initial: steady per user id, dark enough for white type. */
@@ -79,9 +79,8 @@ internal fun ProfileAvatar(server: Server, userId: String, name: String, size: D
         if (!loaded) {
             Text(
                 name.trim().take(1).uppercase().ifEmpty { "?" },
-                color = Color.White,
+                color = DarkLook.text,
                 style = if (size >= 96.dp) MaterialTheme.typography.displayMedium else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clearAndSetSemantics {}
             )
         }
@@ -127,23 +126,23 @@ internal fun WhoIsWatchingPage(
     onSwitchServer: () -> Unit,
     onManage: () -> Unit
 ) {
-    Box(Modifier.fillMaxSize().background(AppBackground).testTag("accounts:picker"), contentAlignment = Alignment.Center) {
+    val room = tiles.firstOrNull { it.key == initialKey } ?: tiles.firstOrNull()
+    TvRoom(room?.account?.server, Modifier.testTag("accounts:picker"), wide = true) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 32.dp),
+            Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 48.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                "Who’s watching?",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                tr("Who's watching?"),
+                style = MaterialTheme.typography.headlineLarge,
+                color = DarkLook.text,
                 modifier = Modifier.semantics { heading() }
             )
             if (serverName != null) {
                 Text(
                     serverName,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color(0xFFB4BBCB),
+                    color = DarkLook.second,
                     modifier = Modifier.padding(top = 6.dp)
                 )
             }
@@ -169,9 +168,9 @@ internal fun WhoIsWatchingPage(
                 }
                 if (onAddUser != null) {
                     ProfileCircle(
-                        label = "Add user",
+                        label = tr("Add user"),
                         lines = emptyList(),
-                        description = "Add user",
+                        description = tr("Add user"),
                         initial = initialKey == "add-user",
                         enabled = enabled,
                         tag = "accounts:add-user",
@@ -179,26 +178,26 @@ internal fun WhoIsWatchingPage(
                         onLongClick = null
                     ) {
                         Box(
-                            Modifier.size(ProfileCircleSize).background(Color(0xFF262C3B), CircleShape),
+                            Modifier.size(ProfileCircleSize).background(DarkLook.raised, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(tvIcon("add"), contentDescription = null, tint = Color(0xFFDDE2EE), modifier = Modifier.size(48.dp))
+                            Icon(tvIcon("add"), contentDescription = null, tint = DarkLook.second, modifier = Modifier.size(48.dp))
                         }
                     }
                 }
             }
-            message?.let { StatusLine(it, color = Color(0xFFFFCCB8)) }
+            message?.let { StatusLine(it, color = DarkLook.error) }
             Spacer(Modifier.height(32.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 QuietPill(
-                    "Switch server",
+                    tr("Switch server"),
                     tvIcon("switch-server"),
                     "accounts:switch-server",
                     enabled,
                     initialKey == "servers",
                     onSwitchServer
                 )
-                QuietPill("Manage profiles", tvIcon("settings"), "accounts:manage", enabled, initialKey == "manage", onManage)
+                QuietPill(tr("Manage profiles"), tvIcon("settings"), "accounts:manage", enabled, initialKey == "manage", onManage)
             }
         }
     }
@@ -219,36 +218,25 @@ private fun ProfileCircle(
     avatar: @Composable () -> Unit
 ) {
     val focus = remember { FocusRequester() }
-    var focused by remember { mutableStateOf(false) }
+    val focused = remember { mutableStateOf(false) }
     Column(Modifier.width(ProfileCircleSize + 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onClick,
             onLongClick = onLongClick,
             enabled = enabled,
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                focusedContainerColor = Color.Transparent,
-                pressedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent
-            ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
-            border = ClickableSurfaceDefaults.border(
-                focusedBorder = Border(BorderStroke(4.dp, Color.White), inset = 0.dp, shape = CircleShape)
-            ),
             modifier = Modifier.size(ProfileCircleSize).focusRequester(focus).testTag(tag)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused.value = it.isFocused },
+            rest = Rest.Bare
         ) {
             // Inside the surface, so the description merges into the focusable node a screen reader lands on; on the
             // surface's own modifier it became a separate, unfocusable node beside it.
-            Box(Modifier.semantics { contentDescription = description }) { avatar() }
+            Box(Modifier.pictureFocus(focused, round = true).semantics { contentDescription = description }) { avatar() }
         }
         Spacer(Modifier.height(16.dp))
         Text(
             label,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (focused) Color.White else Color(0xFFC3C9D6),
+            color = if (focused.value) DarkLook.text else DarkLook.second,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -258,7 +246,7 @@ private fun ProfileCircle(
             Text(
                 it,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF97A0B3),
+                color = DarkLook.quiet,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -283,15 +271,8 @@ private fun QuietPill(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0xFF1E2433),
-            contentColor = Color(0xFFC3C9D6),
-            focusedContainerColor = Color(0xFFE8EBF3),
-            focusedContentColor = AppBackground
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-        modifier = Modifier.focusRequester(focus).testTag(tag)
+        modifier = Modifier.focusRequester(focus).testTag(tag),
+        shape = CircleShape
     ) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -344,12 +325,9 @@ internal fun ManageProfilesPage(
     onDone: () -> Unit
 ) {
     val restoring = LocalRestoringConfirmationFocus.current
-    Box(
-        Modifier.fillMaxSize().background(AppBackground).testTag("accounts:manage-page"),
-        contentAlignment = Alignment.TopCenter
-    ) {
+    TvRoom(profiles.firstOrNull()?.account?.server, Modifier.testTag("accounts:manage-page"), wide = true, named = false) {
         Column(
-            Modifier
+            Modifier.align(Alignment.TopCenter)
                 .widthIn(max = 760.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -357,17 +335,16 @@ internal fun ManageProfilesPage(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Manage profiles",
+                tr("Manage profiles"),
                 style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = DarkLook.text,
                 modifier = Modifier.padding(bottom = 4.dp).semantics {
                     if (!restoring) heading() else hideFromAccessibility()
                 }
             )
             error?.let { Message(it) }
             if (profiles.isNotEmpty()) {
-                ManageSectionLabel("Profiles", restoring)
+                ManageSectionLabel(tr("Profiles"), restoring)
                 profiles.forEach { profile ->
                     Row(
                         Modifier.fillMaxWidth().focusGroup(),
@@ -392,7 +369,6 @@ internal fun ManageProfilesPage(
                                     Text(
                                         profile.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -409,7 +385,7 @@ internal fun ManageProfilesPage(
                             }
                         }
                         ManageActionButton(
-                            visibleLabel = "Remove",
+                            visibleLabel = tr("Remove"),
                             spokenLabel = profile.removeLabel,
                             initial = profile.initialRemove,
                             enabled = enabled,
@@ -421,20 +397,19 @@ internal fun ManageProfilesPage(
                     }
                 }
             }
-            ManageSectionLabel("Servers", restoring)
+            ManageSectionLabel(tr("Servers"), restoring)
             servers.forEach { server ->
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF161B28), RoundedCornerShape(14.dp))
+                        .background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius))
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         server.displayName,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        color = DarkLook.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { if (restoring) hideFromAccessibility() }
@@ -445,7 +420,7 @@ internal fun ManageProfilesPage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ManageActionButton(
-                            visibleLabel = "Sign in another user",
+                            visibleLabel = tr("Sign in another user"),
                             spokenLabel = server.signInLabel,
                             initial = server.initialSignIn,
                             enabled = enabled,
@@ -457,7 +432,11 @@ internal fun ManageProfilesPage(
                         if (server.onHeaders != null && server.headersLabel != null) {
                             ManageActionButton(
                                 visibleLabel = server.headersLabel,
-                                spokenLabel = "${server.headersLabel} for ${server.displayName}",
+                                spokenLabel = tr(
+                                    "{setting} for {server}",
+                                    "setting" to server.headersLabel,
+                                    "server" to server.displayName
+                                ),
                                 initial = false,
                                 enabled = enabled,
                                 restoring = restoring,
@@ -467,7 +446,7 @@ internal fun ManageProfilesPage(
                             )
                         }
                         ManageActionButton(
-                            visibleLabel = "Remove",
+                            visibleLabel = tr("Remove"),
                             spokenLabel = server.removeLabel,
                             initial = server.initialRemove,
                             enabled = enabled,
@@ -485,8 +464,8 @@ internal fun ManageProfilesPage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ManageActionButton(
-                    visibleLabel = "Add a server",
-                    spokenLabel = "Add a server",
+                    visibleLabel = tr("Add a server"),
+                    spokenLabel = tr("Add a server"),
                     initial = initialAddServer,
                     enabled = enabled,
                     restoring = restoring,
@@ -495,8 +474,8 @@ internal fun ManageProfilesPage(
                     onClick = onAddServer
                 )
                 ManageActionButton(
-                    visibleLabel = "Done",
-                    spokenLabel = "Done",
+                    visibleLabel = tr("Done"),
+                    spokenLabel = tr("Done"),
                     initial = initialDone,
                     enabled = enabled,
                     restoring = restoring,
@@ -513,9 +492,8 @@ internal fun ManageProfilesPage(
 private fun ManageSectionLabel(title: String, restoring: Boolean) {
     Text(
         title,
-        color = AppAccent,
+        color = DarkLook.amber,
         style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 8.dp, bottom = 2.dp).semantics {
             if (!restoring) heading() else hideFromAccessibility()
         }
@@ -536,16 +514,6 @@ private fun ManageSurfaceRow(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0xFF1A2030),
-            contentColor = Color.White,
-            focusedContainerColor = Color(0xFFE8EBF3),
-            focusedContentColor = AppBackground,
-            pressedContainerColor = Color(0xFFE8EBF3),
-            pressedContentColor = AppBackground
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         modifier = modifier
             .focusRequester(focus)
             .focusProperties { canFocus = !restoring || initial }
@@ -570,16 +538,6 @@ private fun ManageActionButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (quiet) Color(0xFF1E2433) else Color(0xFF262E42),
-            contentColor = if (quiet) Color(0xFFC3C9D6) else Color.White,
-            focusedContainerColor = Color(0xFFE8EBF3),
-            focusedContentColor = AppBackground,
-            pressedContainerColor = Color(0xFFE8EBF3),
-            pressedContentColor = AppBackground
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
         modifier = Modifier
             .focusRequester(focus)
             .focusProperties { canFocus = !restoring || initial }
@@ -587,7 +545,8 @@ private fun ManageActionButton(
             .semantics {
                 text = AnnotatedString(spokenLabel)
                 if (restoring && !initial) hideFromAccessibility()
-            }
+            },
+        shape = CircleShape
     ) {
         Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
             Text(visibleLabel, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
