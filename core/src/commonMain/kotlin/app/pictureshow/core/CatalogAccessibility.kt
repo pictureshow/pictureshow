@@ -15,20 +15,20 @@ fun catalogAnnouncement(item: MediaItem): String = buildList {
         if (dated) {
             airDateLabel(item)?.let(::add)
         } else {
-            item.parentIndexNumber?.let { add("Season $it") }
-            item.indexNumber?.let { add("Episode $it") }
+            item.parentIndexNumber?.let { add(tr("Season {n}", "n" to it)) }
+            item.indexNumber?.let { add(tr("Episode {n}", "n" to it)) }
         }
     }
     if (!(dated && airDateLabel(item) != null)) item.productionYear?.let { add(it.toString()) }
     if (item.isWatched) {
-        add("Watched")
+        add(tr("Watched"))
     } else if (!item.isEmptyContainer && item.userData.playbackPositionTicks > 0) {
         add(resumeLabel(item.userData.playbackPositionTicks))
     }
     if (item.type == "BoxSet") {
-        item.childCount?.takeIf { it > 0 }?.let { add(if (it == 1) "1 title" else "$it titles") }
+        item.childCount?.takeIf { it > 0 }?.let { add(trn(it, "{n} title", "{n} titles")) }
     } else {
-        item.userData.unplayedItemCount?.takeUnless { item.isEmptyContainer }?.let { add("$it unplayed") }
+        item.userData.unplayedItemCount?.takeUnless { item.isEmptyContainer }?.let { add(trn(it, "{n} unplayed", "{n} unplayed")) }
     }
-    if (item.userData.isFavorite) add("Favorite")
+    if (item.userData.isFavorite) add(trIn("title", "Favorite"))
 }.joinToString(", ")

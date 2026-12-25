@@ -5,7 +5,6 @@ package app.pictureshow
 
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -50,7 +49,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -59,17 +57,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -115,8 +108,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -137,6 +128,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
+import app.pictureshow.core.counted
 import app.pictureshow.core.sync.SyncAccessNotice
 import app.pictureshow.core.sync.SyncPhase
 import app.pictureshow.core.sync.SyncQuality
@@ -148,7 +140,16 @@ import app.pictureshow.core.sync.syncPeople
 import app.pictureshow.core.sync.syncPhase
 import app.pictureshow.core.sync.syncShowsLocalPlayback
 import app.pictureshow.core.sync.syncTransportAvailable
-import java.text.NumberFormat
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
+import app.pictureshow.tv.Rest
+import app.pictureshow.ui.look.CircularProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.SegmentedButton
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.TopAppBar
 import kotlinx.coroutines.flow.first
 
 /** Preserve the production three-argument API, including its trailing dismiss lambda. */
@@ -168,7 +169,7 @@ internal fun SyncPlayPanel(
     onDeparturePresented: ((Long) -> Unit)? = null
 ) {
     val tv = usesTvInterface(LocalContext.current)
-    val pane = stringResource(R.string.sync_title)
+    val pane = tr("Watch together")
     var touchName by rememberSaveable(state.server, state.viewer) { mutableStateOf("") }
     val tvName = key(state.server, state.viewer) { rememberTextFieldState() }
     val name = if (tv) tvName.text.toString() else touchName
@@ -269,7 +270,12 @@ internal fun SyncPlayPanel(
                 if (target != null) {
                     snapshotFlow { target.placedQueue == queueRevision }.first { it }
                     target.focus.requestFocus()
-                    target.reveal.bringIntoView()
+                    // Compose first gives the lost focus to the row above and starts scrolling there. This row is on screen when
+                    // asked at once, so nothing stops that scroll from carrying it off: ask again while it moves.
+                    repeat(3) {
+                        withFrameNanos { }
+                        target.reveal.bringIntoView()
+                    }
                 }
             } else if (usable) {
                 waitFocus.requestFocus()
@@ -282,25 +288,16 @@ internal fun SyncPlayPanel(
     }
     val create: @Composable (Modifier) -> Unit = { modifier ->
         if (tv) {
-            androidx.tv.material3.Button(
+            app.pictureshow.tv.Button(
                 onClick = { action("create", name.trim()) },
                 enabled = !state.busy && name.isNotBlank(),
-                modifier = modifier.focusRequester(createFocus).testTag("sync:create"),
-                scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f),
-                colors = androidx.tv.material3.ButtonDefaults.colors(
-                    containerColor = TvMaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = TvMaterialTheme.colorScheme.onSecondaryContainer,
-                    focusedContainerColor = TvMaterialTheme.colorScheme.onSurface,
-                    focusedContentColor = TvMaterialTheme.colorScheme.inverseOnSurface,
-                    disabledContainerColor = TvMaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
-                    disabledContentColor = TvMaterialTheme.colorScheme.onSurface.copy(alpha = .38f)
-                )
-            ) { androidx.tv.material3.Text(stringResource(R.string.sync_create_join)) }
+                modifier = modifier.focusRequester(createFocus).testTag("sync:create")
+            ) { androidx.tv.material3.Text(tr("Create and join")) }
         } else {
             Button(onClick = {
                 action("create", name.trim())
             }, enabled = !state.busy && name.isNotBlank(), modifier = modifier.testTag("sync:create")) {
-                Text(stringResource(R.string.sync_create_join), maxLines = 2)
+                Text(tr("Create and join"), maxLines = 2)
             }
         }
     }
@@ -315,17 +312,11 @@ internal fun SyncPlayPanel(
             }
         )
         if (tv) {
-            androidx.tv.material3.OutlinedButton(
+            app.pictureshow.tv.Button(
                 onClick = { action("leave", null) },
                 modifier = modifier,
-                enabled = state.phase != "Leaving",
-                scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f),
-                colors = androidx.tv.material3.ButtonDefaults.colors(
-                    contentColor = TvMaterialTheme.colorScheme.error,
-                    focusedContentColor = TvMaterialTheme.colorScheme.onError,
-                    focusedContainerColor = TvMaterialTheme.colorScheme.error
-                )
-            ) { androidx.tv.material3.Text(stringResource(R.string.sync_leave)) }
+                enabled = state.phase != "Leaving"
+            ) { androidx.tv.material3.Text(tr("Leave group")) }
         } else {
             TextButton(
                 onClick = { action("leave", null) },
@@ -334,7 +325,7 @@ internal fun SyncPlayPanel(
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 contentPadding = PaddingValues(0.dp)
             ) {
-                Text(stringResource(R.string.sync_leave))
+                Text(tr("Leave group"))
             }
         }
     }
@@ -346,15 +337,15 @@ internal fun SyncPlayPanel(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.sync_leave_explanation), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(syncLeaveExplanation(tv), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     leave(Modifier)
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 4.dp)) {
                     if (tv) {
-                        SyncText(stringResource(R.string.sync_leave_explanation), true, small = true)
+                        SyncText(syncLeaveExplanation(tv), true, small = true)
                     } else {
-                        Text(stringResource(R.string.sync_leave_explanation), style = MaterialTheme.typography.bodySmall)
+                        Text(syncLeaveExplanation(tv), style = MaterialTheme.typography.bodySmall)
                     }
                     leave(if (tv) Modifier.fillMaxWidth() else Modifier.align(Alignment.Start))
                 }
@@ -363,15 +354,11 @@ internal fun SyncPlayPanel(
             create(Modifier.fillMaxWidth())
         }
     }
-    val scope = stringResource(
-        R.string.sync_scope,
-        state.server.ifBlank { stringResource(R.string.sync_this_server) },
-        state.viewer.ifBlank { stringResource(R.string.sync_signed_in) }
-    )
+    val scope = state.server.ifBlank { tr("This server") } + " · " + state.viewer.ifBlank { tr("Signed-in account") }
     val body: @Composable ColumnScope.(Boolean, Boolean) -> Unit = { compactHeight, compactIme ->
         if (!tv && !compactHeight) {
             fixtureLabel?.let {
-                SyncText(stringResource(R.string.sync_fixture, it), false, Modifier.testTag("sync:fixture"), small = true)
+                SyncText(syncFixtureText(it), false, Modifier.testTag("sync:fixture"), small = true)
             }
         }
         if (!tv && !compactIme) SyncText(scope, false, small = true)
@@ -399,7 +386,7 @@ internal fun SyncPlayPanel(
                 touchWindowSize
             )
         } else if (uncertain) {
-            if (notice?.kind != SyncNoticeKind.LEAVE_UNCONFIRMED) SyncText(stringResource(R.string.sync_leave_unconfirmed), tv)
+            if (notice?.kind != SyncNoticeKind.LEAVE_UNCONFIRMED) SyncText(syncLeaveUnconfirmed(tv), tv)
         } else {
             SyncGroups(state, action, tv, first, name, {
                 touchName = it.take(200)
@@ -409,7 +396,7 @@ internal fun SyncPlayPanel(
     if (tv) {
         app.pictureshow.ui.PictureshowTheme {
             TvSettingsPanel(
-                stringResource(R.string.sync_title),
+                tr("Watch together"),
                 onDismiss,
                 chooserFocus, modifier = Modifier.testTag("sync:panel").then(chooserInput),
                 contentFocusRequestAllowed = { joined || uncertain || recovery != null || !chooserUserMoved },
@@ -417,7 +404,7 @@ internal fun SyncPlayPanel(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         fixtureLabel?.let {
                             androidx.tv.material3.Text(
-                                stringResource(R.string.sync_fixture, it),
+                                syncFixtureText(it),
                                 Modifier.testTag("sync:fixture"),
                                 style = TvMaterialTheme.typography.bodySmall,
                                 color = TvMaterialTheme.colorScheme.onSurfaceVariant
@@ -458,9 +445,9 @@ internal fun SyncPlayPanel(
                         {
                             Column {
                                 TvSettingsSectionHeader(
-                                    stringResource(R.string.sync_create),
+                                    tr("Create a group"),
                                     Modifier.testTag("sync:create-heading"),
-                                    supportingText = stringResource(R.string.sync_privacy)
+                                    supportingText = tr("People on this server can see your group and members. No public invite link.")
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 SyncTvNameField(
@@ -512,7 +499,7 @@ internal fun SyncPlayPanel(
                                     if (compactHeight) {
                                         fixtureLabel?.let {
                                             Text(
-                                                stringResource(R.string.sync_fixture, it),
+                                                syncFixtureText(it),
                                                 Modifier.testTag("sync:fixture"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 maxLines = 1
@@ -522,7 +509,7 @@ internal fun SyncPlayPanel(
                                 }
                             }, navigationIcon = {
                                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("sync:close")) {
-                                    Icon(syncIcon("close"), stringResource(R.string.sync_close))
+                                    Icon(syncIcon("close"), tr("Close"))
                                 }
                             }, expandedHeight = if (compactHeight) 48.dp else 64.dp, scrollBehavior = scrollBehavior)
                         },
@@ -684,9 +671,11 @@ private fun SyncTvNameField(
         keyboard?.hide()
         requestKeyboard(false)
     }
-    OutlinedTextField(
+    androidx.compose.material3.OutlinedTextField(
         state = name,
-        label = { Text(stringResource(R.string.sync_group_name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        shape = MaterialTheme.shapes.large,
+        colors = app.pictureshow.ui.look.fieldColors(),
+        label = { Text(tr("Group name"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         enabled = !state.busy || state.departure != null || state.notice?.kind == SyncNoticeKind.LEFT,
         lineLimits = TextFieldLineLimits.SingleLine,
         inputTransformation = { if (length > 200) replace(200, length, "") },
@@ -754,14 +743,14 @@ private fun SyncGroups(
     }
     val mountedForm = remember { movableContentOf<@Composable () -> Unit> { it() } }
     val form: @Composable () -> Unit = {
-        SyncHeading(stringResource(R.string.sync_create), false)
+        SyncHeading(tr("Create a group"), false)
         Layout(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             content = {
                 OutlinedTextField(
                     name,
                     onName,
-                    label = { Text(stringResource(R.string.sync_group_name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text(tr("Group name"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     enabled = !state.busy,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Go),
@@ -808,12 +797,14 @@ private fun SyncGroups(
     val formFirst = !tv && canCreate && state.groups.isEmpty()
     if (formFirst) mountedForm(form)
     if (!compactEditing) {
-        if (state.accessAllowed && !(tv && canCreate)) SyncText(stringResource(R.string.sync_privacy), tv, small = true)
+        if (state.accessAllowed && !(tv && canCreate)) {
+            SyncText(tr("People on this server can see your group and members. No public invite link."), tv, small = true)
+        }
         val accessNotice = when (state.access.notice) {
-            SyncAccessNotice.CHECKING -> R.string.sync_checking
-            SyncAccessNotice.UNKNOWN -> R.string.sync_check_access
-            SyncAccessNotice.UNAVAILABLE -> R.string.sync_access_failed
-            SyncAccessNotice.DENIED -> R.string.sync_access_denied
+            SyncAccessNotice.CHECKING -> tr("Checking access…")
+            SyncAccessNotice.UNKNOWN -> tr("Refresh to check whether your account can join groups.")
+            SyncAccessNotice.UNAVAILABLE -> tr("Could not check access. Refresh to try again.")
+            SyncAccessNotice.DENIED -> tr("Your account cannot join groups. Ask your server admin to turn on SyncPlay for your account.")
             SyncAccessNotice.ALLOWED -> null
         }
         accessNotice?.let {
@@ -824,19 +815,21 @@ private fun SyncGroups(
             ) {
                 if (state.busy) CircularProgressIndicator(Modifier.size(24.dp))
                 if (tv) {
-                    androidx.tv.material3.Text(stringResource(it), Modifier.testTag("sync:access"))
+                    androidx.tv.material3.Text(it, Modifier.testTag("sync:access"))
                 } else {
-                    Text(stringResource(it), Modifier.testTag("sync:access"))
+                    Text(it, Modifier.testTag("sync:access"))
                 }
             }
             if (tv) Spacer(Modifier.height(8.dp))
         }
-        if (state.accessAllowed && state.policy == "JoinGroups") SyncText(stringResource(R.string.sync_join_only), tv, small = true)
-        if (state.accessAllowed) SyncHeading(stringResource(R.string.sync_groups), tv)
+        if (state.accessAllowed && state.policy == "JoinGroups") {
+            SyncText(tr("Your account can join existing groups. Ask your server admin about creating a group."), tv, small = true)
+        }
+        if (state.accessAllowed) SyncHeading(tr("Groups on this server"), tv)
         val groupRows: @Composable () -> Unit = {
             if (tv || !state.busy) {
                 SyncSecondaryAction(
-                    stringResource(R.string.sync_refresh),
+                    tr("Refresh groups"),
                     { action("refresh", null) },
                     tv,
                     Modifier.testTag("sync:refresh").then(
@@ -855,19 +848,24 @@ private fun SyncGroups(
             when (state.groupList.state) {
                 app.pictureshow.core.sync.SyncGroupListState.EMPTY -> {
                     if (tv) Spacer(Modifier.height(12.dp))
-                    SyncText(stringResource(R.string.sync_empty), tv, Modifier.testTag("sync:empty"), small = tv)
+                    SyncText(tr("No groups are available on this server."), tv, Modifier.testTag("sync:empty"), small = tv)
                 }
                 // The error notice says the same thing when it is still up; this line stays once it's dismissed.
                 app.pictureshow.core.sync.SyncGroupListState.FAILED -> if (state.notice?.kind != SyncNoticeKind.GROUPS_FAILED) {
                     if (tv) Spacer(Modifier.height(12.dp))
-                    SyncText(stringResource(R.string.sync_groups_unreachable), tv, Modifier.testTag("sync:groups-failed"), small = tv)
+                    SyncText(
+                        tr("Couldn't reach the server, so groups can't be shown. Refresh to try again."),
+                        tv,
+                        Modifier.testTag("sync:groups-failed"),
+                        small = tv
+                    )
                 }
                 else -> Unit
             }
             if (state.accessAllowed) {
                 Column {
                     state.groups.forEach { group ->
-                        val count = pluralStringResource(R.plurals.sync_people_watching, group.members, syncNumber(group.members))
+                        val count = trn(group.members, "{n} person watching", "{n} people watching", "n" to counted(group.members))
                         val modifier = Modifier.testTag("sync:join:${group.id}").then(
                             if (primaryGroup == group.id) Modifier.focusRequester(if (tv) joinFocus else first) else Modifier
                         )
@@ -880,7 +878,7 @@ private fun SyncGroups(
                                 onClick = { action("join", group.id) },
                                 trailing = {
                                     androidx.tv.material3.Text(
-                                        stringResource(R.string.sync_join),
+                                        tr("Join"),
                                         style = TvMaterialTheme.typography.labelLarge
                                     )
                                 }
@@ -892,7 +890,7 @@ private fun SyncGroups(
                                 modifier = modifier,
                                 trailingContent = {
                                     FilledTonalButton(onClick = { action("join", group.id) }, enabled = !state.busy) {
-                                        Text(stringResource(R.string.sync_join))
+                                        Text(tr("Join"))
                                     }
                                 }
                             )
@@ -963,9 +961,9 @@ private fun SyncJoined(
             initiallyRevealed = true
         }
     }
-    val groupName = state.groupName ?: stringResource(R.string.sync_your_group)
+    val groupName = state.groupName ?: tr("Your group")
     val peopleCount = state.participants.size
-    val peopleText = pluralStringResource(R.plurals.sync_people_watching, peopleCount, syncNumber(peopleCount))
+    val peopleText = trn(peopleCount, "{n} person watching", "{n} people watching", "n" to counted(peopleCount))
     if (tv) {
         Row(
             Modifier.tvSettingsVisualBlock().fillMaxWidth().padding(horizontal = 16.dp),
@@ -999,9 +997,9 @@ private fun SyncJoined(
     }
     val current = state.queue.firstOrNull { it.current }
     val currentTitle = if (state.queue.isEmpty()) {
-        stringResource(R.string.sync_nothing_playing)
+        tr("Nothing playing yet")
     } else if (current == null) {
-        stringResource(R.string.sync_title_unavailable)
+        tr("Title unavailable")
     } else {
         syncQueueTitle(current)
     }
@@ -1042,14 +1040,14 @@ private fun SyncJoined(
     }
     val panelQuality = syncPanelQuality(state.quality, hasRecovery)
     if ((notice == null || state.phase !in setOf("Error", "Reconnecting")) && syncPhase(state.phase, state.waitReason) != SyncPhase.EMPTY) {
-        val phase = syncPhaseText(state)
+        val phase = syncPhaseText(state, tv)
         val status = if (panelQuality == SyncQuality.UNKNOWN) phase else "$phase\u00a0·\u00a0${syncQualityText(panelQuality)}"
         SyncText(status, tv, Modifier.testTag("sync:phase").semantics { liveRegion = LiveRegionMode.Polite }, small = compactHeight)
     }
     if (!tv) SyncText(peopleText, false, Modifier.testTag("sync:people-count"), small = true)
     if (tv && state.queue.isEmpty()) {
         SyncText(
-            stringResource(R.string.sync_empty_next_step),
+            tr("Play something from your library for everyone."),
             true,
             Modifier.padding(top = 8.dp).testTag("sync:empty-next-step"),
             small = true
@@ -1057,23 +1055,22 @@ private fun SyncJoined(
     }
     if (tv && state.queue.isNotEmpty()) {
         SyncText(
-            stringResource(R.string.sync_group_context),
+            tr("Playback and queue are shared."),
             true,
             Modifier.padding(top = 8.dp).testTag("sync:personal"),
             small = true
         )
     }
-    val local = stringResource(
-        when (state.localPlayback) {
-            SyncLocalPlayback.UNAVAILABLE -> R.string.sync_local_unavailable
-            SyncLocalPlayback.PREPARING -> R.string.sync_local_preparing
-            SyncLocalPlayback.BUFFERING -> R.string.sync_local_buffering
-            SyncLocalPlayback.READY -> R.string.sync_local_ready
-        }
-    )
+    val local = when (state.localPlayback) {
+        SyncLocalPlayback.UNAVAILABLE -> tr("Playback status unavailable")
+        SyncLocalPlayback.PREPARING -> tr("Preparing playback…")
+        SyncLocalPlayback.BUFFERING -> tr("Buffering")
+        SyncLocalPlayback.READY -> tr("Ready")
+    }
     if (syncShowsLocalPlayback(state.queue.size)) {
         SyncText(
-            stringResource(R.string.sync_local_fact, stringResource(R.string.sync_this_device), local),
+            // For translators: "This device: Ready".
+            tr("{device}: {status}", "device" to if (tv) tr("This TV") else tr("This device"), "status" to local),
             tv,
             Modifier.testTag("sync:local"),
             small = compactHeight
@@ -1082,7 +1079,7 @@ private fun SyncJoined(
     if (!compactHeight &&
         state.quality != SyncQuality.UNKNOWN
     ) {
-        SyncText(stringResource(R.string.sync_estimate_explanation), tv, small = true)
+        SyncText(syncEstimateExplanation(tv), tv, small = true)
     }
     var topControlFocused by remember(state.groupId, transport) { mutableStateOf(false) }
     LaunchedEffect(tv, topControlFocused, state.groupId) {
@@ -1106,7 +1103,7 @@ private fun SyncJoined(
         ) {
             SyncTransport(
                 "previous",
-                stringResource(R.string.sync_previous),
+                tr("Previous"),
                 {
                     action("previous", null)
                 },
@@ -1119,7 +1116,7 @@ private fun SyncJoined(
             val play = state.phase != "Playing"
             SyncTransport(
                 if (play) "play" else "pause",
-                stringResource(if (play) R.string.sync_play else R.string.sync_pause),
+                if (play) tr("Play") else tr("Pause"),
                 { action(if (play) "play" else "pause", null) },
                 tv,
                 Modifier.testTag(if (play) "sync:play" else "sync:pause").onFocusChanged {
@@ -1138,7 +1135,7 @@ private fun SyncJoined(
             )
             SyncTransport(
                 "next",
-                stringResource(R.string.sync_next),
+                trIn("the next title", "Next"),
                 { action("next", null) },
                 tv,
                 Modifier.testTag("sync:next").onFocusChanged {
@@ -1151,12 +1148,16 @@ private fun SyncJoined(
     if (compactHeight &&
         state.quality != SyncQuality.UNKNOWN
     ) {
-        SyncText(stringResource(R.string.sync_estimate_explanation), tv, small = true)
+        SyncText(syncEstimateExplanation(tv), tv, small = true)
     }
     val waitSetting: @Composable () -> Unit = {
         SyncToggle(
-            stringResource(R.string.sync_wait_for_me),
-            stringResource(if (usable) R.string.sync_wait_explanation else R.string.sync_wait_unavailable),
+            if (tv) tr("Wait for this TV") else tr("Wait for this device"),
+            when {
+                !usable -> tr("Available when connected and playback is ready.")
+                tv -> tr("When off, the group does not wait for this TV.")
+                else -> tr("When off, the group does not wait for this device.")
+            },
             !state.ignoreWait,
             { action("ignore-wait", (!state.ignoreWait).toString()) },
             tv,
@@ -1178,23 +1179,25 @@ private fun SyncJoined(
             ),
             usable
         )
-        if (!tv) SyncText(stringResource(R.string.sync_personal), false, small = true)
+        if (!tv) SyncText(tr("Group playback and queue are shared. Audio, subtitles and quality stay personal."), false, small = true)
     }
     val playbackSettings: @Composable () -> Unit = {
         if (tv) {
             androidx.tv.material3.Text(
-                stringResource(R.string.sync_repeat),
+                tr("Repeat"),
                 Modifier.tvSettingsVisualBlock().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
                 style = TvMaterialTheme.typography.bodyLarge,
                 color = TvMaterialTheme.colorScheme.onSurface
             )
         } else {
-            SyncHeading(stringResource(R.string.sync_repeat), false, compact = true)
+            SyncHeading(tr("Repeat"), false, compact = true)
         }
         val repeats = listOf(
-            "RepeatNone" to R.string.sync_repeat_off,
-            "RepeatOne" to R.string.sync_repeat_one,
-            "RepeatAll" to R.string.sync_repeat_all
+            "RepeatNone" to trIn("repeat", "Off"),
+            // For translators: repeats the title that is playing.
+            "RepeatOne" to trIn("repeat", "One"),
+            // For translators: repeats everything in the queue.
+            "RepeatAll" to trIn("repeat", "All")
         )
         if (tv) {
             val repeatFocus = remember { List(3) { FocusRequester() } }
@@ -1205,11 +1208,10 @@ private fun SyncJoined(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 repeats.forEach { (value, label) ->
-                    androidx.tv.material3.FilterChip(
+                    app.pictureshow.tv.FilterChip(
                         selected = state.repeat == value,
                         onClick = { action("repeat", value) },
                         enabled = usable,
-                        scale = androidx.tv.material3.FilterChipDefaults.scale(focusedScale = 1f),
                         modifier = Modifier.testTag("sync:repeat:$value").focusRequester(
                             repeatFocus[
                                 repeats.indexOfFirst {
@@ -1230,7 +1232,7 @@ private fun SyncJoined(
                             null
                         }
                     ) {
-                        androidx.tv.material3.Text(stringResource(label))
+                        androidx.tv.material3.Text(label)
                     }
                 }
             }
@@ -1244,13 +1246,13 @@ private fun SyncJoined(
                         shape = SegmentedButtonDefaults.itemShape(index, repeats.size),
                         modifier = Modifier.testTag("sync:repeat:$value")
                     ) {
-                        Text(stringResource(label))
+                        Text(label)
                     }
                 }
             }
         }
         SyncToggle(
-            stringResource(R.string.sync_shuffle),
+            tr("Shuffle"),
             null,
             state.shuffle == "Shuffle",
             { action("shuffle", if (state.shuffle == "Shuffle") "Sorted" else "Shuffle") },
@@ -1260,14 +1262,14 @@ private fun SyncJoined(
         )
     }
     val queue: @Composable () -> Unit = {
-        SyncHeading(stringResource(R.string.sync_queue), tv)
-        if (state.queue.isEmpty()) SyncText(stringResource(R.string.sync_queue_empty), tv)
+        SyncHeading(tr("Group queue"), tv)
+        if (state.queue.isEmpty()) SyncText(tr("Play a movie, episode or song while you're in this group, and it starts for everyone."), tv)
         Column {
             state.queue.forEach { entry ->
                 key(entry.id) {
                     val title = syncQueueTitle(entry)
-                    val current = if (entry.current) stringResource(R.string.sync_now_playing) else null
-                    val remove = stringResource(R.string.sync_remove_title, title)
+                    val current = if (entry.current) tr("Now playing") else null
+                    val remove = tr("Remove {title} from the group queue", "title" to title)
                     if (tv) {
                         val entryTarget = remember { SyncQueueTarget() }
                         val placedQueue = state.queue.map { it.id }
@@ -1313,8 +1315,8 @@ private fun SyncJoined(
         }
     }
     val roster: @Composable () -> Unit = {
-        SyncHeading(stringResource(R.string.sync_people), tv)
-        SyncText(stringResource(R.string.sync_readiness_unknown), tv, small = true)
+        SyncHeading(tr("People watching"), tv)
+        SyncText(tr("Jellyfin shares names only, not who is ready."), tv, small = true)
         val people = syncPeople(state.participants)
         Column {
             people.names.forEachIndexed { index, person ->
@@ -1329,7 +1331,7 @@ private fun SyncJoined(
             }
             val remaining = people.remaining
             if (remaining > 0) {
-                val more = pluralStringResource(R.plurals.sync_more_people, remaining, syncNumber(remaining))
+                val more = trn(remaining, "+{n} more person", "+{n} more people", "n" to counted(remaining))
                 if (tv) TvSettingsRow(more, null, readOnly = true, onClick = {}) else SyncText(more, false, small = true)
             }
         }
@@ -1337,15 +1339,15 @@ private fun SyncJoined(
     if (tv) {
         // Section labels explain scope without changing Play → Wait → Repeat → Shuffle.
         TvSettingsSectionHeader(
-            stringResource(R.string.sync_your_settings),
+            tr("Your settings"),
             Modifier.testTag("sync:personal-scope"),
-            supportingText = stringResource(R.string.sync_wait_personal)
+            supportingText = tr("Choose whether the group waits for this TV.")
         )
         waitSetting()
         TvSettingsSectionHeader(
-            stringResource(R.string.sync_group_playback),
+            tr("Group playback"),
             Modifier.testTag("sync:group-scope"),
-            supportingText = stringResource(R.string.sync_group_playback_scope)
+            supportingText = tr("Changes here apply to everyone.")
         )
         playbackSettings()
         queue()
@@ -1354,12 +1356,12 @@ private fun SyncJoined(
         // Shared media leads; a large personal row must not imply the end of this scrollable page.
         queue()
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SyncHeading(stringResource(R.string.sync_group_playback), false, Modifier.testTag("sync:group-scope"), compact = true)
-            SyncText(stringResource(R.string.sync_group_playback_scope), false, small = true)
+            SyncHeading(tr("Group playback"), false, Modifier.testTag("sync:group-scope"), compact = true)
+            SyncText(tr("Changes here apply to everyone."), false, small = true)
         }
         playbackSettings()
         roster()
-        SyncHeading(stringResource(R.string.sync_your_settings), false)
+        SyncHeading(tr("Your settings"), false)
         waitSetting()
     }
 }
@@ -1367,9 +1369,9 @@ private fun SyncJoined(
 /** Both panel and queue use account-filtered metadata; unavailable always wins over a stale title. */
 @Composable
 private fun syncQueueTitle(entry: SyncPlayQueueRow): String = when {
-    entry.titleUnavailable -> stringResource(R.string.sync_title_unavailable)
+    entry.titleUnavailable -> tr("Title unavailable")
     !entry.title.isNullOrBlank() -> entry.title
-    else -> stringResource(R.string.sync_loading)
+    else -> tr("Loading…")
 }
 
 @Composable
@@ -1415,19 +1417,11 @@ private fun SyncTransport(
     primary: Boolean = false
 ) {
     if (tv) {
-        androidx.tv.material3.IconButton(
+        app.pictureshow.tv.IconButton(
             onClick = onClick,
             enabled = enabled,
             modifier = modifier.size(if (primary) 56.dp else 48.dp),
-            scale = androidx.tv.material3.IconButtonDefaults.scale(focusedScale = 1f),
-            colors = if (kind == "remove") {
-                androidx.tv.material3.IconButtonDefaults.colors(
-                    containerColor = Color.Transparent,
-                    contentColor = TvMaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                androidx.tv.material3.IconButtonDefaults.colors()
-            }
+            rest = Rest.Clear
         ) {
             androidx.tv.material3.Icon(syncIcon(kind), label, Modifier.size(24.dp))
         }
@@ -1506,32 +1500,26 @@ private fun SyncText(text: String, tv: Boolean, modifier: Modifier = Modifier, s
 }
 
 @Composable
-internal fun syncPhaseText(state: SyncPlayPresentation): String = stringResource(
+internal fun syncPhaseText(state: SyncPlayPresentation, tv: Boolean = usesTvInterface(LocalContext.current)): String =
     when (syncPhase(state.phase, state.waitReason)) {
-        SyncPhase.JOINING -> R.string.sync_joining
-        SyncPhase.WAITING_BUFFER -> R.string.sync_waiting_buffer
-        SyncPhase.WAITING_SEEK -> R.string.sync_waiting_seek
-        SyncPhase.WAITING -> R.string.sync_waiting
-        SyncPhase.PLAYING -> R.string.sync_group_playing
-        SyncPhase.PAUSED -> R.string.sync_group_paused
-        SyncPhase.RECONNECTING -> R.string.sync_reconnecting
-        SyncPhase.LEAVING -> R.string.sync_leaving
-        SyncPhase.ERROR -> R.string.sync_playback_error
-        SyncPhase.EMPTY -> R.string.sync_nothing_playing
+        SyncPhase.JOINING -> tr("Joining the group…")
+        SyncPhase.WAITING_BUFFER -> tr("Waiting for everyone to be ready")
+        SyncPhase.WAITING_SEEK -> tr("Waiting after a group seek.")
+        SyncPhase.WAITING -> tr("Waiting for the group…")
+        SyncPhase.PLAYING -> tr("Playing with the group")
+        SyncPhase.PAUSED -> tr("Paused by the group")
+        SyncPhase.RECONNECTING -> tr("Reconnecting…")
+        SyncPhase.LEAVING -> tr("Leaving the group…")
+        SyncPhase.ERROR -> syncPlaybackError(tv)
+        SyncPhase.EMPTY -> tr("Nothing playing yet")
     }
-)
 
-@Composable
-internal fun syncQualityText(quality: SyncQuality): String = stringResource(
-    when (quality) {
-        SyncQuality.UNKNOWN -> R.string.sync_quality_unknown
-        SyncQuality.IN_SYNC -> R.string.sync_quality_in_sync
-        SyncQuality.CATCHING_UP -> R.string.sync_quality_catching_up
-        SyncQuality.OUT_OF_SYNC -> R.string.sync_quality_out
-    }
-)
-
-private fun syncNumber(number: Int): String = NumberFormat.getIntegerInstance().format(number)
+internal fun syncQualityText(quality: SyncQuality): String = when (quality) {
+    SyncQuality.UNKNOWN -> tr("Sync estimate unavailable")
+    SyncQuality.IN_SYNC -> tr("Looks in sync")
+    SyncQuality.CATCHING_UP -> tr("Catching up")
+    SyncQuality.OUT_OF_SYNC -> tr("Out of sync · Rejoin")
+}
 
 @Composable
 private fun SyncNoticeBanner(
@@ -1544,30 +1532,30 @@ private fun SyncNoticeBanner(
     pinned: Boolean = false
 ) {
     val message = if (notice.kind == SyncNoticeKind.DEPARTURE) {
-        syncDepartureText(state)
+        syncDepartureText(state, tv)
     } else {
-        stringResource(
-            when (notice.kind) {
-                SyncNoticeKind.ACCESS_FAILED -> R.string.sync_access_failed
-                SyncNoticeKind.GROUPS_FAILED -> R.string.sync_groups_failed
-                SyncNoticeKind.REJOIN -> if (notice.tone == SyncNoticeTone.WARNING) R.string.sync_out_of_sync else R.string.sync_lost
-                SyncNoticeKind.PREPARING -> R.string.sync_local_preparing
-                SyncNoticeKind.LIBRARY_DENIED -> R.string.sync_library_denied
-                SyncNoticeKind.CONNECTION -> R.string.sync_connection
-                SyncNoticeKind.SOURCE_UNAVAILABLE -> R.string.sync_source_unavailable
-                SyncNoticeKind.CHECK_ACCESS -> R.string.sync_check_access
-                SyncNoticeKind.ACCESS_DENIED -> R.string.sync_access_denied
-                SyncNoticeKind.REQUEST_FAILED -> R.string.sync_request_failed
-                SyncNoticeKind.SNAPSHOT -> R.string.sync_snapshot
-                SyncNoticeKind.LEFT, SyncNoticeKind.DEPARTURE -> R.string.sync_left
-                SyncNoticeKind.LEAVE_UNCONFIRMED -> R.string.sync_leave_unconfirmed
-                SyncNoticeKind.SPEED -> R.string.sync_speed
-                SyncNoticeKind.CLOCK -> if (notice.tone == SyncNoticeTone.WARNING) R.string.sync_out_of_sync else R.string.sync_lost
-                SyncNoticeKind.QUEUE_PENDING -> R.string.sync_queue_pending
-                SyncNoticeKind.GROUP_UNAVAILABLE -> R.string.sync_group_unavailable
-                SyncNoticeKind.PLAYBACK_FAILED -> R.string.sync_playback_error
-            }
-        )
+        when (notice.kind) {
+            SyncNoticeKind.ACCESS_FAILED -> tr("Could not check access. Refresh to try again.")
+            SyncNoticeKind.GROUPS_FAILED -> tr("Could not load groups. Refresh to try again.")
+            SyncNoticeKind.REJOIN -> syncLostText(notice.tone, tv)
+            SyncNoticeKind.PREPARING -> tr("Preparing playback…")
+            SyncNoticeKind.LIBRARY_DENIED -> tr("This title is unavailable to your account. Leave the group to keep watching on your own.")
+            SyncNoticeKind.CONNECTION -> tr("Waiting for a server connection. Try again when connected.")
+            SyncNoticeKind.SOURCE_UNAVAILABLE ->
+                tr("Watch together needs an online movie, episode or song. Leave the group to play this source separately.")
+            SyncNoticeKind.CHECK_ACCESS -> tr("Refresh to check whether your account can join groups.")
+            SyncNoticeKind.ACCESS_DENIED ->
+                tr("Your account cannot join groups. Ask your server admin to turn on SyncPlay for your account.")
+            SyncNoticeKind.REQUEST_FAILED -> tr("The server has not confirmed that request. Try again after refreshing the connection.")
+            SyncNoticeKind.SNAPSHOT -> tr("The group has not finished loading. Rejoin to try again.")
+            SyncNoticeKind.LEFT, SyncNoticeKind.DEPARTURE -> syncLeft(tv)
+            SyncNoticeKind.LEAVE_UNCONFIRMED -> syncLeaveUnconfirmed(tv)
+            SyncNoticeKind.SPEED -> tr("Speed is fixed at 1× while watching together.")
+            SyncNoticeKind.CLOCK -> syncLostText(notice.tone, tv)
+            SyncNoticeKind.QUEUE_PENDING -> tr("Waiting for the group queue to update…")
+            SyncNoticeKind.GROUP_UNAVAILABLE -> tr("This group is no longer available. Leave it, then choose another group.")
+            SyncNoticeKind.PLAYBACK_FAILED -> syncPlaybackError(tv)
+        }
     }
     val isError = notice.tone == SyncNoticeTone.ERROR
     val background = if (tv) {
@@ -1600,7 +1588,7 @@ private fun SyncNoticeBanner(
                 state.departure?.cause == app.pictureshow.core.sync.SyncDepartureCause.MANUAL_LEAVE
             ) {
                 state.departure.groupName?.let { name ->
-                    val context = stringResource(R.string.sync_departure_context, name)
+                    val context = tr("Former group: {group}", "group" to name)
                     if (tv) {
                         androidx.tv.material3.Text(context, color = foreground, style = TvMaterialTheme.typography.bodyMedium)
                     } else {
@@ -1609,7 +1597,7 @@ private fun SyncNoticeBanner(
                 }
             }
             notice.action?.takeUnless { it == SyncNoticeAction.LEAVE }?.let { recovery ->
-                val label = stringResource(if (recovery == SyncNoticeAction.REJOIN) R.string.sync_rejoin else R.string.sync_refresh)
+                val label = if (recovery == SyncNoticeAction.REJOIN) tr("Rejoin") else tr("Refresh groups")
                 val invoke = {
                     when (recovery) {
                         SyncNoticeAction.REJOIN -> if (state.groupId != null) action("join", state.groupId) else action("leave", null)
@@ -1619,23 +1607,15 @@ private fun SyncNoticeBanner(
                 }
                 val target = Modifier.testTag("sync:recovery").then(if (first != null) Modifier.focusRequester(first) else Modifier)
                 if (tv) {
-                    androidx.tv.material3.OutlinedButton(
+                    app.pictureshow.tv.Button(
                         onClick = invoke,
                         modifier = target,
-                        scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f),
-                        colors = androidx.tv.material3.ButtonDefaults.colors(
-                            containerColor = Color.Transparent,
-                            contentColor = foreground,
-                            focusedContainerColor = foreground,
-                            focusedContentColor = background
-                        )
+                        rest = Rest.Clear
                     ) { androidx.tv.material3.Text(label) }
                 } else {
                     OutlinedButton(
                         onClick = invoke,
-                        modifier = target,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = foreground),
-                        border = BorderStroke(1.dp, foreground)
+                        modifier = target
                     ) { Text(label) }
                 }
             }
@@ -1661,14 +1641,14 @@ internal fun SyncPlayerStatusChip(state: SyncPlayPresentation, onOpen: () -> Uni
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val count = pluralStringResource(R.plurals.sync_people_watching, state.participants.size, syncNumber(state.participants.size))
-    val name = state.groupName ?: stringResource(R.string.sync_your_group)
+    val count = trn(state.participants.size, "{n} person watching", "{n} people watching", "n" to counted(state.participants.size))
+    val name = state.groupName ?: tr("Your group")
     val phase = if (syncPhase(state.phase, state.waitReason) ==
         SyncPhase.EMPTY
     ) {
-        stringResource(R.string.sync_group_empty_scoped)
+        tr("Group: nothing playing yet")
     } else {
-        syncPhaseText(state)
+        syncPhaseText(state, tv)
     }
     val quality = syncQualityText(state.quality)
     val displayedQuality = quality.takeIf { state.phase in setOf("Playing", "Paused") && syncChipShowsQuality(state.quality) }
@@ -1686,7 +1666,7 @@ internal fun SyncPlayerStatusChip(state: SyncPlayPresentation, onOpen: () -> Uni
         }
     }
     if (tv) {
-        androidx.tv.material3.Button(
+        app.pictureshow.tv.Button(
             onClick = onOpen,
             modifier = modifier.onFocusChanged { focused = it.hasFocus }.testTag("sync:player-chip").semantics {
                 liveRegion =
@@ -1709,24 +1689,72 @@ internal fun Modifier.syncDeparturePresentation(id: Long, onPresented: (Long) ->
     }
 }
 
-@Composable
-private fun syncDepartureText(state: SyncPlayPresentation): String {
-    val departure = state.departure ?: return stringResource(R.string.sync_left)
-    val group = departure.groupName ?: stringResource(R.string.sync_departure_group)
+private fun syncDepartureText(state: SyncPlayPresentation, tv: Boolean): String {
+    val departure = state.departure ?: return syncLeft(tv)
+    val group = departure.groupName
     return when (departure.cause) {
-        app.pictureshow.core.sync.SyncDepartureCause.MANUAL_LEAVE -> stringResource(R.string.sync_left)
-        app.pictureshow.core.sync.SyncDepartureCause.PLAYBACK_STOPPED -> stringResource(R.string.sync_departure_stopped, group)
-        app.pictureshow.core.sync.SyncDepartureCause.PLAYBACK_ENDED -> stringResource(R.string.sync_departure_ended, group)
-        app.pictureshow.core.sync.SyncDepartureCause.PLAYBACK_CLOSED -> stringResource(R.string.sync_departure_closed, group)
-        app.pictureshow.core.sync.SyncDepartureCause.EXTERNAL_ROUTE -> stringResource(R.string.sync_departure_cast, group)
-        app.pictureshow.core.sync.SyncDepartureCause.MEMBERSHIP_LOST -> stringResource(R.string.sync_departure_lost, group)
+        app.pictureshow.core.sync.SyncDepartureCause.MANUAL_LEAVE -> syncLeft(tv)
+        app.pictureshow.core.sync.SyncDepartureCause.PLAYBACK_STOPPED ->
+            if (group == null) {
+                tr("You left the group when you stopped playback.")
+            } else {
+                tr("You left {group} when you stopped playback.", "group" to group)
+            }
+        app.pictureshow.core.sync.SyncDepartureCause.PLAYBACK_ENDED ->
+            if (group == null) {
+                tr("You left the group when playback ended.")
+            } else {
+                tr("You left {group} when playback ended.", "group" to group)
+            }
+        app.pictureshow.core.sync.SyncDepartureCause.PLAYBACK_CLOSED ->
+            if (group == null) {
+                tr("You left the group when you closed playback.")
+            } else {
+                tr("You left {group} when you closed playback.", "group" to group)
+            }
+        app.pictureshow.core.sync.SyncDepartureCause.EXTERNAL_ROUTE ->
+            if (group == null) tr("You left the group to cast.") else tr("You left {group} to cast.", "group" to group)
+        app.pictureshow.core.sync.SyncDepartureCause.MEMBERSHIP_LOST ->
+            if (group == null) tr("You’re no longer in the group.") else tr("You’re no longer in {group}.", "group" to group)
     }
 }
+
+private fun syncLeft(tv: Boolean): String =
+    if (tv) tr("You left the group. This TV is paused.") else tr("You left the group. This device is paused.")
+
+private fun syncLeaveExplanation(tv: Boolean): String = if (tv) tr("Leaving pauses this TV.") else tr("Leaving pauses this device.")
+
+private fun syncLeaveUnconfirmed(tv: Boolean): String = if (tv) {
+    tr("This TV is paused. Leaving was not confirmed. Connect again and choose Leave group.")
+} else {
+    tr("This device is paused. Leaving was not confirmed. Connect again and choose Leave group.")
+}
+
+private fun syncEstimateExplanation(tv: Boolean): String = if (tv) {
+    tr("Sync is estimated from this TV. Other devices may differ.")
+} else {
+    tr("Sync is estimated from this device. Other devices may differ.")
+}
+
+private fun syncPlaybackError(tv: Boolean): String = if (tv) {
+    tr("Playback couldn't start on this TV. Leave the group and join again to retry.")
+} else {
+    tr("Playback couldn't start on this device. Leave the group and join again to retry.")
+}
+
+private fun syncLostText(tone: SyncNoticeTone, tv: Boolean): String = when {
+    tone != SyncNoticeTone.WARNING -> tr("Lost sync with the group. Rejoin to catch up.")
+    tv -> tr("This TV is out of sync with the group. Rejoin to catch up.")
+    else -> tr("This device is out of sync with the group. Rejoin to catch up.")
+}
+
+// Not shown: only in the debug fixture.
+private fun syncFixtureText(preset: String): String = "UI fixture · $preset"
 
 /** One real native text layout preserves introspection while wrapping only between known phrases. */
 @Composable
 private fun SyncChipStatus(phase: String, quality: String?, tv: Boolean) {
-    val style = if (tv) TvMaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge
+    val style = if (tv) TvMaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall
     val color = if (tv) androidx.tv.material3.LocalContentColor.current else MaterialTheme.colorScheme.onSurface
     val measurer = rememberTextMeasurer()
     SubcomposeLayout { constraints ->

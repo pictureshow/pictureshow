@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,12 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -44,15 +41,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.CustomHeader
 import app.pictureshow.core.HeaderValidationResult
 import app.pictureshow.core.Server
 import app.pictureshow.core.serverHeaderOrigin
+import app.pictureshow.core.tr
 import app.pictureshow.core.validateCustomHeader
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.look.OutlinedTextField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -109,17 +109,16 @@ internal fun TvServerHeadersDialog(
             Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxWidth(0.86f)
-                .background(Color(0xFF161B28), RoundedCornerShape(16.dp))
+                .background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius))
                 .verticalScroll(rememberScrollState())
                 .padding(28.dp)
                 .testTag("server-headers:dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                if (serverTitle.isNullOrBlank()) "Custom headers" else "Custom headers · $serverTitle",
+                if (serverTitle.isNullOrBlank()) tr("Custom headers") else tr("Custom headers for {server}", "server" to serverTitle),
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = DarkLook.text,
                 modifier = Modifier.semantics { heading() }
             )
             if (names.isNotEmpty()) {
@@ -128,7 +127,7 @@ internal fun TvServerHeadersDialog(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF1F2638), RoundedCornerShape(10.dp))
+                                .background(DarkLook.raised, RoundedCornerShape(TvLook.pictureRadius))
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                                 .testTag("server-headers:item:$savedName"),
                             verticalAlignment = Alignment.CenterVertically,
@@ -138,18 +137,18 @@ internal fun TvServerHeadersDialog(
                                 Text(
                                     savedName,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White,
+                                    color = DarkLook.text,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    if (savedName in missingNames) "Needs re-entry" else "••••••••",
+                                    if (savedName in missingNames) tr("Needs re-entry") else "••••••••",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF97A0B3)
+                                    color = DarkLook.quiet
                                 )
                             }
                             Action(
-                                "Remove",
+                                tr("Remove"),
                                 modifier = Modifier.testTag("server-headers:remove:$savedName")
                             ) { scope.launch { error = runHeaderEdit { onRemove(savedName) } } }
                         }
@@ -157,7 +156,7 @@ internal fun TvServerHeadersDialog(
                 }
             }
             RemoteField(
-                label = "Header name",
+                label = tr("Header name"),
                 value = name,
                 onValue = {
                     name = it
@@ -167,46 +166,30 @@ internal fun TvServerHeadersDialog(
                 onDone = { focusManager.moveFocus(FocusDirection.Down) }
             )
             RemoteField(
-                label = "Header value",
+                label = tr("Header value"),
                 value = value,
                 onValue = {
                     value = it
                     error = null
                 },
                 password = true,
-                onDone = ::submit
+                onDone = { submit() }
             )
             Message(error ?: problem?.message)
             if (problem != null && problem != HeaderProblem.HTTPS_REQUIRED && onRetry != null) {
-                Action("Try again") { scope.launch { error = runHeaderEdit(onRetry) } }
+                Action(tr("Try again")) { scope.launch { error = runHeaderEdit(onRetry) } }
             }
-            if (onClear != null) Action("Clear saved headers", onClick = onClear)
+            if (onClear != null) Action(tr("Clear saved headers"), onClick = onClear)
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
-                    onClick = ::submit,
-                    colors = ButtonDefaults.colors(
-                        containerColor = Color(0xFFF1F3F8),
-                        contentColor = Color(0xFF10131C),
-                        focusedContainerColor = Color.White,
-                        focusedContentColor = Color(0xFF10131C),
-                        pressedContainerColor = Color.White,
-                        pressedContentColor = Color(0xFF10131C)
-                    ),
+                    onClick = { submit() },
                     modifier = Modifier.testTag("server-headers:add")
-                ) { Text("Add header") }
+                ) { Text(tr("Add header")) }
                 Button(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.colors(
-                        containerColor = Color(0xFF252C3D),
-                        contentColor = Color(0xFFD8DEE9),
-                        focusedContainerColor = Color.White,
-                        focusedContentColor = Color(0xFF10131C),
-                        pressedContainerColor = Color.White,
-                        pressedContentColor = Color(0xFF10131C)
-                    ),
                     modifier = Modifier.testTag("server-headers:done")
-                ) { Text("Done") }
+                ) { Text(tr("Done")) }
             }
         }
     }
@@ -255,7 +238,7 @@ internal fun TouchServerHeadersDialog(
         onDismissRequest = onDismiss,
         title = {
             androidx.compose.material3.Text(
-                if (serverTitle.isNullOrBlank()) "Custom headers" else "Custom headers · $serverTitle"
+                if (serverTitle.isNullOrBlank()) tr("Custom headers") else tr("Custom headers for {server}", "server" to serverTitle)
             )
         },
         text = {
@@ -271,10 +254,10 @@ internal fun TouchServerHeadersDialog(
                     ) {
                         Column(Modifier.weight(1f)) {
                             androidx.compose.material3.Text(savedName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            androidx.compose.material3.Text(if (savedName in missingNames) "Needs re-entry" else "••••••••")
+                            androidx.compose.material3.Text(if (savedName in missingNames) tr("Needs re-entry") else "••••••••")
                         }
                         TextButton(onClick = { scope.launch { error = runHeaderEdit { onRemove(savedName) } } }) {
-                            androidx.compose.material3.Text("Remove")
+                            androidx.compose.material3.Text(tr("Remove"))
                         }
                     }
                 }
@@ -284,7 +267,7 @@ internal fun TouchServerHeadersDialog(
                         name = it
                         error = null
                     },
-                    label = { androidx.compose.material3.Text("Header name") },
+                    label = { androidx.compose.material3.Text(tr("Header name")) },
                     placeholder = { androidx.compose.material3.Text("CF-Access-Client-Id") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
@@ -296,7 +279,7 @@ internal fun TouchServerHeadersDialog(
                         value = it
                         error = null
                     },
-                    label = { androidx.compose.material3.Text("Header value") },
+                    label = { androidx.compose.material3.Text(tr("Header value")) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
@@ -308,19 +291,19 @@ internal fun TouchServerHeadersDialog(
                 )
                 TouchMessage(error ?: problem?.message)
                 if (problem != null && problem != HeaderProblem.HTTPS_REQUIRED && onRetry != null) {
-                    TouchSecondaryAction("Try again") { scope.launch { error = runHeaderEdit(onRetry) } }
+                    TouchSecondaryAction(tr("Try again")) { scope.launch { error = runHeaderEdit(onRetry) } }
                 }
-                if (onClear != null) TouchSecondaryAction("Clear saved headers", onClick = onClear)
+                if (onClear != null) TouchSecondaryAction(tr("Clear saved headers"), onClick = onClear)
             }
         },
         confirmButton = {
-            TextButton(onClick = ::submit, modifier = Modifier.testTag("touch:server-headers:add")) {
-                androidx.compose.material3.Text("Add")
+            TextButton(onClick = { submit() }, modifier = Modifier.testTag("touch:server-headers:add")) {
+                androidx.compose.material3.Text(tr("Add"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("touch:server-headers:done")) {
-                androidx.compose.material3.Text("Done")
+                androidx.compose.material3.Text(tr("Done"))
             }
         }
     )
@@ -372,28 +355,31 @@ internal fun SavedServerHeadersDialog(store: ServerHeadersStore, server: Server,
                 properties = DialogProperties(dismissOnBackPress = !clearing, dismissOnClickOutside = !clearing)
             ) {
                 Column(
-                    Modifier.background(Color(0xFF161B28), RoundedCornerShape(16.dp)).padding(28.dp),
+                    Modifier.background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius)).padding(28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Clear saved headers?", style = MaterialTheme.typography.headlineSmall)
+                    Text(tr("Clear saved headers?"), style = MaterialTheme.typography.headlineSmall)
                     Message(clearError)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Action("Cancel", initial = true, enabled = !clearing, onClick = cancel)
-                        Action("Clear headers", enabled = !clearing, onClick = confirm)
+                        Action(tr("Cancel"), initial = true, enabled = !clearing, onClick = cancel)
+                        Action(tr("Clear headers"), enabled = !clearing, onClick = confirm)
                     }
                 }
             }
         } else {
             AlertDialog(
                 onDismissRequest = cancel,
-                title = { androidx.compose.material3.Text("Clear saved headers?") },
+                title = { androidx.compose.material3.Text(tr("Clear saved headers?")) },
                 text = { TouchMessage(clearError) },
                 confirmButton = {
                     TextButton(onClick = confirm, enabled = !clearing) {
-                        androidx.compose.material3.Text("Clear headers", color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                        androidx.compose.material3.Text(
+                            tr("Clear headers"),
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.error
+                        )
                     }
                 },
-                dismissButton = { TextButton(onClick = cancel, enabled = !clearing) { androidx.compose.material3.Text("Cancel") } }
+                dismissButton = { TextButton(onClick = cancel, enabled = !clearing) { androidx.compose.material3.Text(tr("Cancel")) } }
             )
         }
     }

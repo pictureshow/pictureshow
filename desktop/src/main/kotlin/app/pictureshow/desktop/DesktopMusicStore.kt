@@ -49,7 +49,8 @@ internal data class DesktopMusicSnapshot(
     val context: String? = null,
     val contextName: String? = null,
     val sequence: Long = 0,
-    val tracks: List<DesktopMusicTrack> = emptyList()
+    val tracks: List<DesktopMusicTrack> = emptyList(),
+    val byHand: Set<String> = emptySet()
 )
 
 @Serializable

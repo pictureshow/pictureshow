@@ -627,6 +627,29 @@
       }
     },
     {
+      "id": "viewer-settings.search-types.playlists-are-their-own-type",
+      "operation": "search-types",
+      "input": {
+        "titles": [
+          "Movies",
+          "Playlists",
+          "Albums"
+        ],
+        "chosen": "Playlists"
+      },
+      "expected": {
+        "types": [
+          "All",
+          "Movies",
+          "Playlists",
+          "Music"
+        ],
+        "rows": [
+          "Playlists"
+        ]
+      }
+    },
+    {
       "id": "viewer-settings.search-types.one-kind-needs-no-choice",
       "operation": "search-types",
       "input": {
@@ -834,6 +857,178 @@
         ]
       },
       "expected": "cafe · http://cafe.example.test"
+    },
+    {
+      "id": "viewer-settings.server-choices.found-servers-stand-in-the-order-they-answered",
+      "operation": "server-choices",
+      "input": {
+        "remembered": [],
+        "last": null,
+        "discovered": [
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "Home"
+          },
+          {
+            "Address": "http://192.0.2.11:8096",
+            "Id": "d",
+            "Name": "Attic"
+          }
+        ]
+      },
+      "expected": {
+        "order": [
+          "http://192.0.2.10:8096",
+          "http://192.0.2.11:8096"
+        ],
+        "start": 0
+      }
+    },
+    {
+      "id": "viewer-settings.server-choices.nothing-found-starts-on-type-an-address",
+      "operation": "server-choices",
+      "input": {
+        "remembered": [],
+        "last": null,
+        "discovered": []
+      },
+      "expected": {
+        "order": [],
+        "start": -1
+      }
+    },
+    {
+      "id": "viewer-settings.server-choices.servers-used-before-come-first-and-the-last-one-is-to-hand",
+      "operation": "server-choices",
+      "input": {
+        "remembered": [
+          {
+            "id": "a",
+            "name": "Living room",
+            "url": "https://media.example.test",
+            "version": "12.0.0"
+          },
+          {
+            "id": "b",
+            "name": "Cabin",
+            "url": "https://cabin.example.test",
+            "version": "12.0.0"
+          }
+        ],
+        "last": 1,
+        "discovered": [
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "Home"
+          }
+        ]
+      },
+      "expected": {
+        "order": [
+          "https://media.example.test",
+          "https://cabin.example.test",
+          "http://192.0.2.10:8096"
+        ],
+        "start": 1
+      }
+    },
+    {
+      "id": "viewer-settings.server-choices.without-a-last-server-the-first-one-used",
+      "operation": "server-choices",
+      "input": {
+        "remembered": [
+          {
+            "id": "a",
+            "name": "Living room",
+            "url": "https://media.example.test",
+            "version": "12.0.0"
+          },
+          {
+            "id": "b",
+            "name": "Cabin",
+            "url": "https://cabin.example.test",
+            "version": "12.0.0"
+          }
+        ],
+        "last": null,
+        "discovered": [
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "Home"
+          }
+        ]
+      },
+      "expected": {
+        "order": [
+          "https://media.example.test",
+          "https://cabin.example.test",
+          "http://192.0.2.10:8096"
+        ],
+        "start": 0
+      }
+    },
+    {
+      "id": "viewer-settings.server-choices.a-found-server-with-a-known-id-keeps-the-address-used-before",
+      "operation": "server-choices",
+      "input": {
+        "remembered": [
+          {
+            "id": "a",
+            "name": "Living room",
+            "url": "https://media.example.test",
+            "version": "12.0.0"
+          }
+        ],
+        "last": 0,
+        "discovered": [
+          {
+            "Address": "http://192.0.2.99:8096",
+            "Id": "a",
+            "Name": "Living room"
+          },
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "Home"
+          }
+        ]
+      },
+      "expected": {
+        "order": [
+          "https://media.example.test",
+          "http://192.0.2.10:8096"
+        ],
+        "start": 0
+      }
+    },
+    {
+      "id": "viewer-settings.server-choices.one-server-answering-twice-stands-once",
+      "operation": "server-choices",
+      "input": {
+        "remembered": [],
+        "last": null,
+        "discovered": [
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "Home"
+          },
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "Home"
+          }
+        ]
+      },
+      "expected": {
+        "order": [
+          "http://192.0.2.10:8096"
+        ],
+        "start": 0
+      }
     }
   ]
 }

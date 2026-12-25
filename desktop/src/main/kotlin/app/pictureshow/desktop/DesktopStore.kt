@@ -3,6 +3,7 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.core.AccountSnapshot
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.playback.PlaybackPreferences
 import java.io.File
@@ -10,8 +11,10 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
 import java.util.Properties
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 
 /** Commit a sibling file before replacing the account snapshot. A failed read never resets sign-ins. */
 class DesktopTextPersistence(private val file: File) : TextPersistence {
@@ -21,6 +24,64 @@ class DesktopTextPersistence(private val file: File) : TextPersistence {
     override suspend fun write(value: String) = withContext(Dispatchers.IO) {
         atomicPrivateWrite(file, value.toByteArray(Charsets.UTF_8))
     }
+}
+
+/**
+ * The saved accounts, their tokens encrypted ([DesktopTokenCipher]). A file from before that is read once and encrypted; one whose
+ * key the system doesn't give back asks for a new sign-in, and keeps what it has until then.
+ */
+internal class DesktopAccountPersistence(file: File, private val tokens: DesktopTokenCipher) : TextPersistence {
+    private val under = DesktopTextPersistence(file)
+    private val json = Json { ignoreUnknownKeys = true }
+    private val unopened = ConcurrentHashMap<String, String>()
+
+    override suspend fun read(): String? {
+        val saved = under.read() ?: return null
+        return withContext(Dispatchers.IO) {
+            val snapshot = json.decodeFromString<AccountSnapshot>(saved)
+            val opened = snapshot.copy(
+                accounts = snapshot.accounts.map { account ->
+                    tokens.open(account.key, account.accessToken)?.let { account.copy(accessToken = it) }
+                        ?: account.copy(accessToken = "", expired = true).also { unopened[account.key] = account.accessToken }
+                },
+                retiredDeviceAccounts = snapshot.retiredDeviceAccounts.mapNotNull { old -> tokens.open(old.key, old.accessToken)?.let { old.copy(accessToken = it) } }
+            )
+            if ((snapshot.accounts + snapshot.retiredDeviceAccounts).any { it.accessToken.isNotBlank() && !tokens.sealed(it.accessToken) }) runCatching { write(json.encodeToString(opened)) }
+            json.encodeToString(opened)
+        }
+    }
+
+    override suspend fun write(value: String) = withContext(Dispatchers.IO) {
+        val snapshot = json.decodeFromString<AccountSnapshot>(value)
+        under.write(json.encodeToString(snapshot.copy(
+            accounts = snapshot.accounts.map { account ->
+                if (account.accessToken.isNotBlank()) unopened.remove(account.key)
+                val kept = unopened[account.key]
+                if (kept != null && !account.signedOut) account.copy(accessToken = kept, expired = false)
+                else account.copy(accessToken = tokens.seal(account.key, account.accessToken))
+            },
+            retiredDeviceAccounts = snapshot.retiredDeviceAccounts.map { it.copy(accessToken = tokens.seal(it.key, it.accessToken)) }
+        )))
+    }
+}
+
+/** Access tokens as they stand on this computer, each bound to its owner. One that can't be encrypted is stored as it is. */
+internal class DesktopTokenCipher(directory: File, vault: DesktopVault? = desktopVault(), key: String = "sign-ins.key") {
+    private val cipher = DesktopSeerrCipher(File(directory, key), vault)
+    // The account file is written often; each token needs encrypting once.
+    private val known = ConcurrentHashMap<Pair<String, String>, String>()
+
+    fun sealed(value: String) = value.startsWith(PREFIX)
+    fun seal(owner: String, token: String): String {
+        if (token.isBlank() || sealed(token)) return token
+        return known[owner to token] ?: runCatching { PREFIX + cipher.encrypt("token:$owner", token) }
+            .onFailure { recordDesktopPlayerFailure("sign-in-encryption", it) }.getOrNull()?.also { known[owner to token] = it } ?: token
+    }
+    fun open(owner: String, stored: String): String? {
+        if (!sealed(stored)) return stored
+        return runCatching { cipher.decrypt("token:$owner", stored.removePrefix(PREFIX)) }.getOrNull()?.also { known[owner to it] = stored }
+    }
+    private companion object { const val PREFIX = "sealed1:" }
 }
 
 internal fun atomicPrivateWrite(file: File, bytes: ByteArray) {
@@ -57,7 +118,8 @@ class DesktopSettingsStore(private val file: File) {
                 themeMusic = p.getProperty("themeMusic")?.toBooleanStrictOrNull() ?: false
             ),
             libraryOpens = DesktopLibraryOpens.entries.find { it.name == p.getProperty("libraryOpens") } ?: DesktopLibraryOpens.Recommended,
-            deviceName = app.pictureshow.core.cleanDeviceName(p.getProperty("deviceName"))
+            deviceName = app.pictureshow.core.cleanDeviceName(p.getProperty("deviceName")),
+            soundOutput = p.getProperty("soundOutput")?.takeIf(String::isNotBlank)?.let { DesktopSoundOutput(it, p.getProperty("soundOutputLabel").orEmpty().ifBlank { it }) }
         )
     }
     @Synchronized fun write(settings: DesktopSettings) {
@@ -80,6 +142,7 @@ class DesktopSettingsStore(private val file: File) {
             setProperty("themeMusic", settings.look.themeMusic.toString())
             setProperty("libraryOpens", settings.libraryOpens.name)
             setProperty("deviceName", settings.deviceName.orEmpty())
+            settings.soundOutput?.let { setProperty("soundOutput", it.name); setProperty("soundOutputLabel", it.label) }
         }
         val bytes = java.io.ByteArrayOutputStream().use { out -> p.store(out, "Pictureshow desktop preferences"); out.toByteArray() }
         atomicPrivateWrite(file, bytes)
@@ -97,14 +160,17 @@ internal class DesktopLibraryTabs(private val file: File) {
     }
 }
 
-/** What the computer calls itself, as its owner sees it in the system's settings. */
+/**
+ * What the computer calls itself, as its owner sees it in the system's settings. A Mac that met its own name at home counts itself up,
+ * "MacBook Pro (4)"; nobody called it that.
+ */
 internal fun desktopComputerName(): String? = runCatching {
     val os = System.getProperty("os.name")
     val name = when {
         os.startsWith("Windows") -> System.getenv("COMPUTERNAME")
         os.startsWith("Mac") -> ProcessBuilder("/usr/sbin/scutil", "--get", "ComputerName").redirectErrorStream(false).start().run {
             if (!waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) { destroyForcibly(); null }
-            else if (exitValue() == 0) inputStream.bufferedReader().use { it.readText() } else null
+            else if (exitValue() == 0) inputStream.bufferedReader().use { it.readText() }.trim().replace(Regex(" \\(\\d+\\)$"), "") else null
         }
         else -> File("/etc/hostname").takeIf(File::canRead)?.readText()
     }

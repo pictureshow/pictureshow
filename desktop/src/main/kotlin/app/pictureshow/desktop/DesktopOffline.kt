@@ -11,8 +11,10 @@ import app.pictureshow.core.offline.OfflineDetailSource
 import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.OfflinePreset
+import app.pictureshow.core.offline.OfflineProgressStore
 import app.pictureshow.core.offline.OfflineResourceRole
 import app.pictureshow.core.offline.OfflineServerReach
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.offline.offlineDetailPlaySource
 import app.pictureshow.core.offline.offlineDetailStartTicks
 import app.pictureshow.core.offline.offlineNextEpisode
@@ -281,9 +283,10 @@ internal class DesktopOffline(
         }
         val store = engine.progressStore(account)
         val (outbox, lastKnown) = store.place(current.itemId)
-        val serverData = server?.let { app.pictureshow.core.offline.OfflineUserData(it.playbackPositionTicks, it.played) }
+        val serverData = server?.let { app.pictureshow.core.offline.OfflineUserData(it.playbackPositionTicks, it.played, it.playCount, it.lastPlayedDate) }
         val ticks = offlineDetailStartTicks(fromStart, outbox, lastKnown, serverData)
         val decision = desktopLocalDecision(current, media) { engine.files.resource(account.key, current.id, it) }
+        if (serverData != null) store.startsFrom(current.itemId, serverData)
         val item = current.playerItem(ItemUserData(playbackPositionTicks = ticks))
         return DesktopLocalPlay(account, current, decision, ticks / 10_000_000.0, item, store, store.newSequence())
     }

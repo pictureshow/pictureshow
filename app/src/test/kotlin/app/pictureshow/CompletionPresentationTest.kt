@@ -54,7 +54,7 @@ class CompletionPresentationTest {
         compose.runOnIdle { state.value = state.value.copy(playbackPending = true) }
         compose.onNodeWithText("Saving progress…").assertIsDisplayed()
         compose.onNodeWithText("Mark watched").assertDoesNotExist()
-        compose.onNodeWithText("Mark unwatched").assertDoesNotExist()
+        compose.onNodeWithText("Watched").assertDoesNotExist()
         compose.onNodeWithText("Resume from 0:30").assertDoesNotExist()
         compose.runOnIdle { state.value = state.value.copy(error = "Could not load watch state.") }
         compose.onNodeWithText("Saving progress…").assertDoesNotExist()
@@ -75,10 +75,10 @@ class CompletionPresentationTest {
         compose.onNodeWithTag("detail:play").assertIsFocused()
         compose.onNodeWithTag("detail:play").performKeyInput { pressKey(Key.DirectionRight) }
         // CAT-05/08 (play-through 2026-12-17, tv43): a return with no resume point offers no Play from start, which
-        // would do what Play does; Favorite sits beside Play and Mark watched after it.
+        // would do what Play does; Watched stands beside Play and Favorite after it.
         compose.onNodeWithTag("detail:from-start").assertDoesNotExist()
-        compose.onNodeWithTag("detail:favorite").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
-        compose.onNodeWithTag("detail:played").assertIsFocused()
-        compose.onNodeWithText("Mark unwatched").assertIsDisplayed()
+        compose.onNodeWithTag("detail:played").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithTag("detail:favorite").assertIsFocused()
+        compose.onNodeWithText("Watched").assertIsDisplayed()
     }
 }

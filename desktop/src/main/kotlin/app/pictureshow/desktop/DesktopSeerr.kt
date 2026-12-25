@@ -14,7 +14,6 @@ import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -24,22 +23,15 @@ import kotlinx.serialization.json.Json
 
 /**
  * AES-GCM over each saved Seerr secret, authenticated to its Pictureshow account (the account key is the AAD, so a
- * secret moved to another account fails to open). Desktop has no AndroidKeyStore: the key is a random 256-bit file
- * beside the data, written owner-only like the Jellyfin sign-ins. It keeps the cookie, password and API key out of the
- * readable connection file and away from any other account; it is not an OS keychain.
+ * secret moved to another account fails to open). Where the key lies: [DesktopSecretKey].
  */
-internal class DesktopSeerrCipher(private val keyFile: File) {
+internal class DesktopSeerrCipher(keyFile: File, vault: DesktopVault? = desktopVault()) {
     private val random = SecureRandom()
-    @Synchronized private fun key(): SecretKeySpec {
-        if (keyFile.exists()) keyFile.readBytes().takeIf { it.size == 32 }?.let { return SecretKeySpec(it, "AES") }
-        val bytes = ByteArray(32).also(random::nextBytes)
-        atomicPrivateWrite(keyFile, bytes)
-        return SecretKeySpec(bytes, "AES")
-    }
+    private val key = DesktopSecretKey(keyFile, vault)
     fun encrypt(account: String, plaintext: String): String {
         val iv = ByteArray(12).also(random::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        cipher.init(Cipher.ENCRYPT_MODE, key.toKeep(), GCMParameterSpec(128, iv))
         cipher.updateAAD(account.toByteArray(Charsets.UTF_8))
         return Base64.getEncoder().encodeToString(iv + cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8)))
     }
@@ -47,7 +39,7 @@ internal class DesktopSeerrCipher(private val keyFile: File) {
         val bytes = Base64.getDecoder().decode(ciphertext)
         require(bytes.size > 28)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        cipher.init(Cipher.DECRYPT_MODE, key.toOpen(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         cipher.updateAAD(account.toByteArray(Charsets.UTF_8))
         return String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
     }
@@ -424,4 +416,5 @@ internal fun desktopSeerrStatusText(status: SeerrStatus): String = when (status)
 /** A card's line under the title: year · Movie/Series · what Seerr says about it. */
 internal fun desktopSeerrCardLine(title: SeerrTitle, withStatus: Boolean = true): String =
     listOfNotNull(title.year.takeIf { it.isNotBlank() }, if (title.mediaType == "tv") "Series" else "Movie",
-        if (withStatus) desktopSeerrStatusText(title.status) else null).joinToString(" · ")
+        // Nothing to say until somebody asked for it.
+        desktopSeerrStatusText(title.status).takeIf { withStatus && title.status != SeerrStatus.UNKNOWN && title.status != SeerrStatus.DELETED }).joinToString(" · ")

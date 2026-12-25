@@ -76,6 +76,23 @@ class CatalogHomeReachTest {
         assertEquals(listOf(movies), state.libraries, "The Libraries tab keeps its tiles")
     }
 
+    @Test fun aSlowServerNeverTakesContinueWatchingOffThePage() = runTest(dispatcher) {
+        val latest = MediaItem("new", "New film", "Movie")
+        service.latestItems = mapOf("movies" to ClientResult.Success(listOf(latest)))
+        val vm = CatalogHomeViewModel(account, session).also { store.put("home", it) }
+        vm.reload()
+        runCurrent()
+        val before = vm.state.value.rows.map { it.key }
+        assertEquals("watching", before.first())
+        service.resumeItems = offline
+        vm.reload()
+        runCurrent()
+        val state = vm.state.value
+        assertTrue(state.unreachable, "Home still says why")
+        assertEquals(before, state.rows.map { it.key }, "The other shelves answered; this one stays where it was")
+        assertEquals(listOf(film), state.rows.first().items)
+    }
+
     @Test fun aServerThatAnswersReplacesTheRows() = runTest(dispatcher) {
         val vm = CatalogHomeViewModel(account, session).also { store.put("home", it) }
         vm.reload()

@@ -3,6 +3,8 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.WideLook
+import app.pictureshow.ui.look.OutlinedTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,7 +20,6 @@ import app.pictureshow.core.playback.trackLanguage
 import app.pictureshow.touchActionIcon
 import kotlinx.coroutines.delay
 
-private fun <T> ClientResult<T>.success() = (this as? ClientResult.Success)?.value
 private val WATCH_STATES = listOf(null to "Any", "unwatched" to "Unwatched", "in-progress" to "In progress", "watched" to "Watched")
 private val DISC_TYPES = listOf(null to "Any", "Dvd" to "DVD", "BluRay" to "Blu-ray", "Iso" to "ISO", "VideoFile" to "Video file")
 private fun LibraryFilters.watchState(): String? = when { unwatched -> "unwatched"; inProgress -> "in-progress"; watched -> "watched"; else -> null }
@@ -69,7 +70,7 @@ internal fun LibraryFilterButton(state: DesktopState, c: DesktopController) {
         ToolButton(if (count == 0) "Filter" else if (count == 1) "1 filter" else "$count filters", touchActionIcon("filter"), "filters", Modifier.focusRequester(opener), on = count > 0) { open = true }
         val titles = mapOf("watch" to "Watched or not", "status" to "Still being made", "genre" to "Genre", "studio" to "Studio", "tag" to "Tag", "year" to "Year", "rating" to "Age rating",
             "resolution" to "Picture quality", "disc" to "Disc type", "audio" to "Audio language", "subtitles" to "Subtitle language", "person" to "Person")
-        DesktopSheet(open, page?.let { titles[it] } ?: "Filter", opener, ::close, width = 420.dp, tag = "filter-sheet", page = page ?: "all",
+        DesktopSheet(open, page?.let { titles[it] } ?: "Filter", opener, ::close, width = WideLook.sheetWidth, side = true, tag = "filter-sheet", page = page ?: "all",
             onBack = if (page != null) ({ page = null }) else null,
             footer = if (page != null) null else ({
                 Button({ close(); c.setLibraryFilters(draft) }, Modifier.weight(1f).controlFocus(allowInModal = true).probe("filter-apply")) {

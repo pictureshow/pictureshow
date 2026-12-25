@@ -12,6 +12,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -126,9 +127,10 @@ class DetailRecoveryAccessibilityTest {
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         }
         compose.runOnIdle { state.value = state.value.copy(playbackPending = false, playbackReportFinished = true) }
-        // Ready speaks the resume point's time left and nothing about the hold.
+        // Ready speaks its own label, which holds the time left, and nothing about the hold.
         compose.onNodeWithTag("detail:play").assertIsFocused()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1h 45m left"))
+            .assertTextContains("Resume · 1h 45m left")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         assertEquals(heldNode, compose.onNodeWithTag("detail:play").fetchSemanticsNode().id)
     }
 

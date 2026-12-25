@@ -170,5 +170,10 @@ class DesktopPictureZoomTest {
         assertEquals(0.0, streamOffset(decision(PlayMethod.DirectStream, list), 1800.0))
         assertEquals(1800.0, streamOffset(decision(PlayMethod.Transcode, "http://server/videos/m/stream.ts?StartTimeTicks=18000000000"), 1800.0))
         assertEquals(0.0, streamOffset(decision(PlayMethod.DirectPlay, "http://server/videos/m/stream?static=true"), 1800.0))
+        // The player gets the list from the viewer's piece on, and the clock counts from where that piece begins.
+        val pieces = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:3.003, nodesc\n0.ts\n#EXTINF:3.003, nodesc\n1.ts\n#EXTINF:2.5, nodesc\n2.ts\n#EXT-X-ENDLIST"
+        assertEquals("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:3.003, nodesc\n1.ts\n#EXTINF:2.5, nodesc\n2.ts\n#EXT-X-ENDLIST" to 3.003, piecesFrom(pieces, 5.9))
+        assertEquals(6.006, piecesFrom(pieces, 100.0)?.second)
+        assertEquals(null, piecesFrom(pieces.removeSuffix("#EXT-X-ENDLIST"), 5.9))
     }
 }

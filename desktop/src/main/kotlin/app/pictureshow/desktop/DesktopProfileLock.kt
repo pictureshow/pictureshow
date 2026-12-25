@@ -9,7 +9,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 /** What a PIN pad is asking for. GATE is the whole-window lock; the rest are dialogs over a page. */
-enum class DesktopPinPurpose { GATE, SWITCH, CONFIRM_CHANGE, CONFIRM_REMOVE, CONFIRM_ASK_ON, CONFIRM_ASK_OFF }
+enum class DesktopPinPurpose { GATE, SWITCH, APPROVE, CONFIRM_CHANGE, CONFIRM_REMOVE, CONFIRM_ASK_ON, CONFIRM_ASK_OFF }
 
 enum class DesktopPinNote { NONE, WRONG, WAIT, TOO_SHORT, MISMATCH }
 
@@ -64,7 +64,7 @@ class DesktopProfileLock(
     private var iconified = false
     private var focused = true
     private var playing = false
-    /** Called when five minutes or more away locked again (AUTH-18): the controller closes the player. */
+    /** Called when five minutes or more away locked the current viewer again (AUTH-18): the controller closes the player. */
     @Volatile var onRelock: () -> Unit = {}
 
     init {
@@ -99,9 +99,15 @@ class DesktopProfileLock(
     fun neededOnSwitch(key: String, currentKey: String?): Boolean =
         store.lock(key) != null && !(key == currentKey && store.unlocked.value == key)
 
-    fun askBeforeSwitch(account: Account, then: () -> Unit) {
+    fun askBeforeSwitch(account: Account, then: () -> Unit) = askBefore(account, DesktopPinPurpose.SWITCH, then)
+
+    /** Letting another device in as this viewer passes its PIN by for good, so whoever sits here now has to know it. */
+    fun askBeforeApproving(account: Account, then: () -> Unit) =
+        if (store.lock(account.key) == null) then() else askBefore(account, DesktopPinPurpose.APPROVE, then)
+
+    private fun askBefore(account: Account, purpose: DesktopPinPurpose, then: () -> Unit) {
         pending = then
-        mutable.update { it.copy(prompt = DesktopPinPrompt(account.key, account.user.name, DesktopPinPurpose.SWITCH)) }
+        mutable.update { it.copy(prompt = DesktopPinPrompt(account.key, account.user.name, purpose)) }
         startWaitTicker(account.key)
     }
 
@@ -136,7 +142,7 @@ class DesktopProfileLock(
                     else {
                         mutable.update { it.copy(prompt = null) }
                         when (prompt.purpose) {
-                            DesktopPinPurpose.SWITCH -> pending?.invoke()
+                            DesktopPinPurpose.SWITCH, DesktopPinPurpose.APPROVE -> pending?.invoke()
                             DesktopPinPurpose.CONFIRM_CHANGE -> mutable.update { it.copy(setup = DesktopPinSetup(prompt.key, prompt.name)) }
                             DesktopPinPurpose.CONFIRM_REMOVE -> change { store.remove(prompt.key) }
                             DesktopPinPurpose.CONFIRM_ASK_ON -> change { store.setAskOnStart(prompt.key, true) }
@@ -254,8 +260,11 @@ class DesktopProfileLock(
         val away = desktopPinAway(iconified, focused, playing)
         if (away) store.backgrounded(clock())
         else if (store.foregrounded(clock())) {
-            log("pin relock after time away")
-            onRelock()
+            // Without a PIN to ask for, a film paused while its viewer worked in another window stays open.
+            if (!store.admits(current?.key)) {
+                log("pin relock after time away")
+                onRelock()
+            }
             viewerChanged(current)
         }
     }
@@ -282,7 +291,7 @@ internal fun desktopPinMessage(prompt: DesktopPinPrompt): String? = when {
 }
 
 internal fun desktopPinTitle(prompt: DesktopPinPrompt): String = when (prompt.purpose) {
-    DesktopPinPurpose.GATE, DesktopPinPurpose.SWITCH -> "Enter the PIN for ${prompt.name}"
+    DesktopPinPurpose.GATE, DesktopPinPurpose.SWITCH, DesktopPinPurpose.APPROVE -> "Enter the PIN for ${prompt.name}"
     else -> "Enter the current PIN for ${prompt.name}"
 }
 

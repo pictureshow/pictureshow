@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
+import app.pictureshow.core.cast.CastSenderHost
 import app.pictureshow.core.control.CastStoredSessions
 import app.pictureshow.core.control.CastViewingRecord
 import app.pictureshow.core.control.TemporaryState

@@ -177,6 +177,7 @@ internal class DesktopViewerInput(private val now: () -> Long = { System.nanoTim
     @Volatile var automaticAdvances = 0; private set
     fun input() { last = now(); automaticAdvances = 0 }
     fun automaticallyAdvanced() { automaticAdvances++ }
+    fun idleMs(): Long = (now() - last).coerceAtLeast(0) / 1_000_000L
     fun due(policy: StillWatching): Boolean = stillWatchingDue(policy, automaticAdvances + 1, (now() - last).coerceAtLeast(0) / 60_000_000_000L)
 }
 

@@ -7,23 +7,33 @@ import android.app.Application
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
+import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
+import app.pictureshow.core.TitleClient
 import app.pictureshow.core.TrailerChoice
 import app.pictureshow.core.User
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -113,13 +123,16 @@ class TvDetailActionsTest {
         compose.waitForIdle()
         compose.onNodeWithTag("detail:play").assertIsFocused().assertIsDisplayed()
         compose.onNodeWithTag("detail:from-start", useUnmergedTree = true).assertDoesNotExist()
-        val expected = listOf("detail:play", "detail:favorite", "detail:download", "detail:subtitles", "detail:trailer", "detail:played")
+        val expected = listOf("detail:play", "detail:played", "detail:favorite", "detail:download", "detail:subtitles", "detail:trailer")
         assertSingleRowInOrder(expected)
-        listOf("detail:favorite", "detail:download", "detail:subtitles", "detail:trailer", "detail:played").forEach { tag ->
+        listOf("detail:played", "detail:favorite", "detail:download", "detail:subtitles", "detail:trailer").forEach { tag ->
             val width = bounds(tag).right - bounds(tag).left
             assertTrue(width <= 84.dp, "$tag should be a compact round icon slot, was $width")
         }
-        // Every rc42 action plus Trailer is reachable by D-pad Right in order, with Mark watched last.
+        // Every action is reachable by D-pad Right, in the order it is drawn.
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("detail:played").assertIsFocused()
+        key(Key.DirectionCenter)
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:favorite").assertIsFocused()
         key(Key.DirectionCenter)
@@ -131,9 +144,6 @@ class TvDetailActionsTest {
         key(Key.DirectionCenter)
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:trailer").assertIsFocused()
-        key(Key.DirectionCenter)
-        key(Key.DirectionRight)
-        compose.onNodeWithTag("detail:played").assertIsFocused()
         key(Key.DirectionCenter)
         compose.runOnIdle {
             assertEquals(1, favorites)
@@ -177,11 +187,11 @@ class TvDetailActionsTest {
         val expected = listOf(
             "detail:play",
             "detail:from-start",
+            "detail:played",
             "detail:favorite",
             "detail:download",
             "detail:subtitles",
-            "detail:trailer",
-            "detail:played"
+            "detail:trailer"
         )
         assertSingleRowInOrder(expected)
         compose.onNodeWithTag("detail:play").assertIsFocused()
@@ -192,8 +202,9 @@ class TvDetailActionsTest {
     }
 
     @Test
-    fun seriesAdoptsOverviewAboveCompactActionsAndOmitsFromStartWithoutProgress() {
-        val ep = MediaItem("ep1", "Pilot", "Episode", parentIndexNumber = 1, indexNumber = 1)
+    fun showPageHasTheEpisodesOverviewAboveCompactActionsAndOmitsFromStartWithoutProgress() {
+        // CAT-06b: a show's page describes the episode Play starts.
+        val ep = MediaItem("ep1", "Pilot", "Episode", parentIndexNumber = 1, indexNumber = 1, overview = "Everybody arrives.")
         val season = MediaItem("s1", "Season 1", "Season", seriesId = "ser")
         val series = MediaItem(
             "ser",
@@ -231,16 +242,128 @@ class TvDetailActionsTest {
             }
         }
         compose.waitForIdle()
-        val overview = compose.onNodeWithText("An anthology of invented stories.").getUnclippedBoundsInRoot()
+        val overview = compose.onNodeWithText("Everybody arrives.").getUnclippedBoundsInRoot()
         val play = bounds("detail:play")
-        assertTrue(overview.bottom <= play.top, "Series overview must sit above actions like Movie detail: $overview / $play")
+        assertTrue(overview.bottom <= play.top, "The overview must sit above actions like Movie detail: $overview / $play")
         compose.onNodeWithTag("detail:from-start", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("detail:subtitles", useUnmergedTree = true).assertDoesNotExist()
-        assertSingleRowInOrder(listOf("detail:play", "detail:favorite", "detail:download", "detail:trailer", "detail:played"))
-        repeat(3) { key(Key.DirectionRight) }
+        assertSingleRowInOrder(listOf("detail:play", "detail:played", "detail:favorite", "detail:download", "detail:trailer"))
+        repeat(4) { key(Key.DirectionRight) }
         compose.onNodeWithTag("detail:trailer").assertIsFocused()
         key(Key.DirectionCenter)
         compose.runOnIdle { assertEquals(1, trailers) }
+    }
+
+    /** CAT-09: a show whose next episode is in a season that isn't open has the show's own button, which asks first. */
+    @Test
+    fun aWholeShowsWatchedButtonAsksBeforeItMarks() {
+        val series = MediaItem("ser", "Invented Series", "Series", recursiveItemCount = 12)
+        val season = MediaItem("s1", "Season 1", "Season", seriesId = "ser")
+        var marks = 0
+        val http = HttpClient(MockEngine { respond("", HttpStatusCode.NoContent) })
+        val memory = TitleMenuState.Memory()
+        shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        compose.setContent {
+            val menu = TitleMenuState(
+                series,
+                account,
+                null,
+                TitleClient(http, ClientIdentity("TV", "tv", "1")),
+                rememberCoroutineScope(),
+                memory,
+                touch = false,
+                onFindSubtitles = null,
+                onPlayAll = null,
+                onOpenWith = null,
+                onWatchTogether = null,
+                season = SeasonMenuActions({ marks++ }, {}, onDownload = null),
+                watching = null,
+                onShare = {}
+            )
+            PictureshowTheme {
+                CatalogDetail(
+                    CatalogDetailState(
+                        account,
+                        series,
+                        loading = false,
+                        readSucceeded = true,
+                        nextUp = listOf(MediaItem("e9", "Later", "Episode", parentIndexNumber = 2, indexNumber = 1)),
+                        seasons = listOf(season),
+                        selectedSeasonId = season.id,
+                        episodes = listOf(MediaItem("e1", "Pilot", "Episode", parentIndexNumber = 1, indexNumber = 1))
+                    ),
+                    onOpen = {},
+                    onSeason = {},
+                    onPlayed = { marks++ },
+                    onFavorite = {},
+                    onRetry = {},
+                    menu = menu,
+                    onEpisodeMark = { _, _ -> marks += 100 }
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.runOnIdle { assertEquals(0, marks) }
+        compose.onNodeWithTag("detail:menu:show-cancel").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.runOnIdle {
+            assertEquals(0, marks)
+            assertEquals(TitleMenuState.Place.Closed, memory.place)
+        }
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithTag("detail:menu:show-mark").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.runOnIdle { assertEquals(1, marks) }
+        http.close()
+    }
+
+    /** CAT-06b: back from an episode's end the page names the next one, and that one is what its Watched button marks. */
+    @Test
+    fun theWatchedButtonMarksTheEpisodeThePageNamesAfterAViewing() {
+        fun episode(number: Int, played: Boolean) = MediaItem(
+            "e$number",
+            "Part $number",
+            "Episode",
+            parentIndexNumber = 1,
+            indexNumber = number,
+            userData = ItemUserData(played = played)
+        )
+        val waiting = CatalogDetailState(
+            account,
+            MediaItem("ser", "Invented Series", "Series"),
+            loading = false,
+            readSucceeded = true,
+            playbackPending = true,
+            nextUp = listOf(episode(3, true), episode(4, false)),
+            seasons = listOf(MediaItem("s1", "Season 1", "Season", seriesId = "ser")),
+            selectedSeasonId = "s1",
+            episodes = listOf(episode(3, true), episode(4, false), episode(5, false))
+        )
+        val state = mutableStateOf(waiting)
+        val marked = mutableListOf<String>()
+        shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        compose.setContent {
+            PictureshowTheme {
+                CatalogDetail(
+                    state.value,
+                    onOpen = {},
+                    onSeason = {},
+                    onPlayed = { marked += "the show" },
+                    onFavorite = {},
+                    onRetry = {},
+                    onPendingAction = {
+                        it()
+                        true
+                    },
+                    onEpisodeMark = { episode, _ -> marked += episode.id }
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("4. Part 4")
+        compose.onNodeWithTag("detail:played-pending").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.runOnIdle { state.value = waiting.copy(playbackPending = false, nextUp = listOf(episode(4, false))) }
+        compose.waitUntil(5_000) { marked.isNotEmpty() }
+        compose.runOnIdle { assertEquals(listOf("e4"), marked) }
     }
 
     @Test
@@ -271,7 +394,7 @@ class TvDetailActionsTest {
             }
         }
         compose.waitForIdle()
-        assertSingleRowInOrder(listOf("detail:play", "detail:from-start", "detail:favorite", "detail:download", "detail:played"))
+        assertSingleRowInOrder(listOf("detail:play", "detail:from-start", "detail:played", "detail:favorite", "detail:download"))
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:from-start").assertIsFocused()
         key(Key.DirectionCenter)
@@ -307,12 +430,12 @@ class TvDetailActionsTest {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("detail:title").assertIsDisplayed()
-        compose.onNodeWithText("S3 E1 · First Episode").assertIsDisplayed()
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("1. First Episode").assertIsDisplayed()
         val overview = compose.onNodeWithText("The crew sets out.").getUnclippedBoundsInRoot()
         val play = bounds("detail:play")
         assertTrue(overview.bottom <= play.top, "Season overview must sit above actions like Movie detail: $overview / $play")
         compose.onNodeWithTag("detail:from-start", useUnmergedTree = true).assertDoesNotExist()
-        assertSingleRowInOrder(listOf("detail:play", "detail:favorite", "detail:download", "detail:played"))
+        assertSingleRowInOrder(listOf("detail:play", "detail:played", "detail:favorite", "detail:download"))
     }
 
     @Test
@@ -341,6 +464,6 @@ class TvDetailActionsTest {
             }
         }
         compose.waitForIdle()
-        assertSingleRowInOrder(listOf("detail:play", "detail:from-start", "detail:favorite", "detail:download", "detail:played"))
+        assertSingleRowInOrder(listOf("detail:play", "detail:from-start", "detail:played", "detail:favorite", "detail:download"))
     }
 }

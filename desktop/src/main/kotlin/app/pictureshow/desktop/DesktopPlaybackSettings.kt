@@ -3,6 +3,7 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.look.OutlinedTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -374,6 +375,9 @@ internal fun DesktopPlaybackSections(group: SettingsGroup, state: DesktopState, 
     if (group == SettingsGroup.Sound) SettingsSection("Audio") {
         val tuning = prefs.tuning
         fun tune(change: (PlaybackTuning) -> PlaybackTuning) = save(prefs.copy(tuning = change(tuning).normalized()))
+        val outputs = rememberSoundOutputs(c)
+        ChoiceRow(tr("Sound output"), tr("The speakers, headphones or receiver Pictureshow plays through."),
+            soundOutputChoices(outputs.orEmpty(), s.soundOutput.takeIf { outputs != null }), s.soundOutput.takeIf { outputs != null }, "sound-output", enabled = outputs != null) { c.saveSettings(s.copy(soundOutput = it)) }
         ChoiceRow("Dialogue boost", "Clearer speech, and loud and quiet parts closer together. Works when this computer decodes the sound.",
             DialogueBoostMode.entries.map { it to desktopBoostLabel(it) }, tuning.dialogueBoost, "dialogue-boost") { v -> tune { it.copy(dialogueBoost = v) } }
         SettingSwitch("Audio passthrough",

@@ -6,6 +6,8 @@
 
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.Slider
 import androidx.compose.foundation.*
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.rememberScrollbarAdapter
@@ -84,7 +86,7 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
                             if (!wide) returning = group
                             c.selectSettingsGroup(group, !wide)
                         }, shape = shape, color = if (active) veil(.10f) else Color.Transparent,
-                            modifier = Modifier.fillMaxWidth().focusRequester(targets.getValue(group))
+                            modifier = Modifier.fillMaxWidth().pressed().focusRequester(targets.getValue(group))
                                 .onPreviewKeyEvent { e ->
                                     if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) false
                                     else {
@@ -108,11 +110,11 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
             if (wide || selected != null) pages.SaveableStateProvider(shown.name) {
                 val scroll = rememberScrollState()
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    Column(Modifier.fillMaxWidth().verticalScroll(scroll).widthIn(max = 760.dp)
+                    Column(Modifier.fillMaxWidth().verticalScroll(scroll).widthIn(max = 920.dp)
                         .padding(start = 8.dp, end = 28.dp, top = 12.dp, bottom = 40.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         Text(shown.title, Modifier.focusRequester(page).controlFocus(RoundedCornerShape(6.dp))
-                            .probe("settings:heading").focusable().semantics { heading() }, style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.Medium))
+                            .probe("settings:heading").focusable().semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                         GroupSettings(shown, state, c, onSignOut)
                     }
                     VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
@@ -138,6 +140,7 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
                 QuietButton(onClick = c::accounts, modifier = Modifier.controlFocus().probe("settings:switch")) { Text("Switch user") }
             }
             ProfilePinSettingsSection(state, c)
+            state.account?.takeIf { it.signedIn }?.let { AddDeviceSection(it, c); DevicesSection(it, c) }
             QuickConnectApprovalSection(state, c)
             if (state.account?.signedIn == true) QuietButton(onSignOut, Modifier.controlFocus().probe("sign-out")) { Text("Sign out") }
         }
@@ -169,6 +172,7 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
             ChoiceRow("Theme", "Videos always play on black.", DesktopThemeChoice.entries.map { it to desktopThemeLabel(it) }, s.look.theme, "theme") { v -> look { it.copy(theme = v) } }
             SettingSwitch("Living-room size", "Larger text and controls for watching from a distance.",
                 s.largeInterface, "large-interface") { c.saveSettings(s.copy(largeInterface = it)) }
+            AppearancePreview(state, s.look)
             SettingSwitch("Artwork behind titles", "The large picture behind a film or show.", s.look.backdrops, "backdrops") { v -> look { it.copy(backdrops = v) } }
             SettingSwitch("Show title logos", "Shows a title's own lettering when it has any. Off writes the name out.", s.look.logos, "logos") { v -> look { it.copy(logos = v) } }
             SettingSwitch("Ticks and counts on posters", "Marks what you've watched and how many episodes are left.", s.look.ticks, "ticks") { v -> look { it.copy(ticks = v) } }
@@ -227,7 +231,9 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
         SettingsGroup.Devices -> {
             DesktopNameRow(s, c)
             DesktopPlaybackSections(group, state, c)
+            DesktopCastSetting(c)
             SeerrSettingsSection(state, c)
+            SeekPreviewSection(state, c)
         }
         SettingsGroup.Help -> {
             SettingSwitch("Explain video conversion", "Tell me when this computer needs a different video format.",
@@ -238,10 +244,32 @@ private fun GroupSettings(group: SettingsGroup, state: DesktopState, c: DesktopC
     }
 }
 
+/** A title from this viewer's own Home as the switches under it leave it. */
+@Composable
+private fun AppearancePreview(state: DesktopState, look: DesktopLook) {
+    val account = state.account ?: return
+    val item = remember(state.homeRows) { state.homeRows.flatMap { it.items }.firstOrNull { it.type == "Movie" && heroBackdrop(it) != null && heroLogo(it) != null } } ?: return
+    val page = LocalLook.current.page
+    Box(Modifier.fillMaxWidth().height(200.dp).clip(ArtShape).background(LocalLook.current.panel)) {
+        if (look.backdrops) {
+            DesktopHomeBackdrop(account, item, Modifier.fillMaxSize(), PictureAlignment)
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to page.copy(alpha = .8f), .7f to page.copy(alpha = 0f))))
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(WideLook.sheetPadding).widthIn(max = 360.dp)) {
+            DesktopTitleArt(account, item, item.name)
+            Text(listOfNotNull(item.productionYear?.toString(), runtimeLabel(item.runTimeTicks).ifBlank { null }, item.officialRating).joinToString(" · "), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = WideLook.sheetPadding).width(100.dp).aspectRatio(2f / 3f).clip(ArtShape)) {
+            CatalogArtwork(item, account, false, Modifier.fillMaxSize())
+            if (look.ticks) DesktopWatchedMark(item.copy(userData = item.userData.copy(played = true)), Modifier.align(Alignment.TopEnd).padding(WideLook.badgeInset))
+        }
+    }
+}
+
 @Composable
 internal fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+        Text(title, style = MaterialTheme.typography.titleSmall, color = LocalLook.current.quiet,
             modifier = Modifier.semantics { heading() })
         content()
     }
@@ -284,7 +312,7 @@ internal fun <T> Choice(
     Box {
         Button(
             { expanded = true }, enabled = enabled && items.isNotEmpty(), contentPadding = PaddingValues(start = 16.dp, end = 12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = veil(.09f), contentColor = MaterialTheme.colorScheme.onSurface),
+            colors = app.pictureshow.ui.look.quietButtonColors(),
             modifier = Modifier.focusRequester(opener).controlFocus(enabled = !expanded).then(if (fixedWidth) Modifier.width(buttonWidth) else Modifier.widthIn(max = buttonWidth)).heightIn(min = 40.dp).probe(tag)
                 .semantics { contentDescription = "$label: ${current?.second ?: "Default"}" }
         ) {

@@ -3,6 +3,7 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.look.OutlinedTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -115,19 +116,32 @@ internal fun ProfilePinSettingsSection(state: DesktopState, c: DesktopController
     }
 }
 
-/** AUTH-15: Settings → Approve a sign-in code. */
+/** Returns five minutes after the last key or click. */
+internal suspend fun DesktopController.untilNobodyIsHere() {
+    while (true) {
+        val left = PROFILE_PIN_RELOCK_AFTER_MS - viewerInput.idleMs()
+        if (left <= 0) return
+        kotlinx.coroutines.delay(left)
+    }
+}
+
+/** AUTH-15: the server's own code, from Add a device. */
 @Composable
 internal fun QuickConnectApprovalSection(state: DesktopState, c: DesktopController) {
     val account = state.account?.takeIf { it.signedIn } ?: return
     val approval by c.approval.state.collectAsState()
-    SettingRow("Approve a sign-in code", "Enter the code a TV or another device shows to sign it in as you") {
-        QuietButton(onClick = c.approval::open, modifier = Modifier.controlFocus().probe("settings:approve")) { Text("Approve a code") }
+    // A PIN typed here counts for whoever sits here now: it ends with the page, with the lock, and after five minutes without a key or a click.
+    DisposableEffect(account.key) { onDispose { c.approval.close() } }
+    LaunchedEffect(account.key, approval.open) {
+        if (!approval.open || c.pins.lock(account.key) == null) return@LaunchedEffect
+        c.untilNobodyIsHere()
+        c.approval.close()
     }
     if (approval.open) {
         var code by remember { mutableStateOf("") }
         val field = remember { FocusRequester() }
         DesktopDialog(onDismissRequest = c.approval::close, modifier = Modifier.probe("approve-dialog"),
-            title = { Text("Approve a sign-in code") },
+            title = { Text("Enter a Quick Connect code") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("On the TV or other device, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as ${account.user.name}" + serverDisplayName(account.server, state.rememberedServers + account.server)?.let { " on $it" }.orEmpty() + ".")

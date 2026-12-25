@@ -148,6 +148,7 @@ internal class DesktopMusicPanel(private val music: DesktopMusic, private val di
                 require(url.startsWith(owner.server.url.trimEnd('/') + "/Items/"))
                 val connection = URI(url).toURL().openConnection() as HttpURLConnection
                 connection.instanceFollowRedirects = false
+                ServerHeaders.lookup(url).forEach { connection.setRequestProperty(it.name, it.value) }
                 connection.connectTimeout = 2500
                 connection.readTimeout = 3500
                 try {

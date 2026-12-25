@@ -5,6 +5,9 @@
 
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.FilterChip
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -27,17 +30,12 @@ import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------- Home additions (HOME-01, 09, 10, 13)
 
-/** At the top of Home's picture: Edit Home, once this viewer's layout has resolved, and the time while nothing else on the screen says it. */
+/** The time, while nothing else on the screen says it. */
 @Composable
-internal fun HomeActions(state: DesktopState, c: DesktopController, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (LocalWindowEdges.current.fullscreen) {
-            var now by remember { mutableStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(Unit) { while (true) { delay(5_000); now = System.currentTimeMillis() } }
-            Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(now)), style = MaterialTheme.typography.titleLarge)
-        }
-        QuietButton(onClick = c::openHomeEditor, enabled = canOpenHomeEditor(state.catalog.preferences != null), modifier = Modifier.controlFocus().probe("home-customize"), overArt = true) { Text("Edit Home") }
-    }
+internal fun HomeClock(modifier: Modifier = Modifier) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(5_000); now = System.currentTimeMillis() } }
+    Text(Words.given(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, Words.locale).format(java.util.Date(now))), modifier, style = MaterialTheme.typography.titleLarge)
 }
 
 /** Home keeps what it had when the server stops answering, and says so with the ways on. */
@@ -46,9 +44,9 @@ internal fun HomeNotice(notice: String, state: DesktopState, c: DesktopControlle
     val offline by c.offline.state.collectAsState()
     FlowRow(Modifier.padding(horizontal = LocalPageInset.current), horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("home-notice"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (offline.hasReady) TextButton(onClick = c::downloads, modifier = Modifier.controlFocus()) { Text("Watch downloads") }
+        if (offline.hasReady) TextButton(onClick = c::downloads, modifier = Modifier.controlFocus()) { Text(tr("Watch downloads")) }
         TextButton(onClick = { state.account?.let { c.retryHome(it.key) } },
-            modifier = Modifier.controlFocus().probe("home-notice-retry")) { Text(if (state.busy) "Retrying…" else "Retry") }
+            modifier = Modifier.controlFocus().probe("home-notice-retry")) { Text(if (state.busy) tr("Retrying…") else tr("Retry")) }
     }
 }
 
@@ -56,7 +54,7 @@ internal fun HomeNotice(notice: String, state: DesktopState, c: DesktopControlle
 @Composable
 internal fun ShelfHeading(title: String, modifier: Modifier = Modifier) = Text(
     title, modifier.padding(horizontal = LocalPageInset.current).semantics { heading() },
-    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis
+    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis
 )
 
 /** HOME-10: a Latest row's heading opens its library; every other heading is plain text. */
@@ -67,7 +65,7 @@ internal fun HomeRowHeading(row: HomeRow, state: DesktopState, c: DesktopControl
     if (library == null) ShelfHeading(row.title)
     else Row(Modifier.padding(start = LocalPageInset.current - 8.dp).controlFocus(RoundedCornerShape(8.dp)).probe("row-link:${row.key}").clip(RoundedCornerShape(8.dp))
         .clickable(role = Role.Button) { c.browseRoot(library) }.padding(horizontal = 8.dp, vertical = 2.dp).semantics { heading() }, verticalAlignment = Alignment.CenterVertically) {
-        Text(row.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(row.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.padding(start = 2.dp).size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -80,7 +78,7 @@ internal fun homeSubtitle(row: HomeRow, item: MediaItem): String? =
 
 @Composable
 internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
-    val prefs = state.catalog.preferences ?: run { Column { PageHeader("Edit Home"); Text("Loading your Home layout…", Modifier.padding(horizontal = LocalPageInset.current)) }; return }
+    val prefs = state.catalog.preferences ?: run { Column { PageHeader(tr("Edit Home")); Text(tr("Loading your Home layout…"), Modifier.padding(horizontal = LocalPageInset.current)) }; return }
     val keys = homeEditorKeys(state)
     var confirmReset by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<HomePinKind?>(null) }
@@ -88,23 +86,23 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
     val order = rememberDragOrder(list, keys.map { "row:$it" }) { from, to -> c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, keys[from], to - from)) } }
     val inset = LocalPageInset.current
     Column(Modifier.fillMaxSize()) {
-    PageHeader("Edit Home")
+    PageHeader(tr("Edit Home"))
     Box(Modifier.weight(1f)) {
     LazyColumn(Modifier.widthIn(max = 820.dp).fillMaxSize().catalogPage().probe("home-editor"), state = list, contentPadding = PaddingValues(start = inset, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             val status = state.catalog.preferenceStatus
-            if (state.catalog.saving) Text("Saving…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("editor-saving"))
+            if (state.catalog.saving) Text(tr("Saving…"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("editor-saving"))
             else if (status != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("editor-status"))
-                if (state.catalog.retrySave) InlineTextAction("Try again", "editor-retry", { c.changeHome { it } })
+                if (state.catalog.retrySave) InlineTextAction(tr("Try again"), "editor-retry", { c.changeHome { it } })
             }
         }
         item {
-            EditorSwitch("Separate Next up row", "", !prefs.mergeWatching, "editor-first", !state.catalog.saving) { on ->
+            EditorSwitch(tr("Separate Next up row"), "", !prefs.mergeWatching, "editor-first", !state.catalog.saving) { on ->
                 c.changeHome { it.copy(mergeWatching = !on) }
             }
         }
-        item { EditorHeading("Rows") }
+        item { EditorHeading(tr("Rows")) }
         itemsIndexed(keys, key = { _, k -> "row:$k" }) { index, key ->
             val shown = isHomeRowVisible(key, prefs)
             val label = homeEditorLabel(key, state)
@@ -115,41 +113,41 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
                     homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 val idle = !state.catalog.saving
-                prefs.pins.firstOrNull { it.key == key }?.let { pin -> EditorIcon("Remove $label", "close", "editor-unpin:$key", idle) { c.removePin(pin) } }
-                EditorIcon("Move $label up", "arrow-up", "editor-up:$key", index > 0 && idle) { c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, key, -1)) } }
-                EditorIcon("Move $label down", "arrow-down", "editor-down:$key", index < keys.lastIndex && idle) { c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, key, 1)) } }
+                prefs.pins.firstOrNull { it.key == key }?.let { pin -> EditorIcon(tr("Remove {name}", "name" to label), "close", "editor-unpin:$key", idle) { c.removePin(pin) } }
+                EditorIcon(tr("Move {name} up", "name" to label), "arrow-up", "editor-up:$key", index > 0 && idle) { c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, key, -1)) } }
+                EditorIcon(tr("Move {name} down", "name" to label), "arrow-down", "editor-down:$key", index < keys.lastIndex && idle) { c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, key, 1)) } }
                 Switch(shown, { c.changeHome { p -> toggleHomeRowVisibility(p, key) } }, enabled = idle,
-                    modifier = Modifier.padding(start = 8.dp).controlFocus().probe("editor-show:$key").semantics { contentDescription = "Show $label" })
+                    modifier = Modifier.padding(start = 8.dp).controlFocus().probe("editor-show:$key").semantics { contentDescription = tr("Show {title}", "title" to label) })
             }
         }
-        item { EditorHeading("Add a row") }
+        item { EditorHeading(tr("Add a row")) }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(HomePinKind.COLLECTION to "Collection", HomePinKind.PLAYLIST to "Playlist", HomePinKind.GENRE to "Genre", HomePinKind.STUDIO to "Studio").forEach { (kind, label) ->
+                listOf(HomePinKind.COLLECTION to tr("Collection"), HomePinKind.PLAYLIST to tr("Playlist"), HomePinKind.GENRE to tr("Genre"), HomePinKind.STUDIO to tr("Studio")).forEach { (kind, label) ->
                     FilterChip(picking == kind, { picking = if (picking == kind) null else kind.also { c.loadPinChoices(it, "") } }, { Text(label) }, Modifier.controlFocus(RoundedCornerShape(8.dp)).probe("pin-kind:${kind.name}"))
                 }
                 val favorites = HomePin(HomePinKind.FAVORITES)
                 QuietButton(onClick = { c.addPin(favorites) }, enabled = prefs.pins.none { it.key == favorites.key } && !state.catalog.saving,
-                    modifier = Modifier.controlFocus().probe("pin-favorites")) { Text(if (prefs.pins.any { it.key == favorites.key }) "Favorites is on your home" else "Add Favorites") }
+                    modifier = Modifier.controlFocus().probe("pin-favorites")) { Text(if (prefs.pins.any { it.key == favorites.key }) tr("Favorites is on your home") else tr("Add Favorites")) }
             }
         }
         picking?.let { kind -> item(key = "picker:${kind.name}") { PinPicker(kind, state, c) } }
-        item { EditorHeading("Next up") }
+        item { EditorHeading(tr("Next up")) }
         item { NextUpSeriesEditor(state, c, prefs) }
-        item { EditorHeading("Start on") }
+        item { EditorHeading(tr("Start on")) }
         item {
             val libraries = state.sidebarLibraries()
-            val choices = listOf("home" to "Home") + libraries.map { "library:${it.id}" to it.name }
+            val choices = listOf("home" to tr("Home")) + libraries.map { "library:${it.id}" to it.name }
             val selected = prefs.landing.takeIf { landing -> choices.any { it.first == landing } } ?: "home"
-            Choice("Start on", choices, selected, "landing", buttonWidth = 360.dp) { pick -> c.changeHome { it.copy(landing = pick) } }
+            Choice(tr("Start on"), choices, selected, "landing", buttonWidth = 360.dp) { pick -> c.changeHome { it.copy(landing = pick) } }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!confirmReset) QuietButton(onClick = { confirmReset = true }, enabled = !state.catalog.saving, modifier = Modifier.controlFocus().probe("editor-reset")) { Text("Restore defaults") }
+                if (!confirmReset) QuietButton(onClick = { confirmReset = true }, enabled = !state.catalog.saving, modifier = Modifier.controlFocus().probe("editor-reset")) { Text(tr("Restore defaults")) }
                 else {
-                    Text("Restore the default rows? Pins and removed series come back; library sort choices stay.")
-                    Button(onClick = { confirmReset = false; c.changeHome { resetHomeLayout(it, true) } }, modifier = Modifier.controlFocus().probe("editor-reset-confirm")) { Text("Restore") }
-                    TextButton(onClick = { confirmReset = false }, modifier = Modifier.controlFocus().probe("editor-reset-cancel")) { Text("Cancel") }
+                    Text(tr("Restore the default rows? Pins and removed series come back; library sort choices stay."))
+                    Button(onClick = { confirmReset = false; c.changeHome { resetHomeLayout(it, true) } }, modifier = Modifier.controlFocus().probe("editor-reset-confirm")) { Text(tr("Restore")) }
+                    TextButton(onClick = { confirmReset = false }, modifier = Modifier.controlFocus().probe("editor-reset-cancel")) { Text(tr("Cancel")) }
                 }
             }
         }
@@ -184,10 +182,10 @@ private fun PinPicker(kind: HomePinKind, state: DesktopState, c: DesktopControll
     var term by remember(kind) { mutableStateOf("") }
     val prefs = state.catalog.preferences ?: return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(term, { term = it; c.loadPinChoices(kind, it) }, label = { Text("Search") }, singleLine = true,
+        OutlinedTextField(term, { term = it; c.loadPinChoices(kind, it) }, label = { Text(tr("Search")) }, singleLine = true,
             modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().probe("pin-search"))
-        state.catalog.peopleError?.let { Text("Could not load choices. $it", color = MaterialTheme.colorScheme.error) }
-        if (state.catalog.people.isEmpty() && state.catalog.peopleError == null) Text("Nothing to pin here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        state.catalog.peopleError?.let { Text(sentences(listOf(tr("Could not load choices."), it)), color = MaterialTheme.colorScheme.error) }
+        if (state.catalog.people.isEmpty() && state.catalog.peopleError == null) Text(tr("Nothing to pin here."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             state.catalog.people.forEach { choice ->
                 // Collections and playlists pin by id; genres and studios by name (the server's own filter values).
@@ -207,7 +205,7 @@ private fun NextUpSeriesEditor(state: DesktopState, c: DesktopController, prefs:
     val series = state.catalog.availableRows.firstOrNull { it.key == "nextup" }?.items.orEmpty()
         .filter { it.seriesId != null }.distinctBy { it.seriesId }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (series.isEmpty() && prefs.hiddenSeries.isEmpty()) Text("Nothing is in Next up.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (series.isEmpty() && prefs.hiddenSeries.isEmpty()) Text(tr("Nothing is in Next up."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         series.forEach { episode ->
             val id = episode.seriesId!!
             val shown = id !in prefs.hiddenSeries
@@ -217,7 +215,7 @@ private fun NextUpSeriesEditor(state: DesktopState, c: DesktopController, prefs:
         }
         if (offerRestoreAllSeries(prefs.hiddenSeries, series.mapNotNull { it.seriesId }.toSet()))
             QuietButton(onClick = { c.changeHome { it.copy(hiddenSeries = emptySet()) } }, enabled = !state.catalog.saving,
-                modifier = Modifier.controlFocus().probe("nextup-restore-all")) { Text("Restore all series") }
+                modifier = Modifier.controlFocus().probe("nextup-restore-all")) { Text(tr("Restore all series")) }
     }
 }
 
@@ -234,12 +232,12 @@ internal fun LibraryToolbar(state: DesktopState, c: DesktopController) {
         var sorting by remember { mutableStateOf(false) }
         val opener = remember { FocusRequester() }
         Box {
-            ToolButton(DESKTOP_SORTS.firstOrNull { it.first == state.sortBy }?.second ?: "Name", app.pictureshow.touchActionIcon("sort"), "sort", Modifier.focusRequester(opener), opens = true) { sorting = true }
-            DesktopSheet(sorting, "Sort by", opener, { sorting = false }, width = 280.dp, tag = "sort-sheet") {
+            ToolButton(DESKTOP_SORTS.firstOrNull { it.first == state.sortBy }?.second ?: tr("Name"), app.pictureshow.touchActionIcon("sort"), "sort", Modifier.focusRequester(opener), opens = true) { sorting = true }
+            DesktopSheet(sorting, tr("Sort by"), opener, { sorting = false }, width = 280.dp, tag = "sort-sheet") {
                 DESKTOP_SORTS.forEach { (key, label) -> SheetChoice(label, key == state.sortBy, "sort:$key") { sorting = false; if (key != state.sortBy) c.browse(library, key, defaultSortDescending(key)) } }
             }
         }
-        if (sortHasDirection(state.sortBy)) ToolIcon(if (state.descending) "Descending. Turn it round" else "Ascending. Turn it round", app.pictureshow.touchActionIcon(if (state.descending) "arrow-down" else "arrow-up"), "sort-direction") { c.browse(library, state.sortBy, !state.descending) }
+        if (sortHasDirection(state.sortBy)) ToolIcon(if (state.descending) tr("Descending. Turn it round") else tr("Ascending. Turn it round"), app.pictureshow.touchActionIcon(if (state.descending) "arrow-down" else "arrow-up"), "sort-direction") { c.browse(library, state.sortBy, !state.descending) }
         if (libraryFiltersOffered(library)) LibraryFilterButton(state, c)
         LibraryViewButton(state.catalog.look, c)
         SurpriseButton(state, c)
@@ -247,15 +245,32 @@ internal fun LibraryToolbar(state: DesktopState, c: DesktopController) {
         if (collectionPlayScope(library.type, library.collectionType) != null) {
             val ready = !state.catalog.queueBusy && state.total > 0
             Button({ c.playCollection(false) }, Modifier.controlFocus().heightIn(min = 40.dp).probe("queue-play"), enabled = ready, contentPadding = PaddingValues(start = 16.dp, end = 20.dp)) {
-                Icon(app.pictureshow.touchActionIcon("play"), null, Modifier.size(18.dp)); Text("Play", Modifier.padding(start = 6.dp))
+                Icon(app.pictureshow.touchActionIcon("play"), null, Modifier.size(18.dp)); Text(tr("Play"), Modifier.padding(start = 6.dp))
             }
-            ToolButton("Shuffle", app.pictureshow.tvIcon("shuffle"), "queue-shuffle", enabled = ready) { c.playCollection(true) }
+            ToolButton(tr("Shuffle"), app.pictureshow.tvIcon("shuffle"), "queue-shuffle", enabled = ready) { c.playCollection(true) }
         }
     }
 }
 
 /** BROWSE-11: the shapes a library can be drawn in. */
-private enum class LibraryLook(val label: String) { Posters("Posters"), Wide("Wide pictures"), List("List") }
+private enum class LibraryLook {
+    Posters, Wide, List;
+
+    val label: String
+        get() = when (this) {
+            // For translators: how a library is drawn: as film posters, as wide pictures or as a list of names.
+            Posters -> tr("Posters")
+            Wide -> tr("Wide pictures")
+            // For translators: how a library is drawn: a list of names rather than pictures.
+            List -> tr("List")
+        }
+}
+
+private fun PosterSize.label(): String = when (this) {
+    PosterSize.Small -> tr("Small")
+    PosterSize.Medium -> tr("Medium")
+    PosterSize.Large -> tr("Large")
+}
 
 /** The sheet stays open: the library behind it changes at once, so sizes can be compared. */
 @Composable
@@ -264,13 +279,13 @@ private fun LibraryViewButton(look: LibraryDisplay, c: DesktopController) {
     val opener = remember { FocusRequester() }
     val now = if (look.list) LibraryLook.List else if (look.wide) LibraryLook.Wide else LibraryLook.Posters
     Box {
-        ToolIcon("View: ${now.label}", app.pictureshow.touchActionIcon(if (look.list) "list" else "grid"), "view", Modifier.focusRequester(opener)) { open = true }
-        DesktopSheet(open, "View", opener, { open = false }, width = 280.dp, tag = "view-sheet") {
-            SheetHeading("Show as")
+        ToolIcon(tr("View: {look}", "look" to now.label), app.pictureshow.touchActionIcon(if (look.list) "list" else "grid"), "view", Modifier.focusRequester(opener)) { open = true }
+        DesktopSheet(open, tr("View"), opener, { open = false }, width = 280.dp, tag = "view-sheet") {
+            SheetHeading(tr("Show as"))
             LibraryLook.entries.forEach { SheetChoice(it.label, it == now, "view:${it.name.lowercase()}") { c.setLibraryLook(look.copy(list = it == LibraryLook.List, wide = it == LibraryLook.Wide)) } }
             if (!look.list) {
-                SheetHeading("Size")
-                PosterSize.entries.forEach { SheetChoice(it.name, it == look.size, "view:${it.name.lowercase()}", entry = false) { c.setLibraryLook(look.copy(size = it)) } }
+                SheetHeading(tr("Size"))
+                PosterSize.entries.forEach { SheetChoice(it.label(), it == look.size, "view:${it.name.lowercase()}", entry = false) { c.setLibraryLook(look.copy(size = it)) } }
             }
         }
     }
@@ -295,9 +310,9 @@ internal fun LetterRail(state: DesktopState, c: DesktopController, modifier: Mod
             JUMP_LETTERS.forEach { letter ->
                 val on = letter in available
                 Box(Modifier.size(28.dp, entry).clip(RoundedCornerShape(4.dp)).then(if (on) Modifier.clickable { c.jumpToLetter(letter) }.controlFocus(RoundedCornerShape(4.dp)) else Modifier)
-                    .probe("letter:$letter").semantics { contentDescription = if (on) "Jump to $letter" else "$letter, no titles" }, contentAlignment = Alignment.Center) {
-                    Text(letter, style = if (small) MaterialTheme.typography.labelSmall.copy(lineHeight = 12.sp) else MaterialTheme.typography.labelMedium,
-                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                    .probe("letter:$letter").semantics { contentDescription = if (on) tr("Jump to {letter}", "letter" to letter) else tr("{letter}, no titles", "letter" to letter) }, contentAlignment = Alignment.Center) {
+                    Text(letter, style = if (small) MaterialTheme.typography.labelSmall.copy(lineHeight = 12.sp) else MaterialTheme.typography.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                 }
             }
         }
@@ -306,7 +321,7 @@ internal fun LetterRail(state: DesktopState, c: DesktopController, modifier: Mod
 }
 
 internal val LETTER_MIN = 14.dp
-internal val LETTER_MAX = 22.dp
+internal val LETTER_MAX = 27.dp
 
 /** Each rail entry's height: an equal share of [available], between [LETTER_MIN] and [LETTER_MAX]. */
 internal fun letterEntryHeight(available: Dp, count: Int): Dp =
@@ -335,7 +350,7 @@ internal fun LibraryListRow(item: MediaItem, account: Account, c: DesktopControl
         Box(Modifier.width(44.dp).height(66.dp).clip(RoundedCornerShape(5.dp))) { CatalogArtwork(item, account, false, Modifier.fillMaxSize()) }
         Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(item.productionYear?.toString(), item.officialRating, item.communityRating?.takeIf { it > 0 }?.let { "★ ${"%.1f".format(it)}" }, resumeProgress(item)?.remaining ?: runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
+            Text(listOfNotNull(item.productionYear?.toString(), item.officialRating, item.communityRating?.takeIf { it > 0 }?.let { "★ ${decimal(it.toDouble(), 1, fixed = true)}" }, resumeProgress(item)?.remaining ?: runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
                 item.childCount?.takeIf { item.isFolder }?.let { titleCountLabel(it) }).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         DesktopWatchedMark(item)
@@ -344,70 +359,83 @@ internal fun LibraryListRow(item: MediaItem, account: Account, c: DesktopControl
 
 /** BROWSE-07: the count says what it counts. */
 internal fun libraryCountLabel(library: MediaItem, total: Int): String {
-    val one = when (library.kindTypes?.singleOrNull() ?: library.collectionType) {
-        "movies", "Movie" -> "movie"
-        "tvshows", "Series" -> "show"
-        "boxsets", "BoxSet" -> "collection"
-        "playlists", "Playlist" -> "playlist"
-        "Season" -> "season"
-        "Episode" -> "episode"
-        "homevideos", "photos", "folders" -> "item"
-        else -> "title"
+    val n = "n" to counted(total)
+    return when (library.kindTypes?.singleOrNull() ?: library.collectionType) {
+        "movies", "Movie" -> trn(total, "{n} movie", "{n} movies", n)
+        "tvshows", "Series" -> trn(total, "{n} show", "{n} shows", n)
+        "boxsets", "BoxSet" -> trn(total, "{n} collection", "{n} collections", n)
+        "playlists", "Playlist" -> trn(total, "{n} playlist", "{n} playlists", n)
+        "Season" -> trn(total, "{n} season", "{n} seasons", n)
+        "Episode" -> trn(total, "{n} episode", "{n} episodes", n)
+        // For translators: counts what is on a page that mixes films, folders, photos and more.
+        "homevideos", "photos", "folders" -> trn(total, "{n} item", "{n} items", n)
+        // For translators: counts films and shows.
+        else -> trn(total, "{n} title", "{n} titles", n)
     }
-    return if (total == 1) "1 $one" else "%,d ${one}s".format(total)
 }
 
 /** The empty line: a filtered library names the filters, others say the library is empty. */
 internal fun libraryEmptyLine(state: DesktopState): String =
-    if (state.catalog.filters.active) filteredEmptyLabel(state.library?.collectionType) else "This library is empty."
+    if (state.catalog.filters.active) filteredEmptyLabel(state.library?.collectionType) else tr("This library is empty.")
 
 // ---------------------------------------------------------------- Title discovery (CAT-30..32)
+
+/** A card without a picture: a dim colour that is always the same for the same card, dark enough for white on it. */
+private fun namedTint(name: String): androidx.compose.ui.graphics.Brush {
+    val hue = ((name.hashCode() and 0x7FFFFFFF) % 360).toFloat()
+    return androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.hsl(hue, .28f, .22f), Color.hsl((hue + 24f) % 360f, .30f, .14f)))
+}
 
 @Composable
 internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController, page: Dp) {
     val account = state.account ?: return
     val item = state.detail ?: return
     if (state.catalog.discoveryFor != item.id) return
-    Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        if (state.catalog.trailers.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ShelfHeading("Trailers")
+    Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+        if (state.catalog.trailers.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
+            ShelfHeading(if (state.catalog.trailers.size == 1) tr("Trailer") else tr("Trailers"))
             state.catalog.trailerMessage?.let { Text(it, Modifier.padding(horizontal = LocalPageInset.current).semantics { liveRegion = LiveRegionMode.Polite }.probe("trailer-message")) }
             CatalogLane("trailers", state.catalog.trailers.firstOrNull()?.key) {
                 DesktopLane {
                     items(state.catalog.trailers, key = { it.key }) { t ->
                         val local = t.item
-                        val tile = Modifier.width(stillWidth(page)).catalogLaneItem(t.key).probe("trailer:${t.key}")
-                        if (local != null) DesktopCard(local, account, true, { c.openTrailer(t) }, tile, announcement = "${t.title}, ${trailerLine(t)}", tag = "trailer:${t.key}", subtitle = trailerLine(t))
-                        else DesktopTile({ c.openTrailer(t) }, "${t.title}, ${trailerLine(t)}, opens in your browser", "trailer:${t.key}", RoundedCornerShape(8.dp), 16f / 9f, tile, art = {
-                            // The trailer has no picture of its own, so the title's stands in, under a mark that says it plays.
-                            if (shownBackdrop(item) != null) DesktopHomeBackdrop(account, item, Modifier.fillMaxSize()) else CatalogArtwork(item, account, true, Modifier.fillMaxSize())
-                            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .34f)))
-                            Icon(app.pictureshow.touchActionIcon("play"), null, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), androidx.compose.foundation.shape.CircleShape).padding(10.dp).size(24.dp), tint = Color.White)
-                        }) {
-                            Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${trailerLine(t)} · opens in your browser", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val tile = Modifier.width(WideLook.wideCardWidth).catalogLaneItem(t.key).probe("trailer:${t.key}")
+                        if (local != null) DesktopCard(local, account, true, { c.openTrailer(t) }, tile, announcement = commas(listOf(t.title, trailerLine(t))), tag = "trailer:${t.key}", subtitle = trailerLine(t))
+                        else {
+                            val opens = tr("opens in your browser")
+                            DesktopTile({ c.openTrailer(t) }, commas(listOf(t.title, trailerLine(t), opens)), "trailer:${t.key}", RoundedCornerShape(8.dp), 16f / 9f, tile, art = {
+                                // CAT-30a: nobody else is asked for a picture. The title's second backdrop, never the one behind the page, or its named tint.
+                                Box(Modifier.fillMaxSize().background(namedTint(t.key)))
+                                app.pictureshow.core.secondBackdropUrl(account.server, item, 720)?.let { coil3.compose.AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+                                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .34f)))
+                                Icon(app.pictureshow.touchActionIcon("play"), null, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), androidx.compose.foundation.shape.CircleShape).padding(10.dp).size(24.dp), tint = Color.White)
+                            }) {
+                                Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(trailerLine(t), opens).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
             }
         }
-        if (state.catalog.extras.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ShelfHeading("Extras")
+        if (state.catalog.extras.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
+            // For translators: a heading: deleted scenes, interviews and other videos that come with a film.
+            ShelfHeading(tr("Extras"))
             CatalogLane("extras", state.catalog.extras.firstOrNull()?.id) {
                 DesktopLane {
                     items(state.catalog.extras, key = { it.id }) { extra ->
-                        DesktopCard(extra, account, true, { c.playExtra(extra) }, Modifier.width(stillWidth(page)).catalogLaneItem(extra.id).probe("extra:${extra.id}"),
-                            announcement = "${extra.name}, ${extraLine(extra)}", tag = "extra:${extra.id}", subtitle = extraLine(extra))
+                        DesktopCard(extra, account, true, { c.playExtra(extra) }, Modifier.width(WideLook.wideCardWidth).catalogLaneItem(extra.id).probe("extra:${extra.id}"),
+                            announcement = commas(listOf(extra.name, extraLine(extra))), tag = "extra:${extra.id}", subtitle = extraLine(extra))
                     }
                 }
             }
         }
-        if (state.catalog.similar.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ShelfHeading("More like this")
+        if (state.catalog.similar.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
+            ShelfHeading(tr("More like this"))
             CatalogLane("similar", state.catalog.similar.firstOrNull()?.id) {
                 DesktopLane {
                     items(state.catalog.similar, key = { it.id }) { other ->
-                        DesktopCard(other, account, false, { c.open(other) }, Modifier.width(posterWidth(page)).catalogLaneItem(other.id).probe("similar:${other.id}"),
+                        DesktopCard(other, account, false, { c.open(other) }, Modifier.width(WideLook.posterWidth).catalogLaneItem(other.id).probe("similar:${other.id}"),
                             announcement = catalogAnnouncement(other), tag = "similar:${other.id}")
                     }
                 }
@@ -447,23 +475,29 @@ internal fun PhotoViewerPage(state: DesktopState, c: DesktopController) {
                 else -> false
             }
         }.focusable()
-        .semantics { contentDescription = "${photo.name}, photo ${state.catalog.photoIndex + 1} of ${photos.size}" }) {
+        .semantics { contentDescription = tr("{name}, photo {n} of {total}", "name" to photo.name, "n" to counted(state.catalog.photoIndex + 1), "total" to counted(photos.size)) }) {
         val px = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth.toPx().toInt() to maxHeight.toPx().toInt()) }
         val url = photoImageUrl(account.server, photo, px.first, px.second)
         CatalogArtwork(photo, account, true, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, artworkUrl = url)
         if (controls) Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(photoPosition(state.catalog.photoIndex, photos.size, slideshow, seconds), Modifier.weight(1f).probe("photo-position"), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            QuietButton(onClick = { touched++; c.stepPhoto(false, false) }, enabled = state.catalog.photoIndex > 0, modifier = Modifier.controlFocus().probe("photo-previous")) { Text("Previous") }
-            QuietButton(onClick = { touched++; c.stepPhoto(true, false) }, enabled = state.catalog.photoIndex < photos.lastIndex, modifier = Modifier.controlFocus().probe("photo-next")) { Text("Next") }
-            Button(onClick = { touched++; slideshow = !slideshow }, enabled = photos.size > 1, modifier = Modifier.controlFocus().probe("photo-slideshow")) { Text(if (slideshow) "Pause slideshow" else "Start slideshow") }
+            QuietButton(onClick = { touched++; c.stepPhoto(false, false) }, enabled = state.catalog.photoIndex > 0, modifier = Modifier.controlFocus().probe("photo-previous")) { Text(tr("Previous")) }
+            QuietButton(onClick = { touched++; c.stepPhoto(true, false) }, enabled = state.catalog.photoIndex < photos.lastIndex, modifier = Modifier.controlFocus().probe("photo-next")) { Text(tr("Next")) }
+            Button(onClick = { touched++; slideshow = !slideshow }, enabled = photos.size > 1, modifier = Modifier.controlFocus().probe("photo-slideshow")) { Text(if (slideshow) tr("Pause slideshow") else tr("Start slideshow")) }
             QuietButton(onClick = { touched++; seconds = SLIDESHOW_SECONDS[(SLIDESHOW_SECONDS.indexOf(seconds) + 1) % SLIDESHOW_SECONDS.size] }, modifier = Modifier.controlFocus().probe("photo-speed")
-                .semantics { contentDescription = "Slideshow speed, every $seconds seconds" }) { Text("Every $seconds s") }
-            QuietButton(onClick = c::back, modifier = Modifier.controlFocus().probe("photo-close")) { Text("Close") }
+                .semantics { contentDescription = trn(seconds, "Slideshow speed, every {n} second", "Slideshow speed, every {n} seconds") }) {
+                // For translators: slideshow interval on a small button: "Every 5 s". s is seconds.
+                Text(tr("Every {n} s", "n" to seconds))
+            }
+            QuietButton(onClick = c::back, modifier = Modifier.controlFocus().probe("photo-close")) { Text(tr("Close")) }
         }
     }
 }
 
 /** "3 of 12", plus the slideshow's pace while it runs (PHOTO-02). */
-internal fun photoPosition(index: Int, count: Int, slideshow: Boolean, seconds: Int): String =
-    "${index + 1} of $count" + if (slideshow) " · Slideshow, every $seconds seconds" else ""
+internal fun photoPosition(index: Int, count: Int, slideshow: Boolean, seconds: Int): String = listOfNotNull(
+    // For translators: which photo of how many: "3 of 27".
+    tr("{n} of {total}", "n" to counted(index + 1), "total" to counted(count)),
+    trn(seconds, "Slideshow, every {n} second", "Slideshow, every {n} seconds").takeIf { slideshow }
+).joinToString(" · ")

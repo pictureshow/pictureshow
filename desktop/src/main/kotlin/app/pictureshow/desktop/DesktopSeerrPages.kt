@@ -3,6 +3,11 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.look.Checkbox
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.WideLook
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -109,14 +114,15 @@ internal fun SeerrCard(title: SeerrTitle, tag: String, onClick: () -> Unit, modi
 }
 
 @Composable
-private fun SeerrMessage(error: SeerrError?, loading: Boolean, empty: Boolean, emptyText: String, retry: () -> Unit) {
+private fun SeerrMessage(error: SeerrError?, loading: Boolean, empty: Boolean, emptyText: String, words: String = "", retry: () -> Unit) {
     when {
-        loading && empty -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        // The page around it is already inset.
+        loading && empty -> CompositionLocalProvider(LocalPageInset provides 0.dp) { LoadingShapes(LoadingPage.Grid, Modifier.fillMaxWidth().height(560.dp)) }
         error != null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(desktopSeerrErrorText(error), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (error !in setOf(SeerrError.EXPIRED, SeerrError.STORAGE)) QuietButton(onClick = retry, modifier = Modifier.controlFocus().probe("seerr-retry")) { Text("Retry") }
         }
-        empty -> Text(emptyText, Modifier.fillMaxWidth().padding(vertical = 96.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        empty && emptyText.isNotBlank() -> EmptyPage(app.pictureshow.tvIcon("search"), emptyText, words, Modifier.fillMaxWidth().padding(vertical = 72.dp))
     }
 }
 
@@ -126,7 +132,7 @@ internal fun DesktopRequestsPage(c: DesktopController) {
     val s by c.seerr.state.collectAsState()
     val inset = LocalPageInset.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val poster = posterWidth(maxWidth)
+        val poster = WideLook.posterWidth
         Column(Modifier.fillMaxSize()) {
             PageHeader("Requests") {
                 if (s.connected) listOf(DesktopRequestsTab.Trending to "Trending", DesktopRequestsTab.Search to "Search", DesktopRequestsTab.Mine to "My requests").forEach { (tab, label) ->
@@ -136,7 +142,7 @@ internal fun DesktopRequestsPage(c: DesktopController) {
             if (!s.connected) { Text("Connect Seerr in Settings to ask for movies and shows.", Modifier.padding(horizontal = inset), color = MaterialTheme.colorScheme.onSurfaceVariant); return@Column }
             when (s.tab) {
                 DesktopRequestsTab.Trending -> {
-                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.trendingError, s.trendingLoading, s.trending.isEmpty(), "Nothing is trending right now.") { c.seerr.loadTrending(force = true) } }
+                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.trendingError, s.trendingLoading, s.trending.isEmpty(), "Nothing is trending right now") { c.seerr.loadTrending(force = true) } }
                     SeerrGrid(poster) { items(s.trending, key = { "${it.mediaType}:${it.id}" }) { t -> SeerrCard(t, "requests:trending:${t.mediaType}:${t.id}", { c.openSeerrTitle(t) }) } }
                 }
                 DesktopRequestsTab.Search -> {
@@ -148,11 +154,11 @@ internal fun DesktopRequestsPage(c: DesktopController) {
                     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { field.requestFocus() } }
                     if (s.searching) LinearProgressIndicator(Modifier.padding(horizontal = inset).fillMaxWidth().height(2.dp), trackColor = Color.Transparent)
                     val term = normalizeSearch(s.query)
-                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.searchError, false, s.results.isEmpty() && !s.searching, if (s.searched != null && term.isNotBlank()) "No results for “$term”." else "Find a movie or show your server doesn’t have yet.") { c.seerr.search(s.query, immediate = true) } }
+                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.searchError, false, s.results.isEmpty() && !s.searching, if (s.searched != null && term.isNotBlank()) "No results for “$term”" else "Find a movie or show your server doesn’t have yet") { c.seerr.search(s.query, immediate = true) } }
                     SeerrGrid(poster) { items(s.results, key = { "${it.mediaType}:${it.id}" }) { t -> SeerrCard(t, "requests:search:${t.mediaType}:${t.id}", { c.openSeerrTitle(t) }) } }
                 }
                 DesktopRequestsTab.Mine -> {
-                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.requestsError, s.requestsLoading, s.requests.isEmpty(), "You haven't requested anything yet.") { c.seerr.loadRequests() } }
+                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.requestsError, s.requestsLoading, s.requests.isEmpty(), "You haven't requested anything yet", "Choose a movie or show under Trending or Search to ask for it.") { c.seerr.loadRequests() } }
                     SeerrGrid(poster) {
                         items(s.requests, key = { it.request.id }) { row ->
                             val t = row.title ?: SeerrTitle(row.request.media.tmdbId, row.request.type, title = "Title ${row.request.media.tmdbId}")

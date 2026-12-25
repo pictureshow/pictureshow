@@ -135,7 +135,7 @@ internal fun DesktopLicensesPage(c: DesktopController) {
                 item { LicenseRow("Pictureshow", "${c.appVersion} · MPL-2.0", "licenses:pictureshow") { c.openLicense(PICTURESHOW_LICENSE_ID) } }
                 val rows = s.licenses
                 when {
-                    rows == null -> item { CircularProgressIndicator() }
+                    rows == null -> item { Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     s.licensesMissing -> item { Text("The license list is missing from this build.", color = MaterialTheme.colorScheme.error) }
                 }
                 items(rows.orEmpty().withIndex().toList(), key = { it.value.id }) { (i, row) -> LicenseRow(row.name, "${row.version} · ${row.license}", "licenses:$i") { c.openLicense(row.id) } }
@@ -199,7 +199,7 @@ internal fun DesktopThisComputerPage(c: DesktopController) {
     val s by c.information.state.collectAsState()
     InformationPage("This computer", "What Pictureshow found when it checked this computer just now.") {
         val report = s.report
-        if (report == null || s.reportLoading) { CircularProgressIndicator(); return@InformationPage }
+        if (report == null || s.reportLoading) { Text("Checking this computer…", color = MaterialTheme.colorScheme.onSurfaceVariant); return@InformationPage }
         Text(desktopComputerVerdict(report), style = MaterialTheme.typography.titleMedium, modifier = Modifier.probe("this-computer:verdict").semantics { liveRegion = LiveRegionMode.Polite })
         SettingsSection("Formats it plays") {
             InfoLine("Video", report.videoDecoders.map { videoCodecName(it.codec) ?: it.codec }.distinct().joinToString(", ").ifEmpty { "None reported" })

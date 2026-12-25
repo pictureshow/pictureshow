@@ -187,8 +187,8 @@ class DesktopPlayerExtrasControllerTest {
                 answer.countDown()
                 val p = c.await { it.playback?.ready == true && it.playback.extras.qualityMbps == 4 }.playback!!
                 assertEquals(2, p.subtitleIndex)
-                assertEquals(17.25, players.last().openedAt)
-                assertEquals(37.25, players.last().seeks.single(), 0.6)
+                assertEquals(37.25, players.last().openedAt!!, 0.6)
+                assertTrue(players.last().seeks.isEmpty())
                 assertEquals(1.5f, players.last().speeds.last())
             }
         }
@@ -334,6 +334,7 @@ class DesktopPlayerExtrasControllerTest {
                 c.await { it.error != null }
                 c.stopPlayback(); poll { f.stops.size == 1 }
                 assertTrue("\"PositionTicks\":450000000" in f.stops.single(), f.stops.single())
+                assertEquals(f.stops.toList(), f.placedStops, "the server keeps no place from a stop that failed")
             }
         }
     }

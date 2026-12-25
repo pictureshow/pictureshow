@@ -20,6 +20,7 @@ import app.pictureshow.core.music.musicBrowseRequest
 import app.pictureshow.core.music.musicHasLetters
 import app.pictureshow.core.music.musicLetterRequest
 import app.pictureshow.core.music.musicLetterStarts
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -33,13 +34,22 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** The tabs of a phone's music library, in their order. Favorites is a filter on each, not a tab of its own. */
-internal enum class MusicTab(val title: String, val section: MusicSection?) {
-    FOR_YOU("For you", null),
-    ALBUMS("Albums", MusicSection.ALBUMS),
-    ARTISTS("Artists", MusicSection.ALBUM_ARTISTS),
-    SONGS("Songs", MusicSection.SONGS),
-    PLAYLISTS("Playlists", MusicSection.PLAYLISTS),
-    GENRES("Genres", MusicSection.GENRES)
+internal enum class MusicTab(val section: MusicSection?) {
+    FOR_YOU(null),
+    ALBUMS(MusicSection.ALBUMS),
+    ARTISTS(MusicSection.ALBUM_ARTISTS),
+    SONGS(MusicSection.SONGS),
+    PLAYLISTS(MusicSection.PLAYLISTS),
+    GENRES(MusicSection.GENRES);
+
+    val title: String get() = when (this) {
+        FOR_YOU -> tr("For you")
+        ALBUMS -> tr("Albums")
+        ARTISTS -> tr("Artists")
+        SONGS -> tr("Songs")
+        PLAYLISTS -> tr("Playlists")
+        GENRES -> tr("Genres")
+    }
 }
 
 internal data class MusicShelfState(
