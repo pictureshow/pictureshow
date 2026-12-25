@@ -13,7 +13,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import app.pictureshow.core.Account
@@ -82,12 +81,14 @@ class LiveMainIntegrationTest {
                     {},
                     librariesOnly = libraries.value,
                     onLiveTv = { live++ },
-                    onCustomize = { custom++ }
+                    onCustomize = { custom++ },
+                    onSwitchUser = {},
+                    onSignOut = {}
                 )
             }
         }
         compose.onNodeWithTag("home:live-tv").assertDoesNotExist()
-        compose.onNodeWithTag("touch:home-menu").performScrollTo().performClick()
+        compose.onNodeWithTag("touch:account").performClick()
         compose.onNodeWithTag("touch:customize").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(0, live)

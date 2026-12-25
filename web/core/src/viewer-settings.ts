@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 // The settings every platform shares (spec/features/settings.md, "The nine groups").
+import { tr } from "./words";
 
 /** SET-25: how far one press of Back or Forward skips. */
 export const skipSeconds = [5, 10, 15, 20, 30, 45, 60];
@@ -104,13 +105,13 @@ export function nextUpParameters(
 
 /** SET-25: Downloads only where they can be kept. */
 export const settingsGroupTitles = (downloads: boolean) => [
-    "Account",
-    "Home",
-    "Appearance",
-    "Playback",
-    "Subtitles & languages",
-    "Sound & picture",
-    ...(downloads ? ["Downloads"] : []),
-    "Devices & services",
-    "Help & about",
+    tr("Account"),
+    tr("Home"),
+    tr("Appearance"),
+    tr("Playback"),
+    tr("Subtitles & languages"),
+    tr("Sound & picture"),
+    ...(downloads ? [tr("Downloads")] : []),
+    tr("Devices & services"),
+    tr("Help & about"),
 ];

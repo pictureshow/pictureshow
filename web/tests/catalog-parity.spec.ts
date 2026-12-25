@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { searchKinds } from "../core/src/catalog-search";
+import { searchKinds, searchTogether } from "../core/src/catalog-search";
 import { isHomeLatest } from "./fixtures";
 import { test, expect, type Page } from "@playwright/test";
 import axe from "axe-core";
@@ -137,7 +137,6 @@ async function start(
         page.getByRole("heading", { name: "Home", exact: true, level: 1 }),
     ).toHaveCount(0);
     await expect(page.locator(".home-hero")).toBeVisible();
-    await expect(page.locator(".app-header.home-header")).toBeHidden();
     await expect(page.locator(".rail-account .rail-account-label")).toHaveText(
         "Catalog Viewer · Catalog Cinema",
     );
@@ -346,7 +345,7 @@ test("desired-state favorite retry never inverts intent and authoritative metada
     ).toHaveAttribute("aria-pressed", "true");
     expect(writes).toEqual(["POST", "POST"]);
     await expect(
-        page.getByText("2026 · PG · ★ 8.1 · 2h 30m · Ends at", {
+        page.getByText("2026 · 2h 30m · PG · ★ 8.1", {
             exact: false,
         }),
     ).toBeVisible();
@@ -424,10 +423,11 @@ test("search bounds and generation guard preserve ordered partial results, accou
                 };
             return {
                 body: {
-                    Items:
-                        url.searchParams.get("includeItemTypes") === "Movie"
-                            ? [movie(`${term}-film`, `${term} Film`)]
-                            : [],
+                    Items: url.searchParams
+                        .get("includeItemTypes")
+                        ?.startsWith("Movie")
+                        ? [movie(`${term}-film`, `${term} Film`)]
+                        : [],
                 },
             };
         }
@@ -515,10 +515,11 @@ test("CAT-37 retries a successful empty search and remembers the title that answ
     await start(page, async (url) => {
         const types = url.searchParams.get("includeItemTypes");
         const term = url.searchParams.get("searchTerm");
-        if (term === "partial" && types === "Movie") return { status: 500 };
+        if (term === "partial" && types?.startsWith("Movie"))
+            return { status: 500 };
         if (term === title) correctedRequests++;
         if (term === title || term === "direct")
-            return { body: { Items: types === "Series" ? [show] : [] } };
+            return { body: { Items: types?.includes("Series") ? [show] : [] } };
         if (types === "Movie,Series,BoxSet") {
             titleReads++;
             if (titleReads === 1) return { status: 500 };
@@ -544,7 +545,9 @@ test("CAT-37 retries a successful empty search and remembers the title that answ
     expect(titleReads).toBe(0);
 
     await field.fill("advnture time");
-    await expect(search.getByRole("status")).toContainText("Try another title");
+    await expect(search.getByRole("status")).toContainText(
+        "Check the spelling",
+    );
     await expect(search.getByRole("alert")).toHaveCount(0);
     await field.fill("adventur time");
     await expect.poll(() => titleReads).toBe(2);
@@ -568,7 +571,10 @@ test("CAT-37 retries a successful empty search and remembers the title that answ
         recent.getByRole("button", { name: "advnture time", exact: true }),
     ).toHaveCount(0);
     expect(titleReads).toBe(2);
-    expect(correctedRequests).toBe(searchKinds.length);
+    // The four kinds a library has few of are one question.
+    expect(correctedRequests).toBe(
+        searchKinds.length - searchTogether.kinds.length + 1,
+    );
 });
 
 test("empty containers suppress vacuous watched state but a positive count wins over zero projection", async ({
@@ -684,13 +690,11 @@ test("rc28 cold detail starts plain, then announces Ready only after the same fo
     await page.keyboard.press("ArrowRight");
     await expect(page.locator('[data-focus="restart"]')).toBeFocused();
     await page.keyboard.press("ArrowRight");
-    await expect(page.locator('[data-focus="favorite"]')).toBeFocused();
-    await page.keyboard.press("ArrowRight");
     const watched = page.locator('[data-focus="watched"]');
     await expect(watched).toBeFocused();
-    await expect(watched).toHaveAccessibleName("Watched");
+    await expect(watched).toHaveAccessibleName("Mark watched");
     await expect(watched).not.toHaveAttribute("aria-pressed");
-    await expect(watched).toHaveAccessibleName("Watched when ready");
+    await expect(watched).toHaveAccessibleName("Mark watched when ready");
     await captureRecovery(page, "held");
     release();
     await expect(watched).toBeFocused();
@@ -753,7 +757,7 @@ test("rc26 Retry qualifies the predecessor reason while publishing current loadi
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.locator("[data-detail-feedback]")).toContainText("503");
     await expect(
-        page.getByRole("button", { name: "Watched", exact: true }),
+        page.getByRole("button", { name: "Mark watched", exact: true }),
     ).not.toHaveAttribute("aria-pressed");
     await scan(page);
 });
@@ -1248,14 +1252,15 @@ test("CAT-14a: two search results that would look the same name their libraries;
         if (url.searchParams.has("searchTerm"))
             return {
                 body: {
-                    Items:
-                        url.searchParams.get("includeItemTypes") === "Movie"
-                            ? [
-                                  movie("copy-1", "Sintel"),
-                                  movie("copy-2", "Sintel"),
-                                  movie("other", "Sintel Returns"),
-                              ]
-                            : [],
+                    Items: url.searchParams
+                        .get("includeItemTypes")
+                        ?.startsWith("Movie")
+                        ? [
+                              movie("copy-1", "Sintel"),
+                              movie("copy-2", "Sintel"),
+                              movie("other", "Sintel Returns"),
+                          ]
+                        : [],
                 },
             };
         const match = url.pathname.match(/^\/Items\/([^/]+)\/Ancestors$/);
@@ -1361,7 +1366,7 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     expect(pages()[0].get("includeItemTypes")).toBe("Movie");
 
     // BROWSE-01: two facets intersect; the Filters button counts them.
-    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Filters" });
     await expect(dialog.getByLabel("Genre")).toBeEnabled();
     // A remote walks the rows in order and changes nothing on the way.
@@ -1384,7 +1389,7 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     await dialog.getByRole("button", { name: "Show 70 movies" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
-        page.getByRole("button", { name: "Filters, 3 on" }),
+        page.getByRole("button", { name: "Filter, 3 on" }),
     ).toBeFocused();
     await expect.poll(() => pages().at(-1)?.get("genres")).toBe("Drama");
     // The filtered list's first request starts at the top; a tall window may already have asked for the next page.
@@ -1599,8 +1604,9 @@ test("search to season keeps the selected episode and returns to the title that 
         if (q.has("searchTerm"))
             return {
                 body: {
-                    Items:
-                        q.get("includeItemTypes") === "Series" ? [series] : [],
+                    Items: q.get("includeItemTypes")?.includes("Series")
+                        ? [series]
+                        : [],
                 },
             };
         if (q.has("ids"))
@@ -1632,18 +1638,15 @@ test("search to season keeps the selected episode and returns to the title that 
     const result = page.locator('[data-focus="search:SHOWS:show"]');
     await expect(result).toBeFocused();
     await result.press("Enter");
-    await page
-        .getByRole("button", { name: "Open Season 1", exact: true })
-        .click();
-    await page.locator('[data-focus="season-tab:s2"]').click();
+    // The show and its seasons are one page: a season changes the row under it, and Back leaves the show.
+    await page.locator('[data-focus="season:s2"]').click();
+    await expect(page.locator('[data-focus="season:s2"]')).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
     await expect(
-        page.getByRole("heading", { name: "Season 2", exact: true }),
-    ).toBeVisible();
-    await expect(
-        page.getByRole("heading", { name: "S2 E1 · The bell 2" }),
-    ).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.locator('[data-focus="season-details"]')).toBeFocused();
+        page.getByRole("region", { name: "Season 2 episodes" }),
+    ).toContainText("The bell 2");
     await page.keyboard.press("Escape");
     await expect(result).toBeFocused();
 });

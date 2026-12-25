@@ -2,16 +2,23 @@
  * the words on sign-in, Settings, Support and Troubleshooting.
  * SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { test, expect, type Page } from "@playwright/test";
-import { fixture, signIn, openGroup, openSettings } from "./fixtures";
+import {
+    fixture,
+    signIn,
+    openGroup,
+    openSettings,
+    withPassword,
+} from "./fixtures";
 
 const cors = { "access-control-allow-origin": "*" };
-async function toSignIn(page: Page) {
+async function toSignIn(page: Page, password = true) {
     await page.goto("/");
     await page.getByLabel("Server address").fill("https://jellyfin.example");
     await page.keyboard.press("Enter");
     await expect(
-        page.getByRole("heading", { name: "Welcome back." }),
+        page.getByRole("heading", { name: "Sign in", exact: true }),
     ).toBeVisible();
+    if (password) await withPassword(page);
 }
 const people = (n: number) =>
     Array.from({ length: n }, (_, i) => ({ Id: "u" + i, Name: "viewer" + i }));
@@ -20,16 +27,24 @@ test("an empty address gets the app's own inline error, not the browser bubble",
     page,
 }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Connect to server →" }).click();
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
     const field = page.getByLabel("Server address");
-    await expect(page.getByText("Type your server's address, like jellyfin.example.com.")).toBeVisible();
+    await expect(
+        page.getByText(
+            "Type your server's address, like jellyfin.example.com",
+        ),
+    ).toBeVisible();
     await expect(field).toBeFocused();
     await expect(field).toHaveAttribute("aria-invalid", "true");
     expect(
         await field.evaluate((e) => (e as HTMLInputElement).validationMessage),
     ).toBe("");
     await field.fill("https://jellyfin.example");
-    await expect(page.getByText("Type your server's address, like jellyfin.example.com.")).toHaveCount(0);
+    await expect(
+        page.getByText(
+            "Type your server's address, like jellyfin.example.com",
+        ),
+    ).toHaveCount(0);
 });
 
 test("an address nobody answers says what to check, with technical causes under More details", async ({
@@ -155,14 +170,14 @@ test("Quick Connect says where to approve the code, including Pictureshow Settin
             body: JSON.stringify({ Authenticated: false }),
         }),
     );
-    await toSignIn(page);
-    await page.getByRole("button", { name: "Use Quick Connect" }).click();
+    await toSignIn(page, false);
     const page_ = page.locator(".signin");
-    await expect(page_).toContainText("already signed in to this server");
+    await expect(page_).toContainText("where you are signed in already");
     await expect(page_).toContainText("https://jellyfin.example");
-    await expect(page_).toContainText("Quick Connect");
     await expect(page_).not.toContainText("Settings → Quick Connect");
-    await expect(page_).toContainText("Approve a TV sign-in");
+    await expect(page_).toContainText(
+        "in Pictureshow under Settings → Account",
+    );
     await expect(
         page_.getByRole("img", { name: /Scan to approve/ }),
     ).toBeVisible();
@@ -186,16 +201,13 @@ test("Settings: groups, read-only passthrough, Accessibility switch writes scree
         page.getByRole("switch", { name: /passthrough/i }),
     ).toHaveCount(0);
     await expect(page.locator("#passthrough-row")).toHaveText(
-        /Audio passthrough\s*Not available in browsers\. The browser decodes the sound itself\./,
+        /Audio passthrough\s*Not available in browsers/,
     );
     await openGroup(page, "Playback");
     // W-12: the setting the player reads, in plain words.
     const ask = page.getByRole("switch", {
         name: "Ask before playing the next episode",
     });
-    await expect(ask).toHaveAccessibleDescription(
-        "Useful with a screen reader: the next episode waits until you press Play now.",
-    );
     await expect(ask).not.toBeChecked();
     await ask.click();
     expect(
@@ -224,7 +236,9 @@ test("Settings: groups, read-only passthrough, Accessibility switch writes scree
         page.getByRole("button", { name: "Continue as Viewer" }),
     ).toContainText("Signed in");
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await expect(page.getByLabel("Username")).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "Use a password", exact: true }),
+    ).toBeVisible();
 });
 
 test("Support and Troubleshooting speak plainly; the technical report sits under a disclosure", async ({

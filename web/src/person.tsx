@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { useEffect, useState } from "react";
-import { networkOptions, resolve, type Account } from "../core/src/index";
+import {
+    askForPicture,
+    networkOptions,
+    resolve,
+    type Account,
+} from "../core/src/index";
 
 /** A person's own colour behind their initial: the same one Android gives them, dark enough for white type. */
 export function personColor(userId: string) {
@@ -10,6 +15,20 @@ export function personColor(userId: string) {
     return `hsl(${(hash & 0x7fffffff) % 360} 42% 36%)`;
 }
 
+/** A picture anybody may see, whole (APP-11); undefined when the server has none. */
+export async function publicPicture(url: string) {
+    let none = false;
+    const picture = await askForPicture(async (again) => {
+        const response = await fetch(url, {
+            ...networkOptions(url),
+            ...(again && { cache: "reload" }),
+            signal: AbortSignal.timeout(30000),
+        });
+        none = !response.ok;
+        return response;
+    });
+    return none ? undefined : picture;
+}
 // One request per person and page: the server answers 404 for someone without a picture, every time.
 const pictures = new Map<string, Promise<string | undefined>>();
 function picture(account: Account) {
@@ -20,17 +39,12 @@ function picture(account: Account) {
     );
     let found = pictures.get(url);
     if (!found) {
-        found = fetch(url, {
-            ...networkOptions(url),
-            signal: AbortSignal.timeout(30000),
-        })
-            .then(async (response) => {
-                if (!response.ok) return;
-                const image = await response.blob();
-                return image.type.startsWith("image/")
+        found = publicPicture(url)
+            .then((image) =>
+                image?.type.startsWith("image/")
                     ? URL.createObjectURL(image)
-                    : undefined;
-            })
+                    : undefined,
+            )
             .catch(() => {
                 // Out of reach just now is not the same as having none.
                 pictures.delete(url);

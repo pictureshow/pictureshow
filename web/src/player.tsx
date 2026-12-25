@@ -19,9 +19,14 @@ import {
 import { useTogether } from "./together";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import {
+    pictureInPictureHere,
+    togglePictureInPicture,
+} from "./picture-in-picture";
+import {
     automaticNext,
     countdownFraction,
     SleepTimer,
+    type KeptSleep,
     sleepLabel,
     sleepOptions,
     stillWatchingDue,
@@ -60,11 +65,32 @@ import {
     episodeMarker,
     episodeTitle,
     playerStrip,
+    timeLeft,
 } from "../core/src/detail-family";
 import type { PlayQueue } from "./catalog";
+import {
+    PlaceKeeper,
+    resumeTicks,
+    sendKeptPlaces,
+    settleStop,
+    unsavedTicks,
+} from "./last-stop";
+import {
+    LIST_CUT_SHORT,
+    oneMore,
+    saidCutShort,
+    usePlayingList,
+} from "./playing-list";
 import { PlayerStrip } from "./player-strip";
 import { Icon } from "./icons";
-import { Lengths, clockTime, endsAtLabel } from "./title-parts";
+import { lookForServer, THIS_DEVICE } from "./server-look";
+import {
+    lookWaitMs,
+    playbackReachText,
+    type ServerReach,
+} from "../core/src/server-reach";
+import { Lengths, clockTime, endsAtLabel, titleArt } from "./title-parts";
+import { TitleName } from "./title-logo";
 import { runtimeLabel } from "../core/src/catalog-presentation";
 import {
     frameDisplayAspect,
@@ -74,7 +100,9 @@ import {
     brokeOff,
     endedEarly,
     PlayedClock,
+    StartTries,
     reconnectWaitMs,
+    stopFailed,
     stopReports,
     STREAM_BREAKS,
     unanswered,
@@ -90,6 +118,7 @@ import {
     SERVER_NEVER_SENT,
     SERVER_SILENT,
     SERVER_STOPPED_SENDING,
+    SERVER_TOO_SLOW,
     StartWait,
     STILL_WAITING,
     STOPPED_LOADING,
@@ -115,9 +144,9 @@ import {
     errorCopy,
     authenticatedMediaRequest,
     fetchMedia,
+    fetchPicture,
     localAddressSpace,
     encode,
-    resumeStartMs,
     clockLabel,
     ticks,
     type Item,
@@ -145,7 +174,11 @@ import {
     transcodeReason,
     transcodeReasons,
 } from "@pictureshow/core/playback-information";
-import { lastInput as currentInput, useLastInput } from "./last-input";
+import {
+    lastInput as currentInput,
+    mouseMoved,
+    useLastInput,
+} from "./last-input";
 import {
     visibilityPlay,
     WEB_FOREGROUND_REQUIRED,
@@ -208,7 +241,13 @@ export function disposeHlsDecoder(
     }
 }
 
-type Continuation = { timer: SleepTimer; episodes: number; lastInput: number };
+type Continuation = {
+    timer: SleepTimer;
+    episodes: number;
+    lastInput: number;
+    /** The stop of the title before this one, while it is on its way. */
+    stopped?: Promise<unknown>;
+};
 const handoffs = new WeakMap<Jellyfin, { id: string; chain: Continuation }>();
 type SegmentType = "Intro" | "Recap" | "Preview" | "Commercial" | "Outro";
 import {
@@ -253,6 +292,9 @@ const STALL_ASK_MS = 2_000,
     UNANSWERED_MS = 2_000,
     /** A short wait mid-film passes without a flash of the ring. */
     WAIT_RING_MS = 500;
+/** PLAY-66: a wait this long is usual; one this long is the server's. */
+const USUAL_WAIT_MS = 3_000,
+    LONG_WAIT_MS = 10_000;
 const PREPARING = "Preparing playback…",
     COMPATIBLE = "Trying compatible playback…",
     PRESS_PLAY = "Press Play to start playback.";
@@ -389,6 +431,8 @@ const OPTIONS_PAGES = new Set<Panel>([
 ]);
 const plausibleDuration = (n: number) =>
     Number.isFinite(n) && n > 0 && n <= 86400;
+/** The most of a film that is passed over where the server's conversion has no picture. */
+const LATE_PICTURE_S = 12;
 const arrivedAt = (el: HTMLVideoElement, target: number, askedAt: number) =>
     decoderArrived({
         position: el.currentTime,
@@ -447,8 +491,7 @@ function MediaImage({
         let live = true,
             object = "";
         setUrl("");
-        void fetchMedia(client.account!, path)
-            .then((r) => r.blob())
+        void fetchPicture(client.account!, path)
             .then((blob) => {
                 if (live) {
                     object = URL.createObjectURL(blob);
@@ -467,25 +510,43 @@ const CONVERTED_AFTER = {
     late: "The original didn't start in time, so the server is converting it this time.",
     failed: "The original wouldn't play in this browser, so the server is converting it.",
 };
+/** How long the end of a list says that the rest of it can't be read. */
+const REST_MS = 8000;
 export function Player({
     client,
     item,
     start,
+    resume = false,
+    startsPaused = false,
+    sleep,
+    onGone,
     onBack,
     onExpired,
     onNext,
     onLeaving,
-    queue,
+    queue: began,
     preferences = {},
     onCaptions,
 }: {
     client: Jellyfin;
     item: Item;
     start: number;
+    /** PLAY-62: the viewer's own place, asked for on opening; `start` is what the page knew. */
+    resume?: boolean;
+    startsPaused?: boolean;
+    /** The page itself is going away, with this on screen. */
+    onGone?: (
+        position: number,
+        paused: boolean,
+        unread: boolean,
+        sleep?: KeptSleep,
+    ) => void;
+    /** The sleep timer that ran when the page was loaded again. */
+    sleep?: KeptSleep;
     onBack: (reportError?: string) => void;
     onExpired: (e: unknown) => void;
-    /** `pick` is where a title chosen in the strip starts, and its place in the list. */
-    onNext?: (next: Item, pick?: { start: number; index?: number }) => void;
+    /** `pick` is the place in the list of a title chosen in the strip. */
+    onNext?: (next: Item, pick?: { index?: number }) => void;
     /** What this title plays from (BROWSE-06); it replaces the episode lookup,
      * and ends with its last title, even on an episode with a next one. */
     queue?: PlayQueue;
@@ -530,19 +591,18 @@ export function Player({
         stripOpener = useRef<HTMLElement | null>(null);
     const [chain] = useState<Continuation>(() => {
         const prior = handoffs.get(client);
-        return prior?.id === item.Id
-            ? prior.chain
-            : {
-                  timer: new SleepTimer(),
-                  episodes: 1,
-                  lastInput: performance.now(),
-              };
+        if (prior?.id === item.Id) return prior.chain;
+        const timer = new SleepTimer();
+        if (sleep) timer.goOn(sleep, performance.now(), Date.now());
+        return { timer, episodes: 1, lastInput: performance.now() };
     });
     useEffect(() => {
         handoffs.delete(client);
     }, [client, item.Id]);
     const [now, setNow] = useState(() => performance.now());
-    const [watchingPrompt, setWatchingPrompt] = useState(false);
+    const [watchingPrompt, setWatchingPrompt] = useState(false),
+        askingRef = useRef(false);
+    askingRef.current = watchingPrompt;
     const manualNext =
         !!preferences.screenReader ||
         !tuning.canAutoAdvance(true, {
@@ -579,7 +639,8 @@ export function Player({
     }, [chain, item.Id]);
     // A Play or Shuffle queue continues with its next title; an episode with
     // the series' following episode.
-    const queueNext = queue && (queue.ids[queue.index + 1] ?? null);
+    const { queue, rest } = usePlayingList(began),
+        queueNext = queue && (queue.ids[queue.index + 1] ?? null);
     const hasNext =
             queueNext !== undefined
                 ? !!queueNext
@@ -591,12 +652,12 @@ export function Player({
                 : "episode",
         nextHeading = `Next ${nextNoun}`,
         earlyNext = preferences.postCredits === "NextEpisode";
-    async function findNext(): Promise<Item | null> {
-        if (queueNext) {
+    async function findNext(id = queueNext): Promise<Item | null> {
+        if (id) {
             const page = await client.catalog<{ Items: Item[] }>(
-                `Items?ids=${encode(queueNext)}&enableUserData=true&fields=Overview`,
+                `Items?ids=${encode(id)}&enableUserData=true&fields=Overview`,
             );
-            return page.Items.find((v) => v.Id === queueNext) ?? null;
+            return page.Items.find((v) => v.Id === id) ?? null;
         }
         const page = await client.catalog<{ Items: Item[] }>(
             `Shows/${encode(item.SeriesId!)}/Episodes?adjacentTo=${encode(item.Id)}&isMissing=false&enableUserData=true&fields=Overview`,
@@ -625,9 +686,22 @@ export function Player({
         positionButton = useRef<HTMLButtonElement>(null),
         panelElement = useRef<HTMLDialogElement>(null),
         optionsRow = useRef<Panel | undefined>(undefined);
+    const goneRef = useRef(onGone);
+    goneRef.current = onGone;
     const alive = useRef(true),
         leaving = useRef(false),
         replacing = useRef(true),
+        /** The viewer's place is still to be asked for, and nobody has moved to another. */
+        unplaced = useRef(resume),
+        /** Keeps this viewing's place in the browser while the server hasn't got it. */
+        [keeper] = useState(() => new PlaceKeeper(client, item)),
+        placeRead = useRef(false),
+        /** The failure on screen is for want of the server. */
+        wantsServer = useRef(false),
+        waitsFor = useRef<string | undefined>(undefined),
+        lastStop = useRef<ReturnType<PlaceKeeper["left"]> | undefined>(
+            undefined,
+        ),
         // Background tabs may play. A real lifecycle stop is retained before any decoder exists.
         foreground = useRef(!document.hidden),
         stopGeneration = useRef(0),
@@ -639,7 +713,7 @@ export function Player({
         latchPauseReported = useRef<HTMLMediaElement | undefined>(undefined),
         // When the decoder's periodic Progress last ran; a stop's own report resets it.
         periodicProgressAt = useRef(0),
-        pauseIntent = useRef(false),
+        pauseIntent = useRef(startsPaused),
         completionDeferred = useRef(false),
         completionSaved = useRef(false),
         completionProjection = useRef<number | undefined>(undefined),
@@ -689,6 +763,7 @@ export function Player({
         stopped: false,
         queue: Promise.resolve(),
     });
+    const waitRetry = useRef<HTMLButtonElement>(null);
     const initial: Request = {
         position: initialPosition,
         hls: false,
@@ -698,13 +773,22 @@ export function Player({
     const [request, setRequest] = useState(initial),
         [decision, setDecision] = useState<Decision>(),
         [error, setError] = useState(""),
+        /** Why nothing comes from the server, while the player waits for it. */
+        [reach, setReach] = useState<ServerReach>(),
+        /** This wait has lasted long enough to call a server that answers slow. */
+        [waitedLong, setWaitedLong] = useState(false),
+        /** The player goes on by itself once the server is back. */
+        [looking, setLooking] = useState(true),
         [completionError, setCompletionError] = useState(false),
         [notice, setNotice] = useState(PREPARING),
+        [begun, setBegun] = useState(false),
+        /** Somebody reached for the controls while the title was still on its way. */
+        [awake, setAwake] = useState(false),
         /** PLAY-66: it was playing when the server stopped answering, and is being asked for again. */
         [reconnecting, setReconnecting] = useState(false),
         [lowering, setLowering] = useState(false),
         [ringDue, setRingDue] = useState(false),
-        [paused, setPaused] = useState(false),
+        [paused, setPaused] = useState(startsPaused),
         [buffering, setBuffering] = useState(true),
         [position, setPosition] = useState(initialPosition),
         [duration, setDuration] = useState(
@@ -747,14 +831,14 @@ export function Player({
         ),
         skipUsed = useRef(new Set<string>()),
         nextPromise = useRef<Promise<Item | null> | undefined>(undefined),
+        /** The show's next episode, for Home; a list's next title is something else. */
+        showNext = useRef<Item | null | undefined>(undefined),
         nextRetry = useRef(false),
         stopError = useRef(""),
         stopStages = useRef({ reported: false, encodingStopped: false }),
         safeCaptionLine = useRef<number | null>(null),
         completionNext = useRef<Item | null | undefined>(undefined),
-        completionPick = useRef<{ start: number; index?: number } | undefined>(
-            undefined,
-        ),
+        completionPick = useRef<{ index?: number } | undefined>(undefined),
         orientationLock = useRef(
             new PlayerOrientationLock(
                 () =>
@@ -1001,10 +1085,23 @@ export function Player({
         const s = viewing.current;
         if (!s.decision || s.stopped || (event === "progress" && !s.started))
             return;
+        // A page left paused can be closed without another word, and so can one whose last report got no answer.
+        if (
+            event === "progress" &&
+            (stopLatched.current || pauseIntent.current || keeper.waits)
+        )
+            keeper.keep(ticks(s.position), ended.current);
         s.queue = s.queue
             .catch(() => {})
             .then(async () => {
-                const d = s.decision!;
+                // The server ends one viewing before it hears of the next.
+                if (event === "start" && chain.stopped)
+                    await Promise.race([
+                        chain.stopped,
+                        new Promise((done) => setTimeout(done, 5000)),
+                    ]);
+                const d = s.decision!,
+                    at = ticks(s.position);
                 const origins = { ...trackOrigins.current };
                 await sendReport(
                     d,
@@ -1020,7 +1117,12 @@ export function Player({
                     false,
                     false,
                     video.current?.muted ?? false,
-                );
+                ).catch((e) => {
+                    if (event === "progress") keeper.untold(at);
+                    throw e;
+                });
+                if (event === "start") void keeper.started();
+                else keeper.told(at);
             })
             // A lost one is nothing the viewer can act on: the next says where they are by then.
             .catch((e) => {
@@ -1093,7 +1195,12 @@ export function Player({
         ownChoice.current = now;
         savePlayChoice(client.account!, item.Id, ownChoice.current);
     }
-    async function stop(failed = false, keepalive = false) {
+    async function stop(
+        failed = false,
+        keepalive = false,
+        /** Left at the credits for the next one: it was seen, wherever the picture stood. */
+        finished = false,
+    ) {
         pendingPanel.current = undefined;
         if (alive.current) setPanel(undefined);
         releaseTrackCommands();
@@ -1111,20 +1218,34 @@ export function Player({
             keepPick();
         s.stopped = true;
         const d = s.decision;
-        const tells = stopReports(s.started, failed, false);
+        const length = d?.source.RunTimeTicks ?? item.RunTimeTicks ?? 0;
+        const tells = stopReports(s.started, failed, false),
+            fails = stopFailed(s.started, failed, false, length);
         stopStages.current = { reported: !tells, encodingStopped: !d };
         if (d)
             stopSnapshot.current = {
                 decision: d,
-                position: s.position,
+                // Played to its own last frame it tells that: the library's length can be out of date.
+                position:
+                    finished && !ended.current && length > 0
+                        ? length / 1e7
+                        : s.position,
                 audio: s.audio,
                 subtitle: s.subtitle,
-                failed,
+                failed: fails,
                 muted: video.current?.muted ?? false,
                 origins: { ...trackOrigins.current },
             };
         const snapshot = stopSnapshot.current;
-        s.queue = s.queue
+        // The server takes no place from a stop that says playback failed: one it hasn't got is offered another way.
+        if (tells && snapshot && s.started && (!fails || keeper.waits))
+            lastStop.current = keeper.left(
+                ticks(snapshot.position),
+                finished || ended.current,
+                showNext.current,
+            );
+        // A page that closes has no time for what still waits its turn.
+        s.queue = (keepalive ? Promise.resolve() : s.queue)
             .catch(() => {})
             .then(async () => {
                 try {
@@ -1139,7 +1260,8 @@ export function Player({
                                 snapshot.subtitle,
                                 snapshot.origins,
                                 snapshot.failed,
-                                keepalive,
+                                // The page may close right behind it.
+                                keepalive || finished,
                                 snapshot.muted,
                             );
                         await tell().catch(async (e) => {
@@ -1154,6 +1276,8 @@ export function Player({
                             await new Promise((done) => setTimeout(done, 500));
                             await tell();
                         });
+                        if (fails) await lastStop.current?.again();
+                        else lastStop.current?.saved();
                         stopStages.current.reported = true;
                         invalidateCatalogAccount(client);
                     }
@@ -1165,6 +1289,7 @@ export function Player({
                 }
             })
             .catch(() => {
+                if (!stopStages.current.reported) lastStop.current?.refused();
                 stopError.current = stopStages.current.reported
                     ? "Playback stopped, but server cleanup did not finish. Retry cleanup before another viewing."
                     : "Playback progress could not be saved. Retry saving progress to continue.";
@@ -1176,18 +1301,21 @@ export function Player({
         if (!snapshot || !stopError.current) return;
         // An acknowledged Stop is never resent merely because ActiveEncodings cleanup failed.
         if (!stopStages.current.reported) {
-            await sendReport(
-                snapshot.decision,
-                "stop",
-                snapshot.position,
-                true,
-                snapshot.audio,
-                snapshot.subtitle,
-                snapshot.origins,
-                snapshot.failed,
-                false,
-                snapshot.muted,
-            );
+            // The place alone, after a look at what the server has by now.
+            if (lastStop.current) await lastStop.current.again();
+            else
+                await sendReport(
+                    snapshot.decision,
+                    "stop",
+                    snapshot.position,
+                    true,
+                    snapshot.audio,
+                    snapshot.subtitle,
+                    snapshot.origins,
+                    snapshot.failed,
+                    false,
+                    snapshot.muted,
+                );
             stopStages.current.reported = true;
             invalidateCatalogAccount(client);
         }
@@ -1352,6 +1480,11 @@ export function Player({
             else closePanel();
             return;
         }
+        // While its picture is on the way there is nothing to hide first.
+        if (first) {
+            void leave();
+            return;
+        }
         const action = playerBack(controls);
         if (!error && action === "HideControls") {
             hide();
@@ -1361,8 +1494,9 @@ export function Player({
     }
     /** PLAY-67. Up, Back or a press on the picture closes it, on the button it was opened from. */
     function openStrip(opener?: HTMLElement) {
-        stripOpener.current =
-            opener?.closest(".track-controls") ? opener : video.current;
+        stripOpener.current = opener?.closest(".track-controls")
+            ? opener
+            : video.current;
         setPanel(undefined);
         setStripOpen(true);
         setControls(true);
@@ -1493,20 +1627,10 @@ export function Player({
         setRequest({ ...desired.current });
     }
     /** Whether the server gives any answer at all; what it says doesn't matter. */
-    function serverAnswers(timeoutMs: number) {
-        return client
-            .request(
-                "System/Info/Public",
-                undefined,
-                "GET",
-                false,
-                undefined,
-                timeoutMs,
-            )
-            .then(
-                () => true,
-                (e) => !noAnswer(e),
-            );
+    async function serverAnswers(timeoutMs: number) {
+        const now = await lookForServer(client, timeoutMs);
+        if (alive.current && waitsFor.current) setReach(now);
+        return now === "Answers";
     }
     /** What the server says when it is asked for this stream: nothing, no, or here it is. */
     async function streamAnswer(d: Decision) {
@@ -1549,6 +1673,7 @@ export function Player({
             revision: desired.current.revision + 1,
         };
         lostAt.current = at;
+        if (viewing.current.started) keeper.keep(ticks(at));
         replacing.current = true;
         pauseDecoder();
         setPosition(at);
@@ -1566,8 +1691,10 @@ export function Player({
         const asked = performance.now(),
             answered = await serverAnswers(ANSWER_MS);
         if (!alive.current || leaving.current || completing.current) return;
-        if (answered) setRequest({ ...desired.current });
-        else if (!reconnect(performance.now() - asked)) {
+        if (answered) {
+            void sendKeptPlaces(client);
+            setRequest({ ...desired.current });
+        } else if (!reconnect(performance.now() - asked)) {
             playbackFailed.current = true;
             replacing.current = false;
             releaseTrackCommands();
@@ -1578,15 +1705,23 @@ export function Player({
             setBuffering(false);
             setControls(true);
             setPaused(true);
+            wantsServer.current = true;
             setError(errorCopy.network);
         }
     }
-    /** The failure's Try again: the same title and tracks from the place it stopped, as the original file first. */
-    function tryAgain() {
+    /**
+     * The failure's Try again: the same title and tracks from the place it stopped, as the original file first. `asLeft`:
+     * nobody pressed it, so a pause stays one.
+     */
+    function tryAgain(asLeft = false) {
         reconnectTries.current = streamBreaks.current = retries.current = 0;
         converted.current = undefined;
-        if (foreground.current && !document.hidden) stopLatched.current = false;
-        pauseIntent.current = stopLatched.current;
+        startTries.current = new StartTries();
+        if (!asLeft) {
+            if (foreground.current && !document.hidden)
+                stopLatched.current = false;
+            pauseIntent.current = stopLatched.current;
+        }
         change(
             desired.current.audio,
             desired.current.subtitle,
@@ -1596,14 +1731,18 @@ export function Player({
     }
     /** Why this viewing left the original file, when the browser found that out by trying. */
     const converted = useRef<keyof typeof CONVERTED_AFTER>(undefined);
+    /** What this start has tried by itself. */
+    const startTries = useRef(new StartTries());
     const local = useRef(false);
     function seek(to: number) {
         if (!local.current && together.command("Seek", Math.max(0, to))) return;
 
         if (completing.current || leaving.current) return;
+        unplaced.current = false;
         const at = Math.max(0, duration ? Math.min(duration, to) : to);
         pendingSeek.current = at;
         viewing.current.position = at;
+        if (keeper.waits) keeper.keep(ticks(at));
         setPosition(at);
         pausedAtPhysicalEnd.current = false;
         // Seeking back from the held final frame: the viewing goes on, so the
@@ -1933,13 +2072,13 @@ export function Player({
     );
     useEffect(() => () => clearTimeout(flashTimer.current), []);
     /** Says what a key just changed, for a moment. */
-    function flash(text: string) {
+    function flash(text: string, ms = 2000) {
         setNotice(text);
         clearTimeout(flashTimer.current);
         flashTimer.current = setTimeout(() => {
             if (alive.current)
                 setNotice((value) => (value === text ? "" : value));
-        }, 2000);
+        }, ms);
     }
     function changeVolume(level: number) {
         const el = video.current;
@@ -2117,9 +2256,21 @@ export function Player({
             foreground.current = !document.hidden;
         };
         const pagehide = (event: PageTransitionEvent) => {
-            latchStop("pagehide");
-            // BFCache retains this viewing; permanent departure best-effort ends it.
+            // One that others watch too goes on with them, not alone.
+            if (!leaving.current && !together.host.participating)
+                goneRef.current?.(
+                    sample(),
+                    // One that ended, or waits to be asked for more, waits again.
+                    pauseIntent.current ||
+                        ended.current ||
+                        completionDeferred.current ||
+                        askingRef.current,
+                    unplaced.current,
+                    chain.timer.keep(performance.now(), Date.now()),
+                );
+            // BFCache retains this viewing; permanent departure best-effort ends it, before anything else is told.
             if (!event.persisted) void stop(false, true);
+            latchStop("pagehide");
         };
         const freeze = () => latchStop("freeze");
         document.addEventListener("visibilitychange", visibility);
@@ -2214,6 +2365,13 @@ export function Player({
                     setSegments((value.Items ?? []).filter(usableSegment));
             })
             .catch(() => {});
+        return () => {
+            live = false;
+        };
+    }, [item.Id]);
+    // Again when a list that ended here goes on: more of it has been read.
+    useEffect(() => {
+        let live = true;
         const lookup = async () => {
             if (!hasNext) {
                 if (live) {
@@ -2224,6 +2382,11 @@ export function Player({
             }
             try {
                 const found = await findNext();
+                // While an old episode is seen again, the show stands where it stood: only the server knows where.
+                if (!queue)
+                    showNext.current = found?.UserData?.Played
+                        ? undefined
+                        : found;
                 if (live) {
                     setNext(found);
                     setNextState("ready");
@@ -2239,7 +2402,13 @@ export function Player({
         return () => {
             live = false;
         };
-    }, [item.Id]);
+    }, [item.Id, queueNext]);
+    const listEnds = !!queue && !queueNext && !!rest?.cutShort;
+    useEffect(() => {
+        if (!listEnds) return;
+        saidCutShort(began);
+        flash(LIST_CUT_SHORT, REST_MS);
+    }, [listEnds]);
     async function saveCompleted(retry = false) {
         if (completionSaved.current) return;
         const projection = beginCompletion(client, item.Id);
@@ -2247,10 +2416,14 @@ export function Player({
         let succeeded = false;
         try {
             if (retry) await retryFinalReport();
-            await stop();
+            await stop(false, false, true);
             if (stopError.current) throw new Error(stopError.current);
             if (leaving.current) throw new Error("Completion cancelled.");
-            if (!completionMayApply(client, item.Id, projection)) {
+            if (
+                !completionMayApply(client, item.Id, projection) ||
+                // Watched on somewhere else meanwhile.
+                lastStop.current?.counts() === false
+            ) {
                 completionSaved.current = true;
                 succeeded = true;
                 return;
@@ -2299,7 +2472,6 @@ export function Player({
             setControls(true);
             return;
         }
-        const generation = stopGeneration.current;
         completing.current = true;
         completionDeferred.current = false;
         setError("");
@@ -2313,6 +2485,17 @@ export function Player({
                 : "Saving completed playback…",
         );
         const barrier = saveCompleted(retry);
+        if (nextItem && onNext) {
+            // The stop is on its way and kept here until the server has it (OFF-08): the picture needn't wait for that.
+            completionHandedOff.current = true;
+            chain.stopped = viewing.current.queue;
+            void markLater(barrier);
+            if (automatic) chain.episodes++;
+            else userInput();
+            handoffs.set(client, { id: nextItem.Id, chain });
+            onNext(nextItem, completionPick.current);
+            return;
+        }
         if (!nextItem && onLeaving) {
             // The returning detail now owns this barrier and its retry. Ordinary
             // page teardown must not cancel that intentional ownership transfer.
@@ -2333,27 +2516,20 @@ export function Player({
             return;
         }
         if (!alive.current || leaving.current) return;
-        // A Stop already committed before a lifecycle stop cannot be undone. Keep
-        // the completed destination and require an explicit foreground action.
-        if (
-            nextItem &&
-            (!backgroundPlayAllowed() || stopGeneration.current !== generation)
-        ) {
-            completing.current = false;
-            completionDeferred.current = true;
-            setPaused(true);
-            setControls(true);
-            setNotice(
-                "Playback finished. Choose Play now or return to details.",
+        onBack(stopError.current || undefined);
+    }
+    /** The next title plays already: what the server didn't take of this one is tried again behind it. */
+    async function markLater(saving: Promise<void>) {
+        for (const seconds of [2, 10, 30, 120, 300]) {
+            const failed = await saving.then(
+                () => false,
+                () => true,
             );
-            return;
+            if (!failed) return;
+            await new Promise((done) => setTimeout(done, seconds * 1000));
+            saving = saveCompleted(true);
         }
-        if (nextItem && onNext) {
-            if (automatic) chain.episodes++;
-            else userInput();
-            handoffs.set(client, { id: nextItem.Id, chain });
-            onNext(nextItem, completionPick.current);
-        } else onBack(stopError.current || undefined);
+        await saving.catch(() => {});
     }
     /**
      * PLAY-18: Next. Past the card's trigger it completes this title; before it, it is an ordinary
@@ -2361,7 +2537,7 @@ export function Player({
      */
     async function goTo(
         to: Item | null | undefined,
-        pick?: { start: number; index?: number },
+        pick?: { index?: number },
     ) {
         if (!to || !onNext || completing.current || leaving.current) return;
         completionPick.current = pick;
@@ -2378,16 +2554,10 @@ export function Player({
         sample();
         pauseDecoder();
         setNotice(
-            pick
-                ? `Opening ${episodeTitle(to)}…`
-                : `Opening next ${nextNoun}…`,
+            pick ? `Opening ${episodeTitle(to)}…` : `Opening next ${nextNoun}…`,
         );
-        await stop();
-        if (!alive.current || leaving.current) return;
-        if (stopError.current) {
-            onBack(stopError.current);
-            return;
-        }
+        // A place the server doesn't take is kept here and offered again (OFF-08): nothing to wait for.
+        chain.stopped = stop();
         userInput();
         handoffs.set(client, { id: to.Id, chain });
         onNext(to, pick);
@@ -2415,7 +2585,18 @@ export function Player({
         setControls(true);
 
         let found: Item | null = null;
-        if (!together.host.participating && !cancelNext && hasNext) {
+        if (
+            !together.host.participating &&
+            !cancelNext &&
+            queue &&
+            !queueNext &&
+            rest?.unread
+        ) {
+            // More of the list is still being asked for: what comes in time plays, else the viewer has been told.
+            setNotice(LIST_CUT_SHORT);
+            const more = await oneMore(queue, REST_MS);
+            if (more) found = await findNext(more).catch(() => null);
+        } else if (!together.host.participating && !cancelNext && hasNext) {
             setNotice(`Finding next ${nextNoun}…`);
             try {
                 found = (await nextPromise.current) ?? null;
@@ -2496,6 +2677,8 @@ export function Player({
             /** When something of it last did, and when the wait for more began (performance.now()). */
             receivedAt = 0,
             waitingAt = 0,
+            /** A piece of a conversion has: its playlist isn't one. */
+            pieceCame = false,
             /** hls.js asks for a piece and gets no answer. */
             lineLost = false,
             /** The browser gave up on the file (Firefox at once) while some of it was still to be watched. */
@@ -2505,7 +2688,12 @@ export function Player({
             askAt = 0;
         playbackFailed.current = false;
         setError("");
-        setNotice(PREPARING);
+        // Asked for again by the player itself: the wait goes on, and so does what is said of it.
+        setNotice((value) =>
+            startTries.current.waited && WAITS.includes(value)
+                ? value
+                : PREPARING,
+        );
         setBuffering(true);
         setDecision(undefined);
         setPlaybackReady(false);
@@ -2660,7 +2848,7 @@ export function Player({
         }
         function startWait() {
             clearWaiting();
-            const wait = new StartWait();
+            const wait = new StartWait(startTries.current);
             // Nothing has come of a title still being negotiated, or of an original whose first
             // byte is on its way; or a later request for it has no answer yet, which the page only
             // knows from the silence. A conversion takes the server time of its own.
@@ -2672,7 +2860,8 @@ export function Player({
                         loadedTo() - el.currentTime < 1 &&
                         performance.now() - receivedAt > UNANSWERED_MS));
             let last = performance.now(),
-                nothing = silent();
+                nothing = silent(),
+                loaded = loadedTo();
             waitingAt = last;
             waitTimer = setInterval(() => {
                 if (disposed) return;
@@ -2682,8 +2871,20 @@ export function Player({
                     return;
                 }
                 const now = performance.now(),
-                    step = wait.tick(now - last, nothing);
+                    // Only an original says how far it is; a conversion is made while it is sent.
+                    file = {
+                        opened:
+                            current?.method !== "DirectPlay" ||
+                            el.readyState >= HTMLMediaElement.HAVE_METADATA,
+                        short:
+                            current?.method === "DirectPlay" &&
+                            el.networkState ===
+                                HTMLMediaElement.NETWORK_LOADING &&
+                            loadedTo() - loaded < (now - last) / 1000,
+                    },
+                    step = wait.tick(now - last, nothing, file);
                 last = now;
+                loaded = loadedTo();
                 nothing = silent();
                 if ("end" in step) return fail(step.end);
                 askServer(now);
@@ -2697,9 +2898,9 @@ export function Player({
                     !needsGesture &&
                     !pauseIntent.current &&
                     !desired.current.hls &&
-                    retries.current === 0
+                    (retries.current === 0 || startTries.current.waited)
                 )
-                    return fail(undefined, true);
+                    return fail(retries.current ? "slow" : undefined, true);
                 if (step.notice) setNotice(step.notice);
             }, 1000);
         }
@@ -2980,6 +3181,43 @@ export function Player({
                 report("progress");
             }
         }
+        /** PLAY-02: a start that came to nothing is tried another way first; `StartTries` says which. */
+        function startOver(end: "Silent" | "Slow" | "Broke") {
+            // It has played, or waits for the viewer's own press.
+            if (
+                viewing.current.started ||
+                hasPlayed ||
+                needsGesture ||
+                reconnectTries.current
+            )
+                return false;
+            const conversion = current
+                    ? current.method !== "DirectPlay"
+                    : request.hls,
+                next = startTries.current.next(
+                    conversion ? "Conversion" : "Original",
+                    end,
+                    conversion && hls ? pieceCame : received,
+                );
+            if (next !== "Again" && next !== "Original") return false;
+            console.info(
+                `PictureshowPlayback start-again item=${item.Id} ${conversion ? "conversion" : "original"}=${end} next=${next}`,
+            );
+            // Its late words are no news any more.
+            disposed = true;
+            clearWaiting();
+            clearTimeout(loadTimer);
+            hls?.stopLoad();
+            if (next === "Original") converted.current = undefined;
+            replacing.current = false;
+            change(
+                desired.current.audio,
+                desired.current.subtitle,
+                viewing.current.position,
+                next === "Original" ? false : desired.current.hls,
+            );
+            return true;
+        }
         function fail(
             terminal?: "silent" | "cut" | "slow" | "lost",
             late = false,
@@ -3012,6 +3250,16 @@ export function Player({
             sample();
             clearWaiting();
             if (
+                startOver(
+                    terminal === "silent" || terminal === "cut"
+                        ? "Silent"
+                        : terminal || late
+                          ? "Slow"
+                          : "Broke",
+                )
+            )
+                return;
+            if (
                 (lost ? streamBreaks.current > STREAM_BREAKS : !terminal) &&
                 current?.method === "DirectPlay" &&
                 !desired.current.hls &&
@@ -3029,6 +3277,7 @@ export function Player({
                 return;
             }
             playbackFailed.current = true;
+            wantsServer.current = !!terminal || network;
             releaseTrackCommands();
             pendingPanel.current = undefined;
             setPanel(undefined);
@@ -3124,10 +3373,48 @@ export function Player({
             receivedAt = performance.now();
         };
         const onEnd = () => {
-            if (!disposed && !cutOff()) void physicalEndRef.current();
+            // A file that was given up, or is being asked for again, can still say it ended: nothing of it was watched.
+            if (
+                disposed ||
+                playbackFailed.current ||
+                (!viewing.current.started &&
+                    desired.current.revision !== request.revision)
+            )
+                return;
+            if (!cutOff()) void physicalEndRef.current();
         };
+        // Safari's engine now and then never finishes a jump, though it holds the picture for it: hls.js's own
+        // little one past a file's empty first moment left about one start in seven standing.
+        let jumpedAt = Number.NaN,
+            // When the first piece since that jump came in.
+            landedAt = Number.NaN;
         const seeking = () => {
             lastPlaybackClock = Number.NaN;
+            jumpedAt = performance.now();
+            landedAt = Number.NaN;
+        };
+        const freeJump = () => {
+            const at = el.currentTime,
+                now = performance.now();
+            if (!el.seeking || now - jumpedAt < 1500) return;
+            for (let i = 0; i < el.buffered.length; i++) {
+                const from = el.buffered.start(i),
+                    to = el.buffered.end(i);
+                if (to <= at + 1) continue;
+                if (from <= at) {
+                    if (el.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA)
+                        el.currentTime = at + 0.02;
+                } else if (
+                    now - landedAt >= 1500 &&
+                    from - at <= LATE_PICTURE_S &&
+                    // As long as the way is, so that it still counts as arrived.
+                    now - seekAskedAt.current >= (from - at) * 1000
+                )
+                    // The server began the picture later than its list says, and what was asked for is all here:
+                    // nothing more comes for this place. hls.js itself passes over two seconds at most.
+                    el.currentTime = from + 0.05;
+                return;
+            }
         };
         const seeked = () => {
             lastPlaybackClock = el.currentTime;
@@ -3169,6 +3456,7 @@ export function Player({
         let stoodAt = Number.NaN;
         const timer = setInterval(() => {
             update();
+            freeJump();
             // Not every browser says that it ran out of film.
             if (
                 current &&
@@ -3189,12 +3477,37 @@ export function Player({
                 ? loadTrackHistory(client, item).catch(() => [])
                 : undefined;
             const detail = await client.detail(item.Id);
+            settleStop(client, item.Id, detail.UserData);
+            if (!placeRead.current) keeper.opened(detail.UserData);
+            placeRead.current = true;
             // PLAY-65: what was picked on the title's page opens, from wherever it is played.
+            const known = Math.floor(start * 1e7),
+                unsaved = resume ? unsavedTicks(client, item.Id) : undefined,
+                place = resume
+                    ? resumeTicks(
+                          client,
+                          item.Id,
+                          known,
+                          detail.UserData?.PlaybackPositionTicks,
+                      ) ||
+                      // Another version can have a place where the title itself has none.
+                      (unsaved === undefined &&
+                      (detail.MediaSources?.length ?? 0) > 1
+                          ? known
+                          : 0)
+                    : known;
             const opens = choiceRead.current
                 ? undefined
-                : await chosenOpening(client, detail, Math.floor(start * 1e7));
+                : await chosenOpening(client, detail, place, known);
             if (disposed || leaving.current) return;
             choiceRead.current = true;
+            if (unplaced.current && !together.host.participating) {
+                const at = openAt((unsaved ?? opens?.ticks ?? place) / 1e7);
+                request.position = desired.current.position = at;
+                viewing.current.position = at;
+                setPosition(at);
+            }
+            unplaced.current = false;
             if (opens) {
                 const { source: sourceId, choice: chosen } = opens,
                     picks = {
@@ -3208,6 +3521,7 @@ export function Player({
                 // A seek while this was read asks again, for the same file and tracks.
                 Object.assign(desired.current, picks);
                 if (
+                    !resume &&
                     desired.current.revision === 0 &&
                     !together.host.participating
                 ) {
@@ -3437,9 +3751,14 @@ export function Player({
                         );
                     },
                 });
+                hls.on(Hls.Events.FRAG_LOADED, () => {
+                    pieceCame = true;
+                });
                 hls.on(Hls.Events.FRAG_BUFFERED, (_event, data) => {
                     if (disposed) return;
                     lineLost = false;
+                    if (el.seeking && Number.isNaN(landedAt))
+                        landedAt = performance.now();
                     const { loaded, loading } = data.frag.stats;
                     if (data.frag.type === "main" && loaded > 0)
                         pieceArrived(loaded, loading.end - loading.first);
@@ -3503,12 +3822,20 @@ export function Player({
             }
         })().catch((e) => {
             if (!disposed) {
+                // It waited long for a server that never said how the title is to be played.
+                if (
+                    noAnswer(e) &&
+                    performance.now() - asked > 20_000 &&
+                    startOver("Silent")
+                )
+                    return;
                 if (noAnswer(e) && reconnect(performance.now() - asked)) {
                     disposed = true;
                     clearWaiting();
                     return;
                 }
                 playbackFailed.current = true;
+                wantsServer.current = noAnswer(e);
                 releaseTrackCommands();
                 pendingPanel.current = undefined;
                 setPanel(undefined);
@@ -3948,10 +4275,10 @@ export function Player({
     // own per-file check so a notice never blames it for video it could decode.
     // Only the current decision counts: while a new negotiation is pending there is
     // nothing settled to describe, and the previous stream's decision would be stale.
-    const conversion = (() => {
+    const converting = (() => {
         // Asked for in Settings: nothing is wrong, and nothing needs saying.
         if (!decision || decision.chosen) return null;
-        const found = conversionNotice(
+        return conversionNotice(
             {
                 method: decision.method,
                 url: decision.url,
@@ -3961,17 +4288,15 @@ export function Player({
             subtitleIndex,
             BROWSER_DEVICE,
         );
-        if (!found) return null;
-        if (
-            !found.burnIn &&
-            canDecodeVideo(
-                decision.source,
-                (mime) => video.current?.canPlayType(mime) === "probably",
-            )
-        )
-            return null;
-        return found;
     })();
+    const couldPlay =
+            !!converting &&
+            !converting.burnIn &&
+            canDecodeVideo(
+                decision!.source,
+                (mime) => video.current?.canPlayType(mime) === "probably",
+            ),
+        conversion = couldPlay ? null : converting;
     useEffect(() => {
         if (
             noticePhase !== "waiting" ||
@@ -4486,27 +4811,12 @@ export function Player({
         );
         // Method row and reasons heading come from the same kind as the summary.
         const { method, heading } = explainedMethod(kind, d.method, d.url);
-        // Plain name only ("HEVC"), without the raw codec id codecName appends.
-        // Dolby Vision with nothing under it is what stops a browser that plays plain HEVC.
-        const format =
-            (videoStream as { VideoRangeType?: string } | undefined)
-                ?.VideoRangeType === "DOVI"
-                ? "Dolby Vision"
-                : codecName(videoStream?.Codec).replace(/ \(.*\)$/, "");
         // What this browser saw comes first: the server's reasons are about the second request, not the file.
         const after =
             d.method === "Transcode" && !d.chosen
                 ? converted.current
                 : undefined;
-        const summary = after
-            ? CONVERTED_AFTER[after]
-            : d.chosen
-              ? "Your server converts this video because you asked for it in Settings, Help & about, Playback troubleshooting. This browser could play the file as it is."
-              : conversionSummary(kind, codes, {
-                    videoFormat: format === "Not reported" ? undefined : format,
-                    qualityMbps: activeCap.current,
-                    url: d.url,
-                });
+        const summary = after ? CONVERTED_AFTER[after] : conversionText(d);
         const viewer = viewerBrowser();
         const remedies =
             d.chosen || after
@@ -4802,7 +5112,7 @@ export function Player({
                 break;
             case "next":
                 if (together.host.participating) together.host.requestNext();
-                else if (next) void complete(next, true);
+                else void goTo(next);
                 break;
             case "previous":
                 if (together.host.participating)
@@ -4929,6 +5239,35 @@ export function Player({
             <Icon name="chevron-right" />
         </button>
     );
+    /** Why this stream isn't the file itself, as Playback info says it. */
+    function conversionText(d: Decision) {
+        if (d.chosen)
+            return "Your server converts this video because you asked for it in Settings, Help & about, Playback troubleshooting. This browser could play the file as it is.";
+        const found = d.source.MediaStreams?.find((s) => s.Type === "Video"),
+            // Plain name only ("HEVC"), without the raw codec id codecName appends.
+            // Dolby Vision with nothing under it is what stops a browser that plays plain HEVC.
+            format =
+                (found as { VideoRangeType?: string } | undefined)
+                    ?.VideoRangeType === "DOVI"
+                    ? "Dolby Vision"
+                    : codecName(found?.Codec).replace(/ \(.*\)$/, ""),
+            codes = transcodeReasons(d.url);
+        return conversionSummary(
+            conversionKind(
+                d.method,
+                d.url,
+                codes,
+                burned ||
+                    subtitleDelivery(d.source, subtitleIndex) === "Burned in",
+            ),
+            codes,
+            {
+                videoFormat: format === "Not reported" ? undefined : format,
+                qualityMbps: activeCap.current,
+                url: d.url,
+            },
+        );
+    }
     const sleepCaption = chain.timer.caption(now, item.Type !== "Episode");
     // The film isn't there yet, or stands still because more of it has to come.
     const opening = reconnecting || !playbackReady,
@@ -4941,19 +5280,164 @@ export function Player({
             !panel &&
             notice !== PRESS_PLAY &&
             (opening || ringDue),
-        waitText = reconnecting
-            ? RECONNECTING
-            : [STILL_WAITING, SERVER_SILENT, COMPATIBLE].includes(notice)
-              ? notice
-              : lowering
-                ? LOWERING_QUALITY
-                : PREPARING;
+        /** Before this title's first picture it stands there itself: its own picture, its name and a thin line. */
+        first = ringShown && !reconnecting && !begun,
+        slow = ringShown && [STILL_WAITING, SERVER_SILENT].includes(notice),
+        /** PLAY-66: what the player waits for the server with. */
+        serverWait = error
+            ? wantsServer.current && !completionError
+                ? "Failed"
+                : undefined
+            : !waiting || notice === PRESS_PLAY
+              ? undefined
+              : reconnecting
+                ? "Reconnecting"
+                : lowering
+                  ? "Lowering"
+                  : opening
+                    ? "Preparing"
+                    : "Stalled",
+        reachText = (failed: boolean) =>
+            reach && (reach !== "Answers" || waitedLong)
+                ? playbackReachText(
+                      reach,
+                      failed,
+                      viewing.current.started,
+                      looking,
+                      THIS_DEVICE,
+                      client.server.name,
+                  )
+                : null,
+        errorText =
+            serverWait === "Failed"
+                ? (reachText(true) ??
+                  (error === errorCopy.network && reach === "Answers"
+                      ? SERVER_TOO_SLOW
+                      : error))
+                : error,
+        waitText =
+            reachText(false) ??
+            (reconnecting
+                ? RECONNECTING
+                : [STILL_WAITING, SERVER_SILENT, COMPATIBLE].includes(notice)
+                  ? notice
+                  : // Bytes that stop coming look like a slow connection at first; only a server that answers makes it one.
+                    lowering && reach === "Answers"
+                    ? LOWERING_QUALITY
+                    : PREPARING);
+    // While the player waits for the server, or has failed for want of it, it looks for it and says which of the three
+    // it is: slow, out of reach, or no network here. One that was gone and is back is asked for the title at once.
+    waitsFor.current = serverWait;
+    const reachSeen = useRef(reach);
+    reachSeen.current = reach;
+    const serverBack = useRef(() => {});
+    serverBack.current = () => {
+        void sendKeptPlaces(client);
+        if (serverWait === "Failed") tryAgain(true);
+    };
+    useEffect(() => {
+        setWaitedLong(false);
+        setLooking(true);
+        if (!serverWait) return setReach(undefined);
+        const since = performance.now();
+        let live = true,
+            looks = 0,
+            missed = 0,
+            seen: ServerReach | undefined = reachSeen.current,
+            timer: ReturnType<typeof setTimeout>;
+        let asking = false;
+        const look = async () => {
+            if (asking) return;
+            clearTimeout(timer);
+            asking = true;
+            // While it reconnects, the player asks by itself, and says what it found.
+            const now =
+                serverWait === "Reconnecting"
+                    ? undefined
+                    : await lookForServer(client);
+            asking = false;
+            if (!live) return;
+            looks++;
+            missed = now === "Unreachable" ? missed + 1 : 0;
+            const waited = performance.now() - since;
+            if (waited >= LONG_WAIT_MS) setWaitedLong(true);
+            // One look that failed can be a busy server.
+            if (
+                now &&
+                (now !== "Unreachable" || missed > 1 || serverWait === "Failed")
+            ) {
+                const back = now === "Answers" && !!seen && seen !== "Answers";
+                seen = now;
+                setReach(now);
+                // What was measured was the connection going, not its speed.
+                if (now !== "Answers" && serverWait === "Lowering") {
+                    qualityGuard.current = new BandwidthQualityGuard();
+                    activeCap.current =
+                        quality.current.overrideMbps ?? configuredMbps;
+                    setQualityMessage("");
+                    setLowering(false);
+                }
+                if (back) return serverBack.current();
+            }
+            const next = lookWaitMs(looks, waited, now !== "NoNetwork");
+            if (next === null) return setLooking(false);
+            timer = setTimeout(look, next);
+        };
+        timer = setTimeout(
+            look,
+            ["Preparing", "Stalled"].includes(serverWait) ? USUAL_WAIT_MS : 0,
+        );
+        const changed = () => {
+            if (serverWait !== "Reconnecting") return void look();
+            clearTimeout(reconnectTimer.current);
+            void askAgain();
+        };
+        window.addEventListener("online", changed);
+        window.addEventListener("offline", changed);
+        return () => {
+            live = false;
+            clearTimeout(timer);
+            window.removeEventListener("online", changed);
+            window.removeEventListener("offline", changed);
+        };
+    }, [serverWait, client]);
+    useEffect(() => {
+        if (playbackReady) setBegun(true);
+    }, [playbackReady]);
+    useEffect(() => {
+        // The buttons a key would press are out of sight now.
+        if (slow && document.documentElement.dataset.input === "keyboard")
+            waitRetry.current?.focus();
+    }, [slow]);
     useEffect(() => {
         setRingDue(false);
         if (!waiting) return;
         const due = setTimeout(() => setRingDue(true), WAIT_RING_MS);
         return () => clearTimeout(due);
     }, [waiting]);
+    /** PLAY-27's words while the server gets a conversion going: such a start takes seconds, and nothing is wrong. */
+    const [whyDue, setWhyDue] = useState(false);
+    useEffect(() => {
+        setWhyDue(false);
+        if (!opening) return;
+        const due = setTimeout(() => setWhyDue(true), USUAL_WAIT_MS);
+        return () => clearTimeout(due);
+    }, [opening]);
+    const why =
+        whyDue &&
+        opening &&
+        !reconnecting &&
+        !lowering &&
+        (!reach || reach === "Answers") &&
+        decision?.method === "Transcode"
+            ? converted.current
+                ? { reason: CONVERTED_AFTER[converted.current] }
+                : (conversion ?? {
+                      reason: couldPlay
+                          ? "The server is converting this video."
+                          : conversionText(decision),
+                  })
+            : undefined;
     const noStream = (!decision && !viewing.current.decision) || !!error;
     const secondaryTools = (
         <>
@@ -4989,6 +5473,23 @@ export function Player({
                     <span>
                         {pictureZoom.zoomed ? "Whole frame" : "Zoom to picture"}
                     </span>
+                </button>
+            )}
+            {pictureInPictureHere(video.current) && !noStream && (
+                <button
+                    className="option-row"
+                    onClick={() => {
+                        const el = video.current;
+                        closePanel();
+                        if (el)
+                            void togglePictureInPicture(el).catch(() =>
+                                setNotice(
+                                    "Your browser didn’t open picture in picture.",
+                                ),
+                            );
+                    }}
+                >
+                    <span>Picture in picture</span>
                 </button>
             )}
             <Devices
@@ -5067,13 +5568,19 @@ export function Player({
             setNotice("Rotate your device to change orientation.");
         }
     };
-    const endsAt = plausibleDuration(duration)
-        ? `Ends at ${clockTime(
-              Date.now() +
-                  (Math.max(0, duration - (seekPreview ?? position)) * 1000) /
-                      speed,
-          )}`
-        : undefined;
+    const left = Math.max(0, duration - (seekPreview ?? position));
+    const remains = plausibleDuration(duration) && {
+        left:
+            timeLeft({
+                Id: "",
+                Name: "",
+                Type: "Movie",
+                RunTimeTicks: left * 1e7 + 1,
+                UserData: { PlaybackPositionTicks: 1 },
+            }) ?? "0m left",
+        ends: endsAtLabel(Date.now() + (left * 1000) / speed),
+    };
+    const opener = titleArt(item as Parameters<typeof titleArt>[0]);
     // An episode wears its show's logo, as on TV.
     const art = item as Item & {
         ParentLogoItemId?: string;
@@ -5127,12 +5634,14 @@ export function Player({
                     setNow(performance.now());
                 }
                 userInput();
+                if (!begun && !awake) setAwake(true);
             }}
             onPointerMove={(e) => {
                 // A finger's tap decides for itself whether the controls show.
-                if (e.pointerType === "touch") return;
+                if (e.pointerType === "touch" || !mouseMoved()) return;
                 lastActivity.current = Date.now();
                 if (!mouseSeen) setMouseSeen(true);
+                if (!begun && !awake) setAwake(true);
                 if (!controls) setControls(true);
             }}
             onKeyDownCapture={(e) => {
@@ -5146,6 +5655,14 @@ export function Player({
                     return;
                 }
                 lastActivity.current = Date.now();
+                // Keys reach the controls too, so they show; not for the two buttons of a long wait.
+                if (
+                    !begun &&
+                    !awake &&
+                    !["Escape", "Backspace"].includes(e.key) &&
+                    !(e.target as Element).closest(".player-ways")
+                )
+                    setAwake(true);
                 if ((e.key === "Escape" || e.key === "Backspace") && !panel) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -5243,9 +5760,28 @@ export function Player({
                     </p>
                 </div>
             )}
+            {first && (
+                <div className="player-first" aria-hidden="true">
+                    {opener.backdrop && (
+                        <MediaImage
+                            client={client}
+                            path={`Items/${encode(opener.backdrop.itemId)}/Images/${opener.backdrop.type}?tag=${encode(opener.backdrop.tag)}&maxWidth=1920&quality=80`}
+                        />
+                    )}
+                    <TitleName
+                        client={client}
+                        logo={opener.logo}
+                        name={series ?? item.Name}
+                        level={2}
+                    />
+                </div>
+            )}
             <div
                 className="player-wait"
                 role="status"
+                data-first={first ? "" : undefined}
+                data-why={why ? "" : undefined}
+                data-slow={slow ? "" : undefined}
                 data-shown={ringShown ? "" : undefined}
                 // Mid-film the ring says enough until the wait is long.
                 data-quiet={waitText === PREPARING && !opening ? "" : undefined}
@@ -5253,10 +5789,39 @@ export function Player({
                 {ringShown && (
                     <>
                         <i className="wait-ring" aria-hidden="true" />
-                        <span>{waitText}</span>
+                        {why ? (
+                            <span className="wait-why">
+                                {"title" in why && <b>{why.title}</b>}
+                                {why.reason}
+                                {slow && <small>{STILL_WAITING}</small>}
+                            </span>
+                        ) : (
+                            <span>{waitText}</span>
+                        )}
                     </>
                 )}
             </div>
+            {slow && (
+                <div
+                    className="player-ways"
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    <button
+                        ref={waitRetry}
+                        className="primary"
+                        onClick={() => {
+                            setNotice(PREPARING);
+                            // What was asked for hangs: let it go, and ask anew.
+                            replacing.current = false;
+                            tryAgain();
+                        }}
+                    >
+                        <Icon name="restart" />
+                        Try again
+                    </button>
+                    <button onClick={() => leave()}>Go back</button>
+                </div>
+            )}
             <div
                 className="player-messages"
                 data-covered={panel ? "" : undefined}
@@ -5269,7 +5834,7 @@ export function Player({
                     // A panel owns the screen; its own status says what matters there.
                     data-covered={panel ? "" : undefined}
                 >
-                    {error ||
+                    {errorText ||
                         (WAITS.includes(notice) ? "" : notice) ||
                         (aside ? waitText : waiting ? "" : speedNote)}
                 </div>
@@ -5377,6 +5942,7 @@ export function Player({
                     </aside>
                 )}
                 {segment &&
+                    !first &&
                     !(nextEligible && segment.Type === "Outro") &&
                     !panel &&
                     !stripOpen &&
@@ -5404,13 +5970,7 @@ export function Player({
                     list={queue}
                     choose={(to, index) => {
                         setStripOpen(false);
-                        void goTo(to, {
-                            start:
-                                resumeStartMs(
-                                    to.UserData?.PlaybackPositionTicks ?? 0,
-                                ) / 1000,
-                            index,
-                        });
+                        void goTo(to, { index });
                     }}
                     seek={seek}
                     close={closeStrip}
@@ -5419,6 +5979,7 @@ export function Player({
             {controls && !stripOpen && (
                 <div
                     className="player-controls"
+                    data-away={first && !awake ? "" : undefined}
                     onFocusCapture={(e) => {
                         if (e.target instanceof HTMLElement)
                             lastControl.current = focusKey(e.target);
@@ -5516,8 +6077,13 @@ export function Player({
                                     {episodeTitle(item)}
                                 </h1>
                             </div>
-                            {endsAt && (
-                                <span className="ends-at">{endsAt}</span>
+                            {remains && (
+                                <span className="ends-at">
+                                    {remains.left}
+                                    <span className="ends-clock">
+                                        {" · " + remains.ends}
+                                    </span>
+                                </span>
                             )}
                         </div>
                         <div className="player-timeline">
@@ -5599,9 +6165,11 @@ export function Player({
                                 />
                                 {!panel && preview}
                             </div>
-                            <span className="total-time" aria-hidden="true">
-                                {duration ? clockLabel(duration) : ""}
-                            </span>
+                            {plausibleDuration(duration) && (
+                                <span className="total-time" aria-hidden="true">
+                                    {clockLabel(duration)}
+                                </span>
+                            )}
                         </div>
                         <div
                             className="track-controls"

@@ -1,15 +1,67 @@
 import { Together } from "./together";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { createContext, useContext, useState, useEffect } from "react";
-import type { Item, Jellyfin } from "@pictureshow/core";
+import { tr, trIn, type Item, type Jellyfin } from "@pictureshow/core";
 import {
     RemoteNavigationCommands,
     type RemoteCommand,
 } from "../core/src/remote-wire";
 import { remoteTrackSelected } from "../core/src/remote-targets";
 import { useRemoteEngine, type RemotePolicy } from "./remote-engine";
+import { Icon } from "./icons";
 import { ChoiceRow } from "./settings-rows";
 import { Sheet } from "./sheet";
+
+function transportLabel(
+    op: "previous" | "play" | "pause" | "next" | "stop",
+): string {
+    switch (op) {
+        case "previous":
+            return tr("Previous");
+        case "play":
+            // For translators: the button that starts a film or episode.
+            return tr("Play");
+        case "pause":
+            return tr("Pause");
+        case "next":
+            return trIn("the next title", "Next");
+        case "stop":
+            return tr("Stop");
+    }
+}
+
+function remoteCommandLabel(name: string): string {
+    switch (name) {
+        case "MoveUp":
+            // For translators: remote control button moving focus up on the other device.
+            return tr("Move up");
+        case "MoveDown":
+            // For translators: remote control button moving focus down on the other device.
+            return tr("Move down");
+        case "MoveLeft":
+            // For translators: remote control button moving focus left on the other device.
+            return tr("Move left");
+        case "MoveRight":
+            // For translators: remote control button moving focus right on the other device.
+            return tr("Move right");
+        case "Select":
+            // For translators: remote control button pressing the focused item on the other device.
+            return trIn("a button on a remote", "Select");
+        case "Back":
+            return tr("Back");
+        case "GoHome":
+            // For translators: remote control button opening Home on the other device.
+            return tr("Go Home");
+        case "VolumeDown":
+            return tr("Volume Down");
+        case "ToggleMute":
+            return tr("Toggle Mute");
+        case "VolumeUp":
+            return tr("Volume Up");
+        default:
+            return name;
+    }
+}
 
 const remote = createContext<ReturnType<typeof useRemoteEngine>>(null!);
 export function RemoteHost({
@@ -33,16 +85,22 @@ export function Devices({
     settings = false,
     player = false,
     face,
+    open = false,
+    onClose,
 }: {
+    /** Opened from somewhere else, such as a title's More. */
+    open?: boolean;
+    onClose?: () => void;
     /** Draws the button that opens the sheet; its name stays "Devices". */
-    face?: { className: string; children: React.ReactNode };
+    face?: { className: string; children: React.ReactNode } | null;
     id?: string;
     start?: number;
     settings?: boolean;
     player?: boolean;
 }) {
     const engine = useContext(remote);
-    const [opened, setOpened] = useState(false),
+    const [own, setOwn] = useState(false),
+        opened = own || open,
         [selected, select] = useState(""),
         [text, setText] = useState("");
     const target = engine.targets.find((t) => t.session === selected),
@@ -64,67 +122,47 @@ export function Devices({
         <>
             {settings && (
                 <ChoiceRow
-                    label="Who can control this browser"
-                    help={
+                    label={tr("Who can control this browser")}
+                    note={
                         engine.enabled && !engine.connected
-                            ? "Reconnecting…"
-                            : engine.policy === "server-allowed"
-                              ? "People your server lets control other devices."
-                              : "From Pictureshow or Jellyfin on another device."
+                            ? tr("Reconnecting…")
+                            : undefined
                     }
                     focus="setting:phone-remote"
                     value={engine.policy}
                     options={[
-                        ["same-viewer", "Only me"],
-                        ["server-allowed", "Anyone on the server"],
-                        ["off", "Nobody"],
+                        ["same-viewer", tr("Only me")],
+                        ["server-allowed", tr("Anyone on the server")],
+                        ["off", tr("Nobody")],
                     ]}
                     onChange={(v) => engine.setPolicy(v as RemotePolicy)}
                 />
             )}
-            {!settings && (
+            {!settings && face !== null && (
                 <button
                     className={
                         face?.className ?? (id ? undefined : "devices-icon")
                     }
-                    aria-label="Devices"
-                    title="Watch together or control another device"
+                    aria-label={tr("Devices")}
+                    title={tr("Watch together or control another device")}
                     data-focus="devices"
-                    onClick={() => setOpened(true)}
+                    onClick={() => setOwn(true)}
                 >
                     {face ? (
                         face.children
                     ) : id ? (
-                        "Devices"
+                        tr("Devices")
                     ) : (
-                        <svg
-                            viewBox="0 0 24 24"
-                            width="24"
-                            height="24"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            fill="none"
-                            aria-hidden="true"
-                        >
-                            <rect x="2" y="4" width="19" height="13" rx="2" />
-                            <path d="M8 20h6" />
-                            <rect
-                                x="15"
-                                y="9"
-                                width="7"
-                                height="12"
-                                rx="1"
-                                fill="var(--color-app-window)"
-                            />
-                        </svg>
+                        <Icon name="cast" />
                     )}
                 </button>
             )}
             {opened && (
                 <Sheet
-                    title="Devices"
+                    title={tr("Devices")}
                     close={() => {
-                        setOpened(false);
+                        setOwn(false);
+                        onClose?.();
                         select("");
                         setText("");
                     }}
@@ -132,12 +170,12 @@ export function Devices({
                     <Together id={id} player={player} />
                     <h3>
                         {id
-                            ? "Play on another device"
-                            : "Control another device"}
+                            ? tr("Play on another device")
+                            : tr("Control another device")}
                     </h3>
-                    <p>Choose a device on this server.</p>
                     {engine.targets.map((t) => (
                         <button
+                            // Not shown: CSS class names.
                             className="ps-choice device-line"
                             aria-pressed={t === target}
                             key={t.session}
@@ -160,7 +198,7 @@ export function Devices({
                         className="sheet-action"
                         onClick={() => void engine.refresh()}
                     >
-                        Refresh
+                        {tr("Refresh")}
                     </button>
                     <p role="status">{engine.notice}</p>
                     {target && (
@@ -177,7 +215,7 @@ export function Devices({
                                             })
                                         }
                                     >
-                                        Play now
+                                        {tr("Play now")}
                                     </button>
                                     <button
                                         onClick={() =>
@@ -187,7 +225,7 @@ export function Devices({
                                             })
                                         }
                                     >
-                                        Play next
+                                        {trIn("a title on a TV", "Play next")}
                                     </button>
                                     <button
                                         onClick={() =>
@@ -197,7 +235,7 @@ export function Devices({
                                             })
                                         }
                                     >
-                                        Add to queue
+                                        {tr("Add to queue")}
                                     </button>
                                 </div>
                             )}
@@ -208,7 +246,9 @@ export function Devices({
                                         Number(now.durationTicks) > 0 && (
                                             <input
                                                 type="range"
-                                                aria-label="Playback position"
+                                                aria-label={tr(
+                                                    "Playback position",
+                                                )}
                                                 min={0}
                                                 max={Number(now.durationTicks)}
                                                 value={Number(
@@ -224,18 +264,19 @@ export function Devices({
                                             />
                                         )}
                                     <div className="ps-options">
-                                        {[
-                                            "previous",
-                                            now.paused ? "play" : "pause",
-                                            "next",
-                                            "stop",
-                                        ].map((op) => (
+                                        {(
+                                            [
+                                                "previous",
+                                                now.paused ? "play" : "pause",
+                                                "next",
+                                                "stop",
+                                            ] as const
+                                        ).map((op) => (
                                             <button
                                                 key={op}
                                                 onClick={() => send({ op })}
                                             >
-                                                {op[0].toUpperCase() +
-                                                    op.slice(1)}
+                                                {transportLabel(op)}
                                             </button>
                                         ))}
                                     </div>
@@ -262,7 +303,9 @@ export function Devices({
                                                     key={op}
                                                     className="ps-line"
                                                 >
-                                                    {type}
+                                                    {type === "Audio"
+                                                        ? tr("Audio")
+                                                        : tr("Subtitle")}
                                                     <select
                                                         value={
                                                             tracks.find((t) =>
@@ -285,7 +328,10 @@ export function Devices({
                                                     >
                                                         {op === "subtitle" && (
                                                             <option value={-1}>
-                                                                Off
+                                                                {trIn(
+                                                                    "subtitles",
+                                                                    "Off",
+                                                                )}
                                                             </option>
                                                         )}
                                                         {tracks.map((t) => (
@@ -304,7 +350,7 @@ export function Devices({
                                     {supported("SetVolume") &&
                                         now.volume != null && (
                                             <label>
-                                                Volume
+                                                {tr("Volume")}
                                                 <input
                                                     type="range"
                                                     value={now.volume}
@@ -335,10 +381,7 @@ export function Devices({
                                                 send({ op: "general", name })
                                             }
                                         >
-                                            {name.replace(
-                                                /([a-z])([A-Z])/g,
-                                                "$1 $2",
-                                            )}
+                                            {remoteCommandLabel(name)}
                                         </button>
                                     ))}
                             </div>
@@ -351,13 +394,13 @@ export function Devices({
                                     }}
                                 >
                                     <input
-                                        aria-label="Text to send"
+                                        aria-label={tr("Text to send")}
                                         value={text}
                                         onChange={(e) =>
                                             setText(e.target.value)
                                         }
                                     />
-                                    <button>Send text</button>
+                                    <button>{tr("Send text")}</button>
                                 </form>
                             )}
                         </>

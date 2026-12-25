@@ -1,62 +1,114 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { decimal, tr, trIn } from "./words";
 
-const reasons: Record<string, string> = {
-    containernotsupported:
-        "This device cannot open the file's container. The server repackages the stream into a compatible container.",
-    videocodecnotsupported:
-        "This device cannot decode this video format. The server converts the video.",
-    audiocodecnotsupported:
-        "This device cannot decode this audio format. The server converts the audio.",
-    subtitlecodecnotsupported:
-        "This device cannot display this subtitle format. The server converts the subtitles or burns them into the video.",
-    audioisexternal:
-        "The audio is in a separate file. The server combines it with the video.",
-    secondaryaudionotsupported:
-        "This device cannot play the selected secondary audio directly. The server converts the audio.",
-    streamcountexceedslimit:
-        "The file contains more streams than this device supports. The server selects compatible streams.",
-    videoprofilenotsupported:
-        "This device does not support the video's codec profile. The server converts the video.",
-    videorangetypenotsupported:
-        "This device does not support this video's HDR or color range. The server converts the video.",
-    videocodectagnotsupported:
-        "This device does not recognize the video's codec tag. The server makes a compatible stream.",
-    videolevelnotsupported:
-        "This video exceeds the decoder's supported codec level. The server converts the video.",
-    videoresolutionnotsupported:
-        "This video's resolution exceeds this device's limit. The server reduces the resolution.",
-    videobitdepthnotsupported:
-        "This device cannot decode the video's bit depth. The server converts the video.",
-    videoframeratenotsupported:
-        "This video's frame rate exceeds this device's limit. The server reduces the frame rate.",
-    videorotationnotsupported:
-        "This device cannot apply the video's rotation. The server rotates the video.",
-    refframesnotsupported:
-        "This video needs more reference frames than the decoder supports. The server converts the video.",
-    anamorphicvideonotsupported:
-        "This device cannot display the video's non-square pixels correctly. The server converts the video.",
-    interlacedvideonotsupported:
-        "This device cannot display this interlaced video directly. The server deinterlaces it.",
-    audiochannelsnotsupported:
-        "The selected audio has more channels than the current output supports. The server converts the audio.",
-    audioprofilenotsupported:
-        "This device does not support the audio's codec profile. The server converts the audio.",
-    audiosampleratenotsupported:
-        "This device does not support the audio's sample rate. The server converts the audio.",
-    audiobitdepthnotsupported:
-        "This device does not support the audio's bit depth. The server converts the audio.",
-    audiobitratenotsupported:
-        "The audio exceeds a supported bitrate limit. The server lowers its bitrate.",
-    unknownvideostreaminfo:
-        "The server could not identify the video's properties.",
-    unknownaudiostreaminfo:
-        "The server could not identify the audio's properties.",
-    directplayerror:
-        "This device can't play the file as it is, so the server provides a stream it can play.",
-};
-
-const unknownReason =
-    "The server reported an additional conversion requirement that this client does not recognize.";
+function reasonText(code: string): string {
+    switch (code) {
+        case "containernotsupported":
+            return tr(
+                "This device cannot open the file's container. The server repackages the stream into a compatible container.",
+            );
+        case "videocodecnotsupported":
+            return tr(
+                "This device cannot decode this video format. The server converts the video.",
+            );
+        case "audiocodecnotsupported":
+            return tr(
+                "This device cannot decode this audio format. The server converts the audio.",
+            );
+        case "subtitlecodecnotsupported":
+            return tr(
+                "This device cannot display this subtitle format. The server converts the subtitles or burns them into the video.",
+            );
+        case "audioisexternal":
+            return tr(
+                "The audio is in a separate file. The server combines it with the video.",
+            );
+        case "secondaryaudionotsupported":
+            return tr(
+                "This device cannot play the selected secondary audio directly. The server converts the audio.",
+            );
+        case "streamcountexceedslimit":
+            return tr(
+                "The file contains more streams than this device supports. The server selects compatible streams.",
+            );
+        case "videoprofilenotsupported":
+            return tr(
+                "This device does not support the video's codec profile. The server converts the video.",
+            );
+        case "videorangetypenotsupported":
+            return tr(
+                "This device does not support this video's HDR or color range. The server converts the video.",
+            );
+        case "videocodectagnotsupported":
+            return tr(
+                "This device does not recognize the video's codec tag. The server makes a compatible stream.",
+            );
+        case "videolevelnotsupported":
+            return tr(
+                "This video exceeds the decoder's supported codec level. The server converts the video.",
+            );
+        case "videoresolutionnotsupported":
+            return tr(
+                "This video's resolution exceeds this device's limit. The server reduces the resolution.",
+            );
+        case "videobitdepthnotsupported":
+            return tr(
+                "This device cannot decode the video's bit depth. The server converts the video.",
+            );
+        case "videoframeratenotsupported":
+            return tr(
+                "This video's frame rate exceeds this device's limit. The server reduces the frame rate.",
+            );
+        case "videorotationnotsupported":
+            return tr(
+                "This device cannot apply the video's rotation. The server rotates the video.",
+            );
+        case "refframesnotsupported":
+            return tr(
+                "This video needs more reference frames than the decoder supports. The server converts the video.",
+            );
+        case "anamorphicvideonotsupported":
+            return tr(
+                "This device cannot display the video's non-square pixels correctly. The server converts the video.",
+            );
+        case "interlacedvideonotsupported":
+            return tr(
+                "This device cannot display this interlaced video directly. The server deinterlaces it.",
+            );
+        case "audiochannelsnotsupported":
+            return tr(
+                "The selected audio has more channels than the current output supports. The server converts the audio.",
+            );
+        case "audioprofilenotsupported":
+            return tr(
+                "This device does not support the audio's codec profile. The server converts the audio.",
+            );
+        case "audiosampleratenotsupported":
+            return tr(
+                "This device does not support the audio's sample rate. The server converts the audio.",
+            );
+        case "audiobitdepthnotsupported":
+            return tr(
+                "This device does not support the audio's bit depth. The server converts the audio.",
+            );
+        case "audiobitratenotsupported":
+            return tr(
+                "The audio exceeds a supported bitrate limit. The server lowers its bitrate.",
+            );
+        case "unknownvideostreaminfo":
+            return tr("The server could not identify the video's properties.");
+        case "unknownaudiostreaminfo":
+            return tr("The server could not identify the audio's properties.");
+        case "directplayerror":
+            return tr(
+                "This device can't play the file as it is, so the server provides a stream it can play.",
+            );
+        default:
+            return tr(
+                "The server reported an additional conversion requirement that this client does not recognize.",
+            );
+    }
+}
 
 /** Translate Jellyfin's enum into safe, device-neutral text without echoing unknown values. */
 export function transcodeReason(reason: unknown, qualityMbps?: unknown) {
@@ -69,10 +121,15 @@ export function transcodeReason(reason: unknown, qualityMbps?: unknown) {
             code,
         )
     )
-        return `Quality is capped at ${qualityMbps} Mbps in Settings. The server lowers the bitrate.`;
+        return tr(
+            "Quality is capped at {n} Mbps in Settings. The server lowers the bitrate.",
+            { n: qualityMbps },
+        );
     if (code === "videobitratenotsupported")
-        return "This stream exceeds a device or server bitrate limit. The server lowers its bitrate.";
-    return reasons[code] ?? unknownReason;
+        return tr(
+            "This stream exceeds a device or server bitrate limit. The server lowers its bitrate.",
+        );
+    return reasonText(code);
 }
 
 function allCopy(url: unknown) {
@@ -89,12 +146,44 @@ function allCopy(url: unknown) {
     }
 }
 
+function converts(method: unknown, url?: unknown) {
+    return method === "Transcode" && !allCopy(url);
+}
+
 export function playbackMethod(method: unknown, url?: unknown) {
-    if (method === "DirectPlay") return "Direct play";
-    if (method === "DirectStream") return "Direct stream (remux)";
+    if (method === "DirectPlay")
+        // For translators: the server sends the file as it is.
+        return tr("Direct play");
+    if (method === "DirectStream")
+        // For translators: the server repackages the file without converting it. "Remux" is the technical word for that.
+        return tr("Direct stream (remux)");
     if (method === "Transcode")
-        return allCopy(url) ? "Direct stream (remux)" : "Transcode";
-    return "Not reported";
+        return allCopy(url)
+            ? tr("Direct stream (remux)")
+            : // For translators: a noun, the way the server plays this: it converts the file while it plays.
+              tr("Transcode");
+    return tr("Not reported");
+}
+
+function subtitleStream(
+    source:
+        { MediaStreams?: Array<Record<string, unknown>> } | null | undefined,
+    index: unknown,
+) {
+    if (typeof index !== "number" || index < 0 || !Array.isArray(source?.MediaStreams))
+        return undefined;
+    return source.MediaStreams.find(
+        (candidate) =>
+            candidate.Type === "Subtitle" && candidate.Index === index,
+    );
+}
+
+function isBurnedIn(
+    source:
+        { MediaStreams?: Array<Record<string, unknown>> } | null | undefined,
+    index: unknown,
+) {
+    return subtitleStream(source, index)?.DeliveryMethod === "Encode";
 }
 
 export function subtitleDelivery(
@@ -102,18 +191,23 @@ export function subtitleDelivery(
         { MediaStreams?: Array<Record<string, unknown>> } | null | undefined,
     index: unknown,
 ) {
-    if (index === -1) return "Off";
-    if (typeof index !== "number" || !Array.isArray(source?.MediaStreams))
-        return "Not reported";
-    const stream = source.MediaStreams.find(
-        (candidate) =>
-            candidate.Type === "Subtitle" && candidate.Index === index,
-    );
-    if (!stream) return "Not reported";
-    if (stream.DeliveryMethod === "Encode") return "Burned in";
+    if (index === -1) return trIn("subtitles", "Off");
+    const stream = subtitleStream(source, index);
+    if (!stream) return tr("Not reported");
+    if (stream.DeliveryMethod === "Encode")
+        // For translators: subtitles the server draws into the picture.
+        return tr("Burned in");
     if (stream.IsExternal === true || stream.DeliveryMethod === "External")
-        return "External";
-    return "Embedded";
+        // For translators: a subtitle or sound track in a file of its own beside the video.
+        return tr("External");
+    // For translators: subtitles inside the video file.
+    return tr("Embedded");
+}
+
+function mbpsText(bits: number) {
+    const hundredths = Math.trunc((bits + 5_000) / 10_000);
+    // ".48" or ",48": only the point follows the language.
+    return `${Math.trunc(hundredths / 100)}${decimal((hundredths % 100) / 100, 2, true).slice(1)} Mbps`;
 }
 
 export function formatBitrate(bitrate: unknown) {
@@ -122,9 +216,9 @@ export function formatBitrate(bitrate: unknown) {
         !Number.isFinite(bitrate) ||
         bitrate <= 0
     )
-        return "Not reported";
+        return tr("Not reported");
     if (bitrate < 1_000_000) return `${Math.round(bitrate / 1000)} kbps`;
-    return `${(bitrate / 1_000_000).toFixed(2)} Mbps`;
+    return mbpsText(bitrate);
 }
 
 const speedChoices = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
@@ -137,37 +231,105 @@ export function speedSupported(speed: unknown, encoded: boolean) {
 }
 
 /** PLAY-27: the default device noun; each platform passes its own ("this browser" on web). */
+// Not shown: deviceOn and its neighbours say it.
 export const CONVERSION_DEVICE = "this device";
+// Not shown: deviceOn and its neighbours say it.
 export const BROWSER_DEVICE = "this browser";
 /**
  * Web's path to Playback info, written for the input in use: the notice is clickable or
  * tappable, and from the keyboard Down reveals the controls that hold Playback info.
  */
 export const BROWSER_NOTICE_ACTIONS = {
-    mouse: "Click this note for details and fixes.",
-    touch: "Tap this note for details and fixes.",
-    keyboard: "Press Down, then Options for Playback info.",
-} as const;
+    get mouse() {
+        return tr("Click this note for details and fixes.");
+    },
+    get touch() {
+        return tr("Tap this note for details and fixes.");
+    },
+    get keyboard() {
+        return tr("Press Down, then Options for Playback info.");
+    },
+};
 export type NoticeInput = keyof typeof BROWSER_NOTICE_ACTIONS;
 
-const copyFix = (copy: string) =>
-    `${copy} would play as it is.`;
+/** "won't play on this TV". */
+function deviceOn(device: string): string {
+    if (device === "this TV") return trIn("won't play on …", "this TV");
+    if (device === "this phone") return trIn("won't play on …", "this phone");
+    if (device === "this tablet") return trIn("won't play on …", "this tablet");
+    if (device === "this computer")
+        return trIn("won't play on …", "this computer");
+    if (device === "this browser")
+        return trIn("won't play on …", "this browser");
+    if (device === "this device") return trIn("won't play on …", "this device");
+    return device;
+}
+
+/** "too high for this TV", "converting this video for this TV". */
+function deviceFor(device: string): string {
+    if (device === "this TV") return trIn("too high for …", "this TV");
+    if (device === "this phone") return trIn("too high for …", "this phone");
+    if (device === "this tablet") return trIn("too high for …", "this tablet");
+    if (device === "this computer")
+        return trIn("too high for …", "this computer");
+    if (device === "this browser")
+        return trIn("too high for …", "this browser");
+    if (device === "this device") return trIn("too high for …", "this device");
+    return device;
+}
+
+/** "this TV can't play it". */
+function deviceDoing(device: string): string {
+    if (device === "this TV") return trIn("… can't play it", "this TV");
+    if (device === "this phone") return trIn("… can't play it", "this phone");
+    if (device === "this tablet") return trIn("… can't play it", "this tablet");
+    if (device === "this computer")
+        return trIn("… can't play it", "this computer");
+    if (device === "this browser")
+        return trIn("… can't play it", "this browser");
+    if (device === "this device") return trIn("… can't play it", "this device");
+    return device;
+}
+
+/** "decoded by this TV". */
+function deviceBy(device: string): string {
+    if (device === "this TV") return trIn("decoded by …", "this TV");
+    if (device === "this phone") return trIn("decoded by …", "this phone");
+    if (device === "this tablet") return trIn("decoded by …", "this tablet");
+    if (device === "this computer")
+        return trIn("decoded by …", "this computer");
+    if (device === "this browser") return trIn("decoded by …", "this browser");
+    if (device === "this device") return trIn("decoded by …", "this device");
+    return device;
+}
 
 /**
  * Ordered by how useful fixing it is: the first category lets the video play directly.
  * Each carries the one true next step (core ConversionNotice): nothing in the browser fixes a
  * video limit, so it names a copy that would play as it is.
  */
-const noticeCategories: Array<[string[], string, string]> = [
+const noticeCategories: Array<
+    [string[], (device: string) => string, () => string]
+> = [
     [
         ["videocodecnotsupported"],
-        "Its video format won't play on %s, so the server converts it.",
-        copyFix("A 1080p H.264 copy"),
+        // For translators: "Its" is the video's, in all of these.
+        (device) =>
+            tr(
+                "Its video format won't play on {device}, so the server converts it.",
+                { device: deviceOn(device) },
+            ),
+        // For translators: a copy of the video on the server that this device could play without converting.
+        () => tr("A 1080p H.264 copy would play as it is."),
     ],
     [
         ["videorangetypenotsupported"],
-        "Its HDR format won't play on %s, so the server converts it.",
-        copyFix("An SDR copy"),
+        (device) =>
+            tr(
+                "Its HDR format won't play on {device}, so the server converts it.",
+                { device: deviceOn(device) },
+            ),
+        () => tr("An SDR copy would play as it is."),
     ],
     [
         [
@@ -176,38 +338,59 @@ const noticeCategories: Array<[string[], string, string]> = [
             "videobitdepthnotsupported",
             "refframesnotsupported",
         ],
-        "Its encoding is too demanding for %s, so the server converts it.",
-        copyFix("An 8-bit 1080p H.264 copy"),
+        (device) =>
+            tr(
+                "Its encoding is too demanding for {device}, so the server converts it.",
+                { device: deviceFor(device) },
+            ),
+        () => tr("An 8-bit 1080p H.264 copy would play as it is."),
     ],
     [
         ["videoresolutionnotsupported"],
-        "Its resolution is too high for %s, so the server converts it.",
-        copyFix("A 1080p copy"),
+        (device) =>
+            tr(
+                "Its resolution is too high for {device}, so the server converts it.",
+                { device: deviceFor(device) },
+            ),
+        () => tr("A 1080p copy would play as it is."),
     ],
     [
         ["videoframeratenotsupported"],
-        "Its frame rate is too high for %s, so the server converts it.",
-        copyFix("A 30 fps copy"),
+        (device) =>
+            tr(
+                "Its frame rate is too high for {device}, so the server converts it.",
+                { device: deviceFor(device) },
+            ),
+        () => tr("A 30 fps copy would play as it is."),
     ],
     [
         ["interlacedvideonotsupported"],
-        "Its interlaced video won't play on %s, so the server converts it.",
-        copyFix("A deinterlaced copy"),
+        (device) =>
+            tr(
+                "Its interlaced video won't play on {device}, so the server converts it.",
+                { device: deviceOn(device) },
+            ),
+        () => tr("A deinterlaced copy would play as it is."),
     ],
     [
         ["anamorphicvideonotsupported"],
-        "Its non-square pixels won't display on %s, so the server converts it.",
-        copyFix("A square-pixel copy"),
+        (device) =>
+            tr(
+                "Its non-square pixels won't display on {device}, so the server converts it.",
+                { device: deviceOn(device) },
+            ),
+        () => tr("A square-pixel copy would play as it is."),
     ],
     [
         ["videorotationnotsupported"],
-        "Its rotation won't display on %s, so the server converts it.",
-        copyFix("An upright copy"),
+        (device) =>
+            tr(
+                "Its rotation won't display on {device}, so the server converts it.",
+                { device: deviceOn(device) },
+            ),
+        () => tr("An upright copy would play as it is."),
     ],
 ];
-const burnedInReason = "The selected subtitles must be burned in for %s.";
-const burnedInFix =
-    "Choose text subtitles, such as SRT, or turn them off to avoid it.";
 
 export type ConversionNotice = {
     title: string;
@@ -219,7 +402,9 @@ export type ConversionNotice = {
 };
 
 export function conversionNoticeTitle(device = CONVERSION_DEVICE) {
-    return `Converting this video for ${device}`;
+    return tr("Converting this video for {device}", {
+        device: deviceFor(device),
+    });
 }
 
 /** The URL's single parameter value, matching the name case-insensitively. */
@@ -273,28 +458,33 @@ export function conversionNotice(
     );
     const burnedIn =
         reasons.has("subtitlecodecnotsupported") &&
-        subtitleDelivery(decision.source, subtitleIndex) === "Burned in";
+        isBurnedIn(decision.source, subtitleIndex);
     const copied =
-        playbackMethod(decision.method, decision.url) !== "Transcode" ||
+        !converts(decision.method, decision.url) ||
         urlParameter(decision.url, "VideoCodec") === "copy";
-    const subtitle: [string, string] | undefined = burnedIn
-        ? [burnedInReason, burnedInFix]
-        : undefined;
     const category = copied
         ? undefined
         : noticeCategories.find(([codes]) =>
               codes.some((code) => reasons.has(code)),
           );
-    const chosen: [string, string] | undefined = category
-        ? [category[1], category[2]]
-        : subtitle;
-    if (!chosen) return null;
-    const [why, fix] = chosen;
+    if (category) {
+        return {
+            title: conversionNoticeTitle(device),
+            reason: category[1](device),
+            fix: category[2](),
+            burnIn: false,
+        };
+    }
+    if (!burnedIn) return null;
     return {
         title: conversionNoticeTitle(device),
-        reason: why.replaceAll("%s", device),
-        fix,
-        burnIn: why === burnedInReason,
+        reason: tr("The selected subtitles must be burned in for {device}.", {
+            device: deviceFor(device),
+        }),
+        fix: tr(
+            "Choose text subtitles, such as SRT, or turn them off to avoid it.",
+        ),
+        burnIn: true,
     };
 }
 
@@ -326,20 +516,26 @@ export function conversionNoticeInputProblem(
     input: unknown,
     extraKeys: readonly string[] = [],
 ) {
+    // Not shown: vector validation error.
     if (!plainObject(input)) return "input is not an object";
     const unknownKey = Object.keys(input).find(
         (k) => !noticeInputKeys.has(k) && !extraKeys.includes(k),
     );
+    // Not shown: vector validation error.
     if (unknownKey) return `unknown input key ${unknownKey}`;
     if (!noticeMethods.has(input.method as string))
+        // Not shown: vector validation error.
         return "method is not DirectPlay, DirectStream or Transcode";
+    // Not shown: vector validation error.
     if (typeof input.url !== "string") return "url is not a string";
     if (
         !Array.isArray(input.reasons) ||
         !input.reasons.every((r) => typeof r === "string")
     )
+        // Not shown: vector validation error.
         return "reasons is not an array of strings";
     if (!nonEmptyString(input.device))
+        // Not shown: vector validation error.
         return "device is not a non-empty string";
     if (
         input.subtitleIndex !== undefined &&
@@ -348,43 +544,54 @@ export function conversionNoticeInputProblem(
             (input.subtitleIndex as number) >= -1
         )
     )
+        // Not shown: vector validation error.
         return "subtitleIndex is not an integer of at least -1";
     if (input.source !== undefined) {
+        // Not shown: vector validation error.
         if (!plainObject(input.source)) return "source is not an object";
         const sourceKey = Object.keys(input.source).find(
             (k) => k !== "MediaStreams",
         );
+        // Not shown: vector validation error.
         if (sourceKey) return `unknown source key ${sourceKey}`;
         const streams = input.source.MediaStreams;
         if (streams !== undefined) {
             if (!Array.isArray(streams))
+                // Not shown: vector validation error.
                 return "source.MediaStreams is not an array";
             for (const stream of streams) {
+                // Not shown: vector validation error.
                 if (!plainObject(stream)) return "a stream is not an object";
                 const key = Object.keys(stream).find((k) => !streamKeys.has(k));
+                // Not shown: vector validation error.
                 if (key) return `unknown stream key ${key}`;
                 if (
                     !["Video", "Audio", "Subtitle"].includes(
                         stream.Type as string,
                     )
                 )
+                    // Not shown: vector validation error.
                     return "a stream Type is not Video, Audio or Subtitle";
                 if (
                     !Number.isInteger(stream.Index) ||
                     (stream.Index as number) < 0
                 )
+                    // Not shown: vector validation error.
                     return "a stream Index is not a non-negative integer";
                 if (stream.Codec !== undefined && !nonEmptyString(stream.Codec))
+                    // Not shown: vector validation error.
                     return "a stream Codec is not a non-empty string";
                 if (
                     stream.DeliveryMethod !== undefined &&
                     !deliveryMethods.has(stream.DeliveryMethod as string)
                 )
+                    // Not shown: vector validation error.
                     return "a stream DeliveryMethod is not Encode, Embed, External, Hls or Drop";
                 if (
                     stream.IsExternal !== undefined &&
                     typeof stream.IsExternal !== "boolean"
                 )
+                    // Not shown: vector validation error.
                     return "a stream IsExternal is not a boolean";
             }
         }
@@ -401,6 +608,7 @@ export function conversionNoticeInputProblem(
             (s) => s.Type === "Subtitle" && s.Index === input.subtitleIndex,
         ).length;
         if (matches !== 1)
+            // Not shown: vector validation error.
             return `subtitleIndex ${input.subtitleIndex} matches ${matches} Subtitle streams, not exactly one`;
     }
     return undefined;
@@ -410,6 +618,7 @@ export function conversionNoticeInputProblem(
 export function conversionNoticeVector(input: unknown): string {
     const problem = conversionNoticeInputProblem(input);
     if (problem)
+        // Not shown: vector validation error.
         throw new Error(`Malformed conversion-notice vector input: ${problem}`);
     const i = input as Record<string, unknown> & {
         device: string;
@@ -432,6 +641,7 @@ export function conversionNoticeVector(input: unknown): string {
 
 function record(input: unknown) {
     if (!input || typeof input !== "object" || Array.isArray(input))
+        // Not shown: vector validation error.
         throw new Error("Malformed playback-information vector input");
     return input as Record<string, unknown>;
 }
@@ -447,17 +657,20 @@ export function runVector(c: {
     expected?: unknown;
 }): unknown {
     if (typeof c?.id !== "string" || !("expected" in c))
+        // Not shown: vector validation error.
         throw new Error("Malformed playback-information vector case");
     const i = record(c.input);
     switch (c.operation) {
         case "reason":
             if (!("reason" in i))
+                // Not shown: vector validation error.
                 throw new Error("Malformed reason vector input");
             return transcodeReason(i.reason, i.qualityMbps);
         case "method":
             return playbackMethod(i.method, i.url);
         case "subtitle":
             if (!("index" in i))
+                // Not shown: vector validation error.
                 throw new Error("Malformed subtitle vector input");
             return subtitleDelivery(
                 i.source as { MediaStreams?: Array<Record<string, unknown>> },
@@ -467,6 +680,7 @@ export function runVector(c: {
             return formatBitrate(i.bitrate);
         case "speed":
             if (typeof i.encoded !== "boolean")
+                // Not shown: vector validation error.
                 throw new Error("Malformed speed vector input");
             return String(speedSupported(i.speed, i.encoded));
         case "conversion-notice":
@@ -475,6 +689,7 @@ export function runVector(c: {
             return conversionExplanationVector(i);
         default:
             throw new Error(
+                // Not shown: vector validation error.
                 "Unknown playback-information operation: " +
                     String(c.operation),
             );
@@ -496,22 +711,53 @@ export function cueNearTop(line: unknown, snapToLines: unknown) {
  * remedies own the advice (such as trying another browser), so no step repeats one.
  */
 export function chromiumDecodeSteps(browser: "chrome" | "edge"): string[] {
-    const scheme = browser === "edge" ? "edge" : "chrome";
-    const relaunch = browser === "edge" ? "Restart" : "Relaunch";
     return [
-        `Open ${scheme}://settings/system, turn on “Use graphics acceleration when available”, then select ${relaunch}.`,
-        `Open ${scheme}://gpu and look under “Video Acceleration Information” for a “Decode hevc main” (or “main 10”) row. It is missing without a GPU and driver that decode it, and over Remote Desktop or in a virtual machine.`,
-        "Update the graphics driver from its vendor, or through Windows Update optional updates.",
+        browser === "edge"
+            ? tr(
+                  "Open edge://settings/system, turn on “Use graphics acceleration when available”, then select Restart.",
+              )
+            : tr(
+                  "Open chrome://settings/system, turn on “Use graphics acceleration when available”, then select Relaunch.",
+              ),
+        browser === "edge"
+            ? tr(
+                  "Open edge://gpu and look under “Video Acceleration Information” for a “Decode hevc main” (or “main 10”) row. It is missing without a GPU and driver that decode it, and over Remote Desktop or in a virtual machine.",
+              )
+            : tr(
+                  "Open chrome://gpu and look under “Video Acceleration Information” for a “Decode hevc main” (or “main 10”) row. It is missing without a GPU and driver that decode it, and over Remote Desktop or in a virtual machine.",
+              ),
+        tr(
+            "Update the graphics driver from its vendor, or through Windows Update optional updates.",
+        ),
     ];
 }
-/** Chrome's steps; kept for callers that predate Edge detection. */
-export const CHROMIUM_DECODE_STEPS = chromiumDecodeSteps("chrome");
 
 const lower = (codes: readonly string[]) =>
     new Set(codes.map((c) => c.toLowerCase()));
-const videoWhat: Array<[string[], string]> = [
-    [["videocodecnotsupported"], "video format"],
-    [["videorangetypenotsupported"], "HDR format"],
+const videoLimits: Array<
+    [string[], (device: string, format?: string) => string]
+> = [
+    [
+        ["videocodecnotsupported"],
+        (device, format) =>
+            format
+                ? tr(
+                      "The server is converting this video because {device} can't play its video format ({format}).",
+                      { device, format },
+                  )
+                : tr(
+                      "The server is converting this video because {device} can't play its video format.",
+                      { device },
+                  ),
+    ],
+    [
+        ["videorangetypenotsupported"],
+        (device) =>
+            tr(
+                "The server is converting this video because {device} can't play its HDR format.",
+                { device },
+            ),
+    ],
     [
         [
             "videoprofilenotsupported",
@@ -519,13 +765,52 @@ const videoWhat: Array<[string[], string]> = [
             "videobitdepthnotsupported",
             "refframesnotsupported",
         ],
-        "video encoding",
+        (device) =>
+            tr(
+                "The server is converting this video because {device} can't play its video encoding.",
+                { device },
+            ),
     ],
-    [["videoresolutionnotsupported"], "resolution"],
-    [["videoframeratenotsupported"], "frame rate"],
-    [["interlacedvideonotsupported"], "interlaced video"],
-    [["anamorphicvideonotsupported"], "non-square pixels"],
-    [["videorotationnotsupported"], "rotation"],
+    [
+        ["videoresolutionnotsupported"],
+        (device) =>
+            tr(
+                "The server is converting this video because {device} can't play its resolution.",
+                { device },
+            ),
+    ],
+    [
+        ["videoframeratenotsupported"],
+        (device) =>
+            tr(
+                "The server is converting this video because {device} can't play its frame rate.",
+                { device },
+            ),
+    ],
+    [
+        ["interlacedvideonotsupported"],
+        (device) =>
+            tr(
+                "The server is converting this video because {device} can't play its interlaced video.",
+                { device },
+            ),
+    ],
+    [
+        ["anamorphicvideonotsupported"],
+        (device) =>
+            tr(
+                "The server is converting this video because {device} can't play its non-square pixels.",
+                { device },
+            ),
+    ],
+    [
+        ["videorotationnotsupported"],
+        (device) =>
+            tr(
+                "The server is converting this video because {device} can't play its rotation.",
+                { device },
+            ),
+    ],
 ];
 const bitrateCodes = [
     "containerbitrateexceedslimit",
@@ -567,14 +852,14 @@ export function conversionKind(
     codes: readonly string[],
     burnedIn: boolean,
 ): ConversionKind {
-    const label = playbackMethod(method, url);
-    if (label === "Direct play") return "direct";
-    if (label !== "Transcode")
-        return label === "Not reported" ? "unexplained" : "remux";
+    if (method === "DirectPlay") return "direct";
+    if (method === "DirectStream") return "remux";
+    if (method !== "Transcode") return "unexplained";
+    if (allCopy(url)) return "remux";
     const set = lower(codes);
     if (
         urlParameter(url, "VideoCodec") !== "copy" &&
-        videoWhat.some(([c]) => c.some((code) => set.has(code)))
+        videoLimits.some(([c]) => c.some((code) => set.has(code)))
     )
         return "video";
     // Burning subtitles in always re-encodes the picture. Jellyfin often sends no
@@ -602,45 +887,76 @@ export function conversionSummary(
     } = {},
 ) {
     const device = options.device ?? BROWSER_DEVICE;
+    const doing = deviceDoing(device);
+    const on = deviceFor(device);
     switch (kind) {
         case "direct":
-            return `${capitalize(device)} is playing the file directly, with no conversion.`;
+            return capitalize(
+                tr("{device} is playing the file directly, with no conversion.", {
+                    device: doing,
+                }),
+            );
         case "remux":
-            return `The server is repackaging this video for ${device} without converting it, so the quality is unchanged.`;
+            return tr(
+                "The server is repackaging this video for {device} without converting it, so the quality is unchanged.",
+                { device: on },
+            );
         case "video": {
             const set = lower(codes);
-            const what =
-                videoWhat.find(([c]) => c.some((code) => set.has(code)))?.[1] ??
-                "video format";
-            const format =
-                what === "video format" && options.videoFormat
-                    ? ` (${options.videoFormat})`
-                    : "";
-            return `The server is converting this video because ${device} can't play its ${what}${format}.`;
+            const limit =
+                videoLimits.find(([c]) => c.some((code) => set.has(code))) ??
+                videoLimits[0];
+            return limit[1](doing, options.videoFormat);
         }
         case "burn-in":
-            return "The server is converting this video to burn the selected subtitles into the picture.";
+            return tr(
+                "The server is converting this video to burn the selected subtitles into the picture.",
+            );
         case "bitrate":
             return typeof options.qualityMbps === "number" &&
                 Number.isFinite(options.qualityMbps) &&
                 options.qualityMbps > 0
-                ? `The server is converting this video to keep it under your ${options.qualityMbps} Mbps quality limit.`
-                : "The server is converting this video to keep it under a bitrate limit.";
+                ? tr(
+                      "The server is converting this video to keep it under your {n} Mbps quality limit.",
+                      { n: options.qualityMbps },
+                  )
+                : tr(
+                      "The server is converting this video to keep it under a bitrate limit.",
+                  );
         case "audio":
-            return `The server is converting this video's sound into a format ${device} can play.`;
+            return tr(
+                "The server is converting this video's sound into a format {device} can play.",
+                { device: doing },
+            );
         case "audio-channels": {
-            const target =
-                {
-                    "1": "mono",
-                    "2": "stereo",
-                    "6": "5.1",
-                    "8": "7.1",
-                }[urlParameter(options.url, "TranscodingMaxAudioChannels") ?? ""] ??
-                "fewer channels";
-            return `The server is mixing this video's sound down to ${target} for ${device}, and nothing needs fixing.`;
+            const channels = urlParameter(
+                options.url,
+                "TranscodingMaxAudioChannels",
+            );
+            if (channels === "1")
+                return tr(
+                    "The server is mixing this video's sound down to mono for {device}, and nothing needs fixing.",
+                    { device: on },
+                );
+            if (channels === "2")
+                return tr(
+                    "The server is mixing this video's sound down to stereo for {device}, and nothing needs fixing.",
+                    { device: on },
+                );
+            if (channels === "6" || channels === "8")
+                return tr(
+                    "The server is mixing this video's sound down to {layout} for {device}, and nothing needs fixing.",
+                    { layout: channels === "6" ? "5.1" : "7.1", device: on },
+                );
+            return tr(
+                "The server is mixing this video's sound down to fewer channels for {device}, and nothing needs fixing.",
+                { device: on },
+            );
         }
         case "unexplained":
-            return "The server is converting this video and did not say why.";
+            return tr(
+                "The server is converting this video and did not say why.",
+            );
     }
 }
 const capitalize = (text: string) =>
@@ -678,7 +994,8 @@ export function osFamily(userAgent: string, platform?: string): OsFamily {
     return "other";
 }
 
-const appRemedy = "Use a Pictureshow app on your TV, phone or computer.";
+const appRemedy = () =>
+    tr("Use a Pictureshow app on your TV, phone or computer.");
 /** Plain remedies for the viewer, tailored to the browser; empty when nothing helps. */
 export function conversionRemedies(
     kind: ConversionKind,
@@ -692,38 +1009,52 @@ export function conversionRemedies(
             switch (browser) {
                 case "chrome":
                     return [
-                        "Turn on “Use graphics acceleration when available” in Chrome's System settings, then relaunch Chrome.",
+                        tr(
+                            "Turn on “Use graphics acceleration when available” in Chrome's System settings, then relaunch Chrome.",
+                        ),
                         // Edge's extra formats (HEVC through Windows) are a Windows fact; on a Mac, Safari is the better browser.
                         ...(os === "windows"
                             ? [
-                                  "Try Microsoft Edge, which plays more video formats on Windows.",
+                                  tr(
+                                      "Try Microsoft Edge, which plays more video formats on Windows.",
+                                  ),
                               ]
                             : os === "mac"
                               ? [
-                                    "Try Safari, which plays more video formats on a Mac.",
+                                    tr(
+                                        "Try Safari, which plays more video formats on a Mac.",
+                                    ),
                                 ]
                               : []),
-                        appRemedy,
+                        appRemedy(),
                     ];
                 case "edge":
                     return [
-                        "Turn on “Use graphics acceleration when available” in Edge's System and performance settings, then restart Edge.",
-                        appRemedy,
+                        tr(
+                            "Turn on “Use graphics acceleration when available” in Edge's System and performance settings, then restart Edge.",
+                        ),
+                        appRemedy(),
                     ];
                 case "firefox":
                     return [
-                        "Open Pictureshow in Chrome or Edge, which play more video formats.",
-                        appRemedy,
+                        tr(
+                            "Open Pictureshow in Chrome or Edge, which play more video formats.",
+                        ),
+                        appRemedy(),
                     ];
                 case "safari":
                     return [
-                        "Update macOS or iOS; newer versions of Safari play more video formats.",
-                        appRemedy,
+                        tr(
+                            "Update macOS or iOS; newer versions of Safari play more video formats.",
+                        ),
+                        appRemedy(),
                     ];
                 default:
                     return [
-                        "Open Pictureshow in Chrome, Edge or Safari, which play more video formats.",
-                        appRemedy,
+                        tr(
+                            "Open Pictureshow in Chrome, Edge or Safari, which play more video formats.",
+                        ),
+                        appRemedy(),
                     ];
             }
         default:
@@ -773,16 +1104,24 @@ export function sharedRemedies(
     switch (kind) {
         case "burn-in":
             return [
-                "Turn subtitles off, or choose a text subtitle track, so they don't need to be burned in.",
+                tr(
+                    "Turn subtitles off, or choose a text subtitle track, so they don't need to be burned in.",
+                ),
             ];
         case "bitrate":
             return [
-                "Raise the limit under Settings › Playback › Quality to play the original.",
+                tr(
+                    "Raise the limit under Settings › Playback › Quality to play the original.",
+                ),
             ];
         case "audio":
             return playableAudioTracks >= 1
                 ? [
-                      `Choose another audio track in Audio; one that ${device} can play needs no conversion.`,
+                      // For translators: "Audio" is the button in the player that lists the sound tracks.
+                      tr(
+                          "Choose another audio track in Audio; one that {device} can play needs no conversion.",
+                          { device: deviceDoing(device) },
+                      ),
                   ]
                 : [];
         default:
@@ -808,17 +1147,17 @@ export type ConversionExplanation = {
 export function explainedMethod(
     kind: ConversionKind,
     method: unknown,
-    url: unknown,
+    _url: unknown,
 ): { method: string; heading?: string } {
-    if (kind === "direct") return { method: "Direct play" };
+    if (kind === "direct") return { method: tr("Direct play") };
     if (kind === "remux")
         return {
-            method: "Direct stream (repackaged)",
-            heading: "Why the server repackages",
+            method: tr("Direct stream (repackaged)"),
+            heading: tr("Why the server repackages"),
         };
-    if (playbackMethod(method, url) === "Not reported")
-        return { method: "Not reported" };
-    return { method: "Transcode", heading: "Why the server converts" };
+    if (!["DirectPlay", "DirectStream", "Transcode"].includes(String(method)))
+        return { method: tr("Not reported") };
+    return { method: tr("Transcode"), heading: tr("Why the server converts") };
 }
 
 /** PLAY-26: what Playback info leads with, from the decision and the selected subtitle. */
@@ -840,7 +1179,7 @@ export function conversionExplanation(
         decision.method,
         decision.url,
         codes,
-        subtitleDelivery(decision.source, subtitleIndex) === "Burned in",
+        isBurnedIn(decision.source, subtitleIndex),
     );
     const audioTracks = playableOtherAudioTracks(decision.source, decision.url);
     return {
@@ -863,6 +1202,7 @@ export function conversionExplanationVector(input: unknown): string {
     ]);
     if (problem)
         throw new Error(
+            // Not shown: vector validation error.
             `Malformed conversion-explanation vector input: ${problem}`,
         );
     const i = input as Record<string, unknown> & {
@@ -874,10 +1214,12 @@ export function conversionExplanationVector(input: unknown): string {
         !(Number.isInteger(i.qualityMbps) && (i.qualityMbps as number) > 0)
     )
         throw new Error(
+            // Not shown: vector validation error.
             "Malformed conversion-explanation vector input: qualityMbps is not a positive integer",
         );
     if (i.videoFormat !== undefined && !nonEmptyString(i.videoFormat))
         throw new Error(
+            // Not shown: vector validation error.
             "Malformed conversion-explanation vector input: videoFormat is not a non-empty string",
         );
     const e = conversionExplanation(
@@ -906,17 +1248,16 @@ export function conversionExplanationVector(input: unknown): string {
 }
 
 function playbackInfoBitrate(bits: number | null | undefined): string {
-    if (bits == null || bits <= 0) return "Not reported";
+    if (bits == null || bits <= 0) return tr("Not reported");
     if (bits < 1_000) return "<1 kbps";
     if (bits < 1_000_000) return `${Math.trunc(bits / 1_000)} kbps`;
-    const hundredths = Math.trunc((bits + 5_000) / 10_000);
-    return `${Math.trunc(hundredths / 100)}.${String(hundredths % 100).padStart(2, "0")} Mbps`;
+    return mbpsText(bits);
 }
 
-function playbackInfoCodec(value?: string | null): string {
+function playbackInfoCodecName(value?: string | null): string | null {
     return value && /^[A-Za-z0-9_.-]{1,32}$/.test(value)
         ? value.toUpperCase()
-        : "Not reported";
+        : null;
 }
 
 export type PlaybackInfoReasonTuning = {
@@ -939,37 +1280,62 @@ export function playbackInfoReason(
     const { qualityMbps, tuning, activeBitrate, videoCodec, audioCodec } =
         options;
     if (normalized === "videocodecnotsupported" && videoCodec != null) {
-        return `This device cannot decode ${videoCodec}. The server converts the video. Try a version with a supported video codec.`;
+        return tr(
+            "This device cannot decode {codec}. The server converts the video. Try a version with a supported video codec.",
+            { codec: videoCodec },
+        );
     }
     if (normalized === "audiocodecnotsupported" && audioCodec != null) {
-        return `This device cannot decode ${audioCodec}. The server converts the audio. Choose a compatible audio track if available.`;
+        return tr(
+            "This device cannot decode {codec}. The server converts the audio. Choose a compatible audio track if available.",
+            { codec: audioCodec },
+        );
     }
     if (videoCodec != null) {
         switch (normalized) {
             case "videoprofilenotsupported":
-                return `This device does not support the ${videoCodec} codec profile. The server converts the video.`;
+                return tr(
+                    "This device does not support the {codec} codec profile. The server converts the video.",
+                    { codec: videoCodec },
+                );
             case "videolevelnotsupported":
-                return `${videoCodec} exceeds the decoder's supported codec level. The server converts the video.`;
+                return tr(
+                    "{codec} exceeds the decoder's supported codec level. The server converts the video.",
+                    { codec: videoCodec },
+                );
             case "videocodectagnotsupported":
-                return `This device does not recognize the ${videoCodec} codec tag. The server makes a compatible stream.`;
+                return tr(
+                    "This device does not recognize the {codec} codec tag. The server makes a compatible stream.",
+                    { codec: videoCodec },
+                );
             case "videobitdepthnotsupported":
-                return `This device cannot decode ${videoCodec} at this bit depth. The server converts the video.`;
+                return tr(
+                    "This device cannot decode {codec} at this bit depth. The server converts the video.",
+                    { codec: videoCodec },
+                );
         }
     }
     if (normalized === "audioprofilenotsupported" && audioCodec != null) {
-        return `This device does not support the ${audioCodec} codec profile. The server converts the audio. Choose another audio track if available.`;
+        return tr(
+            "This device does not support the {codec} codec profile. The server converts the audio. Choose another audio track if available.",
+            { codec: audioCodec },
+        );
     }
     if (
         normalized === "subtitlecodecnotsupported" &&
         tuning?.subtitleBurnIn === "Always"
     ) {
-        return "Your subtitle burn-in setting requires conversion of the video.";
+        return tr(
+            "Your subtitle burn-in setting requires conversion of the video.",
+        );
     }
     if (
         normalized === "videorangetypenotsupported" &&
         (tuning?.hdr === "Disable" || tuning?.dolbyVision === "Disable")
     ) {
-        return "HDR or Dolby Vision is disabled in Playback settings. The server converts the video.";
+        return tr(
+            "HDR or Dolby Vision is disabled in Playback settings. The server converts the video.",
+        );
     }
     if (
         (normalized === "containerbitrateexceedslimit" ||
@@ -977,7 +1343,10 @@ export function playbackInfoReason(
         activeBitrate != null &&
         activeBitrate > 0
     ) {
-        return `Quality is capped at ${playbackInfoBitrate(activeBitrate)} for this viewing. The server lowers the bitrate.`;
+        return tr(
+            "Quality is capped at {rate} for this viewing. The server lowers the bitrate.",
+            { rate: playbackInfoBitrate(activeBitrate) },
+        );
     }
     return transcodeReason(code, qualityMbps);
 }
@@ -1015,15 +1384,14 @@ export function playbackInfoReasons(
     const audio = streams.find(
         (s) => s.Type === "Audio" && s.Index === targetAudio,
     );
-    const baseVideo = playbackInfoCodec(video?.Codec);
+    const baseVideo = playbackInfoCodecName(video?.Codec);
     const videoName =
-        baseVideo === "Not reported"
+        baseVideo === null
             ? null
             : video?.Profile && /^[A-Za-z0-9 ._-]{1,40}$/.test(video.Profile)
               ? `${baseVideo} ${video.Profile}`
               : baseVideo;
-    const baseAudio = playbackInfoCodec(audio?.Codec);
-    const audioName = baseAudio === "Not reported" ? null : baseAudio;
+    const audioName = playbackInfoCodecName(audio?.Codec);
     const list = [
         ...new Set(
             (decision.transcodeReasons ?? []).map((code) =>
@@ -1037,7 +1405,7 @@ export function playbackInfoReasons(
     ];
     return list.length
         ? list
-        : ["The server did not report why it is converting this stream."];
+        : [tr("The server did not report why it is converting this stream.")];
 }
 
 export type ReceivedVideo = {
@@ -1072,11 +1440,17 @@ export function playbackInfoObservations(
         !codes.has("videoresolutionnotsupported")
     ) {
         out.push(
-            `Scaled from ${source.Width}×${source.Height} to ${received.width}×${received.height} during playback. The server did not report a resolution reason.`,
+            tr(
+                "Scaled from {before} to {after} during playback. The server did not report a resolution reason.",
+                {
+                    before: `${source.Width}×${source.Height}`,
+                    after: `${received.width}×${received.height}`,
+                },
+            ),
         );
     }
-    const before = playbackInfoCodec(source?.Codec);
-    const after = playbackInfoCodec(received.codec);
+    const before = playbackInfoCodecName(source?.Codec);
+    const after = playbackInfoCodecName(received.codec);
     const canonical = (v: string) =>
         v === "AVC" || v === "AVC1"
             ? "H264"
@@ -1091,20 +1465,27 @@ export function playbackInfoObservations(
         "videocodectagnotsupported",
     ];
     if (
-        before !== "Not reported" &&
-        after !== "Not reported" &&
+        before !== null &&
+        after !== null &&
         canonical(before) !== canonical(after) &&
         !codecReasons.some((c) => codes.has(c))
     ) {
         out.push(
-            `Video changed from ${before} to ${after} during playback. The server did not report a codec reason.`,
+            tr(
+                "Video changed from {before} to {after} during playback. The server did not report a codec reason.",
+                { before, after },
+            ),
         );
     }
     if (decision.method === "DirectPlay") {
         out.push(
             receiverAudio
-                ? `Video decoded by ${device}. Audio sent to your receiver for decoding.`
-                : `Decoded by ${device}.`,
+                ? // For translators: "receiver" is the amplifier a TV sends its sound to.
+                  tr(
+                      "Video decoded by {device}. Audio sent to your receiver for decoding.",
+                      { device: deviceBy(device) },
+                  )
+                : tr("Decoded by {device}.", { device: deviceBy(device) }),
         );
     }
     return out;

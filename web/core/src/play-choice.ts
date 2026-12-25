@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import type { Source, Stream } from "./index";
 import { defaultStream } from "./parity";
+import { tr } from "./words";
 
 /**
  * PLAY-65: what a viewer picked for one title before playing it. The tracks are kept with a description of themselves,
@@ -242,8 +243,14 @@ export function playChoiceLine(
             /commentary/i.test(t ?? ""),
         )
     ) {
-        const words = [audio, "commentary"].filter(Boolean).join(" ");
-        audio = words[0].toUpperCase() + words.slice(1);
+        if (audio) {
+            // For translators: {language} is a language's name with a capital: "English commentary", "Commentary: English".
+            const words = tr("{language} commentary", { language: audio });
+            audio = words[0].toUpperCase() + words.slice(1);
+        } else {
+            // For translators: the makers talking over the film.
+            audio = tr("Commentary");
+        }
     }
     const named = shown && languageName(shown.Language);
     return [
@@ -252,10 +259,11 @@ export function playChoiceLine(
         !subtitles.length
             ? null
             : !shown
-              ? "Subtitles off"
+              ? tr("Subtitles off")
               : named
-                ? named + " subtitles"
-                : "Subtitles on",
+                ? // For translators: {language} is a language's name with a capital: "English subtitles", "Subtitles: English".
+                  tr("{language} subtitles", { language: named })
+                : tr("Subtitles on"),
     ]
         .filter(Boolean)
         .join(" · ");

@@ -7,7 +7,9 @@ import {
     movie,
     signedInAs,
     openSettings,
-    openGroup, openAccounts
+    openGroup,
+    openAccounts,
+    withPassword,
 } from "./fixtures";
 async function scan(page: any) {
     await page.addScriptTag({ content: axe.source });
@@ -44,12 +46,13 @@ test("saved accounts isolate device identities, Cancel restores opener, and loca
                 }),
             }),
     );
+    await withPassword(page);
     await page.getByLabel("Username").fill("Guest");
     await page.getByLabel("Password", { exact: true }).fill("password");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(
         page.locator(signedInAs, { hasText: /^Guest · / }),
-    ).toBeVisible();
+    ).toHaveCount(1);
     const state = await page.evaluate(() =>
         JSON.parse(localStorage.getItem("pictureshow.accounts.v1")!),
     );
@@ -315,7 +318,7 @@ test("About, all bundled license text, device JSON and unavailable support are r
     await page
         .getByRole("button", { name: "Open-source licenses", exact: true })
         .click();
-    await expect(page.getByText("5 bundled dependencies")).toBeVisible();
+    await expect(page.getByText("7 bundled dependencies")).toBeVisible();
     const hls = page.locator('[data-focus="license:3"]');
     await hls.click();
     await expect(
@@ -364,6 +367,7 @@ test("phone bottom tabs, touch password visibility and persistence survive resiz
     await page.goto("/");
     await page.getByLabel("Server address").fill("https://jellyfin.example");
     await page.keyboard.press("Enter");
+    await withPassword(page);
     await page.getByLabel("Password", { exact: true }).fill("private");
     await page
         .getByRole("button", { name: "Show password", exact: true })
@@ -478,6 +482,12 @@ test("failed final report retries its exact viewing snapshot before fresh action
 }) => {
     await fixture(page);
     let attempts: any[] = [];
+    const saved: any[] = [];
+    await page.route(/\/UserItems\/movie\/UserData/, async (route) => {
+        if (route.request().method() === "POST")
+            saved.push(route.request().postDataJSON());
+        await route.fallback();
+    });
     await page.route(
         "https://jellyfin.example/Sessions/Playing/Stopped",
         (route) => {
@@ -516,9 +526,11 @@ test("failed final report retries its exact viewing snapshot before fresh action
         "false",
     );
     await retry.click();
-    await expect.poll(() => attempts.length).toBe(3);
+    await expect.poll(() => saved).toHaveLength(1);
+    // Eleven seconds of a whole film: the server keeps no place for that, whichever way it is told.
+    expect(saved[0].PlaybackPositionTicks).toBe(0);
+    expect(attempts).toHaveLength(2);
     expect(attempts[1]).toEqual(attempts[0]);
-    expect(attempts[2]).toEqual(attempts[0]);
     await expect(page.locator('[data-focus="play"]')).toHaveAttribute(
         "data-state",
         "ready",
@@ -629,7 +641,7 @@ test("a transient saved-account read failure keeps the sign-in and retries hydra
     await page.getByRole("button", { name: "Retry saved sign-ins" }).click();
     await expect(
         page.locator(signedInAs, { hasText: /^Viewer · / }),
-    ).toBeVisible();
+    ).toHaveCount(1);
     expect(
         await page.evaluate(
             () =>
@@ -659,7 +671,7 @@ test("an upgraded session sign-in commits persistently before a fresh browser ta
     await page.reload();
     await expect(
         page.locator(signedInAs, { hasText: /^Viewer · / }),
-    ).toBeVisible();
+    ).toHaveCount(1);
     expect(
         await page.evaluate(() =>
             sessionStorage.getItem("pictureshow.account"),
@@ -670,7 +682,7 @@ test("an upgraded session sign-in commits persistently before a fresh browser ta
     await reopened.goto("/");
     await expect(
         reopened.locator(signedInAs, { hasText: /^Viewer · / }),
-    ).toBeVisible();
+    ).toHaveCount(1);
     expect(
         await reopened.evaluate(
             () =>
@@ -723,4 +735,89 @@ test("a saved PIN gates reload and failed attempts survive another reload", asyn
     await digits("2397");
     await expect(page.locator(".settings-page")).toBeVisible();
     expect(await failures()).toBe(0);
+});
+
+test("a PIN typed without a pause loses no digit", async ({ page }) => {
+    await fixture(page);
+    await signIn(page);
+    await page.locator('[data-root="settings"]:visible').first().click();
+    await page.getByRole("button", { name: /Set a PIN/ }).click();
+    await expect(page.getByText("Choose a PIN")).toBeVisible();
+    // Every key within one frame, for both rounds.
+    await page.evaluate(async () => {
+        const typed = ["2", "3", "9", "7", "Enter"];
+        for (const key of [...typed, ...typed]) {
+            (document.activeElement ?? document.body).dispatchEvent(
+                new KeyboardEvent("keydown", {
+                    key,
+                    bubbles: true,
+                    cancelable: true,
+                }),
+            );
+            // A task of its own, as every key has, and no frame between two.
+            await new Promise((done) => {
+                const { port1, port2 } = new MessageChannel();
+                port1.onmessage = done;
+                port2.postMessage(0);
+            });
+        }
+    });
+    await expect(
+        page.getByRole("button", { name: /Ask when Pictureshow/ }),
+    ).toBeVisible();
+});
+
+test("letting a device in takes the PIN, and again after five minutes away", async ({
+    page,
+}) => {
+    await page.clock.install();
+    await fixture(page);
+    await signIn(page);
+    await page.locator('[data-root="settings"]:visible').first().click();
+    // Each digit is waited for: with the clock held still a slow page is slower.
+    const digits = async (pin: string) => {
+            for (let n = 0; n < pin.length; n++) {
+                await expect(
+                    page.getByLabel(`${n} digits entered`, { exact: true }),
+                ).toBeVisible();
+                await page.keyboard.press(pin[n]);
+            }
+            await page.getByRole("button", { name: "OK", exact: true }).click();
+        },
+        away = async (minutes: string) => {
+            const show = (hidden: boolean) =>
+                page.evaluate((hidden) => {
+                    Object.defineProperty(document, "hidden", {
+                        configurable: true,
+                        value: hidden,
+                    });
+                    document.dispatchEvent(new Event("visibilitychange"));
+                }, hidden);
+            await show(true);
+            await page.clock.fastForward(minutes);
+            await show(false);
+        },
+        pin = page.getByText("Enter your PIN"),
+        code = page.getByLabel("Quick Connect code");
+    await page.getByRole("button", { name: /Set a PIN/ }).click();
+    await digits("2397");
+    await expect(page.getByText("Confirm your PIN")).toBeVisible();
+    await digits("2397");
+    // Not asked for at the start, so only this page guards itself.
+    await page.getByRole("button", { name: /Ask when Pictureshow/ }).click();
+    await expect(pin).toBeVisible();
+    await digits("2397");
+    await expect(
+        page.getByRole("button", { name: /Ask when Pictureshow opens\s*Off/ }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: /Approve a sign-in/ }).click();
+    await expect(pin).toBeVisible();
+    await expect(code).toHaveCount(0);
+    await digits("2397");
+    await expect(code).toBeVisible();
+    await away("04:00");
+    await expect(code).toBeVisible();
+    await away("05:00");
+    await expect(pin).toBeVisible();
+    await expect(code).toHaveCount(0);
 });

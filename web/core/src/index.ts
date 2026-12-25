@@ -10,8 +10,10 @@ import {
     type Lyrics,
     type LyricsResponse,
 } from "./music-lyrics";
+import { Words, tr } from "./words";
 export * from "./picture-band";
 export * from "./music-lyrics";
+export * from "./words";
 export type Server = { id: string; name: string; url: string; version: string };
 export type Account = {
     server: Server;
@@ -51,6 +53,7 @@ export type Source = {
     RunTimeTicks?: number | null;
     Id: string;
     Container?: string;
+    Size?: number;
     Bitrate?: number;
     TranscodingContainer?: string;
     MediaStreams?: Stream[];
@@ -79,6 +82,7 @@ export type Item = {
         PlaybackPositionTicks?: number;
         PlayedPercentage?: number;
         LastPlayedDate?: string;
+        PlayCount?: number;
         Played?: boolean;
         IsFavorite?: boolean;
         UnplayedItemCount?: number;
@@ -102,25 +106,61 @@ export class ClientError extends Error {
         super(message);
     }
 }
+let networkDetailCache:
+    | { language: string; first: string; lines: readonly string[] }
+    | undefined;
+function networkDetail(): readonly string[] {
+    const first = tr("The server is off, or on a different network.");
+    if (
+        networkDetailCache &&
+        networkDetailCache.language === Words.language &&
+        networkDetailCache.first === first
+    ) {
+        return networkDetailCache.lines;
+    }
+    const lines = [
+        first,
+        tr(
+            "The address uses https, but this browser doesn't trust the server's certificate.",
+        ),
+        tr(
+            "This page is on https and the server address is http, which browsers block.",
+        ),
+        tr(
+            "The server doesn't allow this website in its network settings (CORS).",
+        ),
+        tr("The browser asked for local network access and it was refused."),
+    ];
+    networkDetailCache = { language: Words.language, first, lines };
+    return lines;
+}
 /** Plain copy for errors people read; the technical causes go in `detail`. */
 export const errorCopy = {
-    network: "Couldn't reach your server. Check your connection and try again.",
-    unreachableAddress:
-        "Pictureshow couldn't reach a server at that address. Check the spelling, and include the port if your server uses one (Jellyfin's usual port is 8096), for example http://myserver:8096.",
-    networkDetail: [
-        "The server is off, or on a different network.",
-        "The address uses https, but this browser doesn't trust the server's certificate.",
-        "This page is on https and the server address is http, which browsers block.",
-        "The server doesn't allow this website in its network settings (CORS).",
-        "The browser asked for local network access and it was refused.",
-    ],
-    wrongPassword:
-        "That username and password didn't work. Check them and try again.",
-    expired: "Your sign-in has ended. Sign in again.",
-} as const;
+    get network() {
+        return tr(
+            "Couldn't reach your server. Check your connection and try again.",
+        );
+    },
+    get unreachableAddress() {
+        return tr(
+            "Pictureshow couldn't reach a server at that address. Check the spelling, and include the port if your server uses one (Jellyfin's usual port is 8096), for example http://myserver:8096.",
+        );
+    },
+    get networkDetail() {
+        return networkDetail();
+    },
+    get wrongPassword() {
+        return tr(
+            "That username and password didn't work. Check them and try again.",
+        );
+    },
+    get expired() {
+        return tr("Your sign-in has ended. Sign in again.");
+    },
+};
 export const encode = (s: string) =>
     encodeURIComponent(s).replace(
-        /[!'()*]/g,
+        /[!\x27()*]/g,
         (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
     );
 export function addressCandidates(input: string): string[] {
@@ -128,7 +168,7 @@ export function addressCandidates(input: string): string[] {
     if (!text || /[\s\\]/.test(text))
         throw new ClientError(
             "INVALID_ADDRESS",
-            "Enter a valid HTTP or HTTPS server address.",
+            tr("Enter a valid HTTP or HTTPS server address."),
         );
     const explicit = text.includes("://");
     let u: URL;
@@ -137,7 +177,7 @@ export function addressCandidates(input: string): string[] {
     } catch {
         throw new ClientError(
             "INVALID_ADDRESS",
-            "Enter a valid server address.",
+            tr("Enter a valid server address."),
         );
     }
     if (
@@ -150,7 +190,7 @@ export function addressCandidates(input: string): string[] {
     )
         throw new ClientError(
             "INVALID_ADDRESS",
-            "Use HTTP or HTTPS without credentials, a query or a fragment.",
+            tr("Use HTTP or HTTPS without credentials, a query or a fragment."),
         );
     const authority = text.split("://").pop()!.split("/")[0];
     const port = authority.startsWith("[")
@@ -165,7 +205,7 @@ export function addressCandidates(input: string): string[] {
             +explicitPort < 1 ||
             +explicitPort > 65535)
     )
-        throw new ClientError("INVALID_ADDRESS", "Use a valid port.");
+        throw new ClientError("INVALID_ADDRESS", tr("Use a valid port."));
     return (explicit ? [u.protocol.slice(0, -1)] : ["https", "http"]).flatMap(
         (s) =>
             (port
@@ -187,6 +227,7 @@ export function supportedVersion(v: string) {
     }
     return !v.includes("-");
 }
+// Not shown: default device name sent to the server and compared on save.
 export const WEB_DEVICE_NAME = "Web browser";
 const deviceNameKey = "pictureshow.device-name";
 /** SET-32: this browser as the server lists it; asked for with each request, so a new name needs no reload. */
@@ -199,7 +240,7 @@ export function deviceName() {
 }
 export function renameDevice(typed: string) {
     const name = typed
-        .replace(/["\\\p{Cc}]/gu, "")
+        .replace(/[\x22\\\p{Cc}]/gu, "")
         .trim()
         .slice(0, 40)
         .trim();
@@ -250,6 +291,7 @@ export function redactUrl(value: string) {
                 u.searchParams.set(k, "REDACTED");
         return u.href;
     } catch {
+        // Not shown: redacted diagnostic placeholder.
         return "[invalid URL]";
     }
 }
@@ -278,12 +320,12 @@ export function sameOrigin(server: string, target: string) {
 }
 export function mediaUrl(account: Account, path: string) {
     if (/[\s\\\x00-\x1f\x7f]/.test(path))
-        throw new ClientError("UNSAFE_STREAM_URL", "Invalid media URL.");
+        throw new ClientError("UNSAFE_STREAM_URL", tr("Invalid media URL."));
     const target = resolve(account.server.url, path);
     if (!sameOrigin(account.server.url, target))
         throw new ClientError(
             "UNSAFE_STREAM_URL",
-            "The server returned a media URL outside its origin.",
+            tr("The server returned a media URL outside its origin."),
         );
     const u = stripTokens(new URL(target));
     u.searchParams.set("ApiKey", account.accessToken);
@@ -322,33 +364,129 @@ export function networkOptions(url: string): RequestInit {
 export async function fetchMedia(
     account: Account,
     path: string,
-    init: RequestInit = {},
+    /** `patient`: whoever asks watches for a silent server; otherwise all of it has to be there in 30 seconds. */
+    { patient, ...init }: RequestInit & { patient?: boolean } = {},
 ) {
     let r: Response;
     try {
-        const timeout = AbortSignal.timeout(30000);
+        const timeout = patient ? undefined : AbortSignal.timeout(30000);
         r = await fetch(
             authenticatedMediaRequest(account, path, {
                 ...init,
-                signal: init.signal
-                    ? AbortSignal.any([init.signal, timeout])
-                    : timeout,
+                signal:
+                    init.signal && timeout
+                        ? AbortSignal.any([init.signal, timeout])
+                        : (init.signal ?? timeout),
             }),
         );
     } catch {
         throw new ClientError(
             "NETWORK",
-            "Media could not be loaded. Check HTTPS, CORS and local network permission.",
+            tr(
+                "Media could not be loaded. Check HTTPS, CORS and local network permission.",
+            ),
         );
     }
     if (!r.ok)
         throw new ClientError(
             r.status === 401 ? "EXPIRED" : "SERVER",
-            `Media could not be loaded (${r.status}).`,
+            tr("Media could not be loaded ({code}).", { code: r.status }),
             undefined,
             r.status,
         );
     return r;
+}
+/** More zeros than this at the end of a file are room the server hasn't written to yet. */
+const ZEROS_AT_END = 16;
+/** APP-11: whether a picture's file is all there: each kind says at its end, or in its head, where it stops. */
+export function wholePicture(bytes: Uint8Array): boolean {
+    const n = bytes.length,
+        says = (at: number, text: string) =>
+            at >= 0 &&
+            String.fromCharCode(...bytes.subarray(at, at + text.length)) ===
+                text;
+    if (
+        !n ||
+        (n >= ZEROS_AT_END && bytes.subarray(-ZEROS_AT_END).every((b) => !b))
+    )
+        return false;
+    if (bytes[0] === 0xff && bytes[1] === 0xd8)
+        return n >= 4 && bytes[n - 2] === 0xff && bytes[n - 1] === 0xd9;
+    if (says(1, "PNG")) return says(n - 8, "IEND");
+    if (says(0, "RIFF"))
+        return (
+            says(8, "WEBP") &&
+            new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true) +
+                8 ===
+                n
+        );
+    return true;
+}
+/**
+ * A picture's file. Jellyfin makes a size the first time it is asked for, and whoever asks in that moment gets the file
+ * half written; the browser may keep that. So one that isn't whole is asked for once more a moment later, past the
+ * cache (`again`); what comes then is shown if it can be drawn.
+ */
+export async function askForPicture(
+    ask: (again: boolean) => Promise<Response>,
+    signal?: AbortSignal | null,
+): Promise<Blob> {
+    const first = await ask(false);
+    if (!first.ok) return first.blob();
+    const blob = await first.blob().catch(() => undefined);
+    signal?.throwIfAborted();
+    if (blob && wholePicture(new Uint8Array(await blob.arrayBuffer())))
+        return blob;
+    await new Promise((done) => setTimeout(done, 700));
+    signal?.throwIfAborted();
+    return (await ask(true)).blob();
+}
+/** The pictures being asked for now: the same one on several cards is one request, let go when nobody waits any more. */
+const asked = new Map<
+    string,
+    { picture: Promise<Blob>; waiting: number; stop: AbortController }
+>();
+export function fetchPicture(
+    account: Account,
+    path: string,
+    { signal }: { signal?: AbortSignal } = {},
+): Promise<Blob> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    const key = [account.server.url, account.accessToken, path].join("\n");
+    let one = asked.get(key);
+    if (!one) {
+        const stop = new AbortController(),
+            made = {
+                stop,
+                waiting: 0,
+                picture: askForPicture(
+                    (again) =>
+                        fetchMedia(account, path, {
+                            signal: stop.signal,
+                            ...(again && { cache: "reload" }),
+                        }),
+                    stop.signal,
+                ).finally(() => {
+                    if (asked.get(key) === made) asked.delete(key);
+                }),
+            };
+        asked.set(key, (one = made));
+    }
+    const { picture, stop } = one,
+        mine = one;
+    mine.waiting++;
+    return new Promise<Blob>((resolve, reject) => {
+        const leave = () => {
+            reject(signal!.reason);
+            if (--mine.waiting) return;
+            if (asked.get(key) === mine) asked.delete(key);
+            stop.abort();
+        };
+        signal?.addEventListener("abort", leave, { once: true });
+        picture
+            .then(resolve, reject)
+            .finally(() => signal?.removeEventListener("abort", leave));
+    });
 }
 // Normalize the browser clock to integral nanoseconds before protocol truncation.
 export const ticks = (seconds: number) =>
@@ -362,17 +500,32 @@ export function clockLabel(seconds: number): string {
         : `${Math.floor(s / 60)}:${two(s % 60)}`;
 }
 export function resumeLabel(t: number) {
-    return "Resume from " + clockLabel(t / 1e7);
+    return tr("Resume from {time}", { time: clockLabel(t / 1e7) });
 }
 export function episodeCode(item: Item) {
     const s = item.ParentIndexNumber,
         e = item.IndexNumber;
     if ((s ?? 0) >= 1900 || (e ?? 0) >= 10000) return null;
-    const season = s === 0 ? "Special" : s != null ? "S" + s : "";
-    return [season, e == null ? "" : "E" + e].filter(Boolean).join(" ") || null;
+    if (s === 0 && e != null)
+        // For translators: an episode that belongs to no season, such as a Christmas special; E is for episode.
+        return tr("Special E{episode}", { episode: e });
+    if (s === 0)
+        // For translators: an episode that belongs to no season, such as a Christmas special.
+        return tr("Special");
+    if (s != null && e != null)
+        // For translators: season and episode on a card, as short as it can be.
+        return tr("S{season} E{episode}", { season: s, episode: e });
+    if (s != null)
+        // For translators: a season on a card, as short as it can be.
+        return tr("S{season}", { season: s });
+    if (e != null)
+        // For translators: an episode on a card, as short as it can be.
+        return tr("E{episode}", { episode: e });
+    return null;
 }
 export function episodeLabel(item: Item) {
-    return episodeCode(item) ?? "Episode";
+    // For translators: stands for an episode with no number.
+    return episodeCode(item) ?? tr("Episode");
 }
 export function progress(i: Item) {
     const p = i.UserData?.PlayedPercentage;
@@ -396,10 +549,10 @@ export function assembleHome(
 ): Row[] {
     return [
         ...(resume.length
-            ? [{ key: "resume", title: "Continue watching", items: resume }]
+            ? [{ key: "resume", title: tr("Continue watching"), items: resume }]
             : []),
         ...(next.length
-            ? [{ key: "nextup", title: "Next up", items: next }]
+            ? [{ key: "nextup", title: tr("Next up"), items: next }]
             : []),
         ...views
             .filter(
@@ -409,12 +562,19 @@ export function assembleHome(
             )
             .map((v) => ({
                 key: "latest:" + v.Id,
-                title: "Latest in " + v.Name,
+                title: tr("Latest in {library}", { library: v.Name }),
                 items: latest[v.Id],
             })),
         // HOME-27: Latest rows come before Libraries.
         ...(views.length
-            ? [{ key: "libraries", title: "Libraries", items: views }]
+            ? [
+                  {
+                      key: "libraries",
+                      // For translators: a tab at the foot of the phone's screen: the film, show and music libraries. As short as you can.
+                      title: tr("Libraries"),
+                      items: views,
+                  },
+              ]
             : []),
     ];
 }
@@ -611,6 +771,7 @@ export function browserProfile(
         ).join(","),
     };
     return {
+        // Not shown: Jellyfin device profile name.
         Name: "Pictureshow Web",
         MaxStreamingBitrate: bitrate,
         DirectPlayProfiles: [],
@@ -638,6 +799,7 @@ export function browserProfile(
 }
 const codecNames: Record<string, string> = {
     h264: "H.264",
+    // Not shown: codec name.
     hevc: "HEVC (H.265)",
     av1: "AV1",
     vp9: "VP9",
@@ -666,12 +828,20 @@ export function browserPlaybackSummary(probe: Probe, streaming: boolean) {
     const h264 = video.includes("H.264");
     const verdict =
         h264 && streaming
-            ? "This browser can play most videos. When a file is in a format it can't play, your server converts it, so it still plays."
+            ? tr(
+                  "This browser can play most videos. When a file is in a format it can't play, your server converts it, so it still plays.",
+              )
             : h264
-              ? "This browser can play common video files directly, but it can't play the server's converted streams, so some files won't play. Try a recent version of Chrome, Edge, Firefox or Safari."
+              ? tr(
+                    "This browser can play common video files directly, but it can't play the server's converted streams, so some files won't play. Try a recent version of Chrome, Edge, Firefox or Safari.",
+                )
               : streaming
-                ? "This browser can't play H.264, the most common video format, so your server has to convert most videos. Try a recent version of Chrome, Edge, Firefox or Safari."
-                : "This browser can't play videos from your server. Try a recent version of Chrome, Edge, Firefox or Safari.";
+                ? tr(
+                      "This browser can't play H.264, the most common video format, so your server has to convert most videos. Try a recent version of Chrome, Edge, Firefox or Safari.",
+                  )
+                : tr(
+                      "This browser can't play videos from your server. Try a recent version of Chrome, Edge, Firefox or Safari.",
+                  );
     return { verdict, video, audio };
 }
 export class Jellyfin {
@@ -697,7 +867,7 @@ export class Jellyfin {
             if (!sameOrigin(this.server.url, url))
                 throw new ClientError(
                     "UNSAFE_STREAM_URL",
-                    "Invalid API origin.",
+                    tr("Invalid API origin."),
                 );
             let r: Response;
             try {
@@ -746,7 +916,10 @@ export class Jellyfin {
                             : "SERVER",
                     r.status === 401
                         ? errorCopy.expired
-                        : `The server could not complete the request (${r.status}).`,
+                        : tr(
+                              "The server could not complete the request ({code}).",
+                              { code: r.status },
+                          ),
                     undefined,
                     r.status,
                 );
@@ -758,7 +931,7 @@ export class Jellyfin {
                 failure = "InvalidResponse";
                 throw new ClientError(
                     "INVALID_RESPONSE",
-                    "The server returned an unreadable response.",
+                    tr("The server returned an unreadable response."),
                 );
             }
         } catch (error) {
@@ -800,12 +973,12 @@ export class Jellyfin {
                 if (v.ProductName !== "Jellyfin Server")
                     throw new ClientError(
                         "NOT_JELLYFIN",
-                        "This address is not a Jellyfin server.",
+                        tr("This address is not a Jellyfin server."),
                     );
                 if (!supportedVersion(v.Version))
                     throw new ClientError(
                         "UNSUPPORTED_VERSION",
-                        "Jellyfin 10.10.0 or newer is required.",
+                        tr("Jellyfin 10.10.0 or newer is required."),
                     );
                 return {
                     id: v.Id,
@@ -852,7 +1025,7 @@ export class Jellyfin {
         if (v.ServerId !== this.server.id || !v.User?.Id || !v.AccessToken)
             throw new ClientError(
                 "INVALID_RESPONSE",
-                "The server returned an incomplete sign-in.",
+                tr("The server returned an incomplete sign-in."),
             );
         return (this.account = {
             server: this.server,
@@ -881,7 +1054,7 @@ export class Jellyfin {
         if (!i)
             throw new ClientError(
                 "INVALID_RESPONSE",
-                "The server returned incomplete item state. Retry.",
+                tr("The server returned incomplete item state. Retry."),
             );
         d.UserData = i.UserData;
         if (i.ChildCount !== undefined) d.ChildCount = i.ChildCount;
@@ -938,7 +1111,7 @@ export class Jellyfin {
         if (mediaSourceId != null && !metadata)
             throw new ClientError(
                 "NO_COMPATIBLE_SOURCE",
-                "This media source is no longer available. Retry.",
+                tr("This media source is no longer available. Retry."),
             );
         const requiresEncodedSubtitle = (source?: Source) => {
             const chosen = subtitle ?? source?.DefaultSubtitleStreamIndex;
@@ -1004,7 +1177,7 @@ export class Jellyfin {
         if (info.ErrorCode)
             throw new ClientError(
                 "SERVER_REFUSED",
-                "The server refused playback.",
+                tr("The server refused playback."),
             );
         let boundSourceId = body.MediaSourceId;
         if (boundSourceId == null && (audio != null || subtitle != null)) {
@@ -1025,7 +1198,7 @@ export class Jellyfin {
                 if (info.ErrorCode)
                     throw new ClientError(
                         "SERVER_REFUSED",
-                        "The server refused playback.",
+                        tr("The server refused playback."),
                     );
             }
         }
@@ -1040,7 +1213,7 @@ export class Jellyfin {
         if (!source)
             throw new ClientError(
                 "NO_COMPATIBLE_SOURCE",
-                "This video cannot be played in this browser.",
+                tr("This video cannot be played in this browser."),
             );
         if (audio == null && (source.DefaultAudioStreamIndex ?? 0) < 0) {
             const fallback = audioTrackIndex(
@@ -1089,7 +1262,7 @@ export class Jellyfin {
             if (info.ErrorCode)
                 throw new ClientError(
                     "SERVER_REFUSED",
-                    "The server refused playback.",
+                    tr("The server refused playback."),
                 );
             source = info.MediaSources?.find(
                 (candidate) =>
@@ -1099,7 +1272,7 @@ export class Jellyfin {
             if (!source)
                 throw new ClientError(
                     "NO_COMPATIBLE_SOURCE",
-                    "This video cannot be played in this browser.",
+                    tr("This video cannot be played in this browser."),
                 );
         }
         if (
@@ -1115,7 +1288,9 @@ export class Jellyfin {
         )
             throw new ClientError(
                 "NO_COMPATIBLE_SOURCE",
-                "This media requires headers that browser video cannot send.",
+                tr(
+                    "This media requires headers that browser video cannot send.",
+                ),
             );
         const useDirect =
             direct &&

@@ -20,7 +20,7 @@ test("server form is semantic, passes WCAG AA checks, and supports D-pad field n
     await expect(page.getByLabel("Server address")).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(
-        page.getByRole("button", { name: "Connect to server →" }),
+        page.getByRole("button", { name: "Connect", exact: true }),
     ).toBeFocused();
     await page.keyboard.press("ArrowUp");
     await expect(page.getByLabel("Server address")).toBeFocused();

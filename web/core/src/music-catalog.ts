@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import type { Item } from "./index";
+import { tr } from "./words";
 
 export type MusicSection =
     | "ALBUMS"
@@ -11,13 +12,28 @@ export type MusicSection =
     | "FAVORITES";
 
 export const MUSIC_SECTION_TITLES: Record<MusicSection, string> = {
-    ALBUMS: "Albums",
-    ALBUM_ARTISTS: "Album artists",
-    ARTISTS: "Artists",
-    SONGS: "Songs",
-    GENRES: "Genres",
-    PLAYLISTS: "Playlists",
-    FAVORITES: "Favorites",
+    get ALBUMS() {
+        return tr("Albums");
+    },
+    get ALBUM_ARTISTS() {
+        // For translators: the artists albums are filed under, unlike "Artists", which also has guests on a song.
+        return tr("Album artists");
+    },
+    get ARTISTS() {
+        return tr("Artists");
+    },
+    get SONGS() {
+        return tr("Songs");
+    },
+    get GENRES() {
+        return tr("Genres");
+    },
+    get PLAYLISTS() {
+        return tr("Playlists");
+    },
+    get FAVORITES() {
+        return tr("Favorites");
+    },
 };
 
 export type ArtistRole = "ALBUM_ARTIST" | "ARTIST";

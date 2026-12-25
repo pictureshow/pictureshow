@@ -52,10 +52,10 @@ class ShelfReaderStopsTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun seasonStopsBelongToTheCardsScrollableRowWithoutTakingInputFocusOrActivating() = verifyStops(false)
+    fun episodeStopsBelongToTheCardsScrollableRowWithoutTakingInputFocusOrActivating() = verifyStops(false)
 
     @Test
-    fun rtlSeasonStopsKeepNativeHorizontalActionsAndScrollOnlyInward() = verifyStops(true)
+    fun rtlEpisodeStopsKeepNativeHorizontalActionsAndScrollOnlyInward() = verifyStops(true)
 
     @Test
     fun nativeInwardScrollFromStartMovesTheRow() = verifyStops(false, true)
@@ -67,7 +67,7 @@ class ShelfReaderStopsTest {
         shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
         val manager = compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
         val account = Account(Server("s", "Cinema", "https://media.example.test", "12"), User("u", "Jamie"), "fake")
-        val special = MediaItem("specials", "Specials", "Season")
+        val special = MediaItem("specials", "Pilot", "Episode")
         lateinit var host: View
         compose.setContent {
             host = LocalView.current
@@ -76,10 +76,10 @@ class ShelfReaderStopsTest {
                     CatalogDetail(
                         CatalogDetailState(
                             account,
-                            MediaItem("series", "A series", "Series"),
+                            MediaItem("season", "Season 1", "Season"),
                             loading = false,
-                            nextUp = listOf(MediaItem("next", "Next episode", "Episode")),
-                            seasons = listOf(special) + (1..31).map { MediaItem("season-$it", "Season $it", "Season") }
+                            selectedSeasonId = "season",
+                            episodes = listOf(special) + (1..31).map { MediaItem("episode-$it", "Episode $it", "Episode") }
                         ),
                         {},
                         {},
@@ -91,7 +91,7 @@ class ShelfReaderStopsTest {
             }
         }
         repeat(2) { compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) } }
-        val card = compose.onNodeWithTag("detail:seasons:specials")
+        val card = compose.onNodeWithTag("detail:episodes:specials")
         card.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.waitForIdle()
         compose.runOnIdle { shadowOf(manager).setScreenReader(true) }
@@ -100,9 +100,9 @@ class ShelfReaderStopsTest {
             if (end == "End") {
                 repeat(31) { compose.onRoot().performKeyInput { pressKey(if (rtl) Key.DirectionLeft else Key.DirectionRight) } }
             }
-            val stop = compose.onNodeWithContentDescription("$end of Seasons").fetchSemanticsNode()
+            val stop = compose.onNodeWithContentDescription("$end of Episodes").fetchSemanticsNode()
             val focusedCard = compose.onNodeWithTag(
-                if (end == "Start") "detail:seasons:specials" else "detail:seasons:season-31"
+                if (end == "Start") "detail:episodes:specials" else "detail:episodes:episode-31"
             ).fetchSemanticsNode()
             fun horizontalContainer(node: SemanticsNode): Int? = generateSequence(node.parent) { it.parent }
                 .firstOrNull { it.config.contains(SemanticsProperties.HorizontalScrollAxisRange) }?.id
@@ -153,8 +153,8 @@ class ShelfReaderStopsTest {
                 return
             }
         }
-        compose.onNodeWithTag("detail:seasons:season-31").assertIsFocused()
-        val last = compose.onNodeWithTag("detail:seasons:season-31").fetchSemanticsNode()
+        compose.onNodeWithTag("detail:episodes:episode-31").assertIsFocused()
+        val last = compose.onNodeWithTag("detail:episodes:episode-31").fetchSemanticsNode()
         val row = generateSequence(last.parent) { it.parent }.first { it.config.contains(SemanticsProperties.HorizontalScrollAxisRange) }
         val range = row.config[SemanticsProperties.HorizontalScrollAxisRange]
         val before = range.value()

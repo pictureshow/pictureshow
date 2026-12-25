@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { tr } from "@pictureshow/core";
 // PLAY-29: the web and desktop player keyboard, shown by the ? sheet.
 /** One key as drawn on a keycap, with its spoken name when the cap is a symbol. */
 export type ShortcutKey = { cap: string; name?: string };
@@ -10,43 +11,149 @@ export const PLAYER_SHORTCUTS: ReadonlyArray<{
     keys: ShortcutKey[][];
     action: string;
 }> = [
-    { keys: [[{ cap: "Space" }], [{ cap: "K" }]], action: "Play or pause" },
     {
         keys: [
             [
-                { cap: "\u2190", name: "Left arrow" },
-                { cap: "\u2192", name: "Right arrow" },
+                {
+                    get cap() {
+                        // For translators: key on a keyboard.
+                        return tr("Space");
+                    },
+                },
+            ],
+            [{ cap: "K" }],
+        ],
+        get action() {
+            return tr("Play or pause");
+        },
+    },
+    {
+        keys: [
+            [
+                {
+                    cap: "\u2190",
+                    get name() {
+                        return tr("Left arrow");
+                    },
+                },
+                {
+                    cap: "\u2192",
+                    get name() {
+                        return tr("Right arrow");
+                    },
+                },
             ],
             [{ cap: "J" }, { cap: "L" }],
         ],
-        action: "Back or forward 10 seconds",
+        get action() {
+            return tr("Back or forward 10 seconds");
+        },
     },
-    { keys: [[{ cap: "F" }]], action: "Full screen" },
-    { keys: [[{ cap: "M" }]], action: "Mute or unmute" },
+    {
+        keys: [[{ cap: "F" }]],
+        get action() {
+            return tr("Full screen");
+        },
+    },
+    {
+        keys: [[{ cap: "M" }]],
+        get action() {
+            return tr("Mute or unmute");
+        },
+    },
     {
         keys: [
             [
-                { cap: "\u2212", name: "Minus" },
-                { cap: "+", name: "Plus" },
+                {
+                    cap: "\u2212",
+                    get name() {
+                        return tr("Minus");
+                    },
+                },
+                {
+                    cap: "+",
+                    get name() {
+                        return tr("Plus");
+                    },
+                },
             ],
         ],
-        action: "Volume down or up",
+        get action() {
+            return tr("Volume down or up");
+        },
     },
     {
         keys: [
             [
-                { cap: "<", name: "Less than" },
-                { cap: ">", name: "Greater than" },
+                {
+                    cap: "<",
+                    get name() {
+                        return tr("Less than");
+                    },
+                },
+                {
+                    cap: ">",
+                    get name() {
+                        return tr("Greater than");
+                    },
+                },
             ],
         ],
-        action: "Slower or faster",
+        get action() {
+            return tr("Slower or faster");
+        },
     },
-    { keys: [[{ cap: "Enter" }]], action: "Show the controls" },
     {
-        keys: [[{ cap: "Esc", name: "Escape" }]],
-        action: "Close a panel, hide the controls, then leave the player",
+        keys: [
+            [
+                {
+                    get cap() {
+                        // For translators: key on a keyboard.
+                        return tr("Enter");
+                    },
+                },
+            ],
+        ],
+        get action() {
+            return tr("Show the controls");
+        },
     },
-    { keys: [[{ cap: "?", name: "Question mark" }]], action: "This list" },
+    {
+        keys: [
+            [
+                {
+                    get cap() {
+                        // For translators: short label on the Escape key of a keyboard.
+                        return tr("Esc");
+                    },
+                    get name() {
+                        // For translators: key on a keyboard.
+                        return tr("Escape");
+                    },
+                },
+            ],
+        ],
+        get action() {
+            return tr(
+                "Close a panel, hide the controls, then leave the player",
+            );
+        },
+    },
+    {
+        keys: [
+            [
+                {
+                    cap: "?",
+                    get name() {
+                        return tr("Question mark");
+                    },
+                },
+            ],
+        ],
+        get action() {
+            return tr("This list");
+        },
+    },
 ];
 /**
  * PLAY-29: which player shortcut a key press means, given what has focus.

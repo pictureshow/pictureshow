@@ -54,7 +54,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,6 +66,8 @@ import app.pictureshow.core.imageUrl
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.music.trackArtistLine
 import app.pictureshow.core.music.trackIsAvailable
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
 import coil3.compose.AsyncImage
 
 /** The music screens' own marks, drawn like the app's other line icons. Anything else comes from those. */
@@ -174,7 +175,7 @@ internal fun MusicIconButton(
         enabled = enabled,
         modifier = modifier.size(target).semantics { state?.let { stateDescription = it } }
     ) {
-        val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        val tint = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
         Icon(remember(icon) { musicIcon(icon) }, label, Modifier.size(size), tint = if (enabled) tint else tint.copy(alpha = 0.38f))
     }
 }
@@ -223,7 +224,7 @@ private fun MissingCover(seed: String, label: String?, icon: String) {
                 remember(icon) { musicIcon(icon) },
                 null,
                 Modifier.align(Alignment.Center).size(maxWidth * 0.45f),
-                tint = Color.White.copy(alpha = 0.85f)
+                tint = DarkLook.second
             )
         } else {
             // Printed on the cover, so it is sized to the cover and not to the viewer's text: the name itself is beside it.
@@ -231,10 +232,9 @@ private fun MissingCover(seed: String, label: String?, icon: String) {
             Text(
                 label,
                 Modifier.align(Alignment.BottomStart).padding(maxWidth * 0.08f),
-                color = Color.White,
+                color = DarkLook.text,
                 fontSize = size,
                 lineHeight = size * 1.2f,
-                fontWeight = FontWeight.Bold,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis
             )
@@ -262,7 +262,7 @@ internal fun MusicItemCover(
 
 /** Three bars where the playing song's number was. They move only while it sounds. */
 @Composable
-internal fun MusicPlayingBars(moving: Boolean, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+internal fun MusicPlayingBars(moving: Boolean, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.tertiary) {
     val still = listOf(0.45f, 1f, 0.65f)
     val heights = if (moving) {
         val beat = rememberInfiniteTransition(label = "bars")
@@ -321,7 +321,7 @@ internal fun TouchMusicSongRow(
             add("Go to artist" to { onOpen(MediaItem(id = artist.id, name = artist.name, type = "MusicArtist"), ArtistRole.ARTIST) })
         }
     }
-    val lit = MaterialTheme.colorScheme.primary
+    val lit = MaterialTheme.colorScheme.tertiary
     Row(
         modifier.fillMaxWidth().background(if (current) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
             .heightIn(min = 56.dp)
@@ -343,7 +343,7 @@ internal fun TouchMusicSongRow(
             Box(Modifier.padding(end = 14.dp), contentAlignment = Alignment.Center) {
                 MusicItemCover(item, account, Modifier.size(44.dp).testTag("music:art:${item.id}"))
                 if (current) {
-                    Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.6f)))
+                    Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(PlayerLook.shade.copy(alpha = 0.6f)))
                     MusicPlayingBars(ui.sounding)
                 }
             }
@@ -362,7 +362,6 @@ internal fun TouchMusicSongRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (current) FontWeight.Bold else null,
                 color = when {
                     current -> lit
                     available -> MaterialTheme.colorScheme.onSurface
@@ -463,13 +462,13 @@ internal fun MusicDiscButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = modifier.size(48.dp).drawBehind { drawCircle(Color.Black.copy(alpha = 0.48f * fade())) }
+        modifier = modifier.size(48.dp).drawBehind { drawCircle(PlayerLook.shade.copy(alpha = 0.48f * fade())) }
     ) {
         Icon(
             remember(icon) { musicIcon(icon) },
             label,
             Modifier.size(24.dp),
-            tint = if (on) MaterialTheme.colorScheme.primary else Color.White
+            tint = if (on) MaterialTheme.colorScheme.tertiary else DarkLook.text
         )
     }
 }

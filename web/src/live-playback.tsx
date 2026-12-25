@@ -4,6 +4,8 @@ import type Hls from "hls.js";
 import {
     authenticatedMediaRequest,
     elementProbe,
+    tr,
+    trn,
     type Jellyfin,
 } from "@pictureshow/core";
 import {
@@ -24,7 +26,7 @@ export function LivePlayback({
 }) {
     const video = useRef<HTMLVideoElement>(null),
         engine = useRef<Hls | null>(null);
-    const [message, setMessage] = useState("Tuning channel…"),
+    const [message, setMessage] = useState(() => tr("Tuning channel…")),
         [failed, setFailed] = useState(false);
     const [range, setRange] = useState<LiveWindow | null>(null),
         [position, setPosition] = useState(0),
@@ -65,14 +67,16 @@ export function LivePlayback({
             setMessage(
                 e instanceof Error
                     ? e.message
-                    : "The live stream stopped. Tune again.",
+                    : tr("The live stream stopped. Tune again."),
             );
             engine.current?.destroy();
             engine.current = null;
             void release().catch(() => {
                 if (!disposed)
                     setMessage(
-                        "Could not confirm tuner cleanup. Check active sessions on your server.",
+                        tr(
+                            "Could not confirm tuner cleanup. Check active sessions on your server.",
+                        ),
                     );
             });
         }
@@ -128,7 +132,7 @@ export function LivePlayback({
         el.addEventListener("pause", pause);
         el.addEventListener("timeupdate", sample);
         el.addEventListener("progress", sample);
-        setMessage("Tuning channel…");
+        setMessage(tr("Tuning channel…"));
         setFailed(false);
         setRange(null);
         setPausedAt(null);
@@ -145,7 +149,9 @@ export function LivePlayback({
                 if (disposed) return;
                 if (!Hls.isSupported())
                     throw new Error(
-                        "This browser cannot play the HLS stream the tuner returned.",
+                        tr(
+                            "This browser cannot play the HLS stream the tuner returned.",
+                        ),
                     );
                 const hls = new Hls({
                     loader: FetchLoader,
@@ -161,7 +167,9 @@ export function LivePlayback({
                     if (data.fatal)
                         error(
                             new Error(
-                                "The live stream was interrupted. Tune again.",
+                                tr(
+                                    "The live stream was interrupted. Tune again.",
+                                ),
                             ),
                         );
                 });
@@ -173,7 +181,7 @@ export function LivePlayback({
             } catch (e) {
                 if (disposed) return;
                 if (e instanceof DOMException && e.name === "NotAllowedError")
-                    setMessage("Press Play to watch this channel.");
+                    setMessage(tr("Press Play to watch this channel."));
                 else throw e;
             }
         })().catch(error);
@@ -195,27 +203,34 @@ export function LivePlayback({
     const status = range ? livePosition(range, position, pausedAt) : null;
     return (
         <section className="live-playback">
-            <button onClick={onBack}>Back to Live TV</button>
+            <button onClick={onBack}>{tr("Back to Live TV")}</button>
             <h1>{channel.Name}</h1>
             <video
                 ref={video}
                 playsInline
                 controls
-                aria-label={channel.Name + " live stream"}
+                aria-label={tr("{channel} live stream", {
+                    channel: channel.Name,
+                })}
             />
             <p role="status">
                 {message ||
                     (status?.expired
-                        ? "The paused position has left the live buffer."
+                        ? tr("The paused position has left the live buffer.")
                         : status?.atLiveEdge
-                          ? "Live"
+                          ? tr("Live")
                           : status?.behindLiveMs != null
-                            ? Math.round(status.behindLiveMs / 1000) +
-                              " seconds behind live"
-                            : "Time shift unavailable for this stream.")}
+                            ? trn(
+                                  Math.round(status.behindLiveMs / 1000),
+                                  "{n} second behind live",
+                                  "{n} seconds behind live",
+                              )
+                            : tr("Time shift unavailable"))}
             </p>
             {failed && (
-                <button onClick={() => retry((a) => a + 1)}>Tune again</button>
+                <button onClick={() => retry((a) => a + 1)}>
+                    {tr("Tune again")}
+                </button>
             )}
             {range && status?.goLiveMs != null && (
                 <button
@@ -233,12 +248,12 @@ export function LivePlayback({
                             void el
                                 .play()
                                 .catch(() =>
-                                    setMessage("Press Play to continue."),
+                                    setMessage(tr("Press Play to continue.")),
                                 );
                         }
                     }}
                 >
-                    Go live
+                    {tr("Go live")}
                 </button>
             )}
         </section>

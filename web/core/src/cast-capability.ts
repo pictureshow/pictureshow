@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { resolve, stripApiKey } from "./index";
+import { tr } from "./words";
 
 export type CastCapabilityInput = {
     surface?: string;
@@ -240,6 +241,7 @@ export const CAST_RECEIVER_FORMATS = {
 export function castDeviceProfile(music = false) {
     const f = CAST_RECEIVER_FORMATS;
     return {
+        // Not shown: the server's name for what the receiver plays.
         Name: "Pictureshow Cast receiver",
         MaxStreamingBitrate: f.MAX_BITRATE,
         MaxStaticBitrate: f.MAX_BITRATE,
@@ -425,7 +427,7 @@ export function castSubtitles(
                     stream.DisplayTitle ??
                     stream.Title ??
                     stream.Language ??
-                    `Subtitle ${stream.Index}`,
+                    tr("Subtitle {n}", { n: stream.Index }),
                 language: stream.Language ?? null,
                 url: withToken(resolve(serverUrl, path), token),
             };

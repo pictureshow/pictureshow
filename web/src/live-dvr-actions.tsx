@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useState, useEffect, useRef, type ReactNode } from "react";
-import type { Item } from "@pictureshow/core";
+import { commas, sentences, tr, type Item } from "@pictureshow/core";
 import {
     LiveTv,
     recordingStatus,
@@ -29,6 +29,7 @@ import {
     schedulePriority,
     scheduleDays,
     timeRange,
+    weekdayLabel,
     type Recording,
 } from "../core/src/live-presentation";
 import { spatialKey } from "./navigation";
@@ -36,6 +37,20 @@ type Props = { api: LiveTv; onSaved: (message: string) => void };
 type Write = Awaited<ReturnType<ReturnType<typeof getDvr>["create"]>>;
 const words = (s: string) =>
     s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (s) => s.toUpperCase());
+function keepUntilLabel(value: string) {
+    switch (value) {
+        case "UntilDeleted":
+            return tr("Until Deleted");
+        case "UntilSpaceNeeded":
+            return tr("Until Space Needed");
+        case "UntilWatched":
+            return tr("Until Watched");
+        case "UntilDate":
+            return tr("Until Date");
+        default:
+            return words(value);
+    }
+}
 function facts(s: Schedule, now = Date.now()) {
     return [
         s.ChannelName,
@@ -70,7 +85,7 @@ function useWrite(onSaved: Props["onSaved"]) {
                 setError(
                     e instanceof Error
                         ? e.message
-                        : "Could not confirm this change.",
+                        : tr("Could not confirm this change."),
                 );
         } finally {
             writing.current = false;
@@ -82,7 +97,7 @@ function useWrite(onSaved: Props["onSaved"]) {
 function Dialog({
     title,
     close,
-    cancelLabel = "Cancel",
+    cancelLabel,
     children,
 }: {
     title: string;
@@ -117,7 +132,7 @@ function Dialog({
             }}
         >
             <h2 id={titleId}>{title}</h2>
-            <button onClick={close}>{cancelLabel}</button>
+            <button onClick={close}>{cancelLabel ?? tr("Cancel")}</button>
             {children}
         </dialog>
     );
@@ -179,7 +194,7 @@ function RecordingOptions({
             </p>
             {(series || existing) && <p>{facts(schedule)}</p>}
             <fieldset disabled={busy}>
-                <legend>Recording options</legend>
+                <legend>{tr("Recording options")}</legend>
                 {keys
                     .filter((k) => schedule[k] != null)
                     .map((key) => {
@@ -188,7 +203,7 @@ function RecordingOptions({
                             const selected = Array.isArray(value) ? value : [];
                             return (
                                 <fieldset key={key} className="dvr-week">
-                                    <legend>Days</legend>
+                                    <legend>{tr("Days")}</legend>
                                     {days.map((day) => (
                                         <label key={day}>
                                             <input
@@ -206,7 +221,7 @@ function RecordingOptions({
                                                     )
                                                 }
                                             />
-                                            {day}
+                                            {weekdayLabel(day)}
                                         </label>
                                     ))}
                                 </fieldset>
@@ -229,7 +244,7 @@ function RecordingOptions({
                                         )}
                                         {keepUntil.map((k) => (
                                             <option key={k} value={k}>
-                                                {words(k)}
+                                                {keepUntilLabel(k)}
                                             </option>
                                         ))}
                                     </select>
@@ -285,13 +300,15 @@ function RecordingOptions({
             </fieldset>
             {missing.length > 0 && (
                 <details>
-                    <summary>Options unavailable from this provider</summary>
+                    <summary>
+                        {tr("Options unavailable from this provider")}
+                    </summary>
                     <p>{missing.map((k) => fieldLabels[k]).join(" · ")}</p>
                 </details>
             )}
             {error && <p role="alert">{error}</p>}
             <button type="submit" aria-disabled={!allowed}>
-                {busy ? "Saving…" : label}
+                {busy ? tr("Saving…") : label}
             </button>
         </form>
     );
@@ -334,13 +351,13 @@ export function DvrProgramActions({
     }
     if (!canSubmit && !review) return null;
     return (
-        <section className="dvr-actions" aria-label="Schedule recording">
+        <section className="dvr-actions" aria-label={tr("Schedule recording")}>
             {review ? (
                 <>
                     <h3>
                         {review.series
-                            ? "Record this series"
-                            : "Record this airing"}
+                            ? tr("Record this series")
+                            : tr("Record this airing")}
                     </h3>
                     <button
                         onClick={() => {
@@ -349,7 +366,7 @@ export function DvrProgramActions({
                         }}
                         disabled={write.busy}
                     >
-                        Choose airing or series
+                        {tr("Choose airing or series")}
                     </button>
                     <RecordingOptions
                         canSubmit={canSubmit}
@@ -358,8 +375,8 @@ export function DvrProgramActions({
                         busy={write.busy}
                         label={
                             review.series
-                                ? "Confirm series recording"
-                                : "Confirm this airing"
+                                ? tr("Confirm series recording")
+                                : tr("Confirm this airing")
                         }
                         onConfirm={(edits) =>
                             void write.submit(() =>
@@ -381,17 +398,19 @@ export function DvrProgramActions({
                         aria-disabled={reading}
                         onClick={() => void open(false)}
                     >
-                        Record airing
+                        {tr("Record airing")}
                     </button>
                     {program.IsSeries && (
                         <button
                             aria-disabled={reading}
                             onClick={() => void open(true)}
                         >
-                            Record series
+                            {tr("Record series")}
                         </button>
                     )}
-                    {reading && <p role="status">Loading recording options…</p>}
+                    {reading && (
+                        <p role="status">{tr("Loading recording options…")}</p>
+                    )}
                 </>
             )}
             {write.error && <p role="alert">{write.error}</p>}
@@ -422,45 +441,44 @@ export function DvrScheduleActions({
         .filter((key) => s[key] != null)
         .map((key) => {
             const v = s[key];
-            return (
-                fieldLabels[key] +
-                " · " +
-                (Array.isArray(v)
-                    ? v.join(", ")
-                    : typeof v === "boolean"
-                      ? v
-                          ? "On"
-                          : "Off"
-                      : typeof v === "string"
-                        ? words(v)
-                        : String(v))
-            );
+            const formatted = Array.isArray(v)
+                ? commas(v.map((d) => weekdayLabel(String(d))))
+                : typeof v === "boolean"
+                  ? v
+                      ? tr("On")
+                      : tr("Off")
+                  : typeof v === "string"
+                    ? keepUntilLabel(v)
+                    : String(v);
+            return { key, text: fieldLabels[key] + " · " + formatted };
         });
     return (
         <article className="dvr-schedule">
-            <h4>{s.Name || "Scheduled recording"}</h4>
+            <h4>{s.Name || tr("Scheduled recording")}</h4>
             <p>
                 <strong data-tone={statusTone(s.Status)}>
                     {scheduleStatus(s, series)}
                 </strong>{" "}
-                · {series ? "Series recording" : "Single recording"}
+                · {series ? tr("Series recording") : tr("Single recording")}
             </p>
             <p>
                 {[
                     facts(s, now),
                     series && Array.isArray(s.Days) && scheduleDays(s.Days),
                     s.Priority != null &&
-                        "Priority: " + schedulePriority(Number(s.Priority)),
+                        tr("Priority: {priority}", {
+                            priority: schedulePriority(Number(s.Priority)),
+                        }),
                 ]
                     .filter(Boolean)
                     .join(" · ")}
             </p>
             {!!options.length && (
                 <details>
-                    <summary>Recording policy</summary>
+                    <summary>{tr("Recording policy")}</summary>
                     <ul>
-                        {options.map((line) => (
-                            <li key={line}>{line}</li>
+                        {options.map((option) => (
+                            <li key={option.key}>{option.text}</li>
                         ))}
                     </ul>
                 </details>
@@ -477,7 +495,7 @@ export function DvrScheduleActions({
                                 setPanel("edit");
                             }}
                         >
-                            Edit recording options
+                            {tr("Edit recording options")}
                         </button>
                         <button
                             onClick={() => {
@@ -485,7 +503,9 @@ export function DvrScheduleActions({
                                 setPanel("cancel");
                             }}
                         >
-                            {series ? "Cancel series" : "Cancel recording"}
+                            {series
+                                ? tr("Cancel series")
+                                : tr("Cancel recording")}
                         </button>
                     </>
                 )}
@@ -493,22 +513,22 @@ export function DvrScheduleActions({
                 <Dialog
                     title={
                         panel === "edit"
-                            ? "Edit recording options"
+                            ? tr("Edit recording options")
                             : series
-                              ? "Cancel this series recording?"
-                              : "Cancel this airing?"
+                              ? tr("Cancel this series recording?")
+                              : tr("Cancel this airing?")
                     }
-                    cancelLabel={panel === "edit" ? "Back" : "Cancel"}
+                    cancelLabel={panel === "edit" ? tr("Back") : tr("Cancel")}
                     close={() => setPanel(null)}
                 >
-                    <h3>{s.Name || "Scheduled recording"}</h3>
+                    <h3>{s.Name || tr("Scheduled recording")}</h3>
                     {panel === "edit" ? (
                         <RecordingOptions
                             existing
                             schedule={s}
                             series={series}
                             busy={write.busy}
-                            label="Save recording options"
+                            label={tr("Save recording options")}
                             onConfirm={(edits) =>
                                 void write.submit(() =>
                                     dvr.update(s.Id!, series, edits),
@@ -518,10 +538,18 @@ export function DvrScheduleActions({
                     ) : (
                         <>
                             <p>
-                                {series
-                                    ? "Future recordings for the whole series will stop."
-                                    : "Only this airing will be cancelled."}{" "}
-                                Completed recordings stay in your library.
+                                {sentences([
+                                    series
+                                        ? tr(
+                                              "Future recordings for the whole series will stop.",
+                                          )
+                                        : tr(
+                                              "Only this airing will be cancelled.",
+                                          ),
+                                    tr(
+                                        "Completed recordings stay in your library.",
+                                    ),
+                                ])}
                             </p>
                             <button
                                 aria-disabled={write.busy}
@@ -531,7 +559,7 @@ export function DvrScheduleActions({
                                     )
                                 }
                             >
-                                Confirm cancellation
+                                {tr("Confirm cancellation")}
                             </button>
                         </>
                     )}
@@ -571,7 +599,7 @@ export function DvrRecordingActions({
                 {metadata && <span>{metadata}</span>}
                 {progress !== null && (
                     <progress
-                        aria-label="Recording progress"
+                        aria-label={tr("Recording progress")}
                         max={1}
                         value={progress}
                     />
@@ -589,18 +617,19 @@ export function DvrRecordingActions({
                         setConfirm(true);
                     }}
                 >
-                    Delete recorded file
+                    {tr("Delete recorded file")}
                 </button>
             )}
             {confirm && (
                 <Dialog
-                    title="Delete this recorded file?"
+                    title={tr("Delete this recorded file?")}
                     close={() => setConfirm(false)}
                 >
                     <h3>{title}</h3>
                     <p>
-                        The file will be removed from this server for everyone.
-                        Its recording schedule stays in place.
+                        {tr(
+                            "The file will be removed from this server for everyone. Its recording schedule stays in place.",
+                        )}
                     </p>
                     <button
                         aria-disabled={write.busy}
@@ -610,7 +639,7 @@ export function DvrRecordingActions({
                             )
                         }
                     >
-                        Confirm file deletion
+                        {tr("Confirm file deletion")}
                     </button>
                     {write.error && <p role="alert">{write.error}</p>}
                 </Dialog>

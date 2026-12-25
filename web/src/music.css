@@ -22,14 +22,14 @@
 }
 .music-grid button:hover,
 .music-track button:hover {
-    background: var(--surface);
+    background: var(--panel);
 }
 .music-art {
     display: block;
     width: 100%;
     aspect-ratio: 1;
     overflow: hidden;
-    background: linear-gradient(140deg, #353147, #191825);
+    background: linear-gradient(140deg, #23283a, var(--panel));
     border-radius: 0.6rem;
     margin-bottom: 0.35rem;
 }
@@ -53,18 +53,18 @@
 }
 
 .music-grid button {
-    gap: 2px;
+    gap: 0.125rem;
 }
 .music-grid strong {
-    font-size: 0.9375rem;
-    font-weight: 500;
+    font-size: 0.875rem;
+    font-weight: 600;
 }
 .music-grid small,
 .music-track small,
 .music-mini small {
     display: block;
-    color: var(--muted);
-    font-size: 0.8125rem;
+    color: var(--second);
+    font-size: 0.75rem;
     font-weight: 400;
 }
 html:not([data-input="keyboard"]) .music-grid button:hover {
@@ -79,7 +79,7 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
 }
 .music-shelf h2 {
     margin: 0 0 0.25rem;
-    font-size: 1.2rem;
+    font-size: 1.25rem;
     font-weight: 600;
 }
 .music-shelf-head {
@@ -93,10 +93,10 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
 }
 .music-library .music-shelf .music-grid {
     display: flex;
-    gap: 16px;
-    margin: 0 calc(-1 * var(--page-inset));
-    padding: 8px var(--page-inset);
-    scroll-padding-inline: var(--page-inset);
+    gap: 1rem;
+    margin: 0 calc(-1 * var(--inset));
+    padding: 0.5rem var(--inset);
+    scroll-padding-inline: var(--inset);
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
@@ -107,16 +107,16 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
 .music-mix {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
-    gap: 2px 1.5rem;
+    gap: 0.125rem 1.5rem;
 }
 .music-mix .music-track {
     min-width: 0;
 }
 .music-mix .music-track .music-art {
     flex: none;
-    width: 44px;
+    width: 2.75rem;
     margin: 0;
-    border-radius: 8px;
+    border-radius: 0.5rem;
 }
 /* An artist's name stands under the middle of a round picture. */
 .music-grid button:has(.music-art.round) {
@@ -125,7 +125,7 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
 }
 .music-status {
     margin: 2rem 0;
-    color: var(--muted);
+    color: var(--second);
 }
 
 /* ---- The library: the same head and tools as every other library */
@@ -133,10 +133,10 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
     display: flex;
     align-items: center;
     gap: 2rem;
-    min-height: 48px;
+    min-height: 3rem;
 }
 .app-content:has(.back) .music-library-head {
-    padding-inline-start: 44px;
+    padding-inline-start: 2.5rem;
 }
 .music-library-head h1 {
     flex: none;
@@ -146,11 +146,11 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
 }
 .music-library .music-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr));
-    gap: 18px 16px;
+    gap: 1.125rem 1rem;
     margin-block: 0.75rem 1.5rem;
 }
 .music-library:has(.catalog-letter-rail) .music-grid {
-    margin-inline-end: 34px;
+    margin-inline-end: 2.125rem;
 }
 .music-search {
     flex: 0 1 15rem;
@@ -159,13 +159,13 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
 .music-library .music-search input[type="search"] {
     width: 100%;
     min-width: 0;
-    min-height: 44px;
+    min-height: 2.75rem;
     margin: 0;
     padding: 0 1rem 0 2.6rem;
     border: 0;
-    border-radius: 99px;
-    background: rgb(var(--ink) / 8%);
-    font-size: 0.9375rem;
+    border-radius: 6.1875rem;
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+    font-size: 0.875rem;
 }
 [dir="rtl"] .music-library .music-search input[type="search"] {
     padding: 0 2.6rem 0 1rem;
@@ -178,19 +178,18 @@ html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
     .music-library-head .catalog-tabs {
         flex: 0 0 100vw;
         box-sizing: border-box;
-        margin-inline: calc(-1 * var(--page-inset) - 44px)
-            calc(-1 * var(--page-inset));
-        padding-inline: var(--page-inset);
+        margin-inline: calc(-1 * var(--inset) - 2.75rem) calc(-1 * var(--inset));
+        padding-inline: var(--inset);
     }
     .music-search {
         flex: 1 1 8rem;
     }
     .music-library .music-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 14px 10px;
+        gap: 0.875rem 0.625rem;
     }
     .music-library:has(.catalog-letter-rail) .music-grid {
-        margin-inline-end: 14px;
+        margin-inline-end: 0.875rem;
     }
     .music-grid strong {
         font-size: 0.875rem;
@@ -236,10 +235,10 @@ body:has(.music-mini) .music-hero {
     content: "";
     background: linear-gradient(
         0deg,
-        var(--color-app-window) 2%,
-        rgb(var(--paper) / 82%) 26%,
-        rgb(var(--paper) / 12%) 62%,
-        rgb(var(--paper) / 42%)
+        var(--page) 2%,
+        color-mix(in srgb, var(--page) 82%, transparent) 26%,
+        color-mix(in srgb, var(--page) 12%, transparent) 62%,
+        color-mix(in srgb, var(--page) 42%, transparent)
     );
 }
 /* Only a cover, no photo of the artist: its colors, not its letters. */
@@ -247,46 +246,74 @@ body:has(.music-mini) .music-hero {
     height: 100%;
     margin: 0;
     border-radius: 0;
-    filter: blur(48px) brightness(0.6) saturate(1.25);
+    filter: blur(3rem) brightness(0.6) saturate(1.25);
     transform: scale(1.35);
 }
 .music-hero .music-photo {
-    inset: 0 -6rem 0 calc(-1 * var(--page-inset));
+    inset: 0 -6rem 0 calc(-1 * var(--inset));
 }
 [dir="rtl"] .music-hero .music-photo {
-    inset: 0 calc(-1 * var(--page-inset)) 0 -6rem;
+    inset: 0 calc(-1 * var(--inset)) 0 -6rem;
 }
 .music-hero .music-photo::after {
     background:
         linear-gradient(
             0deg,
-            var(--color-app-window) 0%,
-            rgb(var(--paper) / 80%) 26%,
+            var(--page) 0%,
+            color-mix(in srgb, var(--page) 80%, transparent) 26%,
             transparent 60%
         ),
-        linear-gradient(270deg, var(--color-app-window) 0%, transparent 34%);
+        /* The menu stands on the photo's edge. */
+        linear-gradient(
+                90deg,
+                color-mix(in srgb, var(--page) 88%, transparent) 4rem,
+                transparent 11rem
+            ),
+        linear-gradient(270deg, var(--page) 0%, transparent 34%);
 }
 [dir="rtl"] .music-hero .music-photo::after {
     background:
         linear-gradient(
             0deg,
-            var(--color-app-window) 0%,
-            rgb(var(--paper) / 80%) 26%,
+            var(--page) 0%,
+            color-mix(in srgb, var(--page) 80%, transparent) 26%,
             transparent 60%
         ),
-        linear-gradient(90deg, var(--color-app-window) 0%, transparent 34%);
+        /* The menu stands on the photo's edge. */
+        linear-gradient(
+                270deg,
+                color-mix(in srgb, var(--page) 88%, transparent) 4rem,
+                transparent 11rem
+            ),
+        linear-gradient(90deg, var(--page) 0%, transparent 34%);
+}
+/* Back stands on the photo: on a circle of the page's colour, at every width. */
+.app-content:has(.music-hero .music-photo) > .topline > .back {
+    background: none;
+}
+.app-content:has(.music-hero .music-photo) > .topline > .back::before {
+    content: "";
+    grid-area: 1/1;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    background: var(--over);
+}
+.app-content:has(.music-hero .music-photo) > .topline > .back > .icon {
+    grid-area: 1/1;
+    position: relative;
 }
 .music-title {
     display: flex;
     align-items: flex-end;
     gap: 1.25rem;
-    text-shadow: 0 1px 10px rgb(var(--deep) / 60%);
+    text-shadow: 0 1px 0.625rem color-mix(in srgb, var(--page) 60%, transparent);
 }
 .music-title .music-art {
     flex: none;
     width: clamp(5.5rem, 11vw, 10rem);
     margin: 0;
-    box-shadow: 0 6px 28px rgb(0 0 0 / 45%);
+    box-shadow: 0 0.375rem 1.75rem rgb(0 0 0 / 45%);
 }
 .music-title > div {
     flex: 1;
@@ -299,20 +326,27 @@ body:has(.music-mini) .music-hero {
     -webkit-line-clamp: 3;
     line-clamp: 3;
     margin: 0 0 0.3rem;
-    font-size: clamp(1.6rem, 2.7vw, 2.6rem);
+    font-size: 2.75rem;
     font-weight: 600;
     line-height: 1.12;
     letter-spacing: -0.01em;
 }
 .music-artist {
     display: block;
-    font-size: 1.0625rem;
-    font-weight: 500;
+    font-size: 1rem;
+    font-weight: 600;
+}
+.music-hero .music-artist {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
 }
 .music-title small {
     display: block;
     margin-top: 0.2rem;
-    color: rgb(var(--ink) / 78%);
+    color: color-mix(in srgb, var(--text) 78%, transparent);
     font-size: 0.875rem;
 }
 .music-hero .catalog-detail-actions {
@@ -329,28 +363,28 @@ body:has(.music-mini) .music-hero {
 .music-track {
     display: flex;
     align-items: center;
-    border-radius: 12px;
+    border-radius: 0.75rem;
 }
 html:not([data-input="keyboard"]) .music-track:hover {
-    background: rgb(var(--ink) / 7%);
+    background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 .music-track button {
     flex: none;
     display: grid;
     place-items: center;
-    width: 48px;
-    min-height: 48px;
-    border-radius: 12px;
+    width: 3rem;
+    min-height: 3rem;
+    border-radius: 0.75rem;
 }
 html:not([data-input="keyboard"]) .music-track button:hover {
     background: transparent;
 }
 .music-track button .icon {
-    width: 22px;
-    height: 22px;
+    width: 1.375rem;
+    height: 1.375rem;
 }
 .music-track button:not(:first-child) {
-    color: var(--muted);
+    color: var(--second);
 }
 .music-track button:first-child {
     flex: 1;
@@ -359,13 +393,13 @@ html:not([data-input="keyboard"]) .music-track button:hover {
     gap: 0.9rem;
     width: auto;
     min-width: 0;
-    min-height: 54px;
+    min-height: 3.375rem;
     padding: 0.4rem 0.75rem;
     text-align: start;
 }
 .music-track button:first-child > span {
     flex: none;
-    color: var(--muted);
+    color: var(--second);
     font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
 }
@@ -384,7 +418,7 @@ html:not([data-input="keyboard"]) .music-track button:hover {
 }
 .music-track [aria-current="true"],
 .queue-line [aria-current="true"] {
-    color: var(--accent);
+    color: var(--amber);
 }
 @media (max-width: 999px) {
     .music-detail {
@@ -399,15 +433,31 @@ html:not([data-input="keyboard"]) .music-track button:hover {
     }
     .music-hero .music-photo,
     [dir="rtl"] .music-hero .music-photo {
-        inset: 0 calc(-1 * var(--page-inset)) 26%;
+        inset: 0 calc(-1 * var(--inset)) 26%;
     }
     .music-hero .music-photo::after,
     [dir="rtl"] .music-hero .music-photo::after {
         background: linear-gradient(
             0deg,
-            var(--color-app-window) 1%,
-            rgb(var(--paper) / 64%) 38%,
+            var(--page) 1%,
+            color-mix(in srgb, var(--page) 64%, transparent) 38%,
             transparent 72%
+        );
+    }
+    /* However many lines the words take, the page's colour stands behind them. */
+    .music-hero .music-title {
+        position: relative;
+    }
+    .music-hero .music-title::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: -4rem calc(-1 * var(--inset)) -1.4rem;
+        background: linear-gradient(
+            0deg,
+            color-mix(in srgb, var(--page) 88%, transparent) 40%,
+            color-mix(in srgb, var(--page) 72%, transparent) 75%,
+            transparent
         );
     }
     .music-tracks {
@@ -447,35 +497,32 @@ html:not([data-input="keyboard"]) .music-track button:hover {
     max-width: none;
     max-height: none;
     margin: 0;
-    padding: max(20px, env(safe-area-inset-top)) clamp(20px, 3.2vw, 60px)
-        max(22px, env(safe-area-inset-bottom));
+    padding: max(1.25rem, env(safe-area-inset-top))
+        clamp(1.25rem, 3.2vw, 3.75rem)
+        max(1.375rem, env(safe-area-inset-bottom));
     overflow: hidden;
     border: 0;
     border-radius: 0;
-    background: #0d1018;
+    background: var(--page);
     color: #fff;
 }
 .music-now .music-photo::after {
     background: linear-gradient(
         0deg,
-        rgb(9 10 14 / 94%) 4%,
-        rgb(9 10 14 / 72%) 26%,
+        rgb(0 0 0 / 94%) 4%,
+        rgb(0 0 0 / 72%) 26%,
         transparent 58%,
         transparent 82%,
-        rgb(9 10 14 / 50%)
+        rgb(0 0 0 / 50%)
     );
 }
 .music-now:has(.music-words) .music-photo::after {
-    background: linear-gradient(
-        0deg,
-        rgb(9 10 14 / 94%) 4%,
-        rgb(9 10 14 / 78%)
-    );
+    background: linear-gradient(0deg, rgb(0 0 0 / 94%) 4%, rgb(0 0 0 / 78%));
 }
 .music-top {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 0.5rem;
 }
 .music-top button:first-child {
     margin-inline-end: auto;
@@ -483,26 +530,26 @@ html:not([data-input="keyboard"]) .music-track button:hover {
 .round-button {
     display: grid;
     place-items: center;
-    width: 48px;
-    min-width: 48px;
-    height: 48px;
-    min-height: 48px;
+    width: 3rem;
+    min-width: 3rem;
+    height: 3rem;
+    min-height: 3rem;
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: var(--glass);
-    color: rgb(var(--ink));
+    background: var(--over);
+    color: var(--text);
 }
 html:not([data-input="keyboard"]) .round-button:hover {
-    background: var(--color-touch-secondaryContainer);
+    background: var(--soft);
 }
 .round-button[aria-pressed="true"] {
-    background: var(--color-touch-secondaryContainer);
-    color: var(--color-touch-onSecondaryContainer);
+    background: var(--soft);
+    color: var(--text);
 }
 .round-button .icon {
-    width: 24px;
-    height: 24px;
+    width: 1.5rem;
+    height: 1.5rem;
 }
 .music-next {
     flex: none;
@@ -510,7 +557,7 @@ html:not([data-input="keyboard"]) .round-button:hover {
     margin: 0;
     overflow: hidden;
     font-size: 1rem;
-    font-weight: 500;
+    font-weight: 600;
     text-align: end;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -521,12 +568,12 @@ html:not([data-input="keyboard"]) .round-button:hover {
 .music-now input[type="range"] {
     --track: linear-gradient(
         90deg,
-        var(--accent) var(--played),
-        rgb(var(--ink) / 32%) var(--played)
+        var(--amber) var(--played),
+        color-mix(in srgb, var(--text) 32%, transparent) var(--played)
     );
     display: block;
     width: 100%;
-    height: 28px;
+    height: 1.75rem;
     margin: 0.8rem 0 0;
     padding: 0;
     border: 0;
@@ -537,39 +584,39 @@ html:not([data-input="keyboard"]) .round-button:hover {
 [dir="rtl"] .music-now input[type="range"] {
     --track: linear-gradient(
         270deg,
-        var(--accent) var(--played),
-        rgb(var(--ink) / 32%) var(--played)
+        var(--amber) var(--played),
+        color-mix(in srgb, var(--text) 32%, transparent) var(--played)
     );
 }
 .music-now input::-webkit-slider-runnable-track {
-    height: 5px;
-    border-radius: 5px;
-    background: var(--track);
+    height: 0.3125rem;
+    border-radius: 0.3125rem;
+    background: var(--rest);
 }
 .music-now input::-moz-range-track {
-    height: 5px;
-    border-radius: 5px;
-    background: var(--track);
+    height: 0.3125rem;
+    border-radius: 0.3125rem;
+    background: var(--rest);
 }
 .music-now input::-webkit-slider-thumb {
-    width: 16px;
-    height: 16px;
-    margin-top: -5.5px;
+    width: 1rem;
+    height: 1rem;
+    margin-top: -0.34375rem;
     appearance: none;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--amber);
 }
 .music-now input::-moz-range-thumb {
-    width: 16px;
-    height: 16px;
+    width: 1rem;
+    height: 1rem;
     border: 0;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--amber);
 }
 .music-times {
     display: flex;
     justify-content: space-between;
-    color: rgb(var(--ink) / 78%);
+    color: color-mix(in srgb, var(--text) 78%, transparent);
     font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
 }
@@ -583,7 +630,7 @@ html:not([data-input="keyboard"]) .round-button:hover {
 .music-side {
     flex: 1 1 0;
     display: flex;
-    gap: 8px;
+    gap: 0.5rem;
 }
 .music-side:last-child {
     justify-content: flex-end;
@@ -591,34 +638,34 @@ html:not([data-input="keyboard"]) .round-button:hover {
 .music-transport button {
     display: grid;
     place-items: center;
-    width: 52px;
-    height: 52px;
+    width: 3.25rem;
+    height: 3.25rem;
     border-radius: 50%;
     color: #fff;
 }
 html:not([data-input="keyboard"]) .music-transport button:hover {
-    background: rgb(var(--ink) / 14%);
+    background: color-mix(in srgb, var(--text) 14%, transparent);
 }
 .music-transport button .icon {
-    width: 28px;
-    height: 28px;
+    width: 1.75rem;
+    height: 1.75rem;
 }
 .music-now button[aria-pressed="true"]:not(.round-button) {
-    color: var(--accent);
+    color: var(--amber);
 }
 .music-side button[aria-pressed="true"] {
-    background: rgb(var(--ink) / 12%);
+    background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 .music-transport button.music-play,
 html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
-    width: 68px;
-    height: 68px;
+    width: 4.25rem;
+    height: 4.25rem;
     background: #fff;
-    color: #15131c;
+    color: var(--on-main);
 }
 .music-transport button.music-play .icon {
-    width: 34px;
-    height: 34px;
+    width: 2.125rem;
+    height: 2.125rem;
 }
 .music-up {
     display: none;
@@ -632,7 +679,7 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
     overflow: auto;
     scrollbar-width: none;
     mask-image: linear-gradient(transparent, #000 16% 84%, transparent);
-    font-size: 1.2rem;
+    font-size: 1.25rem;
     text-align: center;
 }
 .music-words button,
@@ -640,12 +687,12 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
     width: 100%;
     margin: 0;
     padding: 0.5rem 0.75rem;
-    color: rgb(var(--ink) / 62%);
-    font-size: clamp(1.3rem, 2.4vw, 2.3rem);
+    color: color-mix(in srgb, var(--text) 62%, transparent);
+    font-size: 2rem;
     font-weight: 600;
     line-height: 1.35;
     text-align: center;
-    text-shadow: 0 1px 8px #000;
+    text-shadow: 0 1px 0.5rem #000;
 }
 .music-words button[aria-current="true"] {
     color: #fff;
@@ -663,16 +710,16 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
         display: grid;
         place-items: center;
         flex: none;
-        width: 48px;
-        height: 48px;
+        width: 3rem;
+        height: 3rem;
         padding: 0;
         border: 0;
         border-radius: 50%;
         background: transparent;
     }
     .music-heart .icon {
-        width: 26px;
-        height: 26px;
+        width: 1.625rem;
+        height: 1.625rem;
     }
     .music-now .music-title {
         align-items: center;
@@ -682,7 +729,7 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
         width: 5.5rem;
     }
     .music-now h2 {
-        font-size: 1.5rem;
+        font-size: 1.25rem;
         -webkit-line-clamp: 2;
         line-clamp: 2;
     }
@@ -697,29 +744,29 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
         display: flex;
         align-items: center;
         gap: 0.75rem;
-        width: calc(100% + 2 * clamp(20px, 3.2vw, 60px));
-        min-height: 60px;
-        margin: 1rem calc(-1 * clamp(20px, 3.2vw, 60px)) 0;
-        padding: 0 20px env(safe-area-inset-bottom);
+        width: calc(100% + 2 * clamp(1.25rem, 3.2vw, 3.75rem));
+        min-height: 3.75rem;
+        margin: 1rem calc(-1 * clamp(1.25rem, 3.2vw, 3.75rem)) 0;
+        padding: 0 1.25rem env(safe-area-inset-bottom);
         border: 0;
-        border-radius: 20px 20px 0 0;
-        background: #1e2130;
+        border-radius: 1.25rem 1.25rem 0 0;
+        background: var(--panel);
         text-align: start;
     }
     .music-up small {
-        color: var(--muted);
+        color: var(--second);
         font-size: 0.875rem;
     }
     .music-up span {
         flex: 1;
         overflow: hidden;
-        font-weight: 500;
+        font-weight: 600;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
     .music-up .icon {
-        width: 24px;
-        height: 24px;
+        width: 1.5rem;
+        height: 1.5rem;
     }
 }
 /* A phone on its side: the photo at the left, the controls beside it. */
@@ -732,7 +779,7 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
         width: 4rem;
     }
     .music-now h2 {
-        font-size: 1.4rem;
+        font-size: 1.25rem;
         -webkit-line-clamp: 1;
         line-clamp: 1;
     }
@@ -743,7 +790,7 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
         background: linear-gradient(
             90deg,
             transparent 20%,
-            rgb(9 10 14 / 90%) 62%
+            rgb(0 0 0 / 90%) 62%
         );
     }
     .music-now:has(.music-words) .music-title {
@@ -760,16 +807,11 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
     align-items: center;
 }
 .music-now .music-volume input[type="range"] {
-    width: 104px;
+    width: 6.5rem;
     margin: 0;
 }
 @media (pointer: coarse), (max-width: 700px) {
     .music-volume {
-        display: none;
-    }
-}
-@media (min-width: 1500px) {
-    html:not([data-input="mouse"]) .music-volume {
         display: none;
     }
 }
@@ -782,14 +824,14 @@ html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
     inset-inline-end: 1.5rem;
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 0.25rem;
     width: min(26rem, 90vw);
     margin: 0;
-    padding: 8px;
+    padding: 0.5rem;
     overflow: hidden;
-    border-radius: 16px;
-    background: var(--floating);
-    box-shadow: 0 6px 30px rgb(0 0 0 / 50%);
+    border-radius: 1rem;
+    background: var(--panel);
+    box-shadow: 0 0.375rem 1.875rem rgb(0 0 0 / 50%);
 }
 p.music-mini {
     padding: 1rem;
@@ -798,13 +840,13 @@ p.music-mini {
     display: grid;
     place-items: center;
     flex: none;
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 0.75rem;
 }
 .music-mini button .icon {
-    width: 26px;
-    height: 26px;
+    width: 1.625rem;
+    height: 1.625rem;
 }
 .music-mini button:first-child {
     display: flex;
@@ -817,8 +859,8 @@ p.music-mini {
 }
 .music-mini button:first-child > span:last-child {
     min-width: 0;
-    font-size: 0.9375rem;
-    font-weight: 500;
+    font-size: 0.875rem;
+    font-weight: 600;
 }
 .music-mini small {
     overflow: hidden;
@@ -826,16 +868,16 @@ p.music-mini {
 }
 .music-mini .music-art {
     flex: none;
-    width: 48px;
+    width: 3rem;
     margin: 0;
-    border-radius: 8px;
+    border-radius: 0.5rem;
 }
 .music-mini-progress {
     position: absolute;
     inset-block-end: 0;
     inset-inline-start: 0;
-    height: 3px;
-    background: var(--accent);
+    height: 0.1875rem;
+    background: var(--amber);
 }
 body:has(.music-mini) main {
     padding-bottom: 7rem;
@@ -843,9 +885,9 @@ body:has(.music-mini) main {
 @media (max-width: 599px) {
     .music-mini {
         inset-inline: 0;
-        bottom: calc(76px + env(safe-area-inset-bottom));
+        bottom: calc(4.75rem + env(safe-area-inset-bottom));
         width: 100%;
-        padding: 8px 12px;
+        padding: 0.5rem 0.75rem;
         border-radius: 0;
         box-shadow: none;
     }
@@ -860,7 +902,7 @@ body:has(.music-mini) main {
         inset-inline: 0;
         bottom: 0;
         width: auto;
-        padding: 8px 1.5rem;
+        padding: 0.5rem 1.5rem;
         border-radius: 0;
         box-shadow: none;
     }
@@ -868,7 +910,7 @@ body:has(.music-mini) main {
         inset-block: 0 auto;
     }
     body:has(.root-navigation) .music-mini {
-        inset-inline-start: 96px;
+        inset-inline-start: 6rem;
     }
     body:has(.music-mini) .catalog-letter-rail {
         inset-block-end: 5.5rem;
@@ -876,17 +918,17 @@ body:has(.music-mini) main {
 }
 @media (min-width: 1000px) and (min-height: 481px) {
     body:has(.root-navigation) .music-mini {
-        inset-inline-start: var(--rail-width);
+        inset-inline-start: var(--rail);
     }
 }
 @media (max-width: 599px) {
     body:has(.music-mini) .catalog-letter-rail {
-        inset-block-end: 160px;
+        inset-block-end: 10rem;
     }
 }
 /* The ring goes around the cover, clear of the name under it. */
 .music-grid .music-art {
-    margin-bottom: 8px;
+    margin-bottom: 0.5rem;
 }
 html[data-input="keyboard"]
     .music-grid.music-grid
@@ -900,115 +942,28 @@ html[data-input="keyboard"]
     .music-grid
     button:is(:focus-visible, [data-ring]:focus)
     .music-art {
-    outline: 3px solid rgb(var(--ink));
-    outline-offset: 2px;
-    box-shadow: 0 0 0 7px rgb(var(--deep) / 60%);
+    outline: 0.125rem solid var(--text);
+    outline-offset: 0.125rem;
+    box-shadow: 0 0 0 0.4375rem color-mix(in srgb, var(--page) 60%, transparent);
 }
 
-/* ---- From across the room */
-@media (min-width: 1500px) {
-    .music-library .music-grid {
-        grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
-    }
-    .music-grid strong {
-        font-size: 1.15rem;
-    }
-    .music-grid small,
-    .music-track small,
-    .music-mini small {
-        font-size: 1rem;
-    }
-    .music-library .music-search input[type="search"] {
-        min-height: 56px;
-        font-size: 1.15rem;
-    }
-    .music-title .music-art {
-        width: 13rem;
-    }
-    .music-title :is(h1, h2) {
-        font-size: 2.9rem;
-    }
-    .music-artist {
-        font-size: 1.4rem;
-    }
-    .music-title small,
-    .music-times {
-        font-size: 1.1rem;
-    }
-    .music-next {
-        font-size: 1.3rem;
-    }
-    .music-track strong {
-        font-size: 1.3rem;
-    }
-    .music-track button:first-child {
-        min-height: 68px;
-    }
-    .music-track button:first-child > span {
-        font-size: 1.1rem;
-    }
-    .round-button {
-        width: 64px;
-        height: 64px;
-    }
-    .round-button .icon {
-        width: 32px;
-        height: 32px;
-    }
-    .music-transport {
-        gap: 1.6rem;
-    }
-    .music-transport button {
-        width: 72px;
-        height: 72px;
-    }
-    .music-transport button .icon {
-        width: 38px;
-        height: 38px;
-    }
-    .music-transport button.music-play,
-    html:not([data-input="keyboard"]) .music-transport button.music-play:hover {
-        width: 96px;
-        height: 96px;
-    }
-    .music-transport button.music-play .icon {
-        width: 48px;
-        height: 48px;
-    }
-    .music-now input::-webkit-slider-runnable-track {
-        height: 7px;
-    }
-    .music-now input::-webkit-slider-thumb {
-        width: 22px;
-        height: 22px;
-        margin-top: -7.5px;
-    }
-    .music-mini button:first-child > span:last-child {
-        font-size: 1.15rem;
-    }
-}
 /* With keys or a remote the button in reach takes the light. */
 html[data-input="keyboard"]
     .music-now
     :is(.round-button, .music-transport button:not(.music-play)):focus-visible {
-    background: var(--color-tv-buttonFocused);
-    color: var(--color-tv-buttonFocusedContent);
+    background: var(--main);
+    color: var(--on-main);
 }
 html[data-input="keyboard"] .music-now .music-play:focus-visible {
-    outline: 3px solid rgb(var(--ink));
-    outline-offset: 5px;
+    outline: 0.125rem solid var(--text);
+    outline-offset: 0.125rem;
 }
 
-@media (min-width: 1600px) {
-    body:has(.home-page) .music-mini:not([role="alert"]) {
-        display: none;
-    }
-}
 .listening-card .catalog-art {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(135deg, #453a5e, #1a1922);
+    background: linear-gradient(135deg, #23283a, var(--panel));
 }
 .listening-card .music-art {
     width: 100%;
@@ -1028,6 +983,6 @@ html[data-input="keyboard"] .music-now .music-play:focus-visible {
     place-items: center;
     width: 2.2rem;
     height: 2.2rem;
-    background: #10121ae6;
+    background: var(--over);
     border-radius: 50%;
 }

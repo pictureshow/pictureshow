@@ -37,7 +37,7 @@ async function open(page: Page) {
                   }
                 : u.pathname === "/Users/Me"
                   ? who.user
-                  : term && type === "Movie"
+                  : term && type?.startsWith("Movie")
                     ? item("film", "Movie")
                     : term && type === "MusicAlbum" && term !== "dune part"
                       ? item("record", "MusicAlbum")

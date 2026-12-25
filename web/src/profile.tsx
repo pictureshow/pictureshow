@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useState, useRef, useEffect } from "react";
-import { type Account, ClientError, type Jellyfin } from "@pictureshow/core";
+import {
+    type Account,
+    ClientError,
+    type Jellyfin,
+    tr,
+    trn,
+} from "@pictureshow/core";
 import {
     profilePinNeeded,
     profilePinChangeAllowed,
@@ -38,6 +44,8 @@ export function needsPin(a: Account, switching = false) {
             profilePinNeeded(lock, switching ? "SWITCH" : "START", false))
     );
 }
+/** Told on `window` when somebody is back after five minutes or more (AUTH-18). */
+const CAME_BACK = "pictureshow:came-back";
 export function useRelock(a: Account | undefined, lock: () => void) {
     const latest = useRef(lock);
     latest.current = lock;
@@ -61,6 +69,7 @@ export function useRelock(a: Account | undefined, lock: () => void) {
             }
             if (profilePinRelock(away, now)) {
                 proof.delete(a!);
+                window.dispatchEvent(new Event(CAME_BACK));
                 if (needsPin(a!)) latest.current();
             }
             away = null;
@@ -132,7 +141,11 @@ export function Pin({
         [now, setNow] = useState(() => performance.now());
     const one = useRef<HTMLButtonElement>(null),
         ok = useRef<HTMLButtonElement>(null),
-        alive = useRef(false);
+        pad = useRef<HTMLDivElement>(null),
+        alive = useRef(false),
+        /** Typed for the next step while this one is still being checked. */
+        early = useRef(""),
+        typing = useRef(false);
     const locked = verify && old && profilePinLockedOut(old),
         wait = verify && old ? profilePinCooldown(old, now) : 0;
     useEffect(() => {
@@ -160,9 +173,15 @@ export function Pin({
     async function submit() {
         if (busy || wait) return;
         if (!validProfilePin(pin)) {
-            setError("Enter 4 to 8 digits.");
+            setError(tr("Enter 4 to 8 digits."));
             return;
         }
+        // The buttons rest meanwhile, and a key pressed then has to land somewhere.
+        pad.current?.focus();
+        let next = "";
+        const goesOn = () => {
+            next = early.current;
+        };
         setBusy(true);
         try {
             if (verify && old) {
@@ -175,12 +194,12 @@ export function Pin({
                     return;
                 }
                 const time = performance.now(),
-                    next = profilePinAttempt(latest, time, correct);
-                localStorage.setItem(key(account), JSON.stringify(next));
-                setOld(next);
+                    lock = profilePinAttempt(latest, time, correct);
+                localStorage.setItem(key(account), JSON.stringify(lock));
+                setOld(lock);
                 setNow(time);
-                if (!correct || next.failures) {
-                    setError("Incorrect PIN. Try again.");
+                if (!correct || lock.failures) {
+                    setError(tr("Incorrect PIN. Try again."));
                     return;
                 }
                 if (action === "unlock") {
@@ -189,17 +208,19 @@ export function Pin({
                 }
                 if (action === "change") {
                     setVerify(false);
+                    goesOn();
                     return;
                 }
             }
             if (action === "change") {
                 if (!first) {
                     setFirst(pin);
+                    goesOn();
                     return;
                 }
                 if (first !== pin) {
                     setFirst("");
-                    setError("The PINs didn’t match. Choose a PIN again.");
+                    setError(tr("Those PINs didn't match. Type the new PIN again."));
                     return;
                 }
                 const digest = await hash(pin);
@@ -224,10 +245,13 @@ export function Pin({
             done();
         } catch {
             setError(
-                "PIN storage requires a secure browser connection and access to local storage.",
+                tr(
+                    "PIN storage requires a secure browser connection and access to local storage.",
+                ),
             );
         } finally {
-            setPin("");
+            setPin(next.slice(0, PROFILE_PIN_MAX));
+            early.current = "";
             setBusy(false);
             requestAnimationFrame(() => one.current?.focus());
         }
@@ -236,10 +260,19 @@ export function Pin({
         <Sheet title={account.user.Name} close={close}>
             <div
                 className="pin"
+                ref={pad}
+                tabIndex={-1}
                 onKeyDown={(e) => {
-                    if (/^\d$/.test(e.key)) {
+                    const typed = typing.current;
+                    typing.current = /^\d$/.test(e.key);
+                    if (typing.current) {
                         e.preventDefault();
-                        enter(pin + e.key, true);
+                        if (busy) early.current += e.key;
+                        else enter(pin + e.key, true);
+                    } else if (e.key === "Enter" && typed && !busy) {
+                        // Right behind the last digit, before OK has the focus.
+                        e.preventDefault();
+                        void submit();
                     } else if (e.key === "Backspace") {
                         e.preventDefault();
                         enter(pin.slice(0, -1), true);
@@ -248,23 +281,33 @@ export function Pin({
             >
                 <h3>
                     {verify
-                        ? "Enter your PIN"
+                        ? tr("Enter your PIN")
                         : first
-                          ? "Confirm your PIN"
-                          : "Choose a PIN"}
+                          ? tr("Confirm your PIN")
+                          : tr("Choose a PIN")}
                 </h3>
                 <p>
                     {locked
-                        ? "Too many attempts. Sign in again to set a new PIN."
+                        ? tr(
+                              "Too many attempts. Sign in again to set a new PIN.",
+                          )
                         : wait
-                          ? "Try again in " +
-                            Math.ceil(wait / 1000) +
-                            " seconds."
-                          : "4 to 8 digits · Only on this device"}
+                          ? trn(
+                                Math.ceil(wait / 1000),
+                                "Try again in {n} second.",
+                                "Try again in {n} seconds.",
+                            )
+                          : tr("4 to 8 digits · Only on this device")}
                 </p>
                 {!locked && (
                     <>
-                        <output aria-label={pin.length + " digits entered"}>
+                        <output
+                            aria-label={trn(
+                                pin.length,
+                                "{n} digit entered",
+                                "{n} digits entered",
+                            )}
+                        >
                             {"●".repeat(pin.length) || "—"}
                         </output>
                         <div className="pin-pad">
@@ -294,7 +337,7 @@ export function Pin({
                                                   )
                                         }
                                     >
-                                        {n}
+                                        {n === "OK" ? tr("OK") : n}
                                     </button>
                                 ),
                             )}
@@ -303,7 +346,9 @@ export function Pin({
                 )}
                 {error && !wait && <p role="alert">{error}</p>}
                 {verify && (
-                    <button onClick={forgot}>Forgot PIN? Sign in again</button>
+                    <button onClick={forgot}>
+                        {tr("Forgot PIN? Sign in again")}
+                    </button>
                 )}
             </div>
         </Sheet>
@@ -319,7 +364,14 @@ export function ProfileSettings({
     const account = client.account!,
         lock = read(account);
     const [action, setAction] = useState<Action>(),
-        [approve, setApprove] = useState(false);
+        [approve, setApprove] = useState(false),
+        // Letting a device in takes the PIN each time, and again after five minutes away.
+        [entered, setEntered] = useState(false);
+    useEffect(() => {
+        const ask = () => setEntered(false);
+        window.addEventListener(CAME_BACK, ask);
+        return () => window.removeEventListener(CAME_BACK, ask);
+    }, []);
     useEffect(
         () => () => {
             proof.delete(account);
@@ -346,25 +398,34 @@ export function ProfileSettings({
     return (
         <>
             <button className="ps-choice" onClick={() => change("change")}>
-                {lock ? "Change profile PIN" : "Set a PIN"}
-                <span>{lock ? "On" : "Off"}</span>
+                {lock ? tr("Change profile PIN") : tr("Set a PIN")}
+                <span>{lock ? tr("On") : tr("Off")}</span>
             </button>
             {lock && (
                 <>
                     <button className="ps-choice" onClick={() => change("ask")}>
-                        Ask when Pictureshow opens
-                        <span>{lock.askOnStart !== false ? "On" : "Off"}</span>
+                        {tr("Ask when Pictureshow opens")}
+                        <span>
+                            {lock.askOnStart !== false ? tr("On") : tr("Off")}
+                        </span>
                     </button>
                     <button
                         className="ps-choice"
                         onClick={() => change("remove")}
                     >
-                        Remove PIN
+                        {tr("Remove PIN")}
                     </button>
                 </>
             )}
-            <button className="ps-choice" onClick={() => setApprove(true)}>
-                Approve a sign-in<span>Quick Connect</span>
+            <button
+                className="ps-choice"
+                onClick={() => {
+                    setEntered(false);
+                    setApprove(true);
+                }}
+            >
+                {tr("Approve a sign-in")}
+                <span>{tr("Quick Connect")}</span>
             </button>
             {action && (
                 <Pin
@@ -375,21 +436,39 @@ export function ProfileSettings({
                     forgot={forgot}
                 />
             )}
-            {approve && (
+            {approve && lock && !entered && (
+                <Pin
+                    action="unlock"
+                    account={account}
+                    close={() => setApprove(false)}
+                    done={() => setEntered(true)}
+                    forgot={forgot}
+                />
+            )}
+            {approve && (!lock || entered) && (
                 <Approval client={client} close={() => setApprove(false)} />
             )}
         </>
     );
 }
-const messages: Record<QuickConnectApprovalResult, string> = {
-    INVALID_INPUT: "Enter the six characters shown on the other screen.",
-    APPROVED: "Approved. The other device can now sign in.",
-    DISABLED: "Quick Connect is off on this server.",
-    WRONG_OR_EXPIRED: "Code incorrect or expired. Get a new code.",
-    SIGN_IN_REQUIRED: "Please sign in again.",
-    OFFLINE: "Couldn’t reach your server.",
-    FAILED: "Couldn’t approve this sign-in. Try again.",
-};
+function approvalMessage(result: QuickConnectApprovalResult): string {
+    switch (result) {
+        case "INVALID_INPUT":
+            return tr("Enter the six characters shown on the other screen.");
+        case "APPROVED":
+            return tr("Approved. The other device can now sign in.");
+        case "DISABLED":
+            return tr("Quick Connect is disabled on this server.");
+        case "WRONG_OR_EXPIRED":
+            return tr("Code incorrect or expired. Get a new code.");
+        case "SIGN_IN_REQUIRED":
+            return tr("Sign in again.");
+        case "OFFLINE":
+            return tr("Couldn't reach your server.");
+        case "FAILED":
+            return tr("Couldn’t approve this sign-in. Try again.");
+    }
+}
 function Approval({ client, close }: { client: Jellyfin; close: () => void }) {
     const [code, setCode] = useState(""),
         [result, setResult] = useState<QuickConnectApprovalResult>(),
@@ -432,10 +511,19 @@ function Approval({ client, close }: { client: Jellyfin; close: () => void }) {
         }
     }
     return (
-        <Sheet title="Approve a sign-in" close={close}>
+        <Sheet title={tr("Approve a sign-in")} close={close}>
             <p>
-                Only enter a Quick Connect code from a device you trust. It will
-                sign in as {client.account!.user.Name}.
+                {tr(
+                    "On the new device, choose “Use a code”. Other Jellyfin apps call it Quick Connect. Type the 6 characters it shows here, and it's signed in as {user}.",
+                    { user: client.account!.user.Name },
+                )}
+            </p>
+            <p>
+                {/* For translators: a warning. "it" is the device the code is from. */}
+                {tr(
+                    "Only type a code from a device you know: it can then do everything {user} can.",
+                    { user: client.account!.user.Name },
+                )}
             </p>
             {result !== "APPROVED" && (
                 <form
@@ -445,7 +533,7 @@ function Approval({ client, close }: { client: Jellyfin; close: () => void }) {
                     }}
                 >
                     <label>
-                        Quick Connect code
+                        {tr("Quick Connect code")}
                         <input
                             autoComplete="off"
                             disabled={busy}
@@ -454,11 +542,11 @@ function Approval({ client, close }: { client: Jellyfin; close: () => void }) {
                         />
                     </label>
                     <button disabled={busy}>
-                        {busy ? "Approving…" : "Approve"}
+                        {busy ? tr("Approving…") : tr("Approve")}
                     </button>
                 </form>
             )}
-            {result && <p role="status">{messages[result]}</p>}
+            {result && <p role="status">{approvalMessage(result)}</p>}
         </Sheet>
     );
 }

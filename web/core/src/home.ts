@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { reachLead, type ServerReach } from "./server-reach";
 import { episodeMarker, type PresentationItem } from "./catalog-presentation";
 import { timeLeft } from "./detail-family";
+import { sentences, tr, trIn } from "./words";
 export type HomeItem = PresentationItem & {
     ProviderIds?: Record<string, string>;
     IndexNumberEnd?: number;
@@ -186,7 +188,11 @@ export function homeRowSlot(key: string, order: string[]) {
     return Infinity;
 }
 export function nextCaption(item: HomeItem): string {
-    return ["Next", item.Type === "Episode" ? episodeMarker(item) : null]
+    return [
+        // For translators: on the card of the episode that comes next: "Next · S1 E2".
+        trIn("next episode", "Next"),
+        item.Type === "Episode" ? episodeMarker(item) : null,
+    ]
         .filter(Boolean)
         .join(" · ");
 }
@@ -234,6 +240,25 @@ export function watchingRemoval(
         ...(started(item) ? { positionTicks: 0 } : {}),
         ...(series ? { seriesId: series, lastWatched: newest } : {}),
     };
+}
+/**
+ * HOME-32: whether a title was finished between being taken out and now: it is watched, and newly so. A start moves the
+ * date and the count but not the mark, so one stopped in its first moments isn't finished.
+ */
+export function watchedSince(
+    before: HomeItem["UserData"],
+    now: HomeItem["UserData"],
+) {
+    const date = (data: HomeItem["UserData"]) =>
+            Date.parse(data?.LastPlayedDate ?? ""),
+        then = date(before),
+        latest = date(now);
+    return (
+        now?.Played === true &&
+        (!before?.Played ||
+            (now.PlayCount ?? 0) > (before.PlayCount ?? 0) ||
+            (!Number.isNaN(latest) && !(latest <= then)))
+    );
 }
 /** HOME-33: the words that stand where a card's year does: the row's own, else what is left of a started film. */
 export function homeCardCaption(
@@ -288,9 +313,9 @@ export function homeRows(
             !prefs.hiddenSeries?.includes(i.SeriesId ?? "") &&
             !isPutAway(i, prefs, evidence),
     );
-    const going = (
-        visible.find((r) => r.key === "resume")?.items ?? []
-    ).filter((i) => !isPutAway(i, prefs, evidence));
+    const going = (visible.find((r) => r.key === "resume")?.items ?? []).filter(
+        (i) => !isPutAway(i, prefs, evidence),
+    );
     let result: HomeRow[];
     if (merged) {
         const aliases = aliasesFor(evidence.series ?? []);
@@ -317,17 +342,17 @@ export function homeRows(
             return own === undefined || newer(show, own) ? show : own;
         });
         const captions = Object.fromEntries(
-            unstarted.map((i) => [
-                i.Id,
-                ["Next", i.Type === "Episode" ? episodeMarker(i) : null]
-                    .filter(Boolean)
-                    .join(" · "),
-            ]),
+            unstarted.map((i) => [i.Id, nextCaption(i)]),
         );
         const seen = new Set<string>();
         const items = combined.filter((i) => !seen.has(i.Id) && seen.add(i.Id));
         result = [
-            { key: "watching", title: "Continue watching", items, captions },
+            {
+                key: "watching",
+                title: tr("Continue watching"),
+                items,
+                captions,
+            },
             ...visible.filter((r) => r.key !== "resume" && r.key !== "nextup"),
         ];
     } else
@@ -381,7 +406,7 @@ export function homeSubtitle(
 ) {
     return (
         (item.Type === "Episode"
-            ? [item.SeriesName?.trim(), library, caption ?? episodeMarker(item)]
+            ? [caption ?? episodeMarker(item), item.SeriesName?.trim(), library]
             : [caption, library]
         )
             .filter(Boolean)
@@ -393,9 +418,11 @@ export function homeSubtitle(
 export function spokenServerName(name?: string | null) {
     const trimmed = name?.trim() ?? "";
     const id = trimmed.replaceAll("-", "");
+    // Not shown: English server-name fallback; shown sentences use reachLead.
     if (!trimmed) return "the server";
     return /^[0-9a-f]{12,}$/i.test(id) && /\d/.test(id)
-        ? "your server"
+        ? // Not shown: English server-name fallback; shown sentences use reachLead.
+          "your server"
         : trimmed;
 }
 export function homeNotice(
@@ -404,30 +431,39 @@ export function homeNotice(
     hasContent: boolean,
     hasDownloads: boolean,
     serverName?: string,
+    /** Why it is out of reach, once that is known. */
+    reach?: ServerReach | null,
+    // Not shown: the device's English name, which picks the sentence (server-reach.ts).
+    device = "this device",
 ) {
+    const notice = (kind: string, text: string, watchDownloads = false) => ({
+        kind,
+        text,
+        watchDownloads,
+        retry: true,
+    });
     if (unreachable && hasContent)
-        return {
-            kind: "ShowingEarlier",
-            text:
-                "Can't reach " +
-                spokenServerName(serverName) +
-                ". Showing what was loaded earlier.",
-            watchDownloads: hasDownloads,
-            retry: true,
-        };
+        return notice(
+            "ShowingEarlier",
+            sentences([
+                reachLead(reach ?? "Unreachable", device, serverName),
+                tr("Showing what was loaded earlier."),
+            ]),
+            hasDownloads,
+        );
     if (unreachable && hasDownloads)
-        return {
-            kind: "DownloadsFirst",
-            text: "Could not reach the server. Your downloads still play.",
-            watchDownloads: true,
-            retry: true,
-        };
-    if (error != null)
-        return {
-            kind: "Error",
-            text: error,
-            watchDownloads: false,
-            retry: true,
-        };
+        return notice(
+            "DownloadsFirst",
+            !reach || reach === "Unreachable"
+                ? tr("Could not reach the server. Your downloads still play.")
+                : sentences([
+                      reachLead(reach, device, serverName),
+                      tr("Your downloads still play."),
+                  ]),
+            true,
+        );
+    if (unreachable && reach)
+        return notice("Error", reachLead(reach, device, serverName));
+    if (error != null) return notice("Error", error);
     return { kind: "None", text: null, watchDownloads: false, retry: false };
 }

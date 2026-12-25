@@ -116,13 +116,13 @@ test("Continue watching shares a show date across copies, reuses it on reload, a
 
     // Unwatching the previous episode changes the show's date, but not its next episode ID.
     const previous = page.locator('[data-focus="latest:library:episode"]');
-    await previous.click();
+    await previous.click({ position: { x: 12, y: 12 } });
     const watched = page.locator('[data-focus="watched"]');
     await expect(watched).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
     await expect(cards.first()).toHaveAttribute("data-focus", "next:copy");
     expect(dateReads).toBe(1);
-    await previous.click();
+    await previous.click({ position: { x: 12, y: 12 } });
     await watched.click();
     await expect(watched).toHaveAttribute("aria-pressed", "false");
     failLatest = true;
@@ -170,13 +170,17 @@ test("Continue watching receives focus while Latest is held; rail Back restores 
             page.locator('[data-focus="latest:library:movie"]'),
         ).toBeVisible();
         await expect(next).toBeFocused();
+        // Up is the title over the row; the side menu gives back the card it was left from.
         await page.keyboard.press("ArrowUp");
-        await expect(
-            page.locator('.root-navigation [data-root="search"]'),
-        ).toBeFocused();
+        await expect(page.locator('[data-focus="hero:play"]')).toBeFocused();
+        await next.focus();
+        await page.keyboard.press("ArrowLeft");
+        await expect(resume).toBeFocused();
+        await page.keyboard.press("ArrowLeft");
+        await expect(page.locator(".root-navigation :focus")).toHaveCount(1);
         await page.keyboard.press("Escape");
-        await expect(next).toBeFocused();
-        await expect(next).toBeInViewport({ ratio: 1 });
+        await expect(resume).toBeFocused();
+        await expect(resume).toBeInViewport({ ratio: 1 });
     } finally {
         release();
     }
@@ -209,6 +213,7 @@ test("Left walks a scrolled Home row back to its first card before it opens the 
                 Items: Array.from({ length: 8 }, (_, index) => ({
                     ...movie,
                     Id: `movie-${index}`,
+                    BackdropImageTags: ["backdrop"],
                     Name: `Picture ${index + 1}`,
                 })),
             },
@@ -283,13 +288,14 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
                     Id: `movie-${index}`,
                     Name: `Picture ${index + 1}`,
                     LibraryName: "Movies",
+                    BackdropImageTags: ["backdrop"],
                 })),
             }),
         }),
     );
     await page.mouse.move(0, 0);
     await signIn(page);
-    await expect(page.locator(".app-header.home-header")).toBeHidden();
+    await expect(page.locator(".backdrop")).toBeVisible();
     await expect(page.locator(".catalog-home-heading")).toHaveCount(0);
     await expect(page.locator('[data-focus="home-search"]')).toHaveCount(0);
     await expect(page.locator('[data-focus="home-settings"]')).toHaveCount(0);
@@ -300,7 +306,7 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
 
     const geometry = await page.evaluate(() => {
         const hero = document
-            .querySelector(".home-hero")!
+            .querySelector(".backdrop")!
             .getBoundingClientRect();
         const rail = document
             .querySelector(".root-navigation")!
@@ -339,7 +345,8 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
             progressTrack: getComputedStyle(progressNode).backgroundColor,
         };
     });
-    expect(geometry.heroLeft).toBe(geometry.railRight);
+    // The picture is the whole page, under the rail too.
+    expect(geometry.heroLeft).toBe(0);
     expect(geometry.heroTop).toBe(0);
     expect(geometry.heroRight).toBe(1350);
     expect(geometry.railWidth).toBeLessThanOrEqual(80);
@@ -349,7 +356,7 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
     expect(geometry.fullCards).toBeGreaterThanOrEqual(4);
     expect(geometry.peeks).toBe(true);
     expect(geometry.progressHeight).toBeGreaterThanOrEqual(3);
-    expect(geometry.progressTrack).toBe("rgba(0, 0, 0, 0.6)");
+    expect(geometry.progressTrack).toMatch(/^rgba\(255, 255, 255, 0\.25/);
     await expect(
         page.locator(".home-page .catalog-resume-shelf .catalog-muted").first(),
     ).toHaveText("1m left · Movies");
@@ -387,7 +394,7 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
         .toBeLessThanOrEqual(80);
 });
 
-test("phone Home keeps the wordmark whole and runs the hero edge to edge", async ({
+test("phone Home opens on the picture, edge to edge, with the viewer in its corner", async ({
     page,
 }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -395,33 +402,14 @@ test("phone Home keeps the wordmark whole and runs the hero edge to edge", async
     await signIn(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.locator(".catalog-home-heading")).toHaveCount(0);
-    await expect(page.locator(".app-header.home-header")).toBeVisible();
-    const geometry = await page.evaluate(() => {
-        const header = document
-            .querySelector(".app-header.home-header")!
-            .getBoundingClientRect();
-        const wordmark = document
-            .querySelector(".app-header.home-header .wordmark")!
-            .getBoundingClientRect();
-        const hero = document
-            .querySelector(".home-hero")!
-            .getBoundingClientRect();
-        return {
-            headerTop: header.top,
-            headerBottom: header.bottom,
-            wordmarkTop: wordmark.top,
-            wordmarkBottom: wordmark.bottom,
-            heroLeft: hero.left,
-            heroRight: hero.right,
-            heroTop: hero.top,
-        };
-    });
-    expect(geometry.headerTop).toBe(0);
-    expect(geometry.wordmarkTop).toBeGreaterThanOrEqual(geometry.headerTop);
-    expect(geometry.wordmarkBottom).toBeLessThanOrEqual(geometry.headerBottom);
-    expect(geometry.heroLeft).toBe(0);
-    expect(geometry.heroRight).toBe(390);
-    expect(geometry.heroTop).toBe(0);
+    await expect(page.locator(".wordmark")).toHaveCount(0);
+    await expect(async () => {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        const hero = (await page.locator(".backdrop").boundingBox())!;
+        expect(hero.x).toBe(0);
+        expect(hero.width).toBe(390);
+        expect(hero.y).toBe(0);
+    }).toPass({ timeout: 10000 });
 });
 
 test("a title that was started says what is left of it, and one that wasn't how long it is", async ({

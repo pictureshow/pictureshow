@@ -6,6 +6,7 @@ import {
     progress,
     type Item,
 } from "./index";
+import { Words, tr, trIn, trn } from "./words";
 import { emptyContainer, type PresentationItem } from "./catalog-presentation";
 import { missing, type DiscoveryItem } from "./discovery";
 export type Chapter = {
@@ -37,9 +38,26 @@ export interface FamilyItem extends DiscoveryItem {
     ParentBackdropImageTags?: string[];
 }
 const months =
+    // Not shown: English month names for Words.ENGLISH; other languages use Intl.DateTimeFormat.
     "January February March April May June July August September October November December".split(
         " ",
     );
+function dateInWords(y: number, m: number, d: number, short: boolean) {
+    if (Words.language === Words.ENGLISH || Words.isTest)
+        return Words.given(
+            `${short ? months[m - 1].slice(0, 3) : months[m - 1]} ${d}, ${y}`,
+        );
+    try {
+        return new Intl.DateTimeFormat(Words.locale, {
+            month: short ? "short" : "long",
+            day: "numeric",
+            year: "numeric",
+            timeZone: "UTC",
+        }).format(new Date(Date.UTC(y, m - 1, d)));
+    } catch {
+        return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    }
+}
 function iso(value?: string) {
     const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value?.trim() ?? "");
     if (!match) return null;
@@ -58,17 +76,17 @@ export function localToday() {
 }
 export const airDate = (i: FamilyItem) => {
     const d = iso(i.PremiereDate);
-    return d ? `${months[d.m - 1].slice(0, 3)} ${d.d}, ${d.y}` : null;
+    return d ? dateInWords(d.y, d.m, d.d, true) : null;
 };
 export function missingLabel(i: FamilyItem, today = localToday()) {
     if (!missing(i)) return null;
     const date = airDate(i);
-    return (
-        "Not in your library" +
-        (date
-            ? ` · ${i.PremiereDate!.slice(0, 10) > today ? "Airs" : "Aired"} ${date}`
-            : "")
-    );
+    if (!date) return tr("Not in your library");
+    const airs =
+        i.PremiereDate!.slice(0, 10) > today
+            ? tr("Airs {date}", { date })
+            : tr("Aired {date}", { date });
+    return tr("Not in your library") + " · " + airs;
 }
 export const episodeCode = (i: Item) =>
     (i.ParentIndexNumber ?? 0) >= 1900 ||
@@ -103,12 +121,20 @@ export function episodeTitle(i: FamilyItem) {
         ? i.Name.slice(match[0].length).trim() || i.Name
         : i.Name;
 }
+/** CAT-06b: an episode where its season is named already: "4. Code of Honor"; one numbered by date is its title alone. */
+export function numberedEpisodeTitle(i: FamilyItem) {
+    const n = i.IndexNumber;
+    return n != null && n > 0 && n < 1000 && episodeCode(i) != null
+        ? `${n}. ${episodeTitle(i)}`
+        : episodeTitle(i);
+}
 export function seriesYears(i: FamilyItem) {
     const start = i.ProductionYear ?? iso(i.PremiereDate)?.y;
     if (!start) return null;
     const end = iso(i.EndDate)?.y;
     if (i.Type === "Series" && i.Status === "Continuing")
-        return start + " – present";
+        // For translators: a show that has run since {year} and isn't over.
+        return tr("{year} – present", { year: start });
     if (i.Type === "Series" && i.Status === "Ended" && end && end > start)
         return start + " – " + end;
     return String(start);
@@ -120,16 +146,28 @@ export function personFacts(i: FamilyItem, today = localToday()) {
         died = iso(i.EndDate),
         now = iso(today);
     type D = NonNullable<typeof born>;
-    const label = (d: D) => `${months[d.m - 1]} ${d.d}, ${d.y}`;
+    const label = (d: D) => dateInWords(d.y, d.m, d.d, false);
     const age = (a: D, b: D) =>
         b.y - a.y - (b.m < a.m || (b.m === a.m && b.d < a.d) ? 1 : 0);
     const life =
         born && died
-            ? `${label(born)} – ${label(died)} (aged ${age(born, died)})`
+            ? trn(
+                  age(born, died),
+                  "{born} – {died} (aged {n})",
+                  "{born} – {died} (aged {n})",
+                  { born: label(born), died: label(died) },
+              )
             : born
-              ? `Born ${label(born)}` + (now ? ` (age ${age(born, now)})` : "")
+              ? now
+                  ? trn(
+                        age(born, now),
+                        "Born {date} (age {n})",
+                        "Born {date} (age {n})",
+                        { date: label(born) },
+                    )
+                  : tr("Born {date}", { date: label(born) })
               : died
-                ? "Died " + label(died)
+                ? tr("Died {date}", { date: label(died) })
                 : null;
     return (
         [life, i.ProductionLocations?.find((v) => v.trim())?.trim()]
@@ -137,16 +175,80 @@ export function personFacts(i: FamilyItem, today = localToday()) {
             .join(" · ") || null
     );
 }
+function personKindWords(type: string) {
+    switch (type) {
+        case "Actor":
+            return tr("Actor");
+        case "GuestStar":
+            return tr("Guest star");
+        case "Director":
+            // For translators: a film's director, under their name.
+            return tr("Director");
+        case "Writer":
+            return tr("Writer");
+        case "Producer":
+            // For translators: a film's or record's producer, under their name.
+            return tr("Producer");
+        case "Creator":
+            // For translators: who thought up a show, under their name.
+            return tr("Creator");
+        case "Composer":
+            return tr("Composer");
+        case "Conductor":
+            // For translators: who leads an orchestra, under their name.
+            return tr("Conductor");
+        case "Lyricist":
+            return tr("Lyricist");
+        case "Arranger":
+            return tr("Arranger");
+        case "Engineer":
+            // For translators: a sound engineer, under their name.
+            return tr("Engineer");
+        case "Mixer":
+            // For translators: who mixes a record's sound, under their name.
+            return tr("Mixer");
+        case "Remixer":
+            // For translators: who made a remix, under their name.
+            return tr("Remixer");
+        case "Artist":
+            return tr("Artist");
+        case "AlbumArtist":
+            return tr("Album artist");
+        case "Author":
+            return tr("Author");
+        case "Illustrator":
+            return tr("Illustrator");
+        case "Penciller":
+            // For translators: who draws a comic in pencil, under their name.
+            return tr("Penciller");
+        case "Inker":
+            // For translators: who inks a comic's drawings, under their name.
+            return tr("Inker");
+        case "Colorist":
+            // For translators: who colors a comic, under their name.
+            return tr("Colorist");
+        case "Letterer":
+            // For translators: who letters a comic, under their name.
+            return tr("Letterer");
+        case "CoverArtist":
+            // For translators: who drew a book's or comic's cover, under their name.
+            return tr("Cover artist");
+        case "Editor":
+            // For translators: who edited a film, under their name.
+            return tr("Editor");
+        case "Translator":
+            return tr("Translator");
+        default: {
+            const words = type.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+            return words[0].toUpperCase() + words.slice(1);
+        }
+    }
+}
 export function credit(person: { Role?: string; Type?: string }) {
     const known = (s?: string) =>
         s?.trim() && s.trim().toLowerCase() !== "unknown" ? s.trim() : null;
-    const type = known(person.Type)
-        ?.replace(/([a-z])([A-Z])/g, "$1 $2")
-        .toLowerCase();
-    return (
-        known(person.Role) ??
-        (type ? type[0].toUpperCase() + type.slice(1) : null)
-    );
+    const type = known(person.Type);
+    return known(person.Role) ?? (type ? personKindWords(type) : null);
 }
 export function filmography(items: FamilyItem[]) {
     const year = (i: FamilyItem) =>
@@ -164,8 +266,7 @@ export function filmography(items: FamilyItem[]) {
     }
     const captions: Record<string, string> = {};
     for (const [id, episodes] of grouped) {
-        captions[id] =
-            episodes.length + " episode" + (episodes.length === 1 ? "" : "s");
+        captions[id] = trn(episodes.length, "{n} episode", "{n} episodes");
         if (series.has(id)) continue;
         const tag = episodes.find(
             (i) => i.SeriesPrimaryImageTag,
@@ -182,16 +283,21 @@ export function filmography(items: FamilyItem[]) {
         });
     }
     return [
-        { title: "Movies", items: items.filter((i) => i.Type === "Movie") },
-        { title: "Shows", items: [...series.values()], captions },
+        { title: tr("Movies"), items: items.filter((i) => i.Type === "Movie") },
         {
-            title: "Episodes",
+            // For translators: series on television, a heading over them.
+            title: tr("Shows"),
+            items: [...series.values()],
+            captions,
+        },
+        {
+            title: tr("Episodes"),
             items: items.filter(
                 (i) => i.Type === "Episode" && !i.SeriesId?.trim(),
             ),
         },
         {
-            title: "More",
+            title: trIn("other titles", "More"),
             items: items.filter(
                 (i) => !["Movie", "Series", "Episode"].includes(i.Type),
             ),
@@ -247,26 +353,45 @@ export function playItem<T extends FamilyItem>(
         ? item
         : null;
 }
+function hoursMinutes(h: number, m: number, whole = false) {
+    if (h === 0)
+        // For translators: a length of time, h for hours, m for minutes and s for seconds, as short as it can be.
+        return tr("{m}m", { m });
+    if (m === 0 && !whole)
+        // For translators: a length in hours, as short as it can be.
+        return tr("{h}h", { h });
+    // For translators: a length in hours and minutes, as short as it can be.
+    return tr("{h}h {m}m", { h, m });
+}
+function playVerb(resumes: boolean, code?: string | null) {
+    if (code)
+        return resumes
+            ? tr("Resume {episode}", { episode: code })
+            : tr("Play {episode}", { episode: code });
+    // For translators: a button that goes on with a film or episode where the viewer stopped.
+    if (resumes) return tr("Resume");
+    // For translators: the button that starts a film or episode.
+    return tr("Play");
+}
 export function playLabel(
     i: FamilyItem,
     target?: FamilyItem | null,
     finished = false,
 ) {
-    if (missing(i)) return "Not in your library";
-    if (finished && !["Series", "Season"].includes(i.Type)) return "Play again";
+    if (missing(i)) return tr("Not in your library");
+    if (finished && !["Series", "Season"].includes(i.Type))
+        return tr("Play again");
     const pos = target?.UserData?.PlaybackPositionTicks ?? 0;
     if (
         !target ||
         !["Series", "Season"].includes(i.Type) ||
         target.Type !== "Episode"
     )
-        return pos > 0 ? resumeLabel(pos) : "Play";
+        return pos > 0 ? resumeLabel(pos) : playVerb(false);
     const name = episodeTitle(target);
     return [
-        [pos > 0 ? "Resume" : "Play", episodeCode(target)]
-            .filter(Boolean)
-            .join(" "),
-        name && name !== "Untitled" ? name : null,
+        playVerb(pos > 0, episodeCode(target)),
+        name && name !== "Untitled" && name !== tr("Untitled") ? name : null,
     ]
         .filter(Boolean)
         .join(" · ");
@@ -279,10 +404,8 @@ export function timeLeft(item: FamilyItem) {
     const minutes = Math.max(1, Math.ceil((ticks - pos) / 6e8));
     const h = Math.floor(minutes / 60),
         m = minutes % 60;
-    return (
-        [h ? h + "h" : null, m ? m + "m" : null].filter(Boolean).join(" ") +
-        " left"
-    );
+    // For translators: how much of a film or episode is still to play: "1h 53m left".
+    return tr("{time} left", { time: hoursMinutes(h, m) });
 }
 export function primaryLabel(
     i: FamilyItem,
@@ -290,19 +413,27 @@ export function primaryLabel(
     finished = false,
 ) {
     const base = playLabel(i, target, finished);
-    if (!target || missing(i) || target.Type !== "Episode") return base;
+    if (
+        !target ||
+        missing(i) ||
+        (finished && !["Series", "Season"].includes(i.Type))
+    )
+        return base;
     const left = timeLeft(target);
+    if (!["Series", "Season"].includes(i.Type))
+        return left ? playVerb(true) + " · " + left : base;
+    if (target.Type !== "Episode") return base;
     if (i.Type === "Season")
         return [
-            (target.UserData?.PlaybackPositionTicks ?? 0) > 0
-                ? "Resume"
-                : "Play",
+            playVerb((target.UserData?.PlaybackPositionTicks ?? 0) > 0),
             left,
         ]
             .filter(Boolean)
             .join(" · ");
     return i.Type === "Series" && left
-        ? base.split(" · ")[0] + " · " + left
+        ? [playVerb(true, episodeCode(target)), left]
+              .filter(Boolean)
+              .join(" · ")
         : base;
 }
 export function resumeProgress(item: FamilyItem) {
@@ -318,9 +449,13 @@ export function resumeProgress(item: FamilyItem) {
         remaining:
             remain == null
                 ? null
-                : (remain >= 60
-                      ? `${Math.floor(remain / 60)}h ${remain % 60}m`
-                      : `${remain}m`) + " left",
+                : tr("{time} left", {
+                      time: hoursMinutes(
+                          Math.floor(remain / 60),
+                          remain % 60,
+                          true,
+                      ),
+                  }),
     };
 }
 export function chapterCards(chapters: Chapter[]) {
@@ -329,7 +464,7 @@ export function chapterCards(chapters: Chapter[]) {
         const ticks = Math.max(0, c.StartPositionTicks);
         return {
             index,
-            name: c.Name?.trim() || "Chapter " + (index + 1),
+            name: c.Name?.trim() || tr("Chapter {n}", { n: index + 1 }),
             start: clockLabel(ticks / 1e7),
             startTicks: ticks,
         };
@@ -433,8 +568,8 @@ export function actionSlots(o: ActionOptions) {
         return [];
     const slots = [{ target: "primary", presentation: "primary" }];
     if (!o.isMissing && !o.playsAgain && (o.hasProgress || o.playbackReturn))
-        slots.push({ target: "from-start", presentation: "secondary-pill" });
-    const actions = ["favorite"];
+        slots.push({ target: "from-start", presentation: "icon" });
+    const actions = ["played", "favorite"];
     if (!o.isMissing && !o.pending) {
         if (o.canDownload) actions.push("download");
         if (
@@ -447,14 +582,13 @@ export function actionSlots(o: ActionOptions) {
         if (o.canShuffle && o.itemType === "Series") actions.push("shuffle");
     }
     return slots.concat(
-        [...actions, "played"].map((target) => ({
-            target,
-            presentation: "icon",
-        })),
+        actions.map((target) => ({ target, presentation: "icon" })),
     );
 }
 
-export function catalogAnnouncement(item: FamilyItem & PresentationItem): string {
+export function catalogAnnouncement(
+    item: FamilyItem & PresentationItem,
+): string {
     const parts: string[] = [];
     const episode = item.Type === "Episode";
     const dated = episode && episodeCode(item) == null;
@@ -466,8 +600,9 @@ export function catalogAnnouncement(item: FamilyItem & PresentationItem): string
             if (aired) parts.push(aired);
         } else {
             if (item.ParentIndexNumber != null)
-                parts.push(`Season ${item.ParentIndexNumber}`);
-            if (item.IndexNumber != null) parts.push(`Episode ${item.IndexNumber}`);
+                parts.push(tr("Season {n}", { n: item.ParentIndexNumber }));
+            if (item.IndexNumber != null)
+                parts.push(tr("Episode {n}", { n: item.IndexNumber }));
         }
     }
     if (!(dated && aired != null) && item.ProductionYear != null) {
@@ -476,20 +611,28 @@ export function catalogAnnouncement(item: FamilyItem & PresentationItem): string
     const empty = emptyContainer(item);
     const watched = Boolean(item.UserData?.Played) && !empty;
     if (watched) {
-        parts.push("Watched");
+        parts.push(tr("Watched"));
     } else if (!empty && (item.UserData?.PlaybackPositionTicks ?? 0) > 0) {
         parts.push(resumeLabel(item.UserData!.PlaybackPositionTicks!));
     }
     if (!empty && item.UserData?.UnplayedItemCount != null) {
-        parts.push(`${item.UserData.UnplayedItemCount} unplayed`);
+        parts.push(
+            trn(
+                item.UserData.UnplayedItemCount,
+                "{n} unplayed",
+                "{n} unplayed",
+            ),
+        );
     }
-    if (item.UserData?.IsFavorite) parts.push("Favorite");
+    if (item.UserData?.IsFavorite) parts.push(trIn("title", "Favorite"));
     return parts.join(", ");
 }
 
 export function playbackFinishedLine(title?: string | null): string {
     const name = title?.trim();
-    return `Finished. You watched ${name ? name : "this"} to the end.`;
+    return name
+        ? tr("Finished. You watched {title} to the end.", { title: name })
+        : tr("Finished. You watched this to the end.");
 }
 
 export type BadgeMediaStream = {
@@ -544,7 +687,8 @@ export function mediaBadges(source?: BadgeMediaSource | null): string[] {
     }
     if (audio) {
         const layout = (audio.ChannelLayout ?? "").toLowerCase();
-        if (layout.startsWith("7.1") || audio.Channels === 8) badges.push("7.1");
+        if (layout.startsWith("7.1") || audio.Channels === 8)
+            badges.push("7.1");
         else if (layout.startsWith("5.1") || audio.Channels === 6)
             badges.push("5.1");
         const format = audio.AudioSpatialFormat;
@@ -552,7 +696,10 @@ export function mediaBadges(source?: BadgeMediaSource | null): string[] {
         if (format != null) {
             if (format.toLowerCase() === "dolbyatmos") badges.push("Atmos");
             else if (format.toLowerCase() === "dtsx") badges.push("DTS:X");
-        } else if (profile.toLowerCase().includes("dolby atmos")) {
+        } else if (profile.toLowerCase().includes(
+            // Not shown: how the server names it.
+            "dolby atmos",
+        )) {
             badges.push("Atmos");
         } else if (profile.toLowerCase().includes("dts:x")) {
             badges.push("DTS:X");

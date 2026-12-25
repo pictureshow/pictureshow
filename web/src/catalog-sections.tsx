@@ -1,7 +1,14 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { Waiting } from "./waiting";
 import { Icon } from "./icons";
 import React, { useEffect, useRef, useState } from "react";
-import { type Account, type Jellyfin, type Row } from "@pictureshow/core";
+import {
+    tr,
+    trIn,
+    type Account,
+    type Jellyfin,
+    type Row,
+} from "@pictureshow/core";
 import { Cards, type CatalogItem, type CatalogDestination } from "./catalog";
 import { HomeHero } from "./home";
 import { personalRows, type PersonalRow } from "./personal-rows";
@@ -29,6 +36,7 @@ const shelves = new Map<string, Row[]>();
 const withoutTitle = (rows: Row[], out: CatalogItem) =>
     rows
         .map((r) =>
+            // Not shown: stable row key suffix.
             r.key.endsWith(":Continue watching")
                 ? { ...r, items: r.items.filter((i) => i.Id !== out.Id) }
                 : r,
@@ -44,6 +52,14 @@ export function openedAfresh(id: string) {
     for (const kept of [memo, shelves])
         for (const key of kept.keys())
             if (JSON.parse(key)[2] === id) kept.delete(key);
+    try {
+        for (const key of Object.keys(sessionStorage))
+            if (
+                key.startsWith(lastTabs) &&
+                JSON.parse(key.slice(lastTabs.length))[2] === id
+            )
+                sessionStorage.removeItem(key);
+    } catch {}
 }
 const lastTabs = "pictureshow.library-tab:";
 const lastTabKey = (key: string) => lastTabs + key;
@@ -57,11 +73,23 @@ export function forgetLibraryTabs(account: Account) {
         for (const key of kept.keys())
             if (key.startsWith(own)) kept.delete(key);
     try {
-        for (const key of Object.keys(localStorage))
-            if (key.startsWith(lastTabs + own)) localStorage.removeItem(key);
+        for (const store of [localStorage, sessionStorage])
+            for (const key of Object.keys(store))
+                if (key.startsWith(lastTabs + own)) store.removeItem(key);
     } catch {
         /* A browser that can't remove them couldn't save them either. */
     }
+}
+/** The view a library was left on in this window, also after a reload. */
+function tabNow(key: string): { tab: string; genre?: string } | undefined {
+    const kept = memo.get(key);
+    if (kept) return kept;
+    try {
+        const saved = JSON.parse(
+            sessionStorage.getItem(lastTabKey(key)) ?? "null",
+        );
+        if (typeof saved?.tab === "string") return saved;
+    } catch {}
 }
 function firstTab(key: string) {
     const { libraryOpens } = readPreferences();
@@ -77,6 +105,21 @@ function scope(client: Jellyfin, id: string) {
 }
 function scoped(path: string, params: Record<string, string>) {
     return path + "?" + new URLSearchParams(params);
+}
+function libraryTabLabel(tab: string): string {
+    switch (tab) {
+        case "Recommended":
+            return tr("Recommended");
+        case "Library":
+            // For translators: a tab with every title of a library, beside Recommended, Collections and Genres.
+            return trIn("titles", "All");
+        case "Collections":
+            return tr("Collections");
+        case "Genres":
+            return tr("Genres");
+        default:
+            return tab;
+    }
 }
 export function libraryTabs(
     type: string | undefined,
@@ -164,10 +207,14 @@ export function SearchSuggestions({ client, navigate, onError }: Props) {
                 .slice(0, 12);
             setRows(
                 [
-                    { key: "search:upnext", title: "Up next", items: next },
+                    {
+                        key: "search:upnext",
+                        title: tr("Next up"),
+                        items: next,
+                    },
                     {
                         key: "search:suggested",
-                        title: "Suggested for you",
+                        title: tr("Suggested for you"),
                         items: suggestionItems(a, b, []),
                     },
                 ].filter((r) => r.items.length),
@@ -198,7 +245,7 @@ export function SearchSuggestions({ client, navigate, onError }: Props) {
             ))}
             {failed && (
                 <button onClick={() => retry((v) => v + 1)}>
-                    Retry suggestions
+                    {tr("Retry suggestions")}
                 </button>
             )}
         </>
@@ -244,8 +291,8 @@ export function SearchMicrophone({
         <>
             <button
                 type="button"
-                aria-label={active ? "Stop listening" : "Voice search"}
-                title={active ? "Stop listening" : "Voice search"}
+                aria-label={active ? tr("Stop listening") : tr("Voice search")}
+                title={active ? tr("Stop listening") : tr("Voice search")}
                 aria-pressed={active}
                 onClick={() => {
                     if (ref.current) {
@@ -267,8 +314,12 @@ export function SearchMicrophone({
                         if (e.error !== "aborted")
                             setMessage(
                                 e.error === "not-allowed"
-                                    ? "Microphone access was denied. Type your search."
-                                    : "Voice search is unavailable. Type your search.",
+                                    ? tr(
+                                          "Microphone access was denied. Type your search.",
+                                      )
+                                    : tr(
+                                          "Voice search is unavailable. Type your search.",
+                                      ),
                             );
                     };
                     speech.onend = () => {
@@ -281,7 +332,7 @@ export function SearchMicrophone({
                     } catch {
                         ref.current = null;
                         setMessage(
-                            "Voice search is unavailable. Type your search.",
+                            tr("Voice search is unavailable. Type your search."),
                         );
                     }
                 }}
@@ -308,8 +359,8 @@ export function LibrarySections({
             ["CollectionFolder", "UserView"].includes(parent.Type) &&
             ["movies", "tvshows"].includes(parent.CollectionType ?? "");
     const [featured, feature] = useState<CatalogItem>();
-    const [tab, setTab] = useState(() => memo.get(key)?.tab ?? firstTab(key)),
-        [genre, setGenre] = useState(memo.get(key)?.genre),
+    const [tab, setTab] = useState(() => tabNow(key)?.tab ?? firstTab(key)),
+        [genre, setGenre] = useState(() => tabNow(key)?.genre),
         [collections, setCollections] = useState<CatalogItem[]>([]),
         [genres, setGenres] = useState<CatalogItem[]>([]),
         [rows, setRows] = useState<Row[]>(() => shelves.get(key) ?? []),
@@ -366,9 +417,13 @@ export function LibrarySections({
         const left = shelves.get(key);
         setRows(left ?? []);
         feature(undefined);
-        const row = async (title: string, params: Record<string, string>) => ({
+        const row = async (
+            id: string,
+            title: string,
+            params: Record<string, string>,
+        ) => ({
             title,
-            key: "lib:" + parent.Id + ":" + title,
+            key: "lib:" + parent.Id + ":" + id,
             items:
                 (
                     await client.catalog<Page>(
@@ -383,7 +438,7 @@ export function LibrarySections({
                     )
                 ).Items ?? [],
         });
-        const progress = async (path: string, title: string) => {
+        const progress = async (path: string, id: string, title: string) => {
             const data = await client.catalog<Page>(
                 scoped(path, {
                     parentId: parent.Id,
@@ -397,7 +452,7 @@ export function LibrarySections({
             return [
                 {
                     title,
-                    key: "lib:" + parent.Id + ":" + title,
+                    key: "lib:" + parent.Id + ":" + id,
                     items: (data.Items ?? []).filter(
                         (i) =>
                             i.Type ===
@@ -407,13 +462,23 @@ export function LibrarySections({
                 },
             ];
         };
-        const going = progress("UserItems/Resume", "Continue watching");
+        const going = progress(
+            "UserItems/Resume",
+            // Not shown: stable row key.
+            "Continue watching",
+            tr("Continue watching"),
+        );
         const reads: Promise<Row[]>[] = [
             going,
             ...(type === "Series"
                 ? [
                       // A show stands in one of the two rows, not in both (BROWSE-08).
-                      progress("Shows/NextUp", "Next up").then(async ([r]) => {
+                      progress(
+                          "Shows/NextUp",
+                          // Not shown: stable row key.
+                          "Next up",
+                          tr("Next up"),
+                      ).then(async ([r]) => {
                           const [resumed] = await going.catch(() => []);
                           return [
                               {
@@ -427,22 +492,40 @@ export function LibrarySections({
                       }),
                   ]
                 : []),
-            row("Recently added", {
-                sortBy: "DateCreated",
-                sortOrder: "Descending",
-            }).then((r) => [r]),
-            row("Recently released", {
-                sortBy: "PremiereDate",
-                sortOrder: "Descending",
-            }).then((r) => [r]),
-            row("Top rated unwatched", {
-                sortBy: "CommunityRating",
-                sortOrder: "Descending",
-                isPlayed: "false",
-            }).then((r) => [r]),
-            row("Favorites", { isFavorite: "true", sortBy: "SortName" }).then(
-                (r) => [r],
-            ),
+            row(
+                // Not shown: stable row key.
+                "Recently added",
+                tr("Recently added"),
+                {
+                    sortBy: "DateCreated",
+                    sortOrder: "Descending",
+                },
+            ).then((r) => [r]),
+            row(
+                // Not shown: stable row key.
+                "Recently released",
+                tr("Recently released"),
+                {
+                    sortBy: "PremiereDate",
+                    sortOrder: "Descending",
+                },
+            ).then((r) => [r]),
+            row(
+                // Not shown: stable row key.
+                "Top rated unwatched",
+                tr("Top rated unwatched"),
+                {
+                    sortBy: "CommunityRating",
+                    sortOrder: "Descending",
+                    isPlayed: "false",
+                },
+            ).then((r) => [r]),
+            row(
+                // Not shown: stable row key.
+                "Favorites",
+                tr("Favorites"),
+                { isFavorite: "true", sortBy: "SortName" },
+            ).then((r) => [r]),
         ];
         for (const source of personalRows(client, prefs, parent))
             reads.push(source.load());
@@ -493,7 +576,11 @@ export function LibrarySections({
     }, [tab, genre, genres]);
     if (!enabled) return <>{renderGrid()}</>;
     function choose(next: string, g?: string) {
-        memo.set(key, { tab: next, genre: g });
+        const now = { tab: next, genre: g };
+        memo.set(key, now);
+        try {
+            sessionStorage.setItem(lastTabKey(key), JSON.stringify(now));
+        } catch {}
         try {
             localStorage.setItem(lastTabKey(key), next);
         } catch {}
@@ -507,7 +594,7 @@ export function LibrarySections({
     );
     return (
         <>
-            <div className="catalog-tabs" aria-label="Library views">
+            <div className="catalog-tabs" aria-label={tr("Library views")}>
                 {tabs.map((t) => (
                     <button
                         key={t}
@@ -515,12 +602,12 @@ export function LibrarySections({
                         aria-pressed={tab === t}
                         onClick={() => choose(t)}
                     >
-                        {t === "Library" ? "All" : t}
+                        {libraryTabLabel(t)}
                     </button>
                 ))}
             </div>
             {!ready ? (
-                <p role="status">Loading library…</p>
+                <Waiting>{tr("Loading library…")}</Waiting>
             ) : tab === "Library" ? (
                 renderGrid()
             ) : tab === "Collections" ? (
@@ -531,13 +618,16 @@ export function LibrarySections({
                     grid
                     row={{
                         key: "collections:" + parent.Id,
-                        title: "Collections",
+                        title: tr("Collections"),
                         items: collections,
                     }}
                 />
             ) : tab === "Genres" ? (
                 <>
-                    <div className="catalog-tabs" aria-label="Choose a genre">
+                    <div
+                        className="catalog-tabs"
+                        aria-label={tr("Choose a genre")}
+                    >
                         {genres.map((g) => (
                             <button
                                 key={g.Id}
@@ -564,6 +654,8 @@ export function LibrarySections({
                                 item={featured ?? rows[0].items[0]}
                                 showLogo
                                 showClock={false}
+                                navigate={navigate}
+                                onError={onError}
                             />
                         </div>
                     )}
@@ -585,15 +677,17 @@ export function LibrarySections({
                         />
                     ))}
                     {busy && !shelves.has(key) && (
-                        <p role="status">Loading recommendations…</p>
+                        <Waiting as="row">
+                            {tr("Loading recommendations…")}
+                        </Waiting>
                     )}
                     {error && (
                         <button onClick={() => retry((n) => n + 1)}>
-                            Retry recommendations
+                            {tr("Retry recommendations")}
                         </button>
                     )}
                     {!busy && !error && !rows.length && (
-                        <p>No recommendations yet.</p>
+                        <p>{tr("No recommendations yet.")}</p>
                     )}
                 </>
             )}

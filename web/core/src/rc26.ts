@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { tr } from "./words";
 /** Pure viewing policies; milliseconds are absolute source positions. */
 export const seekStepTarget = (
     positionMs: number,
@@ -42,6 +43,7 @@ export function playbackReportFields(
     subtitleViewer: boolean,
 ) {
     if (!["start", "progress", "stop"].includes(kind))
+        // Not shown: caller contract error.
         throw new RangeError("Unknown report kind");
     return `kind=${kind} positionMs=${Math.trunc(positionTicks / 10000)} audio=${kind === "stop" ? "omitted" : (audio ?? "omitted")} subtitle=${kind === "stop" ? "omitted" : (subtitle ?? "omitted")} audioOrigin=${audioViewer ? "viewer" : "automatic"} subtitleOrigin=${subtitleViewer ? "viewer" : "automatic"}`;
 }
@@ -52,7 +54,8 @@ export type PlaybackHttpOutcome = {
     elapsedMs: number;
 };
 /** It may be the only cue heard, so it names the action. */
-export const detailReadyCue = (actionLabel: string) => `Ready. ${actionLabel}`;
+export const detailReadyCue = (actionLabel: string) =>
+    tr("Ready. {action}", { action: actionLabel });
 
 /** Ready is a transition on the same held control, never a later focus visit. */
 export class DetailReadyFeedback {
@@ -88,7 +91,7 @@ export class DetailReadyFeedback {
             sameFocus &&
             resumed &&
             !options.cancelled
-                ? "Ready"
+                ? tr("Ready")
                 : null;
         if (cue && options.submitted !== false) this.wasPresented = false;
         this.previousFocus = focused;
@@ -107,18 +110,37 @@ export const detailActionDescription = (
     currentState: string | null,
     available: boolean,
 ) => (available ? currentState : null);
-export const detailHeldActionLabel = (target: string) =>
-    (
-        ({
-            primary: "Play",
-            "from-start": "Play from start",
-            played: "Watched",
-        }) as Record<string, string>
-    )[target] ?? "Favorite";
-export const detailUnavailableActionLabel = (target: string) =>
-    target === "from-start"
-        ? "Start unavailable"
-        : `${detailHeldActionLabel(target)} unavailable`;
+export const detailHeldActionLabel = (target: string) => {
+    switch (target) {
+        case "primary":
+            // For translators: the button that starts a film or episode.
+            return tr("Play");
+        case "from-start":
+            return tr("Play from start");
+        case "played":
+            // For translators: the name of the button that marks a title watched.
+            return tr("Watched");
+        default:
+            // For translators: the button with a heart that keeps a title among the favorites.
+            return tr("Favorite");
+    }
+};
+export const detailUnavailableActionLabel = (target: string) => {
+    switch (target) {
+        case "primary":
+            // For translators: the Play button, which can't be used now.
+            return tr("Play unavailable");
+        case "from-start":
+            // For translators: the button that plays from the start, which can't be used now.
+            return tr("Start unavailable");
+        case "played":
+            // For translators: the Watched button, which can't be used now.
+            return tr("Watched unavailable");
+        default:
+            // For translators: the Favorite button, which can't be used now.
+            return tr("Favorite unavailable");
+    }
+};
 export const detailFailureKey = (
     readRecovery: boolean,
     retrying: boolean,
@@ -197,20 +219,43 @@ export const detailNeedsPendingControls = (
 export const detailRequestedActionLabel = (
     target: string,
     newlyAccepted: boolean,
-) =>
-    newlyAccepted
-        ? target === "primary"
-            ? "Play requested"
-            : target === "from-start"
-              ? "Start requested"
-              : `${detailHeldActionLabel(target)} change requested`
-        : `${detailHeldActionLabel(target)} already requested`;
+) => {
+    if (newlyAccepted) {
+        switch (target) {
+            case "primary":
+                // For translators: read out when Play was pressed and playing hasn't begun.
+                return tr("Play requested");
+            case "from-start":
+                // For translators: read out when playing from the start was asked for and hasn't begun.
+                return tr("Start requested");
+            case "played":
+                // For translators: read out when the Watched button was pressed and the server hasn't answered.
+                return tr("Watched change requested");
+            default:
+                // For translators: read out when the Favorite button was pressed and the server hasn't answered.
+                return tr("Favorite change requested");
+        }
+    }
+    switch (target) {
+        case "primary":
+            // For translators: the Play button was pressed already.
+            return tr("Play already requested");
+        case "from-start":
+            return tr("Play from start already requested");
+        case "played":
+            // For translators: the Watched button was pressed already.
+            return tr("Watched already requested");
+        default:
+            // For translators: the Favorite button was pressed already.
+            return tr("Favorite already requested");
+    }
+};
 export const catalogRevisionNeedsRefresh = (
     previous: number | null,
     current: number,
 ) => previous === null || previous !== current;
 export const detailReadBandText = (retrying: boolean, reason: string) =>
-    retrying ? "Loading item. Please wait." : reason;
+    retrying ? tr("Loading item. Please wait.") : reason;
 export const detailSessionNeedsRead = (
     newRevision: boolean,
     refreshed: boolean,

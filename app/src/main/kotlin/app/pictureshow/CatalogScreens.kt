@@ -5,12 +5,10 @@ package app.pictureshow
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -35,7 +33,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
@@ -88,17 +85,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -136,19 +130,15 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.tv.material3.Border
-import androidx.tv.material3.Button
 import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
@@ -177,6 +167,18 @@ import app.pictureshow.core.jumpLetter
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.sortDirectionLabel
 import app.pictureshow.core.summaryWithoutLinks
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Button
+import app.pictureshow.tv.CountBadge
+import app.pictureshow.tv.PictureCard
+import app.pictureshow.tv.PictureShape
+import app.pictureshow.tv.ProgressLine
+import app.pictureshow.tv.WatchedBadge
+import app.pictureshow.tv.pictureFocus
+import app.pictureshow.tv.toScreenEdges
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.TvType
 import app.pictureshow.ui.rememberPictureInMemory
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -187,9 +189,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal val CatalogBackground = Color(0xFF10131C)
-internal val CatalogMuted = Color(0xFFB9C1D6)
-internal val SelectedSeasonOutline = Color(0xFFB8C4FF)
+internal val CatalogBackground = DarkLook.page
+internal val CatalogMuted = DarkLook.second
 private val HEADER_ROWS = setOf("account", "search", "favorites", "settings", "live-tv", "requests", "customize", "profile")
 
 /** The TV home header (account, Search, Settings, Requests, Downloads); it scrolls sideways when the actions outgrow the screen. */
@@ -201,14 +202,35 @@ internal const val HOME_ACTIONS_TAG = "home:actions"
 /** HOME-20: how long focus rests on a card before the hero changes to it. */
 internal const val HOME_HERO_SETTLE_MILLIS = 140L
 
-// HOME-22/25/28: tall enough for logo, episode subtitle, facts and two whole summary lines (~180 dp) while leaving
-// 352 dp for the shelves so a focused poster card plus its 46 dp heading lead fits whole with its heading on screen.
-private val HOME_HERO_HEIGHT = 188.dp
-private val HOME_HERO_LOGO_HEIGHT = 56.dp
+// HOME-22/25/28: logo, facts and two lines of summary, then room for a shelf of posters whole with its heading.
+private val HOME_HERO_HEIGHT = 212.dp
+private val HOME_HERO_TOP = 33.dp
 private val HOME_HERO_HEIGHT_LARGE_TYPE = 96.dp
-private val HOME_INSET = 24.dp
-private const val HOME_BACKDROP_WIDTH_FRACTION = .74f
-private const val HOME_BACKDROP_HEIGHT_FRACTION = .8f
+
+// The title page's hero ends, logo and all, 230 dp down; larger type gives up empty picture so the buttons stay on screen.
+private val DETAIL_TOP = 32.dp
+private val DETAIL_HERO_HEIGHT = 230.dp - DETAIL_TOP
+private val DETAIL_HERO_LARGE_TYPE = 140.dp
+private val DETAIL_TITLE_WIDTH = 600.dp
+private val HOME_INSET = TvLook.marginBesideMenu - RailCollapsedWidth
+
+private const val LIBRARY_HERO = "LibraryHero"
+
+/**
+ * CAT-20: a library over the wide picture its tile shows, which came from this viewer's own read; the server's picture of a
+ * library stays withheld (ACCESS-01). Null for anything else, and for a library whose tile has no wide picture (yet).
+ */
+internal fun libraryHero(item: MediaItem, account: Account): MediaItem? {
+    if (app.pictureshow.core.libraryArtQuery(item) == null) return null
+    val art = app.pictureshow.ui.CollageCache.get(account.key, item.id)?.firstOrNull { it.type == "Backdrop" } ?: return null
+    return MediaItem(
+        item.id,
+        item.name,
+        type = LIBRARY_HERO,
+        parentBackdropItemId = art.itemId,
+        parentBackdropImageTags = listOf(art.tag)
+    )
+}
 
 /** Holds the focused Home card outside CatalogHome's composition scope so D-pad travel doesn't recompose every shelf. */
 private class HomeHeroState {
@@ -227,7 +249,9 @@ private class HomeHeroState {
 @Composable
 private fun rememberHomeHeroShown(heroState: HomeHeroState, rows: List<app.pictureshow.core.HomeRow>, fallback: MediaItem?): MediaItem? {
     ReportDrawnWhen { heroState.candidate != null }
-    return heroState.hero.shown?.let { shown -> rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
+    return heroState.hero.shown?.let { shown ->
+        if (shown.type == LIBRARY_HERO) shown else rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
+    }
         ?: fallback
 }
 
@@ -244,7 +268,7 @@ private fun BoxScope.HomeHeroBackdropLayer(
         heroShown,
         account,
         CatalogBackground,
-        Modifier.align(Alignment.TopEnd).fillMaxWidth(HOME_BACKDROP_WIDTH_FRACTION).fillMaxHeight(HOME_BACKDROP_HEIGHT_FRACTION)
+        Modifier.fillMaxSize()
             .testTag("home:backdrop"),
         settleMillis = 0,
         readyMillis = HERO_SWITCH_READY_MILLIS,
@@ -256,7 +280,7 @@ private fun BoxScope.HomeHeroBackdropLayer(
             music,
             account,
             { heroState.hero.fade },
-            Modifier.align(Alignment.TopEnd).fillMaxWidth(HOME_BACKDROP_WIDTH_FRACTION).fillMaxHeight(HOME_BACKDROP_HEIGHT_FRACTION)
+            Modifier.fillMaxSize()
         )
     }
 }
@@ -275,7 +299,7 @@ private fun HomeHeroHeaderBlock(
     val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
     Box(
         Modifier.fillMaxWidth().height(if (largeType) HOME_HERO_HEIGHT_LARGE_TYPE else HOME_HERO_HEIGHT)
-            .padding(start = 24.dp, top = if (largeType) 12.dp else 14.dp, end = 48.dp)
+            .padding(start = HOME_INSET, top = if (largeType) 12.dp else HOME_HERO_TOP, end = 48.dp)
             // Whatever a long title or a large font adds is cut here, never drawn over the shelf below.
             .clipToBounds()
             .catalogFocusTarget(!handoff).testTag("home:hero"),
@@ -290,9 +314,9 @@ private fun HomeHeroHeaderBlock(
             HeroTitleBlock(
                 heroShown,
                 account,
-                Modifier.fillMaxWidth(.56f),
+                Modifier.width(TvLook.textWidth),
                 summaryLines = if (largeType) 0 else 2,
-                logoHeight = if (largeType) 36.dp else HOME_HERO_LOGO_HEIGHT,
+                logoHeight = if (largeType) 36.dp else TvLook.homeLogo.maxHeight,
                 subtitle = subtitle,
                 compact = largeType,
                 summary = homeHeroSummary(heroShown),
@@ -307,29 +331,9 @@ private fun HomeHeroHeaderBlock(
     }
 }
 
-/**
- * What a TV shows for the second or so its first Home takes: the shapes of the two shelves that are coming, where they will be.
- * A line of text on an empty page looked unfinished on every start. It says "Loading your home…" to a screen reader.
- */
+/** What a TV shows for the second or so its first Home takes: the shapes of the shelves that are coming, where they will be. */
 @Composable
-private fun HomeArriving(modifier: Modifier) {
-    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) { shown.animateTo(1f, androidx.compose.animation.core.tween(300, delayMillis = 150)) }
-    val shape = Color(0xFF1A2030)
-    Column(modifier.graphicsLayer { alpha = shown.value }.semantics { contentDescription = "Loading your home…" }) {
-        for (wide in listOf(true, false)) {
-            Box(Modifier.padding(vertical = 6.dp).size(width = 168.dp, height = 16.dp).background(shape, RoundedCornerShape(4.dp)))
-            Row(Modifier.padding(top = 14.dp, bottom = 65.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                repeat(if (wide) 4 else 6) {
-                    Box(
-                        Modifier.requiredSize(if (wide) 240.dp else 144.dp, if (wide) 135.dp else 216.dp)
-                            .background(shape, RoundedCornerShape(12.dp))
-                    )
-                }
-            }
-        }
-    }
-}
+private fun HomeArriving(modifier: Modifier) = ArrivingShapes(Arriving.Shelves, "Loading your home…", tv = true, modifier)
 
 /** The hero's second line: an episode's own name under its series' logo or name. */
 internal fun heroSubtitle(item: MediaItem): String? =
@@ -449,10 +453,18 @@ internal fun CatalogHome(
     }
     // A new try after an error keeps the error's buttons while the remote is on one of them. Taken away under it, the
     // remote fell to the rail's first entry, the account, and Home took that for the viewer's choice (rc71, on a TV).
+    val reach = rememberServerReach(state.unreachable, account.server)
     val errorText = when {
-        // HOME-09: what the page still shows is from earlier, and it says so.
-        state.unreachable && rows.isNotEmpty() ->
-            app.pictureshow.core.homeNotice(true, state.error, true, onWatchDownloads != null, account.server.name).text
+        // HOME-09: why the server can't be read, and that what the page still shows is from earlier.
+        state.unreachable && (rows.isNotEmpty() || onHeaderSettings == null) -> app.pictureshow.core.homeNotice(
+            true,
+            state.error,
+            rows.isNotEmpty(),
+            onWatchDownloads != null,
+            account.server.name,
+            reach,
+            thisDevice(touch = false)
+        ).text
         onWatchDownloads != null && onHeaderSettings == null -> OFFLINE_UNREACHABLE_TEXT
         else -> state.error
     }
@@ -654,6 +666,9 @@ internal fun CatalogHome(
 
     // Switch user and Sign out stand under an empty Home only; with shelves the account in the rail and Settings have them.
     suspend fun focusFooter(requester: FocusRequester): Boolean = rows.isEmpty() && focusAction("profile", headerItems, requester)
+    // The row a second quick press counts from: where the first one is still going, or it would be lost.
+    var movingTo by remember { mutableStateOf<Pair<Job?, Int>?>(null) }
+    fun leavingFrom(row: Int): Int = movingTo?.takeIf { (move, _) -> move?.isActive == true && move === movement }?.second ?: row
     fun moveRow(index: Int) {
         // Nothing is below the last shelf.
         if (rows.isNotEmpty() && index >= rows.size) return
@@ -671,6 +686,7 @@ internal fun CatalogHome(
                 }
             }
         }
+        movingTo = movement to index
     }
     // Back below the first shelf returns to the top of home, where it opened. Along the first shelf it returns to that
     // shelf's first card: twenty cards into Continue watching, one press used to close the app. Back there leaves it.
@@ -746,7 +762,7 @@ internal fun CatalogHome(
                 RailEntry(
                     "favorites",
                     "Favorites",
-                    tvIcon("heart"),
+                    tvIcon("heart-outline"),
                     "home:favorites",
                     onClick = {
                         selectedRow = "favorites"
@@ -886,8 +902,8 @@ internal fun CatalogHome(
                         .padding(start = RailCollapsedWidth + HOME_INSET, top = hero)
                 )
             }
-            // HOME-28: the time, top right over the hero with a subtle top scrim for contrast over bright art.
-            BrowseClockOverlay(scrimOver = false)
+            // HOME-28: the time, top right in the corner the hero's shade darkens.
+            BrowseClockOverlay()
             Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth).onFocusChanged { onShelves = it.hasFocus }) {
                 // HOME-20..22: the focused title's logo or name, facts and summary, above the shelves.
                 HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff, homeMusic, arriving)
@@ -973,12 +989,12 @@ internal fun CatalogHome(
                                             // Reserve the 1.06x focus scale and border inside the shelf clip; the start
                                             // inset lines the first card up with the heading (HOME-28).
                                             contentPadding = PaddingValues(
-                                                start = HOME_INSET + 16.dp,
+                                                start = HOME_INSET,
                                                 top = 10.dp,
                                                 end = 48.dp,
                                                 bottom = 14.dp
                                             ),
-                                            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap)
                                         ) {
                                             itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
                                                 endCard(itemIndex) { endModifier ->
@@ -996,7 +1012,10 @@ internal fun CatalogHome(
                                                         .onFocusChanged {
                                                             // A face keeps the hero on the title its caption names.
                                                             if (it.isFocused) {
-                                                                heroState.focus(row.heroItems[item.id] ?: item, heroFallback)
+                                                                heroState.focus(
+                                                                    row.heroItems[item.id] ?: libraryHero(item, account) ?: item,
+                                                                    heroFallback
+                                                                )
                                                                 if (!firstCardFocused) {
                                                                     StartupProbe.first("home:first-focus")
                                                                     firstCardFocused = true
@@ -1022,12 +1041,12 @@ internal fun CatalogHome(
                                                             if (it.type != KeyEventType.KeyDown) {
                                                                 false
                                                             } else if (it.key == Key.DirectionDown) {
-                                                                moveRow(rowIndex + 1)
+                                                                moveRow(leavingFrom(rowIndex) + 1)
                                                                 true
                                                             } else if (it.key == Key.DirectionUp) {
                                                                 // The hero takes no focus: Up from the first shelf
                                                                 // opens the rail on Search.
-                                                                moveRow(rowIndex - 1)
+                                                                moveRow(leavingFrom(rowIndex) - 1)
                                                                 true
                                                             } else {
                                                                 false
@@ -1279,6 +1298,7 @@ internal fun CatalogHome(
     val firstRow = rows.firstOrNull()
     val firstCard = firstRow?.items?.firstOrNull()
     var arrivedOn by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var headedFor by remember { mutableStateOf<String?>(null) }
     val firstCardEntry =
         !returning && !initialNavigation && (!restored || askingAgain) && savedRow.isEmpty() && firstCard != null
     LaunchedEffect(homeLifecycle, firstCardEntry, firstRow?.key, firstCard?.id) {
@@ -1301,7 +1321,7 @@ internal fun CatalogHome(
     LaunchedEffect(homeLifecycle, firstRow?.key, firstCard?.id) {
         val (row, card) = arrivedOn ?: return@LaunchedEffect
         if (homeLifecycle != Lifecycle.State.RESUMED || firstRow == null || firstCard == null) return@LaunchedEffect
-        if (initialNavigation || selectedRow != row || (rowPositions[row] ?: 0) > 0) {
+        if (initialNavigation || (selectedRow != row && selectedRow != headedFor) || (rowPositions[selectedRow] ?: 0) > 0) {
             arrivedOn = null
             return@LaunchedEffect
         }
@@ -1309,11 +1329,21 @@ internal fun CatalogHome(
             arrivedOn = row to firstCard.id
             return@LaunchedEffect
         }
-        arrivedOn = firstRow.key to firstCard.id
+        headedFor = firstRow.key
         list.requestScrollToItem(0)
         rowStates.getValue(firstRow.key).requestScrollToItem(0)
         movement?.cancel()
-        movement = scope.launch { focusRow(0, emptyMap(), emptyMap()) }
+        movement = scope.launch {
+            // It has arrived only once it is there. A TV that just started or updated can be too slow for one try, which
+            // left the remote a shelf down (rc80), and the reads can change the first card again on the way.
+            var tries = 0
+            while (!initialNavigation && tries++ < ARRIVAL_TRIES) {
+                if (focusRow(0, emptyMap(), emptyMap())) {
+                    arrivedOn = firstRow.key to firstCard.id
+                    break
+                }
+            }
+        }
     }
     LaunchedEffect(
         homeLifecycle,
@@ -1401,9 +1431,13 @@ internal fun CatalogHome(
 }
 
 /** The words every Android sign-out question uses (AUTH-10); [device] is "TV", "phone" or "tablet". */
-internal fun signOutQuestion(user: String) = "Sign out of $user?"
+internal fun signOutQuestion(user: String) = tr("Sign out of {user}?", "user" to user)
 
-internal fun signOutConsequence(device: String) = "You'll have to sign in again. Your account stays saved on this $device."
+internal fun signOutConsequence(device: String) = when (device) {
+    "TV" -> tr("You'll have to sign in again. Your account stays saved on this TV.")
+    "tablet" -> tr("You'll have to sign in again. Your account stays saved on this tablet.")
+    else -> tr("You'll have to sign in again. Your account stays saved on this phone.")
+}
 
 /** AUTH-10: Sign out asks first, starting on Cancel. Back is Cancel. */
 @Composable
@@ -1411,7 +1445,7 @@ internal fun SignOutConfirmation(user: String, onCancel: () -> Unit, onConfirm: 
     val cancel = remember { FocusRequester() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onCancel) {
         Column(
-            Modifier.width(480.dp).background(Color(0xFF1B2130), RoundedCornerShape(16.dp)).padding(24.dp)
+            Modifier.width(480.dp).background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius)).padding(24.dp)
                 .testTag("sign-out:confirm"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1421,11 +1455,11 @@ internal fun SignOutConfirmation(user: String, onCancel: () -> Unit, onConfirm: 
             Button(
                 onClick = onCancel,
                 modifier = Modifier.fillMaxWidth().focusRequester(cancel).testTag("sign-out:cancel")
-            ) { Text("Cancel") }
+            ) { Text(tr("Cancel")) }
             Button(
                 onClick = onConfirm,
                 modifier = Modifier.fillMaxWidth().testTag("sign-out:confirm-button")
-            ) { Text("Sign out") }
+            ) { Text(tr("Sign out")) }
         }
         LaunchedEffect(Unit) {
             withFrameNanos { }
@@ -1448,7 +1482,7 @@ private fun AccountMenu(
     val first = remember { FocusRequester() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(420.dp).background(Color(0xFF1B2130), RoundedCornerShape(16.dp)).padding(24.dp)
+            Modifier.width(420.dp).background(DarkLook.panel, RoundedCornerShape(TvLook.panelRadius)).padding(24.dp)
                 .testTag("home:account-menu"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1516,6 +1550,13 @@ fun CatalogGrid(
     artworkUrls: Map<String, String> = emptyMap(),
     /** Above the header; less where a tab bar already keeps it off the screen's edge. */
     topPadding: Dp = 32.dp,
+    /**
+     * BROWSE-08: a page with its own name and tabs stands over this much of the top. The controls then go on the line of the
+     * tabs, right, and the page says the count and place itself.
+     */
+    underTabs: Dp? = null,
+    onControlsWidth: (Int) -> Unit = {},
+    onPosition: (String?) -> Unit = {},
     /** Counts Down presses from a tab bar above: each one goes past Sort to the title the viewer was on, or the first. */
     cardRequests: Int = 0
 ) {
@@ -1713,7 +1754,9 @@ fun CatalogGrid(
 
     val platformBringIntoView = LocalBringIntoViewSpec.current
     val focusMargin = with(LocalDensity.current) { FocusedCardMargin.toPx() }
-    val stripInset = with(LocalDensity.current) { ContextStripHeight.toPx() }
+    // Nothing is pinned over the grid where the page's own bar stands above it.
+    val pinnedHeight = if (underTabs == null) ContextStripHeight else 0.dp
+    val stripInset = with(LocalDensity.current) { pinnedHeight.toPx() }
     val gridBringIntoView = remember(platformBringIntoView, focusMargin, stripInset) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = focusedCardScrollDistance(
@@ -1732,8 +1775,112 @@ fun CatalogGrid(
     }
     // Grid headings/card focus provide context. A navigation destination is not a pane:
     // late pane events from this departing grid would speak its title over detail focus.
-    val reveal = Modifier.revealFocusAfterFontChange(grid, ContextStripHeight, revealKey)
-    Box(modifier = Modifier.fillMaxSize().background(CatalogBackground).testTag("grid").accessibilityGroup()) {
+    // Large type has no room for the words beside the marks; the spoken names never change.
+    val worded = LocalDensity.current.fontScale <= UNBOUNDED_TITLE_FONT_SCALE
+    val controls: @Composable () -> Unit = {
+        FlowRow(
+            modifier = Modifier.accessibilityGroup().semantics {
+                traversalIndex = 1f
+            }.then(
+                // Keep the visual/input controls while withholding their early accessibility targets.
+                if (!restored) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
+            ).onPreviewKeyEvent {
+                // Down from the controls returns to the card Up left, in its column. A control on
+                // an upper wrapped line goes to the line below it first.
+                if (it.type != KeyEventType.KeyDown) {
+                    false
+                } else if (it.key == Key.DirectionUp && underTabs != null && headFocus != null) {
+                    // On the tabs' own line, so Up goes to them as it does from a line of their own.
+                    dropWaitingMoves()
+                    headFocus.requestFocus()
+                } else if (it.key == Key.DirectionDown &&
+                    items.isNotEmpty() &&
+                    sortBottoms[focusedSort] == sortBottoms.values.maxOrNull()
+                ) {
+                    moving?.isActive == true || focusCard(focusedIndex.coerceAtLeast(0), FocusDirection.Down)
+                } else {
+                    dropWaitingMoves()
+                    false
+                }
+            },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            fun sortControl(index: Int) = Modifier.onFocusChanged { if (it.isFocused) focusedSort = index }
+                .onGloballyPositioned { sortBottoms[index] = it.positionInParent().y + it.size.height }
+            DisposableEffect(state.sortBy) {
+                sortRequests[state.sortBy] = firstSort
+                onDispose { sortRequests.remove(state.sortBy) }
+            }
+            val sortName = GridSorts.firstOrNull { it.first == state.sortBy }?.second ?: "Name"
+            val hasDirection = app.pictureshow.core.sortHasDirection(state.sortBy)
+            app.pictureshow.tv.AssistChip(
+                onClick = { sorting = true },
+                modifier = Modifier.focusRequester(
+                    firstSort
+                ).then(sortControl(0)).testTag("grid:sort:${state.sortBy}").semantics {
+                    // BROWSE-08: the spoken name says what the control is, not just its value.
+                    contentDescription = "Sort: $sortName"
+                    if (hasDirection) stateDescription = sortDirectionLabel(state.descending)
+                }
+            ) {
+                val sortArrow = when {
+                    !hasDirection -> null
+                    state.descending -> "arrow-down"
+                    else -> "arrow-up"
+                }
+                SortChipContent(sortName, sortArrow, leading = "sort")
+            }
+            if (onFilters != null) {
+                // A funnel, and the number of filters on when there are any; the words are its spoken name.
+                app.pictureshow.tv.FilterChip(
+                    selected = state.filters.active,
+                    onClick = onFilters,
+                    modifier = sortControl(1).testTag("grid:filters").semantics {
+                        contentDescription = filterChipLabel(state.filters)
+                    }
+                ) { SortChipContent(filterSummary(state.filters) ?: tr("Filter").takeIf { worded }, null, leading = "filter") }
+            }
+            if (onDisplay != null) {
+                app.pictureshow.tv.AssistChip(
+                    onClick = { viewing = true },
+                    modifier = sortControl(2).testTag("grid:display").semantics {
+                        contentDescription = "View: ${state.view.spoken}"
+                    }
+                ) {
+                    SortChipContent(tr("View").takeIf { worded }, null, leading = if (state.list) "list" else "grid")
+                }
+            }
+            if (onShuffle != null && state.items.isNotEmpty()) {
+                app.pictureshow.tv.AssistChip(
+                    onClick = {
+                        shuffled = true
+                        onShuffle()
+                    },
+                    modifier = Modifier.focusRequester(
+                        shuffleFocus
+                    ).then(sortControl(3)).testTag("grid:shuffle").semantics {
+                        contentDescription = "Shuffle"
+                    }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
+                        Icon(tvIcon("shuffle"), contentDescription = null, modifier = Modifier.size(size * 1.25f))
+                        if (worded) Text(tr("Shuffle"), Modifier.clearAndSetSemantics {})
+                    }
+                }
+            }
+        }
+    }
+    val reveal = Modifier.revealFocusAfterFontChange(grid, pinnedHeight, revealKey)
+    Box(
+        modifier = Modifier.fillMaxSize().then(if (underTabs == null) Modifier.background(CatalogBackground) else Modifier)
+            .testTag("grid").accessibilityGroup()
+    ) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides gridBringIntoView) {
             LazyVerticalGrid(
                 // Six posters across a 1080p TV (Round 3, leg 194), or four wide tiles for Genres; the rail takes its own column.
@@ -1744,12 +1891,18 @@ fun CatalogGrid(
                     else -> GridCells.Adaptive(GridPosterMinWidth * state.size.scale)
                 },
                 state = grid,
-                modifier = reveal.fillMaxSize().focusRestorer().testTag("grid:items").semantics { traversalIndex = 0f },
+                modifier = Modifier.padding(top = underTabs ?: 0.dp).then(reveal).fillMaxSize().focusRestorer().testTag("grid:items")
+                    .semantics { traversalIndex = 0f },
                 // The grid reaches the screen's edges, so only the screen clips a focused card's 1.1x scale.
                 contentPadding = PaddingValues(
-                    start = 56.dp,
-                    end = if (railShown) 56.dp + LetterRailWidth else 56.dp,
-                    top = if (pinStrip) ContextStripHeight + 8.dp else topPadding,
+                    // The first poster stands on the page's margin, under its name; the last leaves the rail its room.
+                    start = TvLook.margin,
+                    end = GridEndPadding + if (railShown) LetterRailWidth else 0.dp,
+                    top = when {
+                        underTabs != null -> 0.dp
+                        pinStrip -> ContextStripHeight + 8.dp
+                        else -> topPadding
+                    },
                     bottom = 32.dp
                 ),
                 horizontalArrangement = Arrangement.spacedBy(if (state.list) 20.dp else 16.dp),
@@ -1759,8 +1912,7 @@ fun CatalogGrid(
                 // focused card with a three-line title needs at the largest system font.
                 item(key = "grid:header", span = { GridItemSpan(maxLineSpan) }) {
                     Column(
-                        // Sits on the screen's 48 dp keyline, not the cards' 56 dp one.
-                        Modifier.offset(x = -GridHeaderOutset).padding(bottom = 12.dp).onFocusChanged {
+                        Modifier.padding(bottom = if (underTabs == null) 12.dp else 0.dp).onFocusChanged {
                             headerFocused = it.hasFocus
                             if (it.hasFocus) {
                                 heldDownFrom = -1
@@ -1772,119 +1924,28 @@ fun CatalogGrid(
                     ) {
                         head?.invoke()
                         tabs?.invoke()
+                        // Where the page's own bar has them already, the grid starts with its titles.
                         // Title, count and controls share one line, so the second row of posters starts on the first screen;
                         // large type puts the controls on a line of their own.
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(28.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically
-                        ) {
+                        if (underTabs == null) {
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                itemVerticalAlignment = Alignment.Bottom
+                                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically
                             ) {
-                                CatalogHeading(headerTitle, large = tabs == null)
-                                Text(
-                                    itemCountLabel(state.total, state.parent, kind = contentKey as? app.pictureshow.core.LibraryTab),
-                                    color = CatalogMuted,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.padding(bottom = 4.dp).testTag("grid:count")
-                                )
-                            }
-                            if (showSort) {
                                 FlowRow(
-                                    modifier = Modifier.accessibilityGroup().semantics {
-                                        traversalIndex = 1f
-                                    }.then(
-                                        // Keep the visual/input controls while withholding their early accessibility targets.
-                                        if (!restored) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
-                                    ).onPreviewKeyEvent {
-                                        // Down from the controls returns to the card Up left, in its column. A control on
-                                        // an upper wrapped line goes to the line below it first.
-                                        if (it.type != KeyEventType.KeyDown) {
-                                            false
-                                        } else if (it.key == Key.DirectionDown &&
-                                            items.isNotEmpty() &&
-                                            sortBottoms[focusedSort] == sortBottoms.values.maxOrNull()
-                                        ) {
-                                            moving?.isActive == true || focusCard(focusedIndex.coerceAtLeast(0), FocusDirection.Down)
-                                        } else {
-                                            dropWaitingMoves()
-                                            false
-                                        }
-                                    },
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    itemVerticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    itemVerticalAlignment = Alignment.Bottom
                                 ) {
-                                    fun sortControl(index: Int) = Modifier.onFocusChanged { if (it.isFocused) focusedSort = index }
-                                        .onGloballyPositioned { sortBottoms[index] = it.positionInParent().y + it.size.height }
-                                    DisposableEffect(state.sortBy) {
-                                        sortRequests[state.sortBy] = firstSort
-                                        onDispose { sortRequests.remove(state.sortBy) }
-                                    }
-                                    val sortName = GridSorts.firstOrNull { it.first == state.sortBy }?.second ?: "Name"
-                                    val hasDirection = app.pictureshow.core.sortHasDirection(state.sortBy)
-                                    androidx.tv.material3.AssistChip(
-                                        onClick = { sorting = true },
-                                        modifier = Modifier.focusRequester(
-                                            firstSort
-                                        ).then(sortControl(0)).testTag("grid:sort:${state.sortBy}").semantics {
-                                            // BROWSE-08: the spoken name says what the control is, not just its value.
-                                            contentDescription = "Sort: $sortName"
-                                            if (hasDirection) stateDescription = sortDirectionLabel(state.descending)
-                                        }
-                                    ) {
-                                        val sortArrow = when {
-                                            !hasDirection -> null
-                                            state.descending -> "arrow-down"
-                                            else -> "arrow-up"
-                                        }
-                                        SortChipContent(sortName, sortArrow, leading = "sort")
-                                    }
-                                    if (onFilters != null) {
-                                        // A funnel, and the number of filters on when there are any; the words are its spoken name.
-                                        androidx.tv.material3.FilterChip(
-                                            selected = state.filters.active,
-                                            onClick = onFilters,
-                                            modifier = sortControl(1).testTag("grid:filters").semantics {
-                                                contentDescription = filterChipLabel(state.filters)
-                                            }
-                                        ) { SortChipContent(filterSummary(state.filters), null, leading = "filter") }
-                                    }
-                                    if (onDisplay != null) {
-                                        androidx.tv.material3.AssistChip(
-                                            onClick = { viewing = true },
-                                            modifier = sortControl(2).testTag("grid:display").semantics {
-                                                contentDescription = "View: ${state.view.spoken}"
-                                            }
-                                        ) {
-                                            SortChipContent(null, null, leading = if (state.list) "list" else "grid")
-                                        }
-                                    }
-                                    if (onShuffle != null && state.items.isNotEmpty()) {
-                                        androidx.tv.material3.AssistChip(
-                                            onClick = {
-                                                shuffled = true
-                                                onShuffle()
-                                            },
-                                            modifier = Modifier.focusRequester(
-                                                shuffleFocus
-                                            ).then(sortControl(3)).testTag("grid:shuffle").semantics {
-                                                contentDescription = "Shuffle"
-                                            }
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
-                                                Icon(tvIcon("shuffle"), contentDescription = null, modifier = Modifier.size(size * 1.25f))
-                                                Text("Shuffle", Modifier.clearAndSetSemantics {})
-                                            }
-                                        }
-                                    }
+                                    CatalogHeading(headerTitle, large = tabs == null)
+                                    Text(
+                                        itemCountLabel(state.total, state.parent, kind = contentKey as? app.pictureshow.core.LibraryTab),
+                                        color = CatalogMuted,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.padding(bottom = 4.dp).testTag("grid:count")
+                                    )
                                 }
+                                if (showSort) controls()
                             }
                         }
                         CatalogError(state.error.takeIf { state.items.isEmpty() } ?: state.refreshError, {
@@ -1892,15 +1953,22 @@ fun CatalogGrid(
                             if (state.error == null) retryFocusRequest++
                             onRetry()
                         }, Modifier.focusRequester(retry).testTag("grid:retry"))
-                        if (state.loading && state.items.isEmpty()) Text("Loading…")
+                        if (state.loading && state.items.isEmpty()) {
+                            val coming = if (wideCards || state.wide) Arriving.Wide else Arriving.Posters
+                            val least = if (coming == Arriving.Wide) GridWideMinWidth else GridPosterMinWidth
+                            val cell = if (wideCards) least else least * state.size.scale
+                            ArrivingShapes(if (state.list) Arriving.Rows else coming, "Loading…", tv = true, cell = cell)
+                        }
                         if (!state.loading && state.items.isEmpty() && state.error == null) {
-                            Text(emptyGridLabel(state.parent, state.filters))
-                            if (state.filters.active && onClearFilters != null) {
-                                Button(
-                                    onClick = onClearFilters,
-                                    modifier = Modifier.focusRequester(clearFiltersFocus).testTag("grid:clear-filters")
-                                ) {
-                                    Text("Clear filters")
+                            val clear = onClearFilters?.takeIf { state.filters.active }
+                            EmptyPage(tvIcon(emptyGridIcon(state.parent)), emptyGridLabel(state.parent, state.filters), tv = true) {
+                                if (clear != null) {
+                                    Button(
+                                        onClick = clear,
+                                        modifier = Modifier.focusRequester(clearFiltersFocus).testTag("grid:clear-filters")
+                                    ) {
+                                        Text("Clear filters")
+                                    }
                                 }
                             }
                         }
@@ -1986,7 +2054,23 @@ fun CatalogGrid(
             }
         }
         val position = gridPositionLabel(if (cardFocused) focusedIndex else -1, state.total)
-        if (stripTitle != null && (pinStrip || scrolled)) {
+        if (underTabs != null) LaunchedEffect(position) { onPosition(position) }
+        if (underTabs != null && showSort) {
+            // The controls stand on the line of the page's tabs and stay while the titles scroll.
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(end = TvLook.margin).height(underTabs - LibraryTabsGap)
+                    .onSizeChanged { onControlsWidth(it.width) }
+                    .onFocusChanged {
+                        headerFocused = it.hasFocus
+                        if (it.hasFocus) {
+                            heldDownFrom = -1
+                            retryingFrom = -1
+                        }
+                    },
+                contentAlignment = Alignment.BottomEnd
+            ) { controls() }
+        }
+        if (underTabs == null && stripTitle != null && (pinStrip || scrolled)) {
             ContextStrip(
                 stripTitle,
                 gridStripDetail(state.sortBy, state.descending).takeIf { showSort },
@@ -1996,7 +2080,7 @@ fun CatalogGrid(
             )
         }
         // Where the focused card is in the whole library, "12 / 330" (Round 3, leg 194).
-        position?.let { position ->
+        position?.takeIf { underTabs == null }?.let { position ->
             Text(
                 position,
                 color = CatalogMuted,
@@ -2234,7 +2318,7 @@ internal fun LetterRail(
                             Modifier
                         }
                     )
-                    .background(if (focused) Color.White else Color.Transparent, RoundedCornerShape(50))
+                    .background(if (focused) DarkLook.focus else Color.Transparent, CircleShape)
                     .semantics {
                         contentDescription = if (letter == "#") "Jump to titles starting with a number or symbol" else "Jump to $letter"
                         if (!enabled) disabled()
@@ -2244,14 +2328,11 @@ internal fun LetterRail(
             ) {
                 Text(
                     letter,
-                    // Round 4: larger and brighter than rc44's 11 sp grey, which was borderline from the couch.
-                    fontSize = 13.sp,
-                    lineHeight = 14.sp,
-                    fontWeight = if (letter == current || focused) FontWeight.Bold else FontWeight.Medium,
+                    style = TvType.small,
                     color = when {
                         focused -> CatalogBackground
                         !enabled -> CatalogMuted.copy(alpha = .3f)
-                        letter == current -> Color(0xFFB8C4FF)
+                        letter == current -> DarkLook.amber
                         else -> CardTitle
                     }
                 )
@@ -2295,8 +2376,11 @@ private val GridPositionReserve = 160.dp
 /** How far down the viewport a card lands when a move has to scroll to reach it; the TV pivot's 30%. */
 private const val GRID_ARRIVAL_FRACTION = .3f
 
-/** The grid's horizontal content padding beyond the screen's 48 dp keyline. */
-private val GridHeaderOutset = 8.dp
+/** Right of the last poster: clear of the letter rail's own margin, and what keeps six posters at the drawn 128 dp. */
+private val GridEndPadding = 64.dp
+
+/** From the foot of a library's tabs to its first poster's room. */
+internal val LibraryTabsGap = 6.dp
 
 /** Clear space kept outside a focused card's scaled edge and its border. */
 internal val FocusedCardMargin = 8.dp
@@ -2641,7 +2725,8 @@ internal fun CatalogDetail(
     // CAT-06b: a Season page shows one episode at a time. It starts as the one Play would start (the next unfinished);
     // focusing a strip card makes that card's episode the shown one, and leaving the strip keeps it, so the header, the
     // Play label and what Play starts always agree ("Play S1 E3 · Prisoners of Love" after resting on E3).
-    val seasonEpisodes = item?.type == "Season" && !recordingContext
+    // A show opens as the same page on the season the viewer is in, so its page is about an episode too.
+    val seasonEpisodes = item?.type in listOf("Series", "Season") && !recordingContext
     var shownEpisodeId by rememberSaveable(item?.id) { mutableStateOf<String?>(null) }
     // Back from an episode reached inside the player, the page names that one and not the one the viewer started from.
     val leftOn = LocalLeftOn.current
@@ -2652,23 +2737,56 @@ internal fun CatalogDetail(
         rowSelections = rowSelections + ("episodes" to leftOn)
         if (selectedSection == "episodes") selectedId = leftOn
     }
+    // The player ran on into another season: the page opens that one's tab.
+    val leftIn = LocalLeftInSeason.current
+    var followed by rememberSaveable(leftIn) { mutableStateOf(false) }
+    LaunchedEffect(leftIn, state.seasons, state.selectedSeasonId, state.loading) {
+        if (leftIn == null || followed || state.loading || state.seasons.isEmpty() || !seasonEpisodes) return@LaunchedEffect
+        followed = true
+        if (leftIn != state.shownSeason?.id) state.seasons.firstOrNull { it.id == leftIn }?.let(onSeason)
+    }
+    // A whole season or show was marked: the episode kept on the page has nothing to take back any more.
+    var wholeMarks by rememberSaveable(item?.id) { mutableIntStateOf(state.wholeMarks) }
+    LaunchedEffect(state.wholeMarks) {
+        if (state.wholeMarks != wholeMarks) shownEpisodeId = null
+        wholeMarks = state.wholeMarks
+    }
     fun playEpisode(nextUp: List<MediaItem>) = if (seasonEpisodes) {
-        app.pictureshow.core.seasonPageEpisode(item, state.episodes, shownEpisodeId, nextUp)
+        app.pictureshow.core.showPageEpisode(item, state.shownSeason, state.episodes, shownEpisodeId, nextUp)
     } else {
         app.pictureshow.core.detailPlayItem(item, nextUp, state.episodes)
     }
-    val playItem = if (playbackWaiting) null else playEpisode(state.nextUp)
+    // The episode the page is about, for its header, Play and the round buttons alike. While a viewing's read lands, the
+    // one just finished is passed over, as the header does.
+    val pageEpisode = playEpisode(if (playbackWaiting) state.nextUp.filterNot { it.userData.played } else state.nextUp)
+    val playItem = if (playbackWaiting) null else pageEpisode
     // What Favorite, Download and Mark watched act on, and whose state they show: the episode a Season page names, else the
     // title itself.
-    val marked = if (seasonEpisodes && onEpisodeMark != null) playEpisode(state.nextUp) else null
+    val marked = if (seasonEpisodes && onEpisodeMark != null) {
+        // A show's next episode can be one its seasons don't list; then the buttons are the show's own.
+        pageEpisode?.takeIf { next -> item?.type == "Season" || state.episodes.any { it.id == next.id } }
+    } else {
+        null
+    }
     val latestEpisodes by rememberUpdatedState(state.episodes)
 
-    /** [episode] is the one the page named when the button was pressed, which a press that waits its turn keeps. */
-    fun mark(episode: MediaItem?, watched: Boolean) {
-        if (episode != null) {
+    /** The fresh copy of the episode a button [named] when it was pressed; null once it is gone or was watched meanwhile. */
+    fun stillNamed(named: MediaItem?): MediaItem? = named?.let { before ->
+        latestEpisodes.firstOrNull { it.id == before.id && !it.isMissing && (before.isWatched || !it.isWatched) }
+    }
+
+    // The episode is the one the page named when the button was pressed, which a press that waits its turn keeps.
+    // A lambda, not a local fun: two references to one local fun count as equal, so rememberUpdatedState would keep the
+    // first, and a press accepted while the page loaded would find it loading for ever.
+    val mark: (MediaItem?, Boolean) -> Unit = { episode, watched ->
+        if (state.loading && seasonEpisodes) {
+            commandNotice = "Changes will be available when loading finishes."
+        } else if (episode != null) {
             // Marking it moves nothing: the page goes on naming this episode, so the same button takes the mark back.
             if (watched) shownEpisodeId = episode.id
             onEpisodeMark?.invoke(episode, watched)
+        } else if (watched && menu != null && item?.type == "Series") {
+            menu.askWholeShow()
         } else if (watched) {
             onPlayed()
         } else {
@@ -2697,7 +2815,7 @@ internal fun CatalogDetail(
     val latestOnPlay by rememberUpdatedState(onPlay)
     val latestItem by rememberUpdatedState(state.item)
     val latestBusy by rememberUpdatedState(state.busy)
-    val latestMark by rememberUpdatedState(::mark)
+    val latestMark by rememberUpdatedState(mark)
     val reportPlayedRequest by rememberUpdatedState(onPlayedRequest)
     val queuePendingAction by rememberUpdatedState(onPendingAction)
     // The handoff releases intents in order. Mutations can remain busy across frames;
@@ -2985,9 +3103,10 @@ internal fun CatalogDetail(
             onPlay = {
                 pendingViewerMoved = true
                 if (playQueued == null) {
+                    val named = pageEpisode?.takeIf { seasonEpisodes }
                     val accepted = queueFresh("primary") {
                         if (latestPlaybackReady) {
-                            val fresh = latestPlayItem
+                            val fresh = stillNamed(named) ?: latestPlayItem
                             if (fresh != null) {
                                 latestOnPlay(fresh, resumesOnPress(fresh, latestPlaysAgain))
                             } else {
@@ -3001,8 +3120,9 @@ internal fun CatalogDetail(
             onFromStart = {
                 pendingViewerMoved = true
                 if (playQueued == null) {
+                    val named = pageEpisode?.takeIf { seasonEpisodes }
                     val accepted = queueFresh("from-start") {
-                        val fresh = latestPlayItem
+                        val fresh = stillNamed(named) ?: latestPlayItem
                         if (latestPlaybackReady && fresh != null) {
                             latestOnPlay(fresh, false)
                         } else if (latestPlaybackReady) {
@@ -3223,8 +3343,8 @@ internal fun CatalogDetail(
     val cast = item?.people.orEmpty().filter { it.id.isNotBlank() }.distinctBy(app.pictureshow.core.MediaPerson::id)
     // CAT-06b: a Season page is about its episodes. Its header describes the episode in focus on the strip below, or the one
     // Play would start, with that episode's own facts; its tabs switch to the series' other seasons in place.
-    val seasonPage = item?.type == "Season" && !recordingContext
-    val seriesPage = item?.type == "Series" && !recordingContext
+    // A show's own page is the same page, with the rest of the show under the strip.
+    val seasonPage = seasonEpisodes
     // A page back from playback keeps what it showed (rows, tabs, actions) while its fresh read lands, then updates in
     // place: the rows don't hold the progress being saved, and hiding them made the Seasons row pop back in (play-through
     // tv31). The page is recomposed on the way back, so "already shown" is the model still holding its item; only a cold
@@ -3234,16 +3354,16 @@ internal fun CatalogDetail(
     // Display only: while the read lands, the labels say what Play would start as the page now knows it, with the stop
     // the player just reported ("Resume from 15:55", or a finished episode ticked and the next one named). Presses
     // still queue behind the read, and the read's answer replaces this whenever they differ.
-    val displayPlayItem = playItem ?: if (playbackWaiting && pageOnScreen) {
-        playEpisode(state.nextUp.filterNot { it.userData.played })
-    } else {
-        null
-    }
+    val displayPlayItem = playItem ?: pageEpisode.takeIf { playbackWaiting && pageOnScreen }
     val seasonTabs = if (seasonPage && rowsShown && state.seasons.size > 1) state.seasons else emptyList()
-    // The actions keep Up and Down to themselves (they route shelf exits), so the page moves between them and the tabs.
+    // The tabs stand between the actions and the strip. The actions keep Up and Down to themselves (they route shelf
+    // exits), so the page moves between the three.
     val tabsFocus = remember { FocusRequester() }
     var tabsFocused by remember { mutableStateOf(false) }
-    // CAT-41: a description that is cut takes the remote between the actions and the tabs.
+    // The tabs can go from under the remote: a refresh that couldn't read the seasons, or another title on this page.
+    var tabsLeft by remember { mutableStateOf(false) }
+    val tabsShown by rememberUpdatedState(seasonTabs.isNotEmpty())
+    // CAT-41: a description that is cut takes the remote above the actions.
     val textFocus = remember { FocusRequester() }
     var textCut by remember { mutableStateOf(false) }
     var textFocused by remember { mutableStateOf(false) }
@@ -3271,17 +3391,12 @@ internal fun CatalogDetail(
         emptyList()
     }
     val sections = buildList {
-        // CAT-06a: a series' Seasons sit right under its actions, then the chosen season's episodes, then Next up.
-        if (rowsShown && item?.type == "Series" && state.seasons.isNotEmpty()) add("seasons" to state.seasons)
         if (rowsShown &&
             item?.type in listOf("Series", "Season") &&
             state.episodes.isNotEmpty()
         ) {
             add("episodes" to state.episodes)
         }
-        // Play already names its episode, so Next up holds only the others there are (none, on most shows).
-        val others = app.pictureshow.core.seriesNextUp(state.nextUp, displayPlayItem)
-        if (rowsShown && item?.type == "Series" && others.isNotEmpty()) add("next" to others)
         if (rowsShown && (!state.loading || pageOnScreen) && state.error == null) {
             // CAT-36: an episode's way on to its show and its next episodes comes first; the show's card is there with the page.
             discovery.filter { it.key == "season" }.forEach { row -> add(row.key to row.entries.map(DiscoveryEntry::card)) }
@@ -3293,6 +3408,7 @@ internal fun CatalogDetail(
             discovery.filter { it.key == "similar" }.forEach { row -> add(row.key to row.entries.map(DiscoveryEntry::card)) }
         }
     }
+    val aboutShown = rowsShown && !recordingContext && headerItem != null && item != null && !state.loading && state.error == null
     val discoveryByKey = discovery.associateBy(DiscoveryRow::key)
     val rowStates = mutableMapOf<String, LazyListState>()
     sections.forEach { (section, _) -> key(section) { rowStates[section] = rememberLazyListState() } }
@@ -3306,8 +3422,17 @@ internal fun CatalogDetail(
         val whole = shown != null && shown.offset >= 0 && shown.offset + shown.size <= strip.layoutInfo.viewportEndOffset
         if (place >= 0 && !whole) strip.jumpTo(place)
     }
+    LaunchedEffect(tabsLeft, state.loading, hasActions) {
+        if (!tabsLeft || state.loading || !hasActions) return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        initial.requestFocus()
+        tabsLeft = false
+    }
+    // As on Home: a second quick press counts from the row the first is still going to ("header" above them all).
+    var movingTo by remember { mutableStateOf<String?>(null) }
     fun moveSection(index: Int) {
         movement?.cancel()
+        movingTo = if (index == sections.size) ABOUT_SECTION else sections.getOrNull(index)?.first ?: "header"
         movement = scope.launch {
             if (index < 0) {
                 list.jumpTo(0)
@@ -3315,7 +3440,8 @@ internal fun CatalogDetail(
                 restored = initial.requestFocus()
             } else if (index in sections.indices) {
                 val (section, items) = sections[index]
-                val target = rowSelections[section] ?: state.selectedSeasonId.takeIf { section == "seasons" }
+                // A card remembered from another season isn't in this row.
+                val target = rowSelections[section]?.takeIf { id -> items.any { it.id == id } }
                     ?: playItem?.id?.takeIf { seasonPage && section == "episodes" }
                 val itemIndex = items.indexOfFirst { it.id == target }.coerceAtLeast(0)
                 // A visible shelf heading does not mean its lazy cards are attached. A Season page's strip sits whole under
@@ -3326,12 +3452,31 @@ internal fun CatalogDetail(
                 selectedSection = section
                 selectedId = items[itemIndex].id
                 rowSelections = rowSelections + (section to selectedId)
+                // As for a card the viewer goes to: the header, Favorite and Mark watched are about the one in focus.
+                if (seasonPage && section == "episodes" && !items[itemIndex].isMissing) shownEpisodeId = selectedId
                 restored = requestAttached(requests, "$section:$selectedId")
+            } else if (aboutShown) {
+                // The foot of the page: nothing to press, but the remote has to reach it to read it.
+                list.jumpTo(sections.size + 1)
+                selectedSection = ABOUT_SECTION
+                restored = requestAttached(requests, ABOUT_KEY)
             }
         }
     }
     val platformBringIntoView = LocalBringIntoViewSpec.current
     val headerFocused by rememberUpdatedState(selectedSection == "header")
+
+    /** Where Up or Down goes between the actions, the season tabs and the strip; null leaves the press to the page. */
+    fun pageStep(down: Boolean): String? {
+        val moving = movingTo.takeIf { movement?.isActive == true }?.let { if (it == "header") "actions" else it }
+        val from = moving ?: when {
+            tabsFocused -> "tabs"
+            headerFocused -> "actions"
+            else -> selectedSection
+        }
+        // Actions on two lines: the second line comes before the tabs.
+        return showPageStep(from, down).takeUnless { it == "tabs" && moving == null && headerFocused && actionsWrapped }
+    }
     val seasonStripFocused by rememberUpdatedState(seasonPage && selectedSection == "episodes")
     val cardFocusMargin = with(LocalDensity.current) { FocusedCardMargin.toPx() }
     val reveal = Modifier.revealFocusAfterFontChange(list)
@@ -3399,7 +3544,8 @@ internal fun CatalogDetail(
                     headerItem,
                     state.account,
                     CatalogBackground,
-                    Modifier.align(Alignment.TopEnd).fillMaxWidth(.86f).fillMaxHeight(.8f).testTag("detail:backdrop")
+                    Modifier.fillMaxSize().testTag("detail:backdrop"),
+                    shade = if (seasonPage) HeroShade.SHOW else HeroShade.TITLE
                 )
             }
             if (headerItem != null) {
@@ -3407,7 +3553,7 @@ internal fun CatalogDetail(
                 // titles and shelves would sit straight on bright art. Shade it in as the header scrolls away; the
                 // alpha is read at draw time, so scrolling repaints this one rectangle and recomposes nothing.
                 Box(
-                    Modifier.align(Alignment.TopEnd).fillMaxWidth(.86f).fillMaxHeight(.8f).drawBehind {
+                    Modifier.fillMaxSize().drawBehind {
                         val shade = detailBackdropShade(list, size.height)
                         if (shade > 0f) drawRect(CatalogBackground.copy(alpha = shade))
                     }
@@ -3498,18 +3644,24 @@ internal fun CatalogDetail(
                             if (!focusManager.moveFocus(FocusDirection.Up)) textFocus.requestFocus()
                             true
                         } else if (it.type == KeyEventType.KeyDown &&
+                            it.key in listOf(Key.DirectionUp, Key.DirectionDown) &&
                             seasonTabs.isNotEmpty() &&
                             !recoveryActive &&
-                            (
-                                (it.key == Key.DirectionUp && (tabsFocused || headerFocused)) ||
-                                    (it.key == Key.DirectionDown && tabsFocused)
-                                )
+                            pageStep(it.key == Key.DirectionDown) != null
                         ) {
-                            // CAT-06b: Up from the actions reaches the season tabs; Down from them returns to Play.
-                            if (it.key == Key.DirectionDown) {
-                                initial.requestFocus()
-                            } else if (!tabsFocused) {
-                                tabsFocus.requestFocus()
+                            // CAT-06b: the actions, the season tabs, the strip.
+                            when (pageStep(it.key == Key.DirectionDown)) {
+                                "tabs" -> {
+                                    movement?.cancel()
+                                    movingTo = "tabs"
+                                    movement = scope.launch {
+                                        list.jumpTo(0)
+                                        tabsFocus.requestFocus()
+                                    }
+                                }
+                                "actions" -> moveSection(-1)
+                                // While another season is read there is no strip to go to yet.
+                                else -> if (sections.firstOrNull()?.first == "episodes") moveSection(0)
                             }
                             true
                         } else if (it.type == KeyEventType.KeyDown &&
@@ -3518,13 +3670,20 @@ internal fun CatalogDetail(
                             !playbackWaiting &&
                             !recoveryActive
                         ) {
-                            val index = sections.indexOfFirst { section -> section.first == selectedSection }
+                            val moving = movingTo.takeIf { movement?.isActive == true }
+                            val from = moving ?: selectedSection
+                            val index = if (from == ABOUT_SECTION) {
+                                sections.size
+                            } else {
+                                sections.indexOfFirst { section -> section.first == from }
+                            }
                             val target = index + if (it.key == Key.DirectionUp) -1 else 1
                             if (headerFocused &&
+                                moving == null &&
                                 focusManager.moveFocus(if (it.key == Key.DirectionDown) FocusDirection.Down else FocusDirection.Up)
                             ) {
                                 true
-                            } else if (target < sections.size) {
+                            } else if (target < sections.size || (target == sections.size && aboutShown)) {
                                 moveSection(target)
                                 true
                             } else {
@@ -3534,30 +3693,24 @@ internal fun CatalogDetail(
                             false
                         }
                     },
-                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 32.dp),
+                contentPadding = PaddingValues(horizontal = TvLook.margin, vertical = DETAIL_TOP),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item(key = "body") {
                     Box(Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (!playbackWaiting && state.loading && item == null) Text("Loading item…")
+                        // The time, where Home has it; it leaves with the picture.
+                        HomeClock(Modifier.align(Alignment.TopEnd).offset(y = TvLook.marginTop - DETAIL_TOP))
+                        Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!playbackWaiting && state.loading && item == null) {
+                                ArrivingShapes(Arriving.Page, "Loading item…", tv = true, Modifier.padding(top = 120.dp))
+                            }
                             if (item != null && headerItem != null) {
                                 // Whether the series logo drew; the episode line below then leaves the show's name out.
                                 var logoShown by remember(headerItem.id) { mutableStateOf(false) }
-                                if (seasonTabs.isNotEmpty()) {
-                                    // CAT-06b: a Season page with siblings gives its top line to the series' logo (or name) and
-                                    // the season tabs, the chosen tab naming the page, so the whole strip fits on the first screen.
-                                    DetailSeasonHero(
-                                        headerItem,
-                                        shownLogo(headerItem)?.let {
-                                            app.pictureshow.core.imageRefUrl(state.account.server, it, 600)
-                                        },
-                                        seasonTabs,
-                                        state.selectedSeasonId,
-                                        onSelect = { season -> if (season.id != state.selectedSeasonId) onSeason(season) },
-                                        focusRequester = tabsFocus,
-                                        onFocused = { tabsFocused = it }
-                                    )
+                                if (seasonPage) {
+                                    // CAT-06b: the show's logo (its name until that loads), low enough for the whole strip to
+                                    // stand on the first screen.
+                                    DetailShowHero(headerItem, shownLogo(headerItem), state.account, arrivalMetadataSemantics)
                                 } else if (!recordingContext) {
                                     // The hero is the open top of the page over the backdrop, holding the title's logo; the
                                     // name stands in until the logo loads and stays the spoken heading (CAT-05).
@@ -3570,48 +3723,37 @@ internal fun CatalogDetail(
                                         Modifier.fillMaxWidth().heightIn(
                                             min = when {
                                                 actionsWrapped -> 84.dp
-                                                childOfSeries -> 112.dp
-                                                else -> 88.dp
+                                                LocalDensity.current.fontScale >= 1.15f -> DETAIL_HERO_LARGE_TYPE
+                                                else -> DETAIL_HERO_HEIGHT
                                             }
                                         ).testTag("detail:hero"),
                                         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)
                                     ) {
                                         Box(contentAlignment = Alignment.BottomStart) {
                                             if (logo != null) {
-                                                AsyncImage(
-                                                    model = heroImageRequest(
-                                                        app.pictureshow.core.imageRefUrl(state.account.server, logo, 800)
-                                                    ),
-                                                    contentDescription = null,
-                                                    contentScale = ContentScale.Fit,
-                                                    alignment = Alignment.BottomStart,
-                                                    onSuccess = { logoShown = true },
-                                                    onError = { logoShown = false },
-                                                    modifier = Modifier.fillMaxWidth(.5f)
-                                                        .height(
-                                                            when {
-                                                                childOfSeries && actionsWrapped -> 40.dp
-                                                                childOfSeries || actionsWrapped -> 56.dp
-                                                                else -> 84.dp
-                                                            }
-                                                        )
-                                                        .clearAndSetSemantics {}
-                                                )
+                                                val most = when {
+                                                    childOfSeries && actionsWrapped -> 40.dp
+                                                    childOfSeries || actionsWrapped -> 56.dp
+                                                    else -> TvLook.logo.maxHeight
+                                                }
+                                                HeroLogo(logo, state.account, TvLook.logo.within(most)) { logoShown = it }
                                             }
                                             if (!childOfSeries) {
-                                                // The hero's height holds two lines; a third was cut through mid-line.
-                                                CatalogHeading(
+                                                Text(
                                                     app.pictureshow.core.episodeTitle(headerItem),
-                                                    modifier = arrivalMetadataSemantics.fillMaxWidth(.6f).alpha(if (logoShown) 0f else 1f)
-                                                        .testTag("detail:title"),
-                                                    maxLines = 2
+                                                    style = TvTitle,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = arrivalMetadataSemantics.width(DETAIL_TITLE_WIDTH)
+                                                        .alpha(if (logoShown) 0f else 1f)
+                                                        .testTag("detail:title").semantics { heading() }
                                                 )
                                             }
                                         }
                                         if (childOfSeries) {
                                             CatalogHeading(
                                                 app.pictureshow.core.episodeTitle(headerItem),
-                                                modifier = arrivalMetadataSemantics.fillMaxWidth(.6f).testTag("detail:title"),
+                                                modifier = arrivalMetadataSemantics.width(DETAIL_TITLE_WIDTH).testTag("detail:title"),
                                                 maxLines = 2
                                             )
                                         }
@@ -3624,17 +3766,15 @@ internal fun CatalogDetail(
                                 }
                                 val described = shownEpisode ?: headerItem
                                 if (shownEpisode != null) {
-                                    // CAT-06b: "S1 E3 · Slumber Party Panic", the episode OK on the strip (or Play) starts.
+                                    // CAT-06b: "3. Slumber Party Panic", the episode OK on the strip (or Play) starts.
                                     Text(
-                                        listOfNotNull(
-                                            app.pictureshow.core.episodeCode(shownEpisode),
-                                            app.pictureshow.core.episodeTitle(shownEpisode)
-                                        ).joinToString(" · "),
+                                        app.pictureshow.core.numberedEpisodeTitle(shownEpisode),
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = Color.White,
+                                        color = DarkLook.text,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = arrivalMetadataSemantics.fillMaxWidth(.72f).testTag("detail:episode-title")
+                                            .semantics { heading() }
                                     )
                                 } else if (headerItem.type == "Episode") {
                                     // A date-numbered episode (a channel's upload) has no code, and no "Episode" in its place.
@@ -3660,85 +3800,43 @@ internal fun CatalogDetail(
                                 app.pictureshow.core.missingItemLabel(headerItem, localToday())?.let { missing ->
                                     Text(missing, color = CatalogMuted, modifier = arrivalMetadataSemantics.testTag("detail:missing"))
                                 }
-                                // The file's facts (CAT-05a) have their own row of chips below; this line is the title's.
                                 // CAT-06a: a series gives its run ("2010 – 2018") and its network; an episode its air date.
+                                val facts = remember(described, state.captionLanguage) {
+                                    app.pictureshow.core.playback.detailMediaFacts(
+                                        described,
+                                        java.util.Locale.getDefault().language,
+                                        state.captionLanguage
+                                    )
+                                }
+                                // CAT-05a: the picture's resolution and range end the line, from the published header's own
+                                // version; the rest of the file is in About at the foot of the page.
                                 val metadata = listOfNotNull(
                                     when (described.type) {
                                         "Series" -> app.pictureshow.core.seriesYears(described)
                                         "Episode" -> app.pictureshow.core.airDateLabel(described) ?: described.productionYear?.toString()
                                         else -> described.productionYear?.toString()
                                     },
+                                    described.runTimeTicks?.let(::runtimeLabel)?.takeIf(String::isNotBlank),
                                     app.pictureshow.core.seriesNetwork(described)?.takeIf { described.type == "Series" },
                                     described.officialRating,
-                                    described.communityRating?.let(::communityRatingLabel),
-                                    described.runTimeTicks?.let(::runtimeLabel)?.takeIf(String::isNotBlank)
-                                )
-                                // HOME-21 on Detail: when it would end if started now, from what is left of it.
-                                val endsAt = if (recordingContext) {
-                                    null
-                                } else {
-                                    app.pictureshow.core.heroFacts(
-                                        detailEndsAtItem(described, state.item),
-                                        System.currentTimeMillis()
-                                    ).endsAtEpochMillis
+                                    described.communityRating?.let(::communityRatingLabel)
+                                ) + facts.picture.takeUnless { recordingContext }.orEmpty()
+                                if (metadata.isNotEmpty()) {
+                                    Text(
+                                        metadata.joinToString(" · "),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (recordingContext) CatalogMuted else DarkLook.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = arrivalMetadataSemantics
+                                            // An episode's facts stand right under its name.
+                                            .then(if (shownEpisode != null) Modifier.drawnUp(8.dp) else Modifier.padding(top = 8.dp))
+                                            .testTag("detail:metadata")
+                                    )
                                 }
-                                if (metadata.isNotEmpty() || endsAt != null) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (metadata.isNotEmpty()) {
-                                            Text(
-                                                metadata.joinToString(" · "),
-                                                color = if (recordingContext) CatalogMuted else Color(0xFFDDE2EE),
-                                                modifier = arrivalMetadataSemantics
-                                            )
-                                        }
-                                        endsAt?.let {
-                                            Text(
-                                                endsAtLabel(it),
-                                                color = CatalogMuted,
-                                                modifier = arrivalMetadataSemantics.testTag("detail:ends-at")
-                                            )
-                                        }
-                                    }
-                                }
-                                // At 1.3x type (or once the actions wrap) the header gives up the tagline and an overview line,
-                                // so the facts and the actions still land on screen together (CAT-05a).
-                                val compactHeader = actionsWrapped || androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.15f
-                                // CAT-05a: resolution, codec, range, then the audio and subtitle Play would choose, from the
-                                // published header's own version, so a playback return never adds a row above the actions.
-                                if (!recordingContext) {
-                                    val facts = remember(described, state.captionLanguage) {
-                                        app.pictureshow.core.playback.detailMediaFacts(
-                                            described,
-                                            java.util.Locale.getDefault().language,
-                                            state.captionLanguage
-                                        )
-                                    }
-                                    if (facts.isEmpty && shownEpisode != null && shownEpisode.id !in state.episodeDetails) {
-                                        DetailFactsRowSpace()
-                                    } else {
-                                        // The line under Play names the tracks when there is one; saying them twice is noise.
-                                        DetailFactsRow(
-                                            if (choice == null) facts else facts.copy(audio = null, subtitle = null),
-                                            arrivalMetadataSemantics
-                                        )
-                                    }
-                                    // Large type has no room for it above the actions; it is decoration, the overview is not.
-                                    app.pictureshow.core.detailTagline(described)?.takeUnless { compactHeader }?.let { tagline ->
-                                        Text(
-                                            tagline,
-                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
-                                            ),
-                                            color = Color(0xFFDDE2EE),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = arrivalMetadataSemantics.fillMaxWidth(.62f).testTag("detail:tagline")
-                                        )
-                                    }
-                                }
+                                // At 1.15x type (or once the actions wrap) the header gives up an overview line, so the actions
+                                // and the tracks still land on screen together (CAT-05a).
+                                val compactHeader = actionsWrapped || LocalDensity.current.fontScale >= 1.15f
                                 // PLAY-17: the return from a viewing that played to its end says so, above the actions.
                                 state.finishedLine?.let { line ->
                                     Text(
@@ -3765,7 +3863,7 @@ internal fun CatalogDetail(
                                         // Three lines (two in large type), so the cast row stays above the fold; the full text is
                                         // still the node's text.
                                         maxLines = if (compactHeader || shownEpisode != null) 2 else 3,
-                                        modifier = arrivalMetadataSemantics.fillMaxWidth(.62f)
+                                        modifier = arrivalMetadataSemantics.width(TvLook.textWidth)
                                             .then(if (shownEpisode != null) Modifier.height(48.dp) else Modifier),
                                         focus = textFocus,
                                         onCut = { cut -> textCut = cut },
@@ -3775,19 +3873,10 @@ internal fun CatalogDetail(
                                         }
                                     )
                                 }
-                                // Genres, then who made it (CAT-05a), on one line in one quiet colour: the longest credits that
-                                // fit whole (all, then the directors alone, then none), so a name is never cut (design review,
-                                // Round 4, D2).
-                                val credits = if (recordingContext || shownEpisode != null) {
-                                    emptyList()
-                                } else {
-                                    app.pictureshow.core.detailCreditsChoices(headerItem.people)
-                                }
-                                if (!recordingContext && shownEpisode == null && (headerItem.genres.isNotEmpty() || credits.isNotEmpty())) {
-                                    DetailGenresAndCredits(headerItem.genres, credits, arrivalMetadataSemantics.fillMaxWidth(.72f))
-                                }
                                 // CAT-05/06: Movie, Episode, Video, Series and Season share the same header order and action bar.
                                 if (hasActions && (!playbackWaiting || pendingEnabled || recoveryActive || recoveryHandoff)) {
+                                    // The buttons stand clear of the words, at every text size: with 8 dp on both sides, 22 dp.
+                                    if (!seasonPage) Spacer(Modifier.height(6.dp))
                                     val firstTrailer = discovery.firstOrNull { it.key == "trailers" }?.entries?.firstOrNull()
                                     DetailActions(
                                         if (recoveryActive) {
@@ -3862,6 +3951,26 @@ internal fun CatalogDetail(
                                         if (trackSelection) selectedSection = "header"
                                     }
                                 }
+                                if (seasonTabs.isNotEmpty()) {
+                                    // CAT-06b: the seasons, over the episodes they fill.
+                                    DisposableEffect(Unit) {
+                                        onDispose {
+                                            if (tabsFocused) tabsLeft = true
+                                            tabsFocused = false
+                                        }
+                                    }
+                                    DetailSeasonTabs(
+                                        seasonTabs,
+                                        state.selectedSeasonId,
+                                        onSelect = { season -> if (season.id != state.selectedSeasonId) onSeason(season) },
+                                        focusRequester = tabsFocus,
+                                        onFocused = {
+                                            tabsFocused = it
+                                            tabsLeft = !it && !tabsShown
+                                            if (it && trackSelection) selectedSection = "header"
+                                        }
+                                    )
+                                }
                                 // Add authoritative metadata below the published header instead of
                                 // inserting lines above its focused buttons or reader text nodes.
                                 if (!playbackWaiting && playbackHeader != null) {
@@ -3935,7 +4044,7 @@ internal fun CatalogDetail(
                                     ) { Text(if (retryWorking || recoveryHandoff) "Retrying…" else "Retry") }
                                     Text(
                                         app.pictureshow.core.detailReadBandText(retryWorking || recoveryHandoff, recoveryReason),
-                                        color = Color(0xFFFFCCB8),
+                                        color = DarkLook.error,
                                         modifier = Modifier.testTag("detail:read-error")
                                     )
                                 }
@@ -3977,12 +4086,11 @@ internal fun CatalogDetail(
                 sections.forEach { (section, items) ->
                     val discoveryRow = discoveryByKey[section]
                     val playsEpisodes = discoveryRow == null &&
-                        ((seasonPage && section == "episodes") || (seriesPage && section in listOf("episodes", "next")))
+                        seasonPage &&
+                        section == "episodes"
                     item(key = section) {
                         DetailRow(
                             title = discoveryRow?.title ?: when (section) {
-                                "next" -> "Next up"
-                                "seasons" -> "Seasons"
                                 "people" -> "Cast & crew"
                                 "chapters" -> "Chapters"
                                 else -> "Episodes"
@@ -3990,10 +4098,7 @@ internal fun CatalogDetail(
                             section = section,
                             items = items,
                             account = state.account,
-                            // Resting on a season card shows its episodes here; OK opens the season's own page, whose Play
-                            // plays the season (its first unfinished episode, resumed), as Jellyfin's TV clients do.
-                            // CAT-06b: on a Season page, and on a series' Episodes and Next up shelves, OK on an episode plays
-                            // it (resumed if started); long OK or Menu opens its page.
+                            // CAT-06b: OK on an episode of the strip plays it (resumed if started); Info opens its page.
                             onOpen = when {
                                 discoveryRow != null -> { card ->
                                     discoveryRow.entries.firstOrNull { it.card.id == card.id }?.let(onDiscovery)
@@ -4021,6 +4126,14 @@ internal fun CatalogDetail(
                                 else -> onOpen
                             },
                             onDetails = if (playsEpisodes) onOpen else null,
+                            actionLabel = { card ->
+                                when {
+                                    section == "chapters" -> "Play from here"
+                                    !playsEpisodes || card.isMissing -> null
+                                    resumesOnPress(card) && card.userData.playbackPositionTicks > 0 -> "Resume"
+                                    else -> "Play"
+                                }
+                            },
                             heading = !(seasonPage && section == "episodes"),
                             cardWidth = if (seasonPage && section == "episodes") SeasonStripCardWidth else null,
                             showResumeFrames = playsEpisodes,
@@ -4044,10 +4157,12 @@ internal fun CatalogDetail(
                                     ?.toMap()?.takeIf { it.isNotEmpty() }
                             },
                             subtitles = if (playsEpisodes) {
-                                // The page already names the series: "S1 E3 · 11m" (a dated episode its air date).
+                                // The page names the show and the season, and the card's title starts with the episode's number,
+                                // so its length is all that is left to say (a dated episode adds its date).
                                 items.associate { episode ->
                                     episode.id to listOfNotNull(
-                                        app.pictureshow.core.episodeMarker(episode),
+                                        app.pictureshow.core.episodeMarker(episode)
+                                            .takeIf { app.pictureshow.core.episodeNumber(episode) == null },
                                         app.pictureshow.core.runtimeLabel(episode.runTimeTicks).takeIf(String::isNotBlank)
                                     ).joinToString(" · ")
                                 }
@@ -4060,17 +4175,17 @@ internal fun CatalogDetail(
                             } else {
                                 discoveryRow?.entries?.mapNotNull { entry -> entry.subtitle?.let { entry.card.id to it } }?.toMap()
                             },
-                            wide = discoveryRow?.wide ?: (section != "seasons" && section != "people"),
-                            selectedId = if (section == "seasons") state.selectedSeasonId else null,
-                            onFocusRested = if (section == "seasons") {
-                                { season -> if (trackSelection) onSeason(season) }
+                            names = if (playsEpisodes) {
+                                items.associate { it.id to app.pictureshow.core.numberedEpisodeTitle(it) }
                             } else {
                                 null
                             },
+                            wide = discoveryRow?.wide ?: (section != "people"),
                             rowState = rowStates.getValue(section),
                             requests = requests,
                             onFocus = { focused ->
-                                if (trackSelection) {
+                                // While the page itself moves focus, a card can hold it for a moment on the way: not the viewer's.
+                                if (trackSelection && movement?.isActive != true) {
                                     selectedSection = section
                                     selectedId = focused.id
                                     rowSelections = rowSelections + (section to focused.id)
@@ -4078,6 +4193,28 @@ internal fun CatalogDetail(
                                     // leaves it as it is.
                                     if (seasonPage && section == "episodes" && !focused.isMissing) shownEpisodeId = focused.id
                                 }
+                            }
+                        )
+                    }
+                }
+                if (aboutShown) {
+                    item(key = "about") {
+                        val aboutFocus = remember { FocusRequester() }
+                        val described = shownEpisode ?: headerItem!!
+                        DetailAbout(
+                            described,
+                            remember(described, state.captionLanguage) {
+                                app.pictureshow.core.playback.detailMediaFacts(
+                                    described,
+                                    java.util.Locale.getDefault().language,
+                                    state.captionLanguage
+                                )
+                            },
+                            // HOME-21 on Detail: when it would end if started now, from what is left of it.
+                            app.pictureshow.core.heroFacts(detailEndsAtItem(described, state.item), System.currentTimeMillis())
+                                .endsAtEpochMillis,
+                            Modifier.focusRequester(requests.getOrPut(ABOUT_KEY) { aboutFocus }).onFocusChanged {
+                                if (it.isFocused && trackSelection) selectedSection = ABOUT_SECTION
                             }
                         )
                     }
@@ -4091,7 +4228,7 @@ internal fun CatalogDetail(
                         state.seasons.size
                     )
                 ) {
-                    item(key = "empty") { Text("No episodes are available.") }
+                    item(key = "empty") { EmptyPage(tvIcon("shows"), "No episodes are available.", tv = true) }
                 }
             }
             if (writeFailure != null) {
@@ -4111,7 +4248,7 @@ internal fun CatalogDetail(
                     // focus. Keep the visible reason and spoken reason on the same stable node.
                     Text(
                         "Change failed. $writeFailure",
-                        color = Color(0xFFFFCCB8),
+                        color = DarkLook.error,
                         modifier = Modifier.testTag("detail:write-error").semantics {
                             contentDescription = "Change failed. $writeFailure Retry is available."
                             liveRegion = LiveRegionMode.Assertive
@@ -4298,19 +4435,8 @@ internal fun CatalogDetail(
             }
             return@LaunchedEffect
         }
-        // A season chosen in the Seasons row reloads only the Episodes shelf under it: the focused season card stays, so
-        // the page isn't an arrival. Hiding it from TalkBack for the read dropped the reader's focus from the card, and
-        // TalkBack put it on Next up; the viewer's next Right then left the row (rc33, fast walks across 32 seasons).
-        // A full refresh or item replacement can remove that card. Then reset and restore normally; a remembered
-        // section name alone is not evidence that its focus target survived the load.
-        val seasonSwitchInPlace = app.pictureshow.core.detailRetainsSeasonFocus(
-            selectedSection,
-            restored,
-            semanticsRevealed,
-            selectedId,
-            state.seasons.map(MediaItem::id)
-        )
-        if (state.loading && selectedSection != "header" && !seasonSwitchInPlace) {
+        // A season's tab counts as the header, so choosing one is no arrival: its tab stays in the reader's tree for the read.
+        if (state.loading && selectedSection != "header") {
             restored = false
             semanticsRevealed = false
         }
@@ -4374,11 +4500,10 @@ internal fun CatalogDetail(
             var headerTarget: String? = null
             if (sectionIndex >= 0) {
                 val (section, items) = sections[sectionIndex]
-                val savedId = if (savedSectionIndex < 0 && section == "seasons") state.selectedSeasonId else selectedId
-                val itemIndex = items.indexOfFirst { it.id == savedId }.coerceAtLeast(0)
+                val itemIndex = items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
                 val horizontal = rowStates.getValue(section)
                 // As in moveSection: a Season page's strip sits whole under the header that describes its episode.
-                list.jumpTo(if (item?.type == "Season" && section == "episodes") 0 else sectionIndex + 1)
+                list.jumpTo(if (seasonPage && section == "episodes") 0 else sectionIndex + 1)
                 if (horizontal.layoutInfo.visibleItemsInfo.none { it.index == itemIndex }) horizontal.jumpTo(itemIndex)
                 targetKey = "$section:${items[itemIndex].id}"
                 targetSection = section
@@ -4441,6 +4566,10 @@ internal fun CatalogDetail(
                     targetId?.let {
                         selectedId = it
                         rowSelections = rowSelections + (selectedSection to it)
+                        // As in moveSection: Mark watched is about the card in focus, also when that isn't the one left.
+                        if (seasonPage && selectedSection == "episodes" && state.episodes.any { on -> on.id == it && !on.isMissing }) {
+                            shownEpisodeId = it
+                        }
                     }
                 }
             }
@@ -4537,6 +4666,9 @@ private fun DetailActions(
     val bringIntoView = remember { BringIntoViewRequester() }
     val widePrimary = item.type in listOf("Series", "Season")
     var singleRowHeight by remember { mutableStateOf(0) }
+    var choiceHeight by remember { mutableStateOf(0) }
+    // A label on two lines makes a row taller than its Play button, but never by a whole button.
+    val secondRow = with(LocalDensity.current) { TvLook.buttonHeight.roundToPx() }
     val scope = rememberCoroutineScope()
     val feedbackHost = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
@@ -4580,11 +4712,23 @@ private fun DetailActions(
     // wording, "requested" and the rest stay in what a screen reader hears). A press still queues behind the read.
     val shownLabels = if (pending != null && pending.available) {
         mapOf(
-            "primary" to app.pictureshow.core.detailPrimaryLabel(item, displayPlayItem, playsAgain),
-            "from-start" to "Play from start",
-            "played" to if (subject.isWatched) "Mark unwatched" else "Mark watched",
-            "favorite" to if (subject.userData.isFavorite) "Unfavorite" else "Favorite"
+            "primary" to app.pictureshow.core.detailPrimaryLabel(
+                named(marked, displayPlayItem) ?: item,
+                displayPlayItem,
+                playsAgain
+            ),
+            "from-start" to "From start",
+            "played" to if (subject.isWatched) "Watched" else "Mark watched",
+            "favorite" to "Favorite"
         )
+    } else if (pending == null && !blocked) {
+        // Under a round button stands what it is (its mark says whether it is on); a reader hears what a press does.
+        labels + buildMap {
+            named(marked, playItem)?.let { put("primary", app.pictureshow.core.detailPrimaryLabel(it, playItem, playsAgain)) }
+            put("from-start", "From start")
+            if ("played" !in readyQueuedTargets) put("played", if (subject.isWatched) "Watched" else "Mark watched")
+            if ("favorite" !in readyQueuedTargets) put("favorite", "Favorite")
+        }
     } else {
         labels
     }
@@ -4640,8 +4784,7 @@ private fun DetailActions(
         horizontalArrangement = Arrangement.spacedBy(
             when {
                 compact -> 16.dp
-                stableLayout -> DETAIL_STABLE_ROW_GAP
-                else -> 12.dp
+                else -> 0.dp
             }
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -4659,7 +4802,7 @@ private fun DetailActions(
             // or label wrapping that move the focused button without another focus event.
             if (!stableLayout && focused) revealFocusedBounds(coordinates, bringIntoView)
             // More than one line of actions: the caller gives the room back by shrinking the hero (T-8).
-            onWrapped(singleRowHeight > 0 && coordinates.size.height > singleRowHeight * 3 / 2)
+            onWrapped(singleRowHeight > 0 && coordinates.size.height - choiceHeight > singleRowHeight + secondRow)
         }.focusProperties {
             // Let the parent route a shelf exit to its remembered card, after spatial navigation
             // has exhausted the wrapped action rows. Programmatic requests remain unrestricted.
@@ -4780,11 +4923,7 @@ private fun DetailActions(
                                 onClick = { if (!blocked) click() },
                                 enabled = !blocked && (pending != null || playItem != null),
                                 modifier = (if (pending != null || playItem != null) Modifier.focusRequester(initial) else Modifier)
-                                    .then(actionModifier("primary", "play", click)).align(Alignment.Top),
-                                colors = androidx.tv.material3.ButtonDefaults.colors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
+                                    .then(actionModifier("primary", "play", click)).align(Alignment.Top)
                             ) {
                                 DetailActionLabel(
                                     labels.getValue("primary"),
@@ -4854,13 +4993,13 @@ private fun DetailActions(
                 playsAgain = playsAgain,
                 // Reserve the slot only while the stop is unknown; a known one shows what the server will do (tv43).
                 playbackReturn = stopUnknown,
-                canDownload = onDownload != null,
-                canFindSubtitles = onSubtitles != null,
-                hasTrailer = onTrailer != null,
+                canDownload = onDownload != null && menu == null,
+                canFindSubtitles = onSubtitles != null && menu == null,
+                hasTrailer = onTrailer != null && menu == null,
                 // A playback return keeps the actions it showed: Download, subtitles, Trailer and Shuffle don't touch
                 // the progress being saved, so they stay put (and work) instead of popping back in (play-through tv31).
                 pending = pending != null && !keepActions,
-                canShuffle = onShuffle != null
+                canShuffle = onShuffle != null && menu == null
             )
             val showsFromStart = slots.any { it.target == "from-start" }
             val recordHeight = Modifier.onSizeChanged { if (it.height > singleRowHeight) singleRowHeight = it.height }
@@ -4870,7 +5009,8 @@ private fun DetailActions(
                 key(slot.target) {
                     when (slot.target) {
                         "primary" -> {
-                            Box(recordHeight.align(Alignment.Top)) {
+                            // The round buttons' cells are wider than their circles; the pill keeps its own distance.
+                            Box(recordHeight.align(Alignment.Top).padding(end = 4.dp)) {
                                 val click: () -> Unit = pending?.onPlay ?: {
                                     playItem?.let { onPlay(it, resumesOnPress(it, playsAgain)) }
                                     Unit
@@ -4878,14 +5018,15 @@ private fun DetailActions(
                                 DetailPillButton(
                                     label = shownLabels.getValue("primary"),
                                     icon = "play",
-                                    primary = true,
                                     enabled = !blocked && (pending != null || playItem != null),
                                     onClick = { if (!blocked) click() },
                                     modifier = (if (pending != null || playItem != null) Modifier.focusRequester(initial) else Modifier)
                                         .then(actionModifier("primary", "play", click))
                                         .then(
                                             if (pending == null && playItem == null && item.type in listOf("Series", "Season")) {
-                                                Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                                                // Nothing to play: neither the reader nor the remote stops on it.
+                                                Modifier.focusProperties { canFocus = false }
+                                                    .clearAndSetSemantics { hideFromAccessibility() }
                                             } else {
                                                 Modifier
                                             }
@@ -4894,11 +5035,12 @@ private fun DetailActions(
                                     // A Resume label's width holds while the fresh read lands; a plain Play stays its own size.
                                     stableWidth = if (stableLayout && showsFromStart) {
                                         if (widePrimary) DETAIL_PRIMARY_WIDE_STABLE_WIDTH else DETAIL_PRIMARY_STABLE_WIDTH
+                                    } else if (stableLayout) {
+                                        DETAIL_PLAY_STABLE_WIDTH
                                     } else {
                                         null
                                     },
                                     maxWidth = if (widePrimary && showsFromStart) 310.dp else 360.dp,
-                                    progress = resumeBar?.fraction?.takeIf { it > 0f },
                                     working = pending?.queuedPlay == "resume"
                                 )
                             }
@@ -4909,16 +5051,14 @@ private fun DetailActions(
                                     playItem?.let { onPlay(it, false) }
                                     Unit
                                 }
-                                DetailPillButton(
+                                DetailIconActionButton(
                                     label = shownLabels.getValue("from-start"),
                                     icon = "restart",
-                                    primary = false,
                                     enabled = !blocked && (pending != null || playItem != null),
                                     onClick = { if (!blocked) click() },
                                     modifier = (fromStartFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
                                         .then(actionModifier("from-start", "from-start", click)),
                                     labelModifier = Modifier.testTag("detail:from-start$suffix-label").then(labelSemantics("from-start")),
-                                    stableWidth = if (stableLayout) DETAIL_FROM_START_STABLE_WIDTH else null,
                                     working = pending?.queuedPlay == "start"
                                 )
                             }
@@ -4930,7 +5070,7 @@ private fun DetailActions(
                                     label = shownLabels.getValue("favorite"),
                                     icon = if (subject.userData.isFavorite) "heart" else "heart-outline",
                                     enabled = !blocked && (pending != null || stableLayout || !busy),
-                                    active = subject.userData.isFavorite,
+                                    mark = if (subject.userData.isFavorite) DetailMark.Yours else DetailMark.None,
                                     onClick = { if (!blocked) click() },
                                     modifier = (
                                         if (pending == null && playItem == null && subject.isEmptyContainer) {
@@ -5004,7 +5144,7 @@ private fun DetailActions(
                                     label = shownLabels.getValue("played"),
                                     icon = if (subject.isWatched) "check" else "eye",
                                     enabled = !blocked && (pending != null || (!subject.isEmptyContainer && (stableLayout || !busy))),
-                                    active = subject.isWatched,
+                                    mark = if (subject.isWatched) DetailMark.Watched else DetailMark.NotWatched,
                                     onClick = { if (!blocked) click() },
                                     modifier = (
                                         if (pending == null && playItem == null && !subject.isEmptyContainer) {
@@ -5037,15 +5177,27 @@ private fun DetailActions(
                         labelModifier = Modifier.testTag("detail:more-label")
                     )
                 }
-                TvTitleMenu(it)
+                TvTitleMenu(
+                    it,
+                    listOfNotNull(
+                        onDownload?.let { open -> TitleMenuRow("download", "Download", opens = true) { open() } },
+                        onTrailer?.let { play -> TitleMenuRow("trailer", "Trailer") { play() } },
+                        onShuffle?.let { play -> TitleMenuRow("shuffle", tr("Shuffle")) { play() } }
+                    )
+                )
             }
             choice?.let {
                 // Its own line under the buttons, however few of them there are.
-                Box(Modifier.fillMaxWidth().underDetailActions()) { TvPlayChoiceLine(it, enabled = !blocked) }
+                Box(Modifier.onSizeChanged { size -> choiceHeight = size.height }.fillMaxWidth().underDetailActions()) {
+                    TvPlayChoiceLine(it, enabled = !blocked)
+                }
             }
         }
     }
 }
+
+/** The episode the page's header names, when Play starts that very one: its button then needs no name of its own. */
+private fun named(marked: MediaItem?, playing: MediaItem?): MediaItem? = marked?.takeIf { it.id == playing?.id }
 
 /** Compact single-line action wording for recording details. */
 @Composable
@@ -5066,10 +5218,10 @@ private fun DetailRow(
     rowState: LazyListState,
     requests: MutableMap<String, FocusRequester>,
     onFocus: (MediaItem) -> Unit,
-    selectedId: String? = null,
-    onFocusRested: ((MediaItem) -> Unit)? = null,
     /** A line under a card in place of its year, read with it (a trailer's source, an extra's kind and length). */
     subtitles: Map<String, String>? = null,
+    /** A card's title in place of its item's own ("4. Code of Honor"). */
+    names: Map<String, String>? = null,
     /** Long OK, Menu or Info on a card: its details, where OK itself does something else (plays an episode, CAT-06b). */
     onDetails: ((MediaItem) -> Unit)? = null,
     /** False leaves the row's heading out (the Season page's strip, which the header above already names). */
@@ -5083,28 +5235,26 @@ private fun DetailRow(
     /** CAT-02c: show the trickplay frame at each in-progress episode's resume point on the strip. */
     showResumeFrames: Boolean = false,
     /** CAT-33: chapters by card id, drawn as compact time pills when no chapter has a picture. */
-    timePills: Map<String, app.pictureshow.core.ChapterCard>? = null
+    timePills: Map<String, app.pictureshow.core.ChapterCard>? = null,
+    /** What a reader hears OK does on a card, where it isn't opening the title's page. */
+    actionLabel: (MediaItem) -> String? = { null }
 ) {
-    Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        // The strip ends the first screen of a show's page: the next heading starts below it, not in a sliver at its foot.
+        modifier = Modifier.accessibilityGroup().padding(bottom = if (heading) 0.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         if (heading) CatalogHeading(title, large = false)
         ShelfWithEnds(title, rowState, items.lastIndex) { endCard, rowSemantics ->
             LazyRow(
                 state = rowState,
-                modifier = Modifier.fillMaxWidth().then(rowSemantics).focusRestorer(),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                contentPadding = PaddingValues(16.dp)
+                modifier = Modifier.toScreenEdges().fillMaxWidth().then(rowSemantics).remembersCard(),
+                horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap),
+                contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, bottom = 12.dp)
             ) {
                 itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
                     val requester = remember(item.id) { FocusRequester() }
                     val focusKey = "$section:${item.id}"
-                    var focused by remember(item.id) { mutableStateOf(false) }
-                    val selectOnRest by rememberUpdatedState(onFocusRested)
-                    LaunchedEffect(focused, selectedId) {
-                        if (focused && item.id != selectedId && selectOnRest != null) {
-                            delay(350)
-                            selectOnRest?.invoke(item)
-                        }
-                    }
                     DisposableEffect(focusKey) {
                         requests[focusKey] = requester
                         // A card the row composes again registers before its old composition leaves; only the
@@ -5116,7 +5266,6 @@ private fun DetailRow(
                             .staysInRow(index == 0, index == items.lastIndex)
                             .then(endModifier)
                             .onFocusChanged {
-                                focused = it.isFocused
                                 if (it.isFocused) onFocus(item)
                             }
                             .then(
@@ -5152,13 +5301,14 @@ private fun DetailRow(
                                 account,
                                 wide,
                                 onClick = { onOpen(item) },
-                                width = cardWidth ?: if (wide) 240.dp else 144.dp,
-                                selected = selectedId?.let { item.id == it },
+                                width = cardWidth ?: if (wide) TvLook.wideCardWidth else TvLook.posterWidth,
                                 subtitle = subtitles?.get(item.id),
+                                name = names?.get(item.id),
                                 announceSubtitle = subtitles != null,
                                 artworkUrl = artworkUrls?.get(item.id),
                                 showArtPlaceholder = section != "chapters",
                                 showResumeFrame = showResumeFrames,
+                                actionLabel = actionLabel(item),
                                 artworkOverlay = if (section == "trailers") {
                                     { TrailerPlayMark() }
                                 } else if (artworkOverlays != null) {
@@ -5173,6 +5323,20 @@ private fun DetailRow(
                 }
             }
         }
+    }
+}
+
+/**
+ * A row entered with the remote goes on at the card left last. Unlike `focusRestorer`, a card that code asks for by name gets
+ * the focus itself: the restorer sent such a request to whichever card had held focus last, so Back from a season's page
+ * landed on another season.
+ */
+@Composable
+internal fun Modifier.remembersCard(): Modifier {
+    val row = remember { FocusRequester() }
+    return focusRequester(row).focusProperties {
+        onExit = { row.saveFocusedChild() }
+        onEnter = { if (requestedFocusDirection != FocusDirection.Enter) row.restoreFocusedChild() }
     }
 }
 
@@ -5232,8 +5396,7 @@ internal fun CatalogCard(
     wide: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp? = if (wide) 240.dp else 144.dp,
-    selected: Boolean? = null,
+    width: Dp? = if (wide) TvLook.wideCardWidth else TvLook.posterWidth,
     onLongClick: (() -> Unit)? = null,
     caption: (@Composable () -> Unit)? = null,
     artworkProgress: Float? = null,
@@ -5243,6 +5406,8 @@ internal fun CatalogCard(
     nameInArtwork: Boolean = false,
     /** Replaces the line under the title: Home's "Show · Library · Next · S1 E2" (HOME-12, HOME-13). */
     subtitle: String? = null,
+    /** Replaces the title under the picture; a reader hears the item's own announcement either way. */
+    name: String? = null,
     /** Reads [subtitle] after the card's own announcement, where the line says what the card is (a trailer's source). */
     announceSubtitle: Boolean = false,
     /** Art from outside the server (a Seerr title's TMDB poster), loaded without any server credentials. */
@@ -5254,12 +5419,13 @@ internal fun CatalogCard(
     /** CAT-02c: fade in the trickplay frame at the viewer's resume point over the ordinary art. */
     showResumeFrame: Boolean = false,
     /**
-     * A shelf card (Home, Recommended): the title on one line, scrolling in full while focused, and the line under it always
-     * held, so every card in a shelf is the same height and the year never drops below the screen.
+     * A shelf card (Home, Recommended): the line under its title is always held, so every card in a shelf is the same height and the year never drops below the screen.
      */
     shelf: Boolean = false,
     /** The card stands in Continue watching (CAT-40). */
-    watching: Boolean = false
+    watching: Boolean = false,
+    /** What a reader hears OK does, where it isn't opening the title's page (an episode or a chapter that plays). */
+    actionLabel: String? = null
 ) {
     val onHold = onLongClick ?: if (artworkUrl == null) LocalCardMenus.current?.hold(item, watching) else null
     // Read only inside drawWithContent so moving focus never recomposes the card subtree.
@@ -5268,14 +5434,13 @@ internal fun CatalogCard(
     val line = subtitle ?: app.pictureshow.core.missingItemLabel(item, localToday())
     val selection = Modifier.semantics {
         role = Role.Button
-        if (selected != null) this.selected = selected
         contentDescription = if (announceSubtitle && !subtitle.isNullOrBlank()) {
             "${catalogAnnouncement(item)}, $subtitle"
         } else {
             catalogAnnouncement(item)
         }
         onClick(
-            label = when {
+            label = actionLabel ?: when {
                 item.type == "Trailer" || item.extraType != null -> "Play"
                 item.type == "Season" -> "Open season"
                 item.type == "CollectionFolder" || item.type == "Folder" -> "Open library"
@@ -5285,34 +5450,11 @@ internal fun CatalogCard(
             action = null
         )
     }
-    // CAT-02a (Round 4): the poster is the card. No caption box: the title and its quiet line sit in plain text under the
-    // art, and focus lifts the whole card a little and rings the art in white, which reads from across a room. The
-    // selected season keeps a resting ring on its art, replaced (never doubled) by the focus ring.
-    val poster = !compact
-    Card(
+    // CAT-02a: the picture is the card. The title and its quiet line sit in plain text under it and stay put; focus grows
+    // the picture a little and puts a white ring round it, clear of its edge.
+    PictureCard(
         onClick = onClick,
         onLongClick = onHold,
-        colors = if (poster) {
-            CardDefaults.colors(
-                containerColor = Color.Transparent,
-                contentColor = CardTitle,
-                focusedContainerColor = Color.Transparent,
-                focusedContentColor = Color.White,
-                pressedContainerColor = Color.Transparent,
-                pressedContentColor = Color.White
-            )
-        } else {
-            CardDefaults.colors()
-        },
-        scale = if (poster) CardDefaults.scale(focusedScale = CARD_FOCUS_SCALE, pressedScale = CARD_FOCUS_SCALE) else CardDefaults.scale(),
-        border = when {
-            poster -> CardDefaults.border(border = Border.None, focusedBorder = Border.None, pressedBorder = Border.None)
-            // tv-material's card shape is 8dp rounded corners; the resting outline follows it.
-            selected == true -> CardDefaults.border(
-                border = Border(BorderStroke(2.dp, SelectedSeasonOutline), shape = RoundedCornerShape(8.dp))
-            )
-            else -> CardDefaults.border()
-        },
         modifier = modifier.onFocusChanged { focusState.value = it.isFocused }.then(selection).then(
             Modifier.opensWithMenuKey(onHold)
         ).then(
@@ -5321,8 +5463,7 @@ internal fun CatalogCard(
     ) {
         if (compact) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 108.dp).padding(12.dp).clearAndSetSemantics {
-                },
+                Modifier.fillMaxWidth().heightIn(min = 108.dp).padding(12.dp).clearAndSetSemantics {},
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -5360,31 +5501,8 @@ internal fun CatalogCard(
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
-                        .graphicsLayer {
-                            clip = true
-                            shape = CardArtShape
-                        }
-                        .drawWithContent {
-                            drawContent()
-                            val isFocused = focusState.value
-                            val strokeColor = when {
-                                isFocused -> Color.White
-                                selected == true -> SelectedSeasonOutline
-                                else -> null
-                            }
-                            if (strokeColor != null) {
-                                val strokePx = (if (isFocused) CardRingWidth else 2.dp).toPx()
-                                val half = strokePx / 2f
-                                val radius = 8.dp.toPx()
-                                drawRoundRect(
-                                    color = strokeColor,
-                                    topLeft = Offset(half, half),
-                                    size = Size(size.width - strokePx, size.height - strokePx),
-                                    cornerRadius = CornerRadius(radius, radius),
-                                    style = Stroke(width = strokePx)
-                                )
-                            }
-                        }
+                        .pictureFocus(focusState)
+                        .clip(CardArtShape)
                 ) {
                     CatalogArtwork(
                         item,
@@ -5392,70 +5510,40 @@ internal fun CatalogCard(
                         wide,
                         Modifier.fillMaxSize(),
                         showPlaceholder = showArtPlaceholder,
-                        placeholderName = !nameInArtwork,
+                        // A trailer's play mark stands where the icon would.
+                        placeholderName = !nameInArtwork && item.type != "Trailer",
                         artworkUrl = artworkUrl
                     )
                     if (showResumeFrame) ResumeFrameOverlay(item)
                     if (nameInArtwork) {
                         // A cover can be bright and lettered right where the name sits: shade the art, most at the top.
-                        Box(Modifier.matchParentSize().background(Color(0x33101420)))
+                        Box(Modifier.matchParentSize().background(DarkLook.page.copy(alpha = .20f)))
                         Text(
                             item.name,
                             modifier = Modifier.align(Alignment.TopStart).fillMaxWidth()
                                 .background(
                                     Brush.verticalGradient(
-                                        0f to Color(0xF2101420),
-                                        0.45f to Color(0xCC101420),
-                                        1f to Color(0x00101420)
+                                        0f to DarkLook.page.copy(alpha = .95f),
+                                        0.45f to DarkLook.page.copy(alpha = .80f),
+                                        1f to DarkLook.page.copy(alpha = .00f)
                                     )
                                 )
                                 .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 30.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = Color.White,
+                            color = DarkLook.text,
                             style = MaterialTheme.typography.titleSmall
                         )
                     }
                     when (val badge = if (appearance().ticks) app.pictureshow.core.cardBadge(item) else null) {
-                        app.pictureshow.core.CardBadge.Watched -> Box(
-                            Modifier.align(Alignment.TopEnd).padding(CardBadgeInset).size(CardMarkSize)
-                                .background(AccentMark, CircleShape).testTag("card:watched"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                touchActionIcon("check"),
-                                contentDescription = null,
-                                tint = CatalogBackground,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        app.pictureshow.core.CardBadge.Watched -> WatchedBadge(Modifier.align(Alignment.TopEnd))
                         null -> Unit
-                        is app.pictureshow.core.CardBadge.Counted -> Text(
-                            badge.label,
-                            modifier = Modifier.align(Alignment.TopEnd).padding(CardBadgeInset)
-                                .heightIn(min = CardMarkSize).background(BadgeScrim, RoundedCornerShape(50))
-                                .padding(horizontal = 7.dp, vertical = 2.dp).testTag("card:unplayed"),
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                    if (item.userData.isFavorite) {
-                        Box(
-                            Modifier.align(if (artworkOverlay == null) Alignment.TopStart else Alignment.BottomEnd)
-                                .padding(CardBadgeInset)
-                                .then(if (artworkOverlay == null) Modifier else Modifier.padding(bottom = 8.dp))
-                                .size(CardMarkSize).background(BadgeScrim, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(touchActionIcon("heart"), contentDescription = null, tint = FavoriteMark, modifier = Modifier.size(14.dp))
-                        }
+                        is app.pictureshow.core.CardBadge.Counted -> CountBadge(badge.label, Modifier.align(Alignment.TopEnd))
                     }
                     artworkOverlay?.invoke(this)
                     val fraction = if (showProgress) app.pictureshow.core.cardProgress(item, artworkProgress) else null
                     if (fraction != null) {
-                        CardProgressLine(fraction, Modifier.align(Alignment.BottomStart).testTag("card:progress"))
+                        ProgressLine(fraction, Modifier.align(Alignment.BottomStart).testTag("card:progress"))
                     }
                 }
                 // Pure label tiles (Genre, MusicGenre, Studio) show their name centered over the tile art/tint with
@@ -5464,26 +5552,18 @@ internal fun CatalogCard(
                 val quiet = line ?: app.pictureshow.core.cardCaption(item)
                 if (caption != null && showText) {
                     caption()
-                } else if (!nameInArtwork && showText && !(nameOnArt && quiet.isNullOrBlank() && selected != true)) {
+                } else if (!nameInArtwork && showText && !(nameOnArt && quiet.isNullOrBlank())) {
                     val unbounded = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
                     Column(
-                        Modifier.padding(start = 2.dp, end = 2.dp, top = CardTitleGap),
+                        Modifier.padding(top = TvLook.captionGap),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        if (!nameOnArt && shelf && !unbounded) {
-                            ShelfCardTitle(app.pictureshow.core.episodeTitle(item), focusState)
+                        if (!nameOnArt && !unbounded) {
+                            ShelfCardTitle(name ?: app.pictureshow.core.episodeTitle(item), focusState)
                         } else if (!nameOnArt) {
                             Text(
                                 // CAT-35: "Mario's Paradox", not "2010-12-22 - Mario's Paradox" over its own air date.
-                                app.pictureshow.core.episodeTitle(item),
-                                maxLines = if (unbounded) {
-                                    Int.MAX_VALUE
-                                } else if (wide) {
-                                    1
-                                } else {
-                                    2
-                                },
-                                overflow = TextOverflow.Ellipsis,
+                                name ?: app.pictureshow.core.episodeTitle(item),
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
@@ -5497,48 +5577,9 @@ internal fun CatalogCard(
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
-                        // The chosen season keeps a visible mark when focus moves on to its episodes (T-13).
-                        if (selected == true) {
-                            Text(
-                                "Selected",
-                                modifier = Modifier.testTag("card:selected-mark"),
-                                color = SelectedSeasonOutline,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
                     }
                 }
             }
-        }
-    }
-}
-
-/**
- * CAT-05a: "Animation · Family · Directed by A · Written by B" on one line. The genres lead; then the first of
- * [credits] (longest first) that fits whole in what is left, or none. Only the genres can end in an ellipsis.
- */
-@Composable
-internal fun DetailGenresAndCredits(genres: List<String>, credits: List<String>, modifier: Modifier = Modifier) {
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val style = LocalTextStyle.current
-    BoxWithConstraints(modifier) {
-        val width = constraints.maxWidth
-        val lead = genres.joinToString(" · ")
-        fun fits(text: String) = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width <= width
-        val line = remember(lead, credits, width, style) {
-            val joined = credits.map { if (lead.isEmpty()) it else "$lead · $it" }
-            joined.firstOrNull(::fits) ?: lead
-        }
-        if (line.isNotEmpty()) {
-            Text(
-                line,
-                // Over the backdrop the muted grey sank into bright art (rc44, view 09): near-white with a soft shadow.
-                color = DetailCreditText,
-                style = style.copy(shadow = DetailTextShadow),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("detail:genres-credits")
-            )
         }
     }
 }
@@ -5556,9 +5597,9 @@ internal fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.
         overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
         style = MaterialTheme.typography.titleSmall,
         modifier = if (focused) {
-            // The scrolling title fades out at the card's edges instead of being cut mid-letter there. It sits a fade's
-            // width in from each edge, about what the card's focus growth moves it out, so it starts whole and in place.
-            Modifier.marqueeEdges(MarqueeFade)
+            // The scrolling title fades out at the card's edges instead of being cut mid-letter there. The fades hang
+            // outside the card, so the title starts whole and where it stood.
+            Modifier.hangOut(MarqueeFade).marqueeEdges(MarqueeFade)
                 .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, repeatDelayMillis = 1_600)
                 .padding(horizontal = MarqueeFade)
         } else {
@@ -5569,6 +5610,13 @@ internal fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.
 
 /** The band at each end of a scrolling card title over which it fades out. */
 internal val MarqueeFade = 6.dp
+
+/** [by] wider on each side than its place, which stays as it was. */
+internal fun Modifier.hangOut(by: Dp) = layout { measurable, constraints ->
+    val out = by.roundToPx()
+    val placeable = measurable.measure(constraints.offset(horizontal = out * 2))
+    layout((placeable.width - out * 2).coerceAtLeast(0), placeable.height) { placeable.placeRelative(-out, 0) }
+}
 
 /** Fades a marquee's text out across [fade] at each end. One small offscreen layer, for the one focused title. */
 internal fun Modifier.marqueeEdges(fade: Dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
@@ -5585,28 +5633,20 @@ internal fun Modifier.marqueeEdges(fade: Dp) = graphicsLayer { compositingStrate
     )
 }
 
-/** CAT-02a card look (Round 4). The whole card lifts by this much on focus; the title under the art lifts with it. */
-internal const val CARD_FOCUS_SCALE = 1.06f
-internal val CardArtShape = RoundedCornerShape(8.dp)
-internal val CardRingWidth = 3.dp
-internal val CardTitleGap = 10.dp
-internal val CardBadgeInset = 6.dp
-private val CardMarkSize = 22.dp
-internal val CardProgressHeight = 4.dp
+internal val CardArtShape = PictureShape
 
 /** A resting card's title: a step under white, so the focused one (white) stands out. */
-internal val CardTitle = Color(0xFFD9DEEA)
-internal val AccentMark = Color(0xFFB8C4FF)
-internal val BadgeScrim = Color(0xD9101420)
+internal val CardTitle = DarkLook.second
+internal val AccentMark = DarkLook.amber
+
+private const val ABOUT_SECTION = "about"
+private const val ABOUT_KEY = "about:about"
 
 /** How much of [CatalogBackground] covers a Detail backdrop: none with the header in place, most once it has scrolled off. */
 internal fun detailBackdropShade(list: LazyListState, backdropHeight: Float): Float {
     val scrolled = if (list.firstVisibleItemIndex > 0) 1f else list.firstVisibleItemScrollOffset / (backdropHeight * .5f)
-    return DETAIL_SCROLLED_SHADE * scrolled.coerceIn(0f, 1f)
+    return app.pictureshow.ui.Shade.titleUnderRows * scrolled.coerceIn(0f, 1f)
 }
-
-private const val DETAIL_SCROLLED_SHADE = .8f
-private val FavoriteMark = Color(0xFFFF8A9B)
 
 @Composable
 internal fun CatalogArtwork(
@@ -5653,7 +5693,7 @@ internal fun CatalogArtwork(
             Icon(
                 placeholderIcon(item),
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.58f),
+                tint = DarkLook.quiet,
                 modifier = Modifier.size(iconSize).testTag("card:placeholder-icon")
             )
         }
@@ -5681,7 +5721,7 @@ internal fun CatalogArtwork(
         if (isLabelTile && showPlaceholder && placeholderName) {
             if (loaded) {
                 Box(Modifier.matchParentSize().alpha(0.62f).background(placeholderTint(item.id)))
-                Box(Modifier.matchParentSize().background(Color(0x4D10131C)))
+                Box(Modifier.matchParentSize().background(DarkLook.page.copy(alpha = .30f)))
             }
             val narrow = maxWidth < 100.dp
             Text(
@@ -5690,24 +5730,12 @@ internal fun CatalogArtwork(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
+                color = DarkLook.text,
                 style = (if (narrow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleLarge).copy(
                     shadow = Shadow(Color.Black.copy(alpha = 0.75f), Offset(0f, 1.5f), blurRadius = 8f)
                 )
             )
         }
-    }
-}
-
-/** CAT-02a: the thin line across the foot of a card's art, for a title the viewer is part-way through. */
-@Composable
-internal fun CardProgressLine(fraction: Float, modifier: Modifier = Modifier) {
-    Box(
-        modifier.fillMaxWidth().padding(start = CardBadgeInset, end = CardBadgeInset, bottom = CardBadgeInset)
-            .height(CardProgressHeight).background(BadgeScrim, RoundedCornerShape(50))
-    ) {
-        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(AccentMark, RoundedCornerShape(50)))
     }
 }
 
@@ -5743,12 +5771,12 @@ private fun CatalogHeading(title: String, modifier: Modifier = Modifier, large: 
 @Composable
 private fun GridPageFailure(message: String?, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        Modifier.offset(x = -GridHeaderOutset).padding(top = 8.dp).accessibilityGroup(),
+        Modifier.padding(top = 8.dp).accessibilityGroup(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             message ?: "Loading…",
-            color = if (message != null) Color(0xFFFFCCB8) else CatalogMuted,
+            color = if (message != null) DarkLook.error else CatalogMuted,
             modifier = Modifier.testTag("grid:page-failure").semantics { liveRegion = LiveRegionMode.Polite }
         )
         Button(onClick = onRetry, modifier = modifier) { Text("Retry") }
@@ -5768,7 +5796,7 @@ private fun CatalogError(
 ) {
     if (message != null) {
         Column(modifier = container.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(message, color = Color(0xFFFFCCB8), modifier = Modifier.catalogFocusTarget(announceMessage))
+            Text(message, color = DarkLook.error, modifier = Modifier.catalogFocusTarget(announceMessage))
             // One Retry whether or not downloads are offered, so the offer arriving doesn't take it from under the remote.
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (onWatchDownloads != null) {
@@ -5783,6 +5811,9 @@ private fun CatalogError(
         }
     }
 }
+
+/** Tries of up to a second and a half each at putting the remote on Home's first card. */
+private const val ARRIVAL_TRIES = 20
 
 /** The last error Home showed, for the time its next try takes. Plain fields: writing them never draws Home again. */
 private class HeldHomeError {
