@@ -14,8 +14,27 @@ import PictureshowCore
     @Published var preferences: Preferences { didSet { preferences.save() } }
     /// Set while the viewer is adding another account, so the sign-in flow shows over the app.
     @Published var addingAccount = false
+    #if os(iOS)
+    /// JOIN-04: the code of a new screen, read with the phone's own camera, which opens the app with it.
+    struct ScannedCode: Identifiable {
+        let id = UUID()
+        let ticket: JoinTicket
+        /// The app was locked when it came, so whoever sees it past the lock has just typed the PIN.
+        let locked: Bool
+        /// It runs out on the other screen after five minutes too.
+        let until = ContinuousClock.now + .seconds(300)
+    }
+    @Published var scanned: ScannedCode?
+    func scanned(_ link: String) {
+        guard let ticket = JoinTicket(link) else { return }
+        scanned = ScannedCode(ticket: ticket, locked: account.map(pinGateNeeded) ?? false)
+    }
+    #endif
     /// CAT-20: each viewer's library pictures, read once per launch. Not published: a tile keeps its own copy.
     var libraryPictures: [String: [String: [HeroImage]]] = [:]
+    /// When each playlist's pictures were read, and how often one was changed here.
+    var playlistsRead: [String: Date] = [:]
+    @Published private(set) var playlistEdits = 0
     @Published var player: PlayerRequest? {
         // Every teardown (closing, a relock, signing out, "Switch user") clears the viewing, and the window with it.
         didSet {
@@ -37,12 +56,16 @@ import PictureshowCore
     weak var activeController: PlaybackController? { didSet { remoteTarget.viewingChanged() } }
     @Published var homeLayouts: [String: HomePreferences] = HomeLayoutCache.load()
     @Published var liveTVOffered = true
+    /// The viewer whose server has said so in this run: what the kept Home knew no longer counts.
+    var liveTVAnswered: String?
     var homeLayoutGenerations: [String: Int] = [:]
     var homeLayoutBase = HomeLayoutCache.load(key: "home-layouts.base.v1")
     @Published var homeLayoutPending: Set<String> = HomeLayoutCache.pending()
     @Published var savingLayouts: Set<String> = []
     @Published var layoutErrors: [String: String] = [:]
     @Published var editingHome = false
+    /// The app's own screensaver is on (Apple TV): nobody reads the page under it.
+    @Published var showsScreensaver = false
     let keptHomes: KeptHomes
     var keptOwners: Task<Void, Never>?
     /// The title last on screen in the player, for the page the viewer comes back to.
@@ -57,6 +80,8 @@ import PictureshowCore
     private static let recentSearchesKey = "recent-searches.v1"
     private let store: AccountStore
     private var clients: [String: JellyfinClient] = [:]
+    /// The round that asks for sign-outs the server hasn't heard of.
+    var owing: Task<Void, Never>?
     /// Downloads for offline viewing (iOS and iPadOS; a TV says it can't).
     let downloads: Downloads
     /// The selected viewer's push socket, shared by remote control and SyncPlay.
@@ -69,6 +94,10 @@ import PictureshowCore
     private(set) var syncPlay: SyncPlaySession!
     /// Music for the selected viewer (MUS-01..11): its queue, output and lock-screen controls.
     private(set) var music: MusicHost!
+    /// An album or artist asked for from the player; the tab on screen opens it.
+    @Published var musicPage: MusicRoute?
+    /// iPhone and iPad: pages on screen that keep the bars of what is playing off themselves (`WithoutBar`).
+    @Published var pagesWithoutBar = 0
     /// Each account's Seerr connection (SEERR-01..07); its changes redraw whatever reads it through the app.
     let seerr = SeerrConnections()
     private var seerrChanges: AnyCancellable?
@@ -87,11 +116,12 @@ import PictureshowCore
     init(store: AccountStore = AccountStore(), pinKeychain: KeychainBackend = SystemKeychain(), keptHomes: KeptHomes = .shared) {
         self.store = store
         self.keptHomes = keptHomes
+        stops = StopKeeper(defaults: store.defaults)
         snapshot = store.load()
         recentSearches = store.defaults.dictionary(forKey: Self.recentSearchesKey) as? [String: [String]] ?? [:]
         pins = ProfileLockStore(persistence: ProfileLockKeychain(keychain: pinKeychain))
         preferences = Preferences.load()
-        downloads = Downloads(deviceName: DeviceIdentity.name, version: AppInfo.version)
+        downloads = Downloads(deviceName: DeviceIdentity.called, version: AppInfo.version)
         socket = ServerSocket(requestFor: { Self.makeClient(deviceID: $0.deviceID).socketRequest(account: $0) })
         downloads.start(accounts: snapshot.accounts)
         remoteTarget = RemoteTarget(app: self)
@@ -113,6 +143,7 @@ import PictureshowCore
         socket.follow(account)
         followKeptHomes()
         music.bind(account, known: musicOwners)
+        keepAsking(atOnce: true)
         Task.detached(priority: .utility) { await AppleHEVCQualification.shared.warmUp() }
     }
 
@@ -143,14 +174,28 @@ import PictureshowCore
 
     var client: JellyfinClient? { account.map { client(for: $0) } }
 
+    /// Every request from here on carries the new name.
+    func rename(device typed: String) {
+        DeviceIdentity.given = typed
+        clients = [:]
+        downloads.deviceName = DeviceIdentity.called
+    }
+
+    /// What the server's proxy asks for has changed; an empty list takes it away.
+    func setHeaders(_ headers: [CustomHeader], for server: Server) throws {
+        try HeaderStore.replace(headers, server: server)
+        for account in accounts where account.server.url == server.url { clients[account.key] = nil }
+        catalogChanged()
+    }
+
     /// Tests: the client a viewer's requests go through (a stubbed session, say).
     func useClient(_ client: JellyfinClient, for account: Account) { clients[account.key] = client }
 
     static func makeClient(deviceID: String, pending: SignInHeaders? = nil) -> JellyfinClient {
         var headers = HeaderStore.read()
         if let pending { headers[pending.origin] = pending.headers }
-        return JellyfinClient(deviceID: deviceID, supportsHEVC: VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC),
-                       deviceName: DeviceIdentity.name, version: AppInfo.version, headers: headers,
+        return JellyfinClient(deviceID: deviceID, video: { .device },
+                       deviceName: DeviceIdentity.called, version: AppInfo.version, headers: headers,
                        hevcTranscodeCapabilities: { await AppleHEVCQualification.shared.capabilities() })
     }
 
@@ -184,18 +229,16 @@ import PictureshowCore
         update(next)
     }
 
-    /// Ends the session on the server when it can, but never waits on it: a server that is
-    /// unreachable must not keep a viewer signed in on this device.
+    /// Never waits for the server: one that is unreachable must not keep a viewer signed in on this device. It is asked
+    /// again until it has cancelled the token (AUTH-10).
     /// A viewer whose session already expired is signed out too: its downloads and download token still go (OFF-09).
     func signOut(_ account: Account) {
         // SYN-08: the group is left before the session ends, so the server doesn't keep a member that can't answer.
         let leaving = syncPlay.signingOut(account)
-        if account.isSignedIn {
-            let client = client(for: account)
-            Task { await leaving?.value; try? await client.logout(account: account) }
-        }
+        cancel(account, client: account.isSignedIn ? client(for: account) : nil, after: leaving)
         // OFF-09: the viewer's downloads, their place and the download set's token go with the sign-in.
         if player?.account.key == account.key { player = nil }
+        stops.forget(account: account.key)
         libraryPictures[account.key] = nil
         Task { await ArtworkLoader.shared.clear(account) }
         downloads.removeViewer(account)
@@ -259,6 +302,16 @@ import PictureshowCore
     }
 
     func catalogChanged() { catalogRevision += 1 }
+    /// Its card is drawn from its first entries, so a change to them draws it again.
+    func playlistChanged(_ id: String, account: Account) {
+        libraryPictures[account.key]?[id] = nil
+        playlistEdits += 1
+    }
+
+    let stops: StopKeeper
+    /// The Play of a show or a season while the server says which episode. Dropped when the viewer goes elsewhere meanwhile.
+    private var starting: Task<Void, Never>?
+    func wentElsewhere() { starting?.cancel(); starting = nil }
 
     /// Display only: the stops this device's player reported, shown by the page the viewer returns to (`ReturnStops`).
     @Published private(set) var returnStops = ReturnStops()
@@ -282,10 +335,48 @@ import PictureshowCore
         catalogChanged()
     }
 
-    /// The viewer changed an item's watch state or favorite here: its server answer replaces any unconfirmed stop.
-    func viewerChanged(itemID: String) {
-        returnStops.viewerChanged(itemID)
+    /// The server took a change of this viewer's to an item. One to its watch state replaces any stop from before; a heart
+    /// says nothing about the place.
+    func viewerChanged(itemID: String, account: Account, watched: Bool) {
+        if watched {
+            stops.forget(itemID: itemID, account: account.key)
+            returnStops.viewerChanged(itemID)
+            downloads.markedOnline(account, itemID)
+        }
         catalogChanged()
+    }
+
+    /// A whole show the viewer is asked about before every episode is marked: their places can't be brought back.
+    @Published var markingShow: MediaItem?
+    /// How letting a device in ended, when Add a device was no longer open.
+    @Published var letInNotice: String?
+
+    /// Watched, or not watched any more, from a card or a page.
+    func toggleWatched(_ item: MediaItem) async {
+        if item.type == "Series" { markingShow = item } else { await mark(item, watched: !item.isWatched) }
+    }
+    func mark(_ item: MediaItem, watched: Bool) async {
+        await change(item, watched: true) { try await $0.played(account: $1, itemID: item.id, value: watched, at: Date()) }
+    }
+
+    /// The heart, from a card or a page.
+    @discardableResult func toggleFavorite(_ item: MediaItem) async -> Bool {
+        await change(item, watched: false) { try await $0.favorite(account: $1, itemID: item.id, value: !item.userData.isFavorite) }
+    }
+
+    /// A change the server didn't take, which the viewer is told about.
+    @Published var changeFailed = false
+    @discardableResult private func change(_ item: MediaItem, watched: Bool, _ send: (JellyfinClient, Account) async throws -> ItemUserData) async -> Bool {
+        guard let account else { return false }
+        do {
+            _ = try await send(client(for: account), account)
+            viewerChanged(itemID: item.id, account: account, watched: watched)
+            return true
+        } catch is CancellationError {
+        } catch ClientError.invalidCredentials { expire(account)
+        } catch { if self.account == account { changeFailed = true } }
+        catalogChanged()
+        return false
     }
 
     private func serverUserDataChanged(_ object: [String: Any]) {
@@ -299,8 +390,9 @@ import PictureshowCore
     /// A title's own Play uses its ready download, online or not, unless the viewer chose to stream (OFF-04a).
     func play(_ item: MediaItem, fromStart: Bool = false, stream: Bool = false, startTicks: Int64? = nil) {
         guard let account, !item.isMissing else { return }
+        wentElsewhere()
         if ["Season", "Series"].contains(item.type) {
-            Task { await playContainer(item, account: account, fromStart: fromStart, stream: stream) }
+            starting = Task { await playContainer(item, account: account, fromStart: fromStart, stream: stream) }
             return
         }
         // SYN-03: in a group, a chosen title becomes the group's queue; the server opens it on every device.
@@ -318,10 +410,10 @@ import PictureshowCore
 
     /// Plays `titles` in order. The first goes on from where the viewer left it, except in a shuffle. Returns the list, which
     /// knows the title reached; nil where a group took only the first.
-    @discardableResult func play(list titles: [MediaItem], shuffled: Bool = false, name: String? = nil) -> PlayingList? {
+    @discardableResult func play(list titles: [MediaItem], shuffled: Bool = false, name: String? = nil, rest: ListReader? = nil) -> PlayingList? {
         guard let account, let first = titles.first else { return nil }
         if syncPlay.participating { play(first); return nil }
-        let list = PlayingList(titles, name: name)
+        let list = PlayingList(titles, name: name, rest: rest)
         player = PlayerRequest(account: account, item: first, fromStart: shuffled, list: list)
         return list
     }
@@ -338,8 +430,8 @@ import PictureshowCore
     /// Set when the sign-in couldn't be stored securely; the app shows it with a Retry.
     @Published var storageError: String?
 
-    private func update(_ next: AccountSnapshot) {
-        if next.selected != snapshot.selected { liveTVOffered = true }
+    func update(_ next: AccountSnapshot) {
+        if next.selected != snapshot.selected { liveTVOffered = true; liveTVAnswered = nil }
         #if os(tvOS)
         if AccountBook.selected(in: next) != account { WatchingShelf.clear() }
         #endif
@@ -434,6 +526,13 @@ enum HeaderStore {
         guard keychain.write(try JSONEncoder().encode(current), service: service) == 0 else {
             throw CocoaError(.fileWriteNoPermission)
         }
+    }
+
+    static func replace(_ headers: [CustomHeader], server: Server) throws {
+        guard let origin = ServerHeaders.secureOrigin(server.url.absoluteString) else { return }
+        var current = read()
+        current[origin] = headers.isEmpty ? nil : headers
+        guard keychain.write(try JSONEncoder().encode(current), service: service) == 0 else { throw CocoaError(.fileWriteNoPermission) }
     }
 
     static func retain(_ servers: [Server]) {

@@ -22,9 +22,14 @@ enum PlaybackPorts {
         let tuning = PlaybackTuning(input["tuning"] as? Object ?? [:])
         let quality = PlaybackQuality(overrideMbps: input["overrideMbps"] as? Int, estimatedBandwidth: input["estimatedBandwidth"] as? Int)
         switch suite {
+        case "whole-picture":
+            let parts = (input["parts"] as? [[Any]] ?? []).map { String(repeating: $0[0] as! String, count: $0[1] as! Int) }
+            let hex = Array((input["hex"] as? String ?? parts.joined()).utf8)
+            return ["whole": PictureData.whole(Data(stride(from: 0, to: hex.count, by: 2).compactMap { UInt8(String(decoding: hex[$0..<$0 + 2], as: UTF8.self), radix: 16) }))]
         case "playback-settings", "playback-start":
             switch op {
             case "start-position": return PlaybackTuning(input).startPosition(ms: int("positionMs"), savedResume: text("origin") == "SavedResume")
+            case "stop-failed": return PlaybackStops.failed(started: flag("started"), failed: flag("failed"), live: flag("live"), runtimeTicks: (input["runtimeTicks"] as? NSNumber)?.int64Value)
             case "stop-report": return PlaybackStops.reports(started: flag("started"), failed: flag("failed"), live: flag("live"))
             case "played":
                 let looks = input["clock"] as? [[String: Any]] ?? []
@@ -36,6 +41,36 @@ enum PlaybackPorts {
             case "broke-off":
                 return PlaybackStops.brokeOff(cut: flag("cut"), playedToTicks: (input["playedToTicks"] as! NSNumber).int64Value, runtimeTicks: (input["runtimeTicks"] as? NSNumber)?.int64Value)
             case "reconnect-wait": return nullable(PlaybackReconnect.waitMs(tries: int("tries"), played: flag("played"), live: flag("live")))
+            case "look-wait":
+                return nullable(PlaybackReconnect.lookMs(looks: int("looks"), forMs: (input["forMs"] as! NSNumber).int64Value, network: flag("network")))
+            case "server-reach":
+                return ServerReach.classify(connected: flag("connected"), status: input["status"] as? Int, network: flag("network")).rawValue
+            case "reach-text":
+                let reach = try playRequired(ServerReach(rawValue: text("reach")))
+                return nullable(reach.playbackText(failed: flag("failed"), played: flag("played"), watching: flag("watching"),
+                                                   device: text("device"), serverName: input["serverName"] as? String))
+            case "start-tries":
+                var tries = StartTries()
+                let next = try playRequired(input["tries"] as? [Object]).map { tries.next(StartTries.Stream(rawValue: $0["stream"] as! String)!, StartTries.End(rawValue: $0["end"] as! String)!, sent: $0["sent"] as! Bool).rawValue }
+                return ["next": next, "stuckMs": tries.stuckSeconds * 1000] as Object
+            case "start-wait":
+                let needed = (input["neededKbps"] as? NSNumber).map { $0.int64Value * 1_000 }
+                let stuck = (input["stuckMs"] as? NSNumber).map { $0.intValue / 1_000 }
+                var patience = stuck.map { StartPatience(neededBitsPerSecond: needed, stuckSeconds: $0) } ?? StartPatience(neededBitsPerSecond: needed)
+                var next = StartPatience.Next.wait
+                var after = 0
+                for part in try playRequired(input["seconds"] as? [Object]) {
+                    let times = part["times"] as! Int
+                    let answered = part["answered"] as! Bool
+                    let opened = part["opened"] as! Bool
+                    let taking = part["taking"] as! Bool
+                    let bytes = (part["kbps"] as? NSNumber).map { $0.int64Value * 125 }
+                    for _ in 0..<times where next == .wait {
+                        after += 1
+                        next = patience.second(answered: answered, opened: opened, taking: taking, bytes: bytes)
+                    }
+                }
+                return ["next": next.rawValue, "after": after] as Object
             case "unanswered": return PlaybackReconnect.unanswered(network: flag("network"), status: input["status"] as? Int)
             case "press-start": return PlaybackTuning.pressStart(fromStart: text("action") == "from-start", cardTicks: int("cardTicks"), freshTicks: input["freshTicks"] as? Int)
             case "press-resumes": return PlaybackTuning.pressResumes(playsAgain: flag("playsAgain"), played: flag("played"), cardTicks: int("cardTicks"))
@@ -235,6 +270,28 @@ enum PlaybackPorts {
                 result["thisTvGroup"] = page.section(containing: "settings:this-tv")?.title
             }
             return result
+        case "hdr10-base":
+            switch op {
+            case "ask":
+                let s = try playRequired(input["stream"] as? Object)
+                let stream = MediaStream(type: "Video", codec: s["codec"] as? String, videoRangeType: s["videoRangeType"] as? String,
+                                         colorTransfer: s["colorTransfer"] as? String, width: s["width"] as? Int, height: s["height"] as? Int,
+                                         bitDepth: s["bitDepth"] as? Int, dvProfile: s["dvProfile"] as? Int,
+                                         dvBlSignalCompatibilityId: s["dvBlSignalCompatibilityId"] as? Int)
+                let d = try playRequired(input["decoder"] as? Object)
+                let decoder = VideoDecoder(codec: "HEVC", profiles: ["Main", "Main 10"], maxLevel: CodecLevel(major: 5, minor: 1),
+                                           maxWidth: d["maxWidth"] as! Int, maxHeight: d["maxHeight"] as! Int, maxFrameRate: 60,
+                                           maxBitDepth: d["maxBitDepth"] as? Int, hdrFormats: d["hdrFormats"] as? [String],
+                                           hardware: d["hardware"] as? Bool)
+                let display = DisplayCapabilities(maxWidth: 3840, maxHeight: 2160, maxRefreshRate: 60, hdrFormats: input["display"] as? [String])
+                let capabilities = DeviceCapabilities(name: "Projector", videoDecoders: [decoder], display: display,
+                                                      audioDecoders: [], audioOutput: AudioOutput(pcmChannels: 2))
+                return ["ask": Hdr10Base.plays(stream, on: capabilities)] as Object
+            case "keep":
+                let source = MediaSource(supportsDirectPlay: flag("supportsDirectPlay"), supportsDirectStream: flag("supportsDirectStream"))
+                return ["keep": Hdr10Base.keep(source)] as Object
+            default: break
+            }
         case "subtitle-timing":
             switch op {
             case "label": return SubtitleTiming.label(int("ms"))

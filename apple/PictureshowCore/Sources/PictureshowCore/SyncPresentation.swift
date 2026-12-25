@@ -240,10 +240,10 @@ public enum SyncAccountScope {
 
 extension SyncPresentation {
     /// The group's social count, from the server's participant list (no names are inferred).
-    public static func watchingCount(_ count: Int) -> String { count == 1 ? "1 person watching" : "\(max(0, count)) people watching" }
+    public static func watchingCount(_ count: Int) -> String { trn(max(0, count), "{n} person watching", "{n} people watching") }
 
     /// The TV chooser's title says what the choice is for: controlling a TV, or where a title will play.
-    public static func remotePickerTitle(mediaRequestPresent: Bool) -> String { mediaRequestPresent ? "Play on" : "Choose a TV" }
+    public static func remotePickerTitle(mediaRequestPresent: Bool) -> String { mediaRequestPresent ? tr("Play on") : tr("Choose a TV") }
 }
 
 /// What a grouped video's natural end does once the app knows whether the ended playback decision is still current

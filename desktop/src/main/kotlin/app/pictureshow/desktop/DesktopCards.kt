@@ -77,7 +77,7 @@ internal fun DesktopCard(
     modifier: Modifier = Modifier,
     announcement: String,
     tag: String = "card:${item.id}",
-    /** Replaces the default line under the title, e.g. Home's "Show · Library · Next · S1 E2" (HOME-12, HOME-13). */
+    /** Replaces the default line under the title, e.g. Home's "Next · S1 E2 · Show · Library" (HOME-12, HOME-13). */
     subtitle: String? = null,
     title: String = episodeTitle(item),
     /** A person: a round face with the words centred under it. */

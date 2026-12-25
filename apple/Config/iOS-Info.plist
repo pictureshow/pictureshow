@@ -36,6 +36,18 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_pictureshow._tcp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Pictureshow reads the code on a new device, so that you can let it in.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Pictureshow makes sure it's you before it signs this device in.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>fraunces.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

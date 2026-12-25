@@ -447,7 +447,7 @@ final class SpecVectorTests:XCTestCase {
             let method=try required(String.self,i,"method")
             guard PlayMethod(rawValue:method) != nil else { throw NSError(domain:"Unknown play method \(method)",code:1) }
             let notice = ConversionNotice.of(method:method,url:try required(String.self,i,"url"),source:try i["source"].map { try decode(MediaSource.self,$0) } ?? MediaSource(id:nil),reasons:try required([String].self,i,"reasons"),subtitleIndex:try defaulted(Int.self,i,"subtitleIndex",-1),device:try required(String.self,i,"device"))
-            return notice.map { "\($0.title)\n\($0.reason)\n\($0.fix)" } ?? "none"
+            return notice.map { [$0.title, $0.reason, $0.fix].filter { !$0.isEmpty }.joined(separator: "\n") } ?? "none"
         case "reason":return PlaybackInformation.reason(try required(String.self,i,"reason"),qualityMbps:try defaulted(Int?.self,i,"qualityMbps",nil))
         case "method":return PlaybackInformation.method(try required(String.self,i,"method"),url:try required(String.self,i,"url"))
         case "subtitle":return PlaybackInformation.subtitle(source:try decode(MediaSource.self,i["source"]!),selectedIndex:try required(Int.self,i,"index"))
@@ -551,7 +551,9 @@ final class SpecVectorTests:XCTestCase {
         case "catalog.screensaverItems":_ = try await client.screensaverItems(account:account)
         case "catalog.parentalRatings":_ = try await client.parentalRatings(account:account)
         case "catalog.photos":_ = try await client.photos(account:account,parentID:text(i,"parentId"),sortBy:text(i,"sortBy"),descending:bool(i,"descending"))
-        case "catalog.played":_ = try await client.played(account:account,itemID:text(i,"itemId"),value:bool(i,"value"))
+        case "catalog.played":
+            let at = try (i["at"] as? String).map { try XCTUnwrap(ISO8601DateFormatter().date(from: $0)) }
+            _ = try await client.played(account: account, itemID: text(i, "itemId"), value: bool(i, "value"), at: at)
         case "catalog.favorite":_ = try await client.favorite(account:account,itemID:text(i,"itemId"),value:bool(i,"value"))
         case "search":let map:[String:SearchKind]=["MOVIES":.movies,"SHOWS":.shows,"EPISODES":.episodes,"COLLECTIONS":.collections,"PEOPLE":.people,"ALBUMS":.albums,"ARTISTS":.artists,"SONGS":.songs,"PLAYLISTS":.playlists];_ = try await client.search(account:account,query:text(i,"query"),kind:map[text(i,"kind")]!)
         case "personItems":_ = try await client.personItems(account:account,personID:text(i,"personId"),startIndex:Int(integer(i,"startIndex")),limit:Int(integer(i,"limit")))

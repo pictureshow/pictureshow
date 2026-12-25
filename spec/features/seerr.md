@@ -1,6 +1,6 @@
 # Seerr requests (launch draft)
 
-**Status: the Android reference implements it on TV and phone; Apple, desktop and web owe the port and the `seerr` suite (`spec/vectors/seerr.json`).** Seerr (formerly Jellyseerr/Overseerr) is the household's own request server. Pictureshow is a Seerr client only: it never talks to Radarr/Sonarr or TMDB's API, and it never hosts anything. Shapes and answers below were checked against a running Seerr v3.5.2 linked to Jellyfin 12.
+**Status: the Android reference implements it on TV and phone; Apple implements it too; desktop and web owe the port and the `seerr` suite (`spec/vectors/seerr.json`).** Seerr (formerly Jellyseerr/Overseerr) is the household's own request server. Pictureshow is a Seerr client only: it never talks to Radarr/Sonarr or TMDB's API, and it never hosts anything. Shapes and answers below were checked against a running Seerr v3.5.2 linked to Jellyfin 12.
 
 | ID | Behavior | Acceptance criteria |
 |---|---|---|

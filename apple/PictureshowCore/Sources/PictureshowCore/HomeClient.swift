@@ -69,12 +69,23 @@ extension JellyfinClient {
         case resume, next(NextUpRule), libraries, music(MediaItem), latest(MediaItem, UserConfiguration), pin(HomePin)
         var row: HomeRow {
             switch self {
-            case .resume: HomeRow(id: "resume", title: "Continue watching", items: [], wide: true)
-            case .next: HomeRow(id: "nextup", title: "Next up", items: [], wide: true)
-            case .libraries: HomeRow(id: "libraries", title: "Libraries", items: [], library: true)
-            case .music(let view): HomeRow(id: "music:" + view.id, title: "Recently played music", items: [])
-            case .latest(let view, _): HomeRow(id: "latest:\(view.id)", title: "Latest in \(view.name)", items: [])
-            case .pin(let pin): HomeRow(id: pin.key, title: "Pinned \(pin.kind.lowercased())", items: [])
+            case .resume: HomeRow(id: "resume", title: tr("Continue watching"), items: [], wide: true)
+            case .next: HomeRow(id: "nextup", title: tr("Next up"), items: [], wide: true)
+            case .libraries: HomeRow(id: "libraries", title: tr("Libraries"), items: [], library: true)
+            case .music(let view): HomeRow(id: "music:" + view.id, title: tr("Recently played music"), items: [])
+            case .latest(let view, _): HomeRow(id: "latest:\(view.id)", title: tr("Latest in {library}", ["library": view.name]), items: [])
+            case .pin(let pin): HomeRow(id: pin.key, title: Self.pinned(pin.kind), items: [])
+            }
+        }
+
+        private static func pinned(_ kind: String) -> String {
+            switch kind {
+            case "COLLECTION": tr("Pinned collection")
+            case "PLAYLIST": tr("Pinned playlist")
+            case "FAVORITES": tr("Pinned favorites")
+            case "GENRE": tr("Pinned genre")
+            case "STUDIO": tr("Pinned studio")
+            default: tr("Pinned")
             }
         }
     }
@@ -220,7 +231,7 @@ extension JellyfinClient {
                 query.append(URLQueryItem(name: "parentId", value: scope.parentID))
             } else {
                 switch pin.kind {
-                case "FAVORITES": title = "Favorites"
+                case "FAVORITES": title = tr("Favorites")
                 case "GENRE", "STUDIO": title = pin.value
                 default: return base
                 }
@@ -355,19 +366,20 @@ extension JellyfinClient {
             let ids = Catalog.continueSeriesIDs(nextUp: next, played: history, resume: resume, hidden: Set(preferences?.hiddenSeries ?? []))
             if !ids.isEmpty {
                 let found = await items(["recursive":"true", "ids":ids.joined(separator: ","), "includeItemTypes":"Series"])
-                rows.append(HomeRow(id: series, title: "Continue this series", items: Catalog.continueSeriesItems(found)))
+                rows.append(HomeRow(id: series, title: tr("Continue this series"), items: Catalog.continueSeriesItems(found)))
             }
         }
         if wants(genre), let name = Catalog.topGenresFromHistory(history).first {
             let picks = await items(["recursive":"true", "genres":name, "filters":"IsUnplayed", "limit":"32",
                                      "includeItemTypes":"Movie,Series",
                                      "sortBy":"CommunityRating", "sortOrder":"Descending"])
-            rows.append(HomeRow(id: genre, title: "Unwatched in " + name,
+            rows.append(HomeRow(id: genre, title: tr("Unwatched in {genre}", ["genre": name]),
                                 items: Catalog.unwatchedGenrePicks(picks, excluding: Set(rows.flatMap(\.items).map(\.id)))))
         }
         if wants(cast) {
             let people = Catalog.topCastFromHistory(history)
-            rows.append(HomeRow(id: cast, title: "Cast you watch", items: people.map(\.person),
+            // For translators: a heading over pictures of the actors in what this viewer watches.
+            rows.append(HomeRow(id: cast, title: tr("Cast you watch"), items: people.map(\.person),
                                 captions: Dictionary(uniqueKeysWithValues: people.map { ($0.person.id, $0.caption) })))
         }
         return rows.filter { !$0.items.isEmpty }
@@ -386,8 +398,8 @@ extension JellyfinClient {
                                             "sortBy": "CommunityRating,DateCreated", "sortOrder": "Descending", "limit": "16"])
         var seen = Set<String>()
         let upNext = (await next ?? []).filter { !$0.isMissing && !shows.contains($0.seriesId ?? "") && seen.insert($0.id).inserted }.prefix(12)
-        return [HomeRow(id: "suggest:nextup", title: "Up next", items: Array(upNext), wide: true),
-                HomeRow(id: "suggest:picks", title: "Suggested for you", items: Catalog.searchSuggestions(await suggested, popular: await popular))]
+        return [HomeRow(id: "suggest:nextup", title: tr("Up next"), items: Array(upNext), wide: true),
+                HomeRow(id: "suggest:picks", title: tr("Suggested for you"), items: Catalog.searchSuggestions(await suggested, popular: await popular))]
             .filter { !$0.items.isEmpty }
     }
 }

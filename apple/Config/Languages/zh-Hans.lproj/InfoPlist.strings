@@ -1,0 +1,4 @@
+/* The questions iOS and tvOS ask on Pictureshow's behalf. */
+"NSLocalNetworkUsageDescription" = "用于查找此网络中你的 Jellyfin 服务器和其他装有 Pictureshow 的设备。";
+"NSFaceIDUsageDescription" = "用于在此设备上登录前确认是你本人。";
+"NSCameraUsageDescription" = "用于读取新设备上显示的二维码，以便你允许该设备登录。";

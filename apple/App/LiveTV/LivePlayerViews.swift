@@ -9,6 +9,8 @@ import PictureshowCore
 struct LiveTimeline: View {
     @ObservedObject var controller: PlaybackController
     var interacted: () -> Void = {}
+    /// A finger is on the bar.
+    var held: (Bool) -> Void = { _ in }
     @State private var scrubbing: Double?
 
     var body: some View {
@@ -21,46 +23,42 @@ struct LiveTimeline: View {
                 if live.atEdge && !live.paused {
                     HStack(spacing: 6) {
                         Circle().fill(LiveStatusBadge.liveRed).frame(width: 8, height: 8)
-                        Text("LIVE").font(.caption.weight(.bold))
+                        Text(tr("Live")).textCase(.uppercase).look(.small, .bold)
                     }
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Capsule().fill(Color.black.opacity(0.45)))
                 }
                 if !readout.clock.isEmpty {
-                    Text(readout.clock).font(.footnote.weight(.bold).monospacedDigit()).accessibilityHidden(true)
+                    Text(readout.clock).look(.note, .bold, digits: true).accessibilityHidden(true)
                 }
                 // The pill already says Live; the status text only adds what the pill doesn't.
                 if !(live.atEdge && !live.paused) {
-                    Text(visual).font(.footnote.weight(.semibold).monospacedDigit()).lineLimit(1)
+                    Text(visual).look(.note, .semibold, digits: true).lineLimit(1)
                 }
                 Spacer()
                 if live.canGoLive {
-                    Button { controller.goLive(); interacted() } label: { Label("Go live", systemImage: "dot.radiowaves.forward") }
-                        .font(.footnote.weight(.semibold))
+                    Button { controller.goLive(); interacted() } label: { Label(tr("Go live"), systemImage: "dot.radiowaves.forward") }
+                        .look(.note, .semibold)
                         .buttonStyle(.borderedProminent)
                         .tint(Color(red: 0.78, green: 0.13, blue: 0.13)) // white label at about 6:1
                 }
             }
             if live.canTimeShift, let edge = live.window.goLivePosition(), edge > 0 {
-                let shown = scrubbing ?? Double(min(max(live.positionMs, 0), edge))
-                Slider(value: Binding(get: { shown }, set: { scrubbing = $0 }), in: 0...Double(edge)) { editing in
-                    if !editing, let target = scrubbing {
-                        controller.seek(to: Double(live.window.offsetMs + Int64(target)) / 1000)
-                        scrubbing = nil
-                        interacted()
-                    }
+                SeekBar(position: { Double(min(max(controller.live.positionMs, 0), edge)) }, total: Double(edge), finger: $scrubbing, held: held) {
+                    controller.seek(to: Double(live.window.offsetMs + Int64($0)) / 1000)
+                    interacted()
                 }
-                .tint(Theme.accent)
+                .tint(Theme.amber)
                 .disabled(live.expired)
-                .accessibilityLabel("Live position")
+                .accessibilityLabel(tr("Live position"))
                 .accessibilityValue(LivePresentation.timelineLabel(paused: live.paused, canTimeShift: true, expired: live.expired, behindMs: live.behindMs))
-                let ends = LivePresentation.bufferEndpointLabels(window: live.window, position: live.positionMs, expired: live.expired)
+                // How far back it goes, and now.
                 HStack {
-                    Text(ends.0)
+                    Text(live.expired ? LivePresentation.bufferEndpointLabels(window: live.window, position: live.positionMs, expired: true).0 : LivePresentation.behindLiveClock(edge))
                     Spacer()
-                    Text(ends.1)
+                    if !live.expired { Text(tr("Live")) }
                 }
-                .font(.caption.monospacedDigit())
+                .look(.small, digits: true)
                 .opacity(0.85)
                 .accessibilityHidden(true)
             }

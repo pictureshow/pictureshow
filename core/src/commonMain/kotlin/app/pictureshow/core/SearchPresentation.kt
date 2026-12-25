@@ -19,12 +19,12 @@ fun searchRows(results: Map<SearchKind, ClientResult<ItemPage>>, query: String =
 /** One kind's results as [searchGroupOrder] reads them: its Jellyfin item type and its titles. */
 data class SearchGroup(val type: String, val names: List<String>)
 
-private val VIDEO_SEARCH_TYPES = setOf("Movie", "Series", "Episode", "Person", "BoxSet")
-private val MUSIC_SEARCH_TYPES = setOf("MusicAlbum", "MusicArtist", "Audio", "Playlist")
+private val VIDEO_SEARCH_TYPES = setOf("Movie", "Series", "Episode", "Person", "BoxSet", "Playlist")
+private val MUSIC_SEARCH_TYPES = setOf("MusicAlbum", "MusicArtist", "Audio")
 
 /**
  * CAT-14b: the kinds of search results, in the order their rows show. Video and people groups (Movies, Shows, Episodes,
- * People, Collections) always precede music groups (Albums, Artists, Songs, Playlists), so an album or song sharing a
+ * People, Collections, Playlists) always precede music groups (Albums, Artists, Songs), so an album or song sharing a
  * short query word (e.g. "blue") never crowds films and shows off the screen. Within each half, a kind holding a title
  * that is the query (tier 0) comes first, then one holding a title that begins with it (tier 1), then the rest. Episodes
  * count one tier lower: a library holds so many that one nearly always begins with the words typed, and "dragon" put a

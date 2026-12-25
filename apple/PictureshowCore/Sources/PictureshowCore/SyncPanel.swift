@@ -86,11 +86,13 @@ public struct SyncPanelSettings: Sendable {
     public let playbackContext: String?
 
     public init(tv: Bool, queueEntries: Int) {
-        personal = Section(heading: "Your settings",
-                           explanation: "Choose whether the group waits for this \(tv ? "TV" : "device").",
+        personal = Section(heading: tr("Your settings"),
+                           explanation: tv
+                               ? tr("Choose whether the group waits for this TV.")
+                               : tr("Choose whether the group waits for this device."),
                            controls: ["wait"])
-        group = Section(heading: "Group playback", explanation: "Changes here apply to everyone.",
+        group = Section(heading: tr("Group playback"), explanation: tr("Changes here apply to everyone."),
                         controls: ["repeat", "shuffle"])
-        playbackContext = tv && queueEntries > 0 ? "Playback and queue are shared." : nil
+        playbackContext = tv && queueEntries > 0 ? tr("Playback and queue are shared.") : nil
     }
 }

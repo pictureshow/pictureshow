@@ -86,6 +86,17 @@ extension MediaItem {
         return stripping(Self.dated, values: [date.year, date.month, date.day]) ?? name
     }
 
+    /// An episode's number where it means something to a viewer: not a date in disguise.
+    public var episodeNumber: Int? {
+        guard let number = indexNumber, (1..<1000).contains(number), episodeCode != nil else { return nil }
+        return number
+    }
+
+    /// CAT-06b: an episode where its season is named already ("4. Code of Honor"); one numbered by date is its title alone.
+    public var numberedEpisodeTitle: String {
+        [episodeNumber.map(String.init), displayEpisodeTitle].compactMap { $0 }.joined(separator: ". ")
+    }
+
     public enum ChapterArt: String, Sendable {
         case chapterImage = "ChapterImage", trickplay = "Trickplay", quietTile = "QuietTile"
     }
@@ -118,8 +129,54 @@ extension PersonCredit {
         }
         if let role = known(role) { return role }
         guard let type = known(type) else { return nil }
-        let words = type.replacingOccurrences(of: #"(?<=[a-z])(?=[A-Z])"#, with: " ", options: .regularExpression).lowercased()
-        return words.prefix(1).uppercased() + words.dropFirst()
+        return Self.kind(type)
+    }
+
+    /// A Jellyfin person type in words: "GuestStar" is "Guest star".
+    private static func kind(_ type: String) -> String {
+        switch type {
+        case "Actor": return tr("Actor")
+        case "GuestStar": return tr("Guest star")
+        // For translators: a film's director, under their name.
+        case "Director": return tr("Director")
+        case "Writer": return tr("Writer")
+        // For translators: a film's or record's producer, under their name.
+        case "Producer": return tr("Producer")
+        // For translators: who thought up a show, under their name.
+        case "Creator": return tr("Creator")
+        case "Composer": return tr("Composer")
+        // For translators: who leads an orchestra, under their name.
+        case "Conductor": return tr("Conductor")
+        case "Lyricist": return tr("Lyricist")
+        case "Arranger": return tr("Arranger")
+        // For translators: a sound engineer, under their name.
+        case "Engineer": return tr("Engineer")
+        // For translators: who mixes a record's sound, under their name.
+        case "Mixer": return tr("Mixer")
+        // For translators: who made a remix, under their name.
+        case "Remixer": return tr("Remixer")
+        case "Artist": return tr("Artist")
+        case "AlbumArtist": return tr("Album artist")
+        case "Author": return tr("Author")
+        case "Illustrator": return tr("Illustrator")
+        // For translators: who draws a comic in pencil, under their name.
+        case "Penciller": return tr("Penciller")
+        // For translators: who inks a comic's drawings, under their name.
+        case "Inker": return tr("Inker")
+        // For translators: who colors a comic, under their name.
+        case "Colorist": return tr("Colorist")
+        // For translators: who letters a comic, under their name.
+        case "Letterer": return tr("Letterer")
+        // For translators: who drew a book's or comic's cover, under their name.
+        case "CoverArtist": return tr("Cover artist")
+        // For translators: who edited a film, under their name.
+        case "Editor": return tr("Editor")
+        case "Translator": return tr("Translator")
+        // A kind newer than this app, in the server's own word.
+        default:
+            let words = type.replacingOccurrences(of: #"(?<=[a-z])(?=[A-Z])"#, with: " ", options: .regularExpression).lowercased()
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }
     }
 }
 
@@ -130,8 +187,12 @@ public struct ChapterCard: Sendable {
 }
 
 extension Catalog {
-    public static func trailerThumbnail(_ url: String) -> String? {
-        Discovery.youTubeVideoID(url).map { "https://i.ytimg.com/vi/\($0)/hqdefault.jpg" }
+    /// Asking YouTube for a trailer still would tell it which titles somebody looks at; the app contacts it only when opened.
+    public static func trailerThumbnail(_ url: String) -> String? { nil }
+
+    /// What a card of an online trailer stands on: the title's second backdrop, as the first is already behind its page.
+    public static func trailerBackdrop(_ item: MediaItem) -> HeroImage? {
+        item.backdropImageTags.count > 1 ? HeroImage(item.id, "Backdrop/1", item.backdropImageTags[1]) : nil
     }
 
     public static func chapterCards(_ chapters: [Chapter]) -> [ChapterCard] {

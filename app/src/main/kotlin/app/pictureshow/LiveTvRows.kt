@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
@@ -37,6 +38,8 @@ import app.pictureshow.core.livetv.RecordingTone
 import app.pictureshow.core.livetv.canTune
 import app.pictureshow.core.livetv.recordingStatus
 import app.pictureshow.core.livetv.recordingTone
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import coil3.compose.AsyncImage
 import java.time.Instant
 import kotlinx.serialization.json.contentOrNull
@@ -65,7 +68,7 @@ internal fun LiveChannelMark(channel: LiveChannel, account: Account, tv: Boolean
                 } else {
                     44.dp
                 }
-            ).clip(RoundedCornerShape(6.dp)).background(LiveAccent.copy(alpha = .12f)),
+            ).clip(RoundedCornerShape(TvLook.pictureRadius)).background(LiveAccent.copy(alpha = .12f)),
             Alignment.Center
         ) {
             if (liveChannelMonogramVisible(artLoaded)) LiveText(channel.name.take(1).uppercase(), tv)
@@ -132,19 +135,17 @@ internal fun LiveChannelRow(
         }
     }
     if (tv) {
-        androidx.tv.material3.ListItem(
+        app.pictureshow.tv.ListItem(
             selected = false, onClick = onTune, headlineContent = { LiveText(channel.name, true, maxLines = 1) },
             modifier = modifier.fillMaxWidth(),
             enabled = tuneEnabled,
-            leadingContent = { Box(Modifier.padding(end = 8.dp)) { LiveChannelMark(channel, account, true) } }, supportingContent = support,
+            leadingContent = { Box(Modifier.padding(end = 4.dp)) { LiveChannelMark(channel, account, true) } }, supportingContent = support,
             trailingContent = { if (channel.userData.isFavorite) LiveText("★", true) },
             onLongClick = if (canFavorite && favoriteEnabled) {
                 { menu = true }
             } else {
                 null
-            },
-            colors = androidx.tv.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-            scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f)
+            }
         )
     } else {
         androidx.compose.material3.ListItem(
@@ -197,15 +198,13 @@ internal fun LiveScheduleRow(schedule: LiveSchedule, tv: Boolean, modifier: Modi
         }
     }
     if (tv) {
-        androidx.tv.material3.ListItem(
+        app.pictureshow.tv.ListItem(
             selected = false,
             onClick = onClick,
             headlineContent = { LiveText(schedule.name, tv, maxLines = 1) },
             modifier = modifier.fillMaxWidth(),
             supportingContent = supporting,
-            trailingContent = badge,
-            colors = androidx.tv.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-            scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f)
+            trailingContent = badge
         )
     } else {
         androidx.compose.material3.ListItem(
@@ -250,31 +249,31 @@ internal fun LiveStatus(label: String, tv: Boolean, status: String? = null) {
         val colors = androidx.tv.material3.MaterialTheme.colorScheme
         container = when (tone) {
             RecordingTone.Error -> colors.errorContainer
-            RecordingTone.Live -> colors.primaryContainer
+            RecordingTone.Live -> colors.surfaceVariant
             RecordingTone.Muted -> colors.surfaceVariant
             else -> colors.surfaceVariant
         }
         content = when (tone) {
             RecordingTone.Error -> colors.onErrorContainer
-            RecordingTone.Live -> colors.onPrimaryContainer
+            RecordingTone.Live -> colors.onSurface
             else -> colors.onSurfaceVariant
         }
     } else {
         val colors = androidx.compose.material3.MaterialTheme.colorScheme
         container = when (tone) {
             RecordingTone.Error -> colors.errorContainer
-            RecordingTone.Live -> colors.primaryContainer
+            RecordingTone.Live -> colors.surfaceVariant
             RecordingTone.Muted -> colors.surfaceContainerHigh
             else -> colors.surfaceVariant
         }
         content = when (tone) {
             RecordingTone.Error -> colors.onErrorContainer
-            RecordingTone.Live -> colors.onPrimaryContainer
+            RecordingTone.Live -> colors.onSurface
             else -> colors.onSurfaceVariant
         }
     }
     Row(
-        Modifier.clip(RoundedCornerShape(4.dp)).background(container).padding(horizontal = 6.dp, vertical = 4.dp),
+        Modifier.clip(RoundedCornerShape(TvLook.pictureRadius)).background(container).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -288,7 +287,7 @@ internal fun LiveStatus(label: String, tv: Boolean, status: String? = null) {
             Box(
                 Modifier.size(
                     6.dp
-                ).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(0xFFFF6B6B))
+                ).clip(androidx.compose.foundation.shape.CircleShape).background(DarkLook.error)
             )
         }
         if (tv) {
@@ -321,7 +320,7 @@ internal fun LiveMenu(
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.heightIn(max = if (tv) 460.dp else 640.dp).clip(RoundedCornerShape(12.dp)).background(LiveBackground)
+            Modifier.heightIn(max = if (tv) 460.dp else 640.dp).clip(RoundedCornerShape(TvLook.panelRadius)).background(LiveBackground)
                 .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -329,7 +328,7 @@ internal fun LiveMenu(
             val rows = if (uniformRows) actions + ("Close" to onDismiss) else actions
             rows.forEachIndexed { index, action ->
                 val destructive = action.first in destructiveLabels
-                androidx.tv.material3.ListItem(
+                app.pictureshow.tv.ListItem(
                     selected = false,
                     onClick = action.second,
                     headlineContent = {
@@ -368,16 +367,7 @@ internal fun LiveMenu(
                         null
                     },
                     modifier = Modifier.fillMaxWidth().then(if (uniformRows) Modifier.height(48.dp) else Modifier)
-                        .liveFocus("menu:$index", index == 0),
-                    colors = androidx.tv.material3.ListItemDefaults.colors(
-                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                        focusedContainerColor = if (destructive) {
-                            androidx.tv.material3.MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            androidx.tv.material3.MaterialTheme.colorScheme.inverseSurface
-                        }
-                    ),
-                    scale = androidx.tv.material3.ListItemDefaults.scale(focusedScale = 1f)
+                        .liveFocus("menu:$index", index == 0)
                 )
             }
             if (!uniformRows) LiveQuietAction("Close", tv, onClick = onDismiss)

@@ -17,10 +17,25 @@ import PictureshowCore
     /// "play" or "shuffle" while its titles are being read.
     @Published private(set) var starting: String?
     private var orderRead = false, generation = 0
+    /// The page holds only a part of its list.
+    private var cut = false
     private var reading: Task<Void, Never>?
 
     /// A playlist's orders; the first is how its owner made it.
-    static let sorts = [("", "Playlist order"), ("SortName", "Title"), ("PremiereDate", "Release date"), ("Runtime", "Length"), ("DateCreated", "Date added")]
+    static var sorts: [(String, String)] {
+        [
+            // For translators: the order of a list: as whoever made the playlist put it.
+            ("", tr("Playlist order")),
+            // For translators: the order of a list: by the names of the films and shows.
+            ("SortName", tr("Title")),
+            ("PremiereDate", tr("Release date")),
+            // Not shown: Jellyfin sort field.
+            ("Runtime",
+             // For translators: the order of a list: by how long each title runs.
+             tr("Length")),
+            ("DateCreated", tr("Date added")),
+        ]
+    }
     private static let page = 200, most = 2_000
 
     init(_ item: MediaItem) { parent = item }
@@ -82,22 +97,21 @@ import PictureshowCore
                 guard mine == generation, !Task.isCancelled else { return }
                 items = found
                 loading = false
+                cut = false
             } catch ClientError.invalidCredentials { app.expire(account) }
             catch {
                 guard mine == generation, !Task.isCancelled else { return }
                 loading = false
-                if first { self.error = error.localizedDescription }
+                if first { cut = true }
+                if cut { self.error = error.localizedDescription }
             }
             if let fresh = await fresh, mine == generation { parent = fresh }
         }
     }
 
     func favorite(app: AppModel) async {
-        guard let account = app.account, let client = app.client else { return }
         let wanted = !parent.userData.isFavorite
-        guard (try? await client.favorite(account: account, itemID: parent.id, value: wanted)) != nil else { return }
-        parent.userData.isFavorite = wanted
-        app.viewerChanged(itemID: parent.id)
+        if await app.toggleFavorite(parent) { parent.userData.isFavorite = wanted }
     }
 
     /// Plays from `place` as the page shows it, or everything in a random order.
@@ -107,23 +121,32 @@ import PictureshowCore
         defer { starting = nil }
         // Pressed before the whole list was read: it plays as the page shows it, so wait for the rest.
         await reading?.value
-        var titles: [MediaItem]
+        var titles: [MediaItem], rest: ListReader?
         do {
+            if cut, !(shuffled && parent.type == "BoxSet") {
+                read(app: app)
+                await reading?.value
+                guard !cut else { problem = Self.unreachable; return nil }
+            }
             if !shuffled {
-                titles = try await client.expandedList(account: account, Array(items.dropFirst(place)))
+                let reader = try await client.read(ListReader(Array(items.dropFirst(place))), account: account, upTo: Catalog.queueLimit)
+                // Another title than the one chosen never starts in place of one the server couldn't give.
+                guard !reader.failed else { problem = Self.unreachable; return nil }
+                titles = reader.out; rest = reader
             } else if parent.type == "BoxSet" {
                 // A collection's shows are many episodes this page hasn't read, so the server picks among all of them.
+                // Not shown: Jellyfin sort field.
                 titles = try await client.browsePage(account: account, parentID: parent.id, limit: 200, sortBy: "Random", recursive: true,
                                                      includeItemTypes: "Movie,Episode,Video").items
             } else { titles = items.shuffled() }
         } catch ClientError.invalidCredentials { app.expire(account); return nil }
-        // A show that couldn't be read isn't passed over in silence.
-        catch { if !(error is CancellationError) { problem = error.localizedDescription }; return nil }
+        catch { if !(error is CancellationError) { problem = Self.unreachable }; return nil }
         titles = Catalog.listQueue(titles)
         guard app.account == account else { return nil }
-        guard !titles.isEmpty else { problem = "Nothing here can be played."; return nil }
-        return app.play(list: titles, shuffled: shuffled, name: parent.name)
+        guard !titles.isEmpty else { problem = tr("Nothing here can be played."); return nil }
+        return app.play(list: titles, shuffled: shuffled, name: parent.name, rest: rest)
     }
+    private static var unreachable: String { tr("Couldn't reach the server to play this. Try again.") }
     @Published var problem: String?
 }
 
@@ -153,15 +176,16 @@ struct TitleListPage: View {
         }
         .pageBackground()
         .task(id: app.catalogRevision) { await model.load(app: app) }
-        .alert("Couldn't start playback", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
-            Button("OK") { model.problem = nil }
+        .alert(tr("Couldn't start playback"), isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
+            Button(tr("OK")) { model.problem = nil }
         } message: { Text(model.problem ?? "") }
         #if os(tvOS)
         .fullScreenCover(isPresented: $sorting) {
-            TVPanel("Sort") {
+            // For translators: a button: choose the order of the titles in this list.
+            TVPanel(tr("Sort")) {
                 TVOptionList(selection: order, options: TitleListModel.sorts.map { ($0.0, $0.1) }) { if model.sortBy.isEmpty { sorting = false } }
                 if !model.sortBy.isEmpty {
-                    SettingsBlock("Order") {
+                    SettingsBlock(tr("Order")) {
                         ForEach([false, true], id: \.self) { down in
                             Button { model.sort(model.sortBy, descending: down, app: app); sorting = false } label: {
                                 TVRowLabel(title: directionTitle(down), trailing: .radio(model.descending == down))
@@ -179,9 +203,11 @@ struct TitleListPage: View {
     }
     private func directionTitle(_ down: Bool) -> String {
         switch model.sortBy {
-        case "SortName": down ? "Z to A" : "A to Z"
-        case "Runtime": down ? "Longest first" : "Shortest first"
-        default: down ? "Newest first" : "Oldest first"
+        // For translators: an order for a list, by name.
+        case "SortName": return down ? tr("Z to A") : tr("A to Z")
+        // Not shown: Jellyfin sort field.
+        case "Runtime": return down ? tr("Longest first") : tr("Shortest first")
+        default: return down ? tr("Newest first") : tr("Oldest first")
         }
     }
 
@@ -213,9 +239,11 @@ struct TitleListPage: View {
 
     @ViewBuilder private var playButton: some View {
         #if os(tvOS)
-        Button { start() } label: { Label("Play", systemImage: "play.fill") }.buttonStyle(TVPlayStyle()).focused($focus, equals: .play)
+        // For translators: the button that starts a film or episode.
+        Button { start() } label: { Label(tr("Play"), systemImage: "play.fill") }.primaryAction().focused($focus, equals: .play)
         #else
-        Button { start() } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(PlayStyle())
+        // For translators: the button that starts a film or episode.
+        Button { start() } label: { Label(tr("Play"), systemImage: "play.fill").frame(maxWidth: .infinity) }.primaryAction()
             .disabled(model.starting != nil)
         #endif
     }
@@ -224,28 +252,33 @@ struct TitleListPage: View {
         let favorite = model.parent.userData.isFavorite
         #if os(tvOS)
         if !model.isEmpty {
-            Button { start(shuffled: true) } label: { Label("Shuffle", systemImage: "shuffle") }.secondaryAction(captioned: true).focused($focus, equals: .shuffle)
-            if sort { Button { sorting = true } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }.secondaryAction(captioned: true) }
+            Button { start(shuffled: true) } label: { Label(tr("Shuffle"), systemImage: "shuffle") }.secondaryAction(captioned: true).focused($focus, equals: .shuffle)
+            // For translators: a button: choose the order of the titles in this list.
+            if sort { Button { sorting = true } label: { Label(tr("Sort"), systemImage: "arrow.up.arrow.down") }.secondaryAction(captioned: true) }
         }
-        Button { Task { await model.favorite(app: app) } } label: { Label("Favorite", systemImage: favorite ? "heart.fill" : "heart") }
+        // For translators: the button with a heart that keeps a title among the favorites.
+        Button { Task { await model.favorite(app: app) } } label: { Label(tr("Favorite"), systemImage: favorite ? "heart.fill" : "heart") }
             .secondaryAction(captioned: true).focused($focus, equals: .favorite)
-            .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
+            .accessibilityLabel(favorite ? tr("Remove from favorites") : tr("Add to favorites"))
         #else
         if !model.isEmpty {
-            Button { start(shuffled: true) } label: { Label("Shuffle", systemImage: "shuffle") }.titleIcon()
+            Button { start(shuffled: true) } label: { Label(tr("Shuffle"), systemImage: "shuffle") }.titleIcon()
             if sort {
                 Menu {
-                    Picker("Sort", selection: order) { ForEach(TitleListModel.sorts, id: \.0) { Text($0.1).tag($0.0) } }
+                    // For translators: a button: choose the order of the titles in this list.
+                    Picker(tr("Sort"), selection: order) { ForEach(TitleListModel.sorts, id: \.0) { Text($0.1).tag($0.0) } }
                     if !model.sortBy.isEmpty {
-                        Picker("Order", selection: Binding(get: { model.descending }, set: { model.sort(model.sortBy, descending: $0, app: app) })) {
+                        Picker(tr("Order"), selection: Binding(get: { model.descending }, set: { model.sort(model.sortBy, descending: $0, app: app) })) {
                             ForEach([false, true], id: \.self) { Text(directionTitle($0)).tag($0) }
                         }
                     }
-                } label: { Label(TitleListModel.sorts.first { $0.0 == model.sortBy && !$0.0.isEmpty }?.1 ?? "Sort", systemImage: "arrow.up.arrow.down").titleIcon() }
+                // For translators: a button: choose the order of the titles in this list.
+                } label: { Label(TitleListModel.sorts.first { $0.0 == model.sortBy && !$0.0.isEmpty }?.1 ?? tr("Sort"), systemImage: "arrow.up.arrow.down").titleIcon() }
             }
         }
-        Button { Task { await model.favorite(app: app) } } label: { Label("Favorite", systemImage: favorite ? "heart.fill" : "heart") }.titleIcon(on: favorite)
-            .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
+        // For translators: the button with a heart that keeps a title among the favorites.
+        Button { Task { await model.favorite(app: app) } } label: { Label(tr("Favorite"), systemImage: favorite ? "heart.fill" : "heart") }.titleIcon(on: favorite)
+            .accessibilityLabel(favorite ? tr("Remove from favorites") : tr("Add to favorites"))
         #endif
     }
 
@@ -253,15 +286,18 @@ struct TitleListPage: View {
         if let error = model.error {
             VStack(alignment: .leading, spacing: 16) {
                 Text(error).foregroundStyle(Theme.muted)
-                Button("Try again") { Task { await model.load(app: app) } }.secondaryAction()
+                Button(tr("Try again")) { Task { await model.load(app: app) } }.secondaryAction()
             }
         } else if model.isEmpty {
-            Text(model.parent.type == "BoxSet" ? "This collection is empty." : "This playlist is empty.").foregroundStyle(Theme.muted)
-        } else if model.items.isEmpty { ProgressView() }
+            Text(model.parent.type == "BoxSet" ? tr("This collection is empty.") : tr("This playlist is empty.")).foregroundStyle(Theme.muted)
+        } else if model.items.isEmpty {
+            // A collection comes as shelves, a playlist as rows.
+            LoadingShapes(page: model.parent.type == "BoxSet" ? .shelves : .rows).frame(height: DesignTokens.settingsRow * 4).padding(.horizontal, -Theme.gutter)
+        }
     }
 
     private var facts: some View {
-        Text(model.facts ?? " ").font(platformValue(tv: .callout, touch: .subheadline)).foregroundStyle(Theme.muted)
+        Text(model.facts ?? " ").look(platformValue(tv: .body, touch: .facts)).foregroundStyle(Theme.muted)
     }
 
     // MARK: A playlist
@@ -271,7 +307,7 @@ struct TitleListPage: View {
         HStack(alignment: .top, spacing: 64) {
             VStack(alignment: .leading, spacing: 22) {
                 ListPicture(parent: model.parent, items: model.items).frame(width: 340, height: 340)
-                Text(model.parent.name).font(.title2.weight(.bold)).lineLimit(3).accessibilityAddTraits(.isHeader)
+                Text(model.parent.name).look(.pageName).lineLimit(3).accessibilityAddTraits(.isHeader)
                 facts
                 if !model.isEmpty { playButton.padding(.top, 6) }
                 HStack(alignment: .top, spacing: 26) { icons(sort: true) }
@@ -297,7 +333,7 @@ struct TitleListPage: View {
                     HStack(spacing: 16) {
                         ListPicture(parent: model.parent, items: model.items).frame(width: width == .regular ? 180 : 112, height: width == .regular ? 180 : 112)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(model.parent.name).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                            Text(model.parent.name).look(.pageName).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                             facts
                         }
                     }
@@ -332,13 +368,13 @@ struct TitleListPage: View {
                 else { NavigationLink(value: item.route) { televisionRowLabel(index, item, held: held) } }
             }
             .buttonStyle(TVBareStyle()).focused($focus, equals: .row(index))
-            .accessibilityLabel("\(index + 1), \(Self.rowTitle(item)), \(Self.rowDetail(item) ?? "")")
+            .accessibilityLabel(commas([counted(index + 1), Self.rowTitle(item), Self.rowDetail(item)].compactMap { $0 }))
             .contextMenu { ItemActions(item: item) }
             if item.playsInList {
                 // The title's own page, one step to the right.
-                NavigationLink(value: item.route) { Image(systemName: "info").font(.callout.weight(.bold)) }
+                NavigationLink(value: item.route) { Image(systemName: "info").look(.body, .bold) }
                     .buttonStyle(TVRowIconStyle(onRow: held)).focused($focus, equals: .open(index))
-                    .accessibilityLabel("Open \(Self.rowTitle(item))")
+                    .accessibilityLabel(tr("Open {title}", ["title": Self.rowTitle(item)]))
                     .padding(.trailing, 20)
             }
         }
@@ -348,27 +384,35 @@ struct TitleListPage: View {
     private func televisionRowLabel(_ index: Int, _ item: MediaItem, held: Bool) -> some View {
         let quiet = held ? Theme.onFocused.opacity(0.75) : Theme.muted
         return HStack(spacing: 28) {
-            Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(quiet).frame(minWidth: 52, alignment: .trailing)
+            Text(counted(index + 1)).look(.small, digits: true).foregroundStyle(quiet).frame(minWidth: 52, alignment: .trailing)
             WideArtworkOnly(item: item, width: 190).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(Self.rowTitle(item)).font(.callout.weight(.semibold)).lineLimit(1)
-                if let detail = Self.rowDetail(item) { Text(detail).font(.caption).foregroundStyle(quiet).lineLimit(1) }
+                Text(Self.rowTitle(item)).look(.body, .semibold).lineLimit(1)
+                if let detail = Self.rowDetail(item) { Text(detail).look(.small).foregroundStyle(quiet).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(Format.runtime(item.runTimeTicks) ?? "").font(.caption.monospacedDigit()).foregroundStyle(quiet)
+            Text(Format.runtime(item.runTimeTicks) ?? "").look(.small, digits: true).foregroundStyle(quiet)
         }
         .foregroundStyle(held ? Theme.onFocused : .white)
         .padding(.leading, 12).padding(.trailing, 24).padding(.vertical, 12)
         .contentShape(Rectangle())
     }
     #else
-    private func buttons(sort: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !model.isEmpty { playButton }
-            if textSize.isAccessibilitySize { VStack(alignment: .leading, spacing: 0) { icons(sort: sort) } }
-            else { HStack(alignment: .top, spacing: 0) { icons(sort: sort) } }
+    @ViewBuilder private func buttons(sort: Bool) -> some View {
+        if width == .regular, !textSize.isAccessibilitySize {
+            // Side by side, as on a title's page.
+            HStack(alignment: .top, spacing: 8) {
+                if !model.isEmpty { playButton.frame(width: 200) }
+                HStack(alignment: .top, spacing: 0) { icons(sort: sort) }.fixedSize(horizontal: true, vertical: false).padding(.top, -8)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                if !model.isEmpty { playButton }
+                if textSize.isAccessibilitySize { VStack(alignment: .leading, spacing: 0) { icons(sort: sort) } }
+                else { HStack(alignment: .top, spacing: 0) { icons(sort: sort) } }
+            }
+            .frame(maxWidth: width == .regular ? 480 : .infinity, alignment: .leading)
         }
-        .frame(maxWidth: width == .regular ? 480 : .infinity, alignment: .leading)
     }
 
     private func touchRow(_ index: Int, _ item: MediaItem) -> some View {
@@ -376,25 +420,24 @@ struct TitleListPage: View {
             Button { if item.playsInList { start(row: index) } } label: {
                 HStack(spacing: 12) {
                     if !textSize.isAccessibilitySize {
-                        Text("\(index + 1)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.muted).frame(minWidth: 24, alignment: .trailing)
+                        Text(counted(index + 1)).look(.note, digits: true).foregroundStyle(Theme.muted).frame(minWidth: 24, alignment: .trailing)
                     }
                     ResumeCardImage(item: item, width: 104).frame(width: 104, height: 58.5)
-                        .overlay(alignment: .topTrailing) { WatchBadge(item: item).scaleEffect(0.8).padding(2) }
-                        .overlay(alignment: .bottom) { if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(5) } }
+                        .cardMarks(item, small: true)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Self.rowTitle(item)).font(.subheadline.weight(.semibold)).lineLimit(2)
+                        Text(Self.rowTitle(item)).look(.cardTitle).lineLimit(2)
                         Text([Self.rowDetail(item), item.type == "Episode" ? nil : Format.runtime(item.runTimeTicks)].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
+                            .look(.small).foregroundStyle(Theme.muted).lineLimit(2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.vertical, 8).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint(item.playsInList ? "Plays the list from here" : "")
-            NavigationLink(value: item.route) { Image(systemName: "info.circle").font(.title3).foregroundStyle(Theme.muted).frame(width: 44, height: 48) }
-                .buttonStyle(.plain).accessibilityLabel("Open \(Self.rowTitle(item))")
+            .accessibilityHint(item.playsInList ? tr("Plays the list from here") : "")
+            NavigationLink(value: item.route) { Image(systemName: "info.circle").look(.rowHeading).foregroundStyle(Theme.muted).frame(width: 44, height: 48) }
+                .buttonStyle(.plain).accessibilityLabel(tr("Open {title}", ["title": Self.rowTitle(item)]))
         }
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(reached == index ? Theme.surface : .clear).padding(.horizontal, -8))
         .contextMenu { ItemActions(item: item) }
@@ -410,12 +453,14 @@ struct TitleListPage: View {
         return shown.flatMap { client.artworkURL(account: account, item: $0, kind: .backdrop, width: platformValue(tv: 1920, touch: 1280)) }
     }
 
+    @State private var covered = 0.0
+
     @ViewBuilder private var collection: some View {
         #if os(tvOS)
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.shelfSpacing) {
                 VStack(alignment: .leading, spacing: 18) {
-                    TitleLogo(item: model.parent, fallback: model.parent.name, televisionHeight: 150)
+                    TitleLogo(item: model.parent, fallback: model.parent.name, fit: DesignTokens.logo.within(150))
                     facts
                     if let overview = model.parent.overview?.nilIfBlank {
                         LongText(text: overview, title: model.parent.name, lines: 3).frame(maxWidth: 1000, alignment: .leading)
@@ -430,9 +475,10 @@ struct TitleListPage: View {
                 collectionRows
             }
             .padding(.bottom, 60)
-            .background(alignment: .top) { TitleBackdrop(url: backdrop).frame(height: 820) }
         }
         .ignoresSafeArea(edges: .vertical) // the margins of Home and the title pages
+        .onScrollGeometryChange(for: Double.self) { (min(1, max(0, Double($0.contentOffset.y) / 480)) * 20).rounded() / 20 } action: { _, up in covered = up }
+        .background { PageBackdrop(url: backdrop, covered: covered).ignoresSafeArea() }
         #else
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.shelfSpacing) {
@@ -447,7 +493,7 @@ struct TitleListPage: View {
                         TitleLogo(item: model.parent, fallback: model.parent.name)
                         facts
                         buttons(sort: false)
-                        if let overview = model.parent.overview?.nilIfBlank { LongText(text: overview, title: model.parent.name) }
+                        if let overview = model.parent.overview?.nilIfBlank { LongText(text: overview, title: model.parent.name).frame(maxWidth: width == .regular ? 640 : .infinity, alignment: .leading) }
                         if model.items.isEmpty { notice }
                     }
                     .padding(.horizontal, Theme.gutter).padding(.top, backdrop == nil ? 12 : -56)
@@ -467,60 +513,23 @@ struct TitleListPage: View {
     private var collectionRows: some View {
         ForEach(Catalog.collectionRows(model.items)) { row in
             Shelf(title: row.title, items: Array(row.items.prefix(20)), wide: row.id == "episodes" || row.id == "videos",
-                  all: row.items.count > 20 ? (.kind(model.parent, TitleKind(id: row.id, title: row.title, types: row.types)), "All \(row.items.count)") : nil)
+                  // For translators: the last card of a row: opens all {n} titles of this kind.
+                  all: row.items.count > 20 ? (.kind(model.parent, TitleKind(id: row.id, title: row.title, types: row.types)), tr("All {n}", ["n": counted(row.items.count)])) : nil)
         }
     }
 }
 
-/// A picture behind a page's first words, fading into the page.
-struct TitleBackdrop: View {
-    let url: URL?
-    var body: some View {
-        ArtworkImage(url: url, placeholderSymbol: "")
-            .opacity(url == nil ? 0 : 1)
-            .frame(maxWidth: .infinity)
-            .overlay(LinearGradient(stops: [.init(color: .clear, location: 0.15), .init(color: Theme.background.opacity(0.75), location: 0.62), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom))
-            .overlay(LinearGradient(colors: [Theme.background.opacity(0.92), Theme.background.opacity(0.75), .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.68, y: 0.5)))
-            .clipped().accessibilityHidden(true)
-            #if os(tvOS)
-            .ignoresSafeArea(edges: .horizontal) // to both edges of the screen
-            #endif
-    }
-}
-
-/// A playlist's picture: its own, or its first four titles' together.
+/// A playlist's picture: its own, or its first titles' together.
 struct ListPicture: View {
     @EnvironmentObject private var app: AppModel
     let parent: MediaItem
     let items: [MediaItem]
 
     var body: some View {
-        let own = url(parent, 700)
-        let four = own == nil ? firstFour() : []
-        return Group {
-            if four.count == 4 {
-                Grid(horizontalSpacing: 2, verticalSpacing: 2) {
-                    GridRow { tile(four[0]); tile(four[1]) }
-                    GridRow { tile(four[2]); tile(four[3]) }
-                }
-            } else { tile(own ?? four.first) }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)).accessibilityHidden(true)
-    }
-
-    private func firstFour() -> [URL] {
-        var found: [URL] = []
-        for item in items where found.count < 4 {
-            if let url = url(item, 350), !found.contains(url) { found.append(url) }
-        }
-        return found
-    }
-
-    private func tile(_ url: URL?) -> some View {
-        Color.clear.overlay { ArtworkImage(url: url, placeholderSymbol: "list.and.film") }.clipped()
-    }
-    private func url(_ item: MediaItem, _ width: Int) -> URL? {
-        app.account.flatMap { app.client?.artworkURL(account: $0, item: item, kind: .poster, width: width) }
+        let own = app.account.flatMap { app.client?.artworkURL(account: $0, item: parent, kind: .poster, width: 700) }
+        ArtworkImage(url: own, placeholderSymbol: own == nil && items.isEmpty ? "list.and.film" : "")
+            .overlay { if own == nil { CollageArt(pictures: Catalog.playlistCollage(items), width: 700) } }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)).accessibilityHidden(true)
     }
 }
 

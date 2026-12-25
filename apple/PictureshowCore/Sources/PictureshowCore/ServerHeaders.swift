@@ -4,6 +4,7 @@ import Foundation
 
 public struct CustomHeader: Codable, Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible {
     public let name, value: String
+    // Not shown: for logs.
     public var description: String { "CustomHeader(name=\(name), value=<redacted>)" }
     public var debugDescription: String { description }
 
@@ -13,13 +14,14 @@ public struct CustomHeader: Codable, Sendable, Equatable, CustomStringConvertibl
 
         public var errorDescription: String? {
             switch self {
-            case .emptyName: return "Enter a header name."
-            case .invalidName: return "Header names can only use letters, numbers and standard symbols (no spaces)."
-            case .reserved: return "That header is managed by Pictureshow."
-            case .emptyValue: return "Enter a header value."
+            case .emptyName: return tr("Enter a header name.")
+            case .invalidName: return tr("Header names can only use letters, numbers and standard symbols (no spaces).")
+            case .reserved: return tr("That header is managed by Pictureshow.")
+            case .emptyValue: return tr("Enter a header value.")
             case .invalidValue:
-                return "Header values can only use plain letters, numbers and symbols (no accents, smart quotes, non-breaking spaces or line breaks)."
-            case .tooMany: return "You can save up to 16 custom headers per server."
+                return tr("Header values can only use plain letters, numbers and symbols (no accents, smart quotes, non-breaking spaces or line breaks).")
+            case .tooMany:
+                return trn(16, "You can save up to {n} custom headers per server.", "You can save up to {n} custom headers per server.")
             }
         }
     }

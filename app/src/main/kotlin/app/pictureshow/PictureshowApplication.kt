@@ -23,7 +23,6 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -62,8 +61,10 @@ class PictureshowApplication :
             .build()
         return ImageLoader.Builder(context)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { okHttp }))
+                addPictureLoading(okHttp)
             }
+            .diskCache { pictureCache(context) }
+            .apply { if (StartupProbe.enabled) eventListener(imageProbe()) }
             .build()
     }
 
@@ -87,10 +88,11 @@ class PictureshowApplication :
     override fun onCreate() {
         super.onCreate()
         StartupProbe.mark("app:onCreate")
-        if (StartupProbe.enabled) probeImageLoader()
+        AppLanguage.load(this)
         // The first image lookup reads Coil's whole disk-cache journal under a lock (~1.1 s on the projector); do it now,
         // off the main thread, so Home's first cards don't wait on it.
         startImageDiskCacheWarmup(CoroutineScope(SupervisorJob() + Dispatchers.IO)) { SingletonImageLoader.get(this).diskCache }
+        warmShades(CoroutineScope(SupervisorJob()))
         val dependencyGraph = startKoin {
             androidContext(this@PictureshowApplication)
             modules(
@@ -137,6 +139,7 @@ class PictureshowApplication :
                         )
                     }
                     single<ServerDiscovery> { JvmServerDiscovery() }
+                    single { TvJoining(this@PictureshowApplication, get(), get(), get(), get<ServerHeadersStore>()) }
                     // Lazy on purpose: only the touch interface ever resolves it, and it reaches the Cast SDK later still.
                     single { castSenderHost(this@PictureshowApplication, get(), get()) }
                     single {
@@ -340,6 +343,9 @@ class PictureshowApplication :
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { headersStore.load() } }
         // Now, so the viewer's last Home is in memory by the time its page is first drawn.
         koin.get<HomeKeep>().start()
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            watchOwedCancellations(koin.get()) { koin.get<JellyfinService>() }
+        }
         val lock = koin.get<app.pictureshow.core.ProfileLockStore>()
         followMotionSetting(this)
         if (usesTvInterface(this) && !BuildConfig.FIRE_TV) {
@@ -483,6 +489,8 @@ internal class PersistentIdentityService(
         app.pictureshow.core.QuickConnectApprovalResult.FAILED
     }
     override suspend fun me(account: Account) = call(account.deviceId) { it.me(account) }
+    override suspend fun ownsServer(account: Account): Boolean? =
+        (call(account.deviceId) { client -> ClientResult.Success(client.ownsServer(account)) } as? ClientResult.Success)?.value
     override suspend fun separateDevice(account: Account) = call(account.deviceId) {
         it.renewDevice(account, java.util.UUID.randomUUID().toString())
     }
@@ -550,7 +558,8 @@ internal class PersistentIdentityService(
         call(account.deviceId) { it.episodes(account, seriesId, seasonId) }
     override suspend fun episodesAfter(account: Account, seriesId: String, seasonId: String, itemId: String, limit: Int) =
         call(account.deviceId) { it.episodesAfter(account, seriesId, seasonId, itemId, limit) }
-    override suspend fun played(account: Account, id: String, value: Boolean) = call(account.deviceId) { it.played(account, id, value) }
+    override suspend fun played(account: Account, id: String, value: Boolean, at: String?) =
+        call(account.deviceId) { it.played(account, id, value, at) }
     override suspend fun favorite(account: Account, id: String, value: Boolean) = call(account.deviceId) { it.favorite(account, id, value) }
     override suspend fun resumePoint(account: Account, id: String, positionTicks: Long) =
         call(account.deviceId) { it.resumePoint(account, id, positionTicks) }

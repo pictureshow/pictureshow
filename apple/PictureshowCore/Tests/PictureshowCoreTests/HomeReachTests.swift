@@ -4,9 +4,9 @@ import XCTest
 @testable import PictureshowCore
 
 final class HomeReachTests: XCTestCase {
-    func testBackoffStartsQuicklyAndStaysAtThirtySeconds() {
-        XCTAssertEqual([-1, 0, 1, 2, 3, 4, 5, Int.max].map(homeReachRetryMillis),
-                       [3000, 3000, 5000, 10000, 20000, 30000, 30000, 30000])
+    func testItAsksEveryFiveSecondsForThreeMinutesThenEveryThirty() {
+        XCTAssertEqual([-1, 0, 1, 2, 35, 36, Int.max].map(homeReachRetryMillis),
+                       [3000, 3000, 5000, 5000, 5000, 30000, 30000])
     }
 }
 
@@ -24,7 +24,7 @@ extension HomeReachTests {
         do {
             try await retry.run(inFront: true, unreachable: true, serverAnswers: { replies.removeFirst() }, retry: { reads += 1 })
         } catch is CancellationError {}
-        XCTAssertEqual(waits, [3000, 5000, 10000])
+        XCTAssertEqual(waits, [3000, 5000, 5000])
         XCTAssertEqual(reads, 1)
         try await retry.run(inFront: true, unreachable: false, serverAnswers: { XCTFail(); return false }, retry: { XCTFail() })
         replies = [true]

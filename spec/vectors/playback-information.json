@@ -1203,6 +1203,114 @@
       "expected": "Converting this video for this phone\nIts video format won't play on this phone, so the server converts it.\nA 1080p H.264 copy would play as it is."
     },
     {
+      "id": "playback-information.conversion-notice.already-the-copy-it-names",
+      "operation": "conversion-notice",
+      "description": "The file is H.264 at 1080p or less: the reason stands alone, without a remedy.",
+      "input": {
+        "method": "Transcode",
+        "url": "https://server.example/videos/item/master.m3u8?VideoCodec=h264&AudioCodec=aac",
+        "reasons": [
+          "VideoCodecNotSupported"
+        ],
+        "source": {
+          "Id": "v",
+          "MediaStreams": [
+            {
+              "Index": 0,
+              "Type": "Video",
+              "Codec": "h264",
+              "Width": 1920,
+              "Height": 1080,
+              "BitDepth": 8
+            }
+          ]
+        },
+        "device": "this TV"
+      },
+      "expected": "Converting this video for this TV\nIts video format won't play on this TV, so the server converts it."
+    },
+    {
+      "id": "playback-information.conversion-notice.larger-than-the-copy-it-names",
+      "operation": "conversion-notice",
+      "description": "H.264 above 1080p: a 1080p copy is still a remedy.",
+      "input": {
+        "method": "Transcode",
+        "url": "https://server.example/videos/item/master.m3u8?VideoCodec=h264&AudioCodec=aac",
+        "reasons": [
+          "VideoCodecNotSupported"
+        ],
+        "source": {
+          "Id": "v",
+          "MediaStreams": [
+            {
+              "Index": 0,
+              "Type": "Video",
+              "Codec": "h264",
+              "Width": 3840,
+              "Height": 2160,
+              "BitDepth": 8
+            }
+          ]
+        },
+        "device": "this TV"
+      },
+      "expected": "Converting this video for this TV\nIts video format won't play on this TV, so the server converts it.\nA 1080p H.264 copy would play as it is."
+    },
+    {
+      "id": "playback-information.conversion-notice.already-the-8-bit-copy",
+      "operation": "conversion-notice",
+      "description": "8-bit H.264 at 1080p or less, turned down for its level or profile: the reason stands alone.",
+      "input": {
+        "method": "Transcode",
+        "url": "https://server.example/videos/item/master.m3u8?VideoCodec=h264&AudioCodec=aac",
+        "reasons": [
+          "VideoLevelNotSupported"
+        ],
+        "source": {
+          "Id": "v",
+          "MediaStreams": [
+            {
+              "Index": 0,
+              "Type": "Video",
+              "Codec": "h264",
+              "Width": 1280,
+              "Height": 720,
+              "BitDepth": 8
+            }
+          ]
+        },
+        "device": "this TV"
+      },
+      "expected": "Converting this video for this TV\nIts encoding is too demanding for this TV, so the server converts it."
+    },
+    {
+      "id": "playback-information.conversion-notice.10-bit-has-a-remedy",
+      "operation": "conversion-notice",
+      "description": "10-bit H.264: an 8-bit copy is a remedy.",
+      "input": {
+        "method": "Transcode",
+        "url": "https://server.example/videos/item/master.m3u8?VideoCodec=h264&AudioCodec=aac",
+        "reasons": [
+          "VideoBitDepthNotSupported"
+        ],
+        "source": {
+          "Id": "v",
+          "MediaStreams": [
+            {
+              "Index": 0,
+              "Type": "Video",
+              "Codec": "h264",
+              "Width": 1920,
+              "Height": 1080,
+              "BitDepth": 10
+            }
+          ]
+        },
+        "device": "this TV"
+      },
+      "expected": "Converting this video for this TV\nIts encoding is too demanding for this TV, so the server converts it.\nAn 8-bit 1080p H.264 copy would play as it is."
+    },
+    {
       "id": "playback-information.conversion-explanation.channels-only-single-track",
       "operation": "conversion-explanation",
       "description": "A 5.1 track mixed down to stereo (Jellyfin 12 with a 2-channel cap): the summary names the channels, not the format, and offers no track remedy.",

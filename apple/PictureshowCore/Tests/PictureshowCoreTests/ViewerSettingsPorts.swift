@@ -8,6 +8,12 @@ extension SharedPorts {
         viewer-settings.controls-timeout.automatic|viewer-settings/controls-timeout
         viewer-settings.controls-timeout.chosen|viewer-settings/controls-timeout
         viewer-settings.convert.4k|viewer-settings/conversion
+        viewer-settings.discovered-server.a-blank-name-is-its-address|viewer-settings/discovered-server-label
+        viewer-settings.discovered-server.a-container-id-is-its-address|viewer-settings/discovered-server-label
+        viewer-settings.discovered-server.a-word-of-hex-letters-stays-a-name|viewer-settings/discovered-server-label
+        viewer-settings.discovered-server.an-ip-address-drops-the-port|viewer-settings/discovered-server-label
+        viewer-settings.discovered-server.named-keeps-its-address|viewer-settings/discovered-server-label
+        viewer-settings.discovered-server.two-unnamed-at-one-host-keep-their-ports|viewer-settings/discovered-server-label
         viewer-settings.convert.4k-and-av1|viewer-settings/conversion
         viewer-settings.convert.as-before|viewer-settings/conversion
         viewer-settings.convert.av1|viewer-settings/conversion
@@ -49,7 +55,14 @@ extension SharedPorts {
         viewer-settings.player.saved|viewer-settings/player-choices
         viewer-settings.search-types.a-type-gone-shows-everything|viewer-settings/search-types
         viewer-settings.search-types.every-kind|viewer-settings/search-types
+        viewer-settings.search-types.playlists-are-their-own-type|viewer-settings/search-types
         viewer-settings.search-types.one-kind-needs-no-choice|viewer-settings/search-types
+        viewer-settings.server-choices.found-servers-stand-in-the-order-they-answered|viewer-settings/server-choices
+        viewer-settings.server-choices.nothing-found-starts-on-type-an-address|viewer-settings/server-choices
+        viewer-settings.server-choices.servers-used-before-come-first-and-the-last-one-is-to-hand|viewer-settings/server-choices
+        viewer-settings.server-choices.without-a-last-server-the-first-one-used|viewer-settings/server-choices
+        viewer-settings.server-choices.a-found-server-with-a-known-id-keeps-the-address-used-before|viewer-settings/server-choices
+        viewer-settings.server-choices.one-server-answering-twice-stands-once|viewer-settings/server-choices
         """)
     static let playChoicePorts = SharedPorts(run: { _, operation, vector, _ in
         try PlayChoiceVectorTests.execute(operation, XCTUnwrap(vector["input"] as? [String: Any]))
@@ -124,6 +137,15 @@ enum ViewerSettingsPorts {
             return ["types": SearchType.among(kinds).map(\.rawValue), "rows": zip(titles, kinds).filter { left.contains($1) }.map(\.0)] as [String: Any]
         case "downloads-starting-limit": return try offlineStartingCap(storageBytes: read("storageBytes")) as Any? ?? NSNull()
         case "conversion": return try conversion(input)
+        case "discovered-server-label":
+            let server: FoundServer = try read("server"), all: [FoundServer] = try read("all")
+            return server.label(among: all)
+        case "server-choices":
+            let remembered: [Server] = try read("remembered")
+            let lastIndex: Int? = try read("last")
+            let last = lastIndex.flatMap { remembered.indices.contains($0) ? remembered[$0] : nil }
+            let choices = try ServerFinder.choices(remembered: remembered, last: last, discovered: read("discovered"))
+            return ["order": choices.used.map(\.url.absoluteString) + choices.found.map(\.address), "start": choices.start] as [String: Any]
         default: throw NSError(domain: "Unknown viewer setting \(op)", code: 1)
         }
     }

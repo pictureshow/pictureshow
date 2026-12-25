@@ -36,6 +36,7 @@ import app.pictureshow.core.playback.PlaybackClient
 import app.pictureshow.core.playback.PlaybackEngineContext
 import app.pictureshow.core.playback.PlaybackEngineRule
 import app.pictureshow.core.playback.PlaybackRequest
+import app.pictureshow.core.playback.detailMediaFacts
 import app.pictureshow.core.playback.trackLanguage
 import io.ktor.client.HttpClient
 import java.util.Locale
@@ -70,6 +71,15 @@ internal class PlayChoiceState(
 ) {
     private val source = sources.first { it.id == current.sourceId }
     val line = PlayChoices.line(current, sources, ::trackLanguage)
+
+    /** The same as the page draws it, each part apart: the version when there is a choice of one, the audio, the subtitles. */
+    val parts: List<String> = detailMediaFacts(source, current).let { facts ->
+        listOfNotNull(
+            if (sources.size > 1) PlayChoices.versionName(source, sources) else null,
+            facts.audio?.label,
+            facts.subtitle?.label?.let { if (it == "Off") "Subtitles off" else it }
+        )
+    }
 
     /** The sheet opens once its lists are there, so that it opens whole and at the chosen row. */
     val ready = menus != null
@@ -295,7 +305,7 @@ internal suspend fun opensWith(
     val settings = store.read()
     val capabilities = DeviceCapabilityProbe(context, settings.deviceSettings(network)).use { it.capture().capabilities }
     val engine = PlaybackEngineRule.first(PlaybackEngineContext(settings.tuning.engine, MpvAvailability.available))
-    val answer = PlaybackClient(http, identity).prepare(account, item.id, capabilities, PlaybackRequest(engine = engine))
+    val answer = PlaybackClient(http, identity).prepare(account, item.id, capabilities, PlaybackRequest(engine = engine, hdr10Base = true))
     val opened = ((answer as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision?.mediaSourceId
     item.mediaSources.firstOrNull { it.id == opened }
 } catch (cancelled: CancellationException) {

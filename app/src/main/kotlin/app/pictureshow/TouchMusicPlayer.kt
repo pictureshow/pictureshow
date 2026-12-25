@@ -53,7 +53,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -191,7 +190,7 @@ internal fun TouchMusicBar(host: MusicHost, sheet: MusicPlayerSheet? = null, onO
     val row = ui.current ?: return
     val position by rememberMusicPosition(host, row.entry, ui.isPlaying)
     val casting = host.castDestination()
-    val line = MaterialTheme.colorScheme.primary
+    val line = MaterialTheme.colorScheme.tertiary
     val rest = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
     Row(
         Modifier.fillMaxWidth().onGloballyPositioned { sheet?.bar = it.boundsInWindow() }
@@ -230,8 +229,7 @@ internal fun TouchMusicBar(host: MusicHost, sheet: MusicPlayerSheet? = null, onO
                 row.track.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                style = MaterialTheme.typography.bodyMedium
             )
             row.track.artist?.takeIf(String::isNotBlank)?.let {
                 Text(

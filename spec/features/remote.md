@@ -1,6 +1,6 @@
 # Phone as remote for a TV session (launch draft)
 
-**Status: required launch scope. The Android reference implements it (result in the leg log); Apple and web owe the port and the four `remote-*` suites.** Use [shared control](session-control.md), [API contract](launch-api.md) and APP/PLAY focus/recovery. Evidence: Jellyfin `SessionController`/OpenAPI provides target control; [Plex Companion](https://support.plex.tv/articles/203082707-supported-plex-companion-apps/) explains separate controller/receiver roles and warns that the article excludes new mobile versions. The design preserves the intent and adds clear target identity, permission feedback and reconnect status.
+**Status: required launch scope. The Android reference implements it (result in the leg log); Apple implements it (iPhone and iPad as remote and target, Apple TV as target); web owes the port and the four `remote-*` suites.** Use [shared control](session-control.md), [API contract](launch-api.md) and APP/PLAY focus/recovery. Evidence: Jellyfin `SessionController`/OpenAPI provides target control; [Plex Companion](https://support.plex.tv/articles/203082707-supported-plex-companion-apps/) explains separate controller/receiver roles and warns that the article excludes new mobile versions. The design preserves the intent and adds clear target identity, permission feedback and reconnect status.
 
 | ID | Behavior | Acceptance criteria |
 |---|---|---|

@@ -88,8 +88,11 @@ public enum LiveRules {
 
     /// Exact half-open overlap with a bounded (at most 24 hour) UTC window, duplicates removed, ordered by start, channel, id.
     public static func guidePrograms(_ programs: [LiveProgram], allowedChannels: Set<String>, startUTC: String, endUTC: String) throws -> [LiveProgram] {
+        // Not shown: a mistake in the code that asks.
         guard let start = instant(startUTC) else { throw RuleError(message: "Guide start must be a UTC instant.") }
+        // Not shown: a mistake in the code that asks.
         guard let end = instant(endUTC) else { throw RuleError(message: "Guide end must be a UTC instant.") }
+        // Not shown: a mistake in the code that asks.
         guard end > start, end - start <= 86_400_000 else { throw RuleError(message: "Guide windows must be positive and at most 24 hours.") }
         var seen = Set<String>()
         let kept = programs.filter {
@@ -183,32 +186,32 @@ public enum LiveRules {
     }
 
     /// LIVE-06: what the viewer reads when the fresh program has no schedulable times.
-    public static let invalidDraftNotice = "This program no longer has valid schedule dates. Refresh Live TV."
+    public static var invalidDraftNotice: String { tr("This program no longer has valid schedule dates. Refresh Live TV.") }
 
     /// Only explicit dirty fields change; missing provider capabilities are not invented by an editor.
     public static func editSchedule(_ original: LiveSchedule, edits: [String: JSONValue], series: Bool) throws -> LiveSchedule {
         let allowed = series ? seriesEdits : timerEdits
         guard edits.keys.allSatisfy({ allowed.contains($0) && original.fields[$0] != nil }) else {
-            throw RuleError(message: "The provider does not support one of these fields.")
+            throw RuleError(message: tr("The provider does not support one of these fields."))
         }
         for (key, value) in edits {
             if timerEdits.contains(key) || key == "KeepUpTo" {
                 let number = value.primitiveContent.flatMap { Int($0) }
-                guard let number, key == "Priority" || number >= 0 else { throw RuleError(message: "Padding and retention must be nonnegative integers.") }
+                guard let number, key == "Priority" || number >= 0 else { throw RuleError(message: tr("Padding and retention must be nonnegative integers.")) }
             }
             if ["RecordAnyTime", "RecordAnyChannel", "RecordNewOnly", "SkipEpisodesInLibrary"].contains(key) {
-                guard value.booleanValue != nil else { throw RuleError(message: "Recording options must be booleans.") }
+                guard value.booleanValue != nil else { throw RuleError(message: tr("Recording options must be booleans.")) }
             }
             if key == "Days" {
-                guard case .array(let days) = value else { throw RuleError(message: "Select at least one valid day without duplicates.") }
+                guard case .array(let days) = value else { throw RuleError(message: tr("Select at least one valid day without duplicates.")) }
                 let names = days.map { $0.primitiveContent }
                 guard !names.isEmpty, Set(names).count == names.count, names.allSatisfy({ $0.map(weekdays.contains) == true }) else {
-                    throw RuleError(message: "Select at least one valid day without duplicates.")
+                    throw RuleError(message: tr("Select at least one valid day without duplicates."))
                 }
             }
             if key == "KeepUntil" {
                 guard let v = value.primitiveContent, ["UntilDeleted", "UntilSpaceNeeded", "UntilWatched", "UntilDate"].contains(v) else {
-                    throw RuleError(message: "Unknown retention option.")
+                    throw RuleError(message: tr("Unknown retention option."))
                 }
             }
         }
@@ -217,14 +220,15 @@ public enum LiveRules {
 
     public static func recordingStatus(_ status: String) -> String {
         switch status {
-        case "New": return "Scheduled"
-        case "InProgress": return "Recording"
-        case "Completed": return "Completed"
-        case "Cancelled": return "Cancelled"
-        case "ConflictedOk": return "Overlaps"
-        case "ConflictedNotOk": return "Won’t record"
-        case "Error": return "Failed"
-        default: return "Unknown status (\(status))"
+        // For translators: these say how a planned TV recording stands, beside its name.
+        case "New": return trIn("a TV recording", "Scheduled")
+        case "InProgress": return trIn("a TV recording", "Recording")
+        case "Completed": return trIn("a TV recording", "Completed")
+        case "Cancelled": return trIn("a TV recording", "Cancelled")
+        case "ConflictedOk": return trIn("a TV recording", "Overlaps")
+        case "ConflictedNotOk": return tr("Won’t record")
+        case "Error": return trIn("a TV recording", "Failed")
+        default: return tr("Unknown status ({status})", ["status": status])
         }
     }
 
@@ -240,11 +244,15 @@ public enum LiveRules {
     /// LIVE-PD03: the TV guide header names the focused programme, led by where and when it is ("Now on Test A: News").
     /// Without a channel name the lead is dropped; unparseable times read "On".
     public static func previewLine(program: LiveProgram, channelName: String?, nowMs: Int64) -> String {
-        let start = instant(program.startDate), end = instant(program.endDate)
-        let lead: String
-        if let start, let end { lead = nowMs < start ? "Later on" : nowMs >= end ? "Earlier on" : "Now on" } else { lead = "On" }
         guard let channelName, !channelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return program.name }
-        return "\(lead) \(channelName): \(program.name)"
+        let start = instant(program.startDate), end = instant(program.endDate)
+        guard let start, let end else {
+            // For translators: a TV channel and what it shows: "On Channel 4: News".
+            return tr("On {channel}: {program}", ["channel": channelName, "program": program.name])
+        }
+        if nowMs < start { return tr("Later on {channel}: {program}", ["channel": channelName, "program": program.name]) }
+        if nowMs >= end { return tr("Earlier on {channel}: {program}", ["channel": channelName, "program": program.name]) }
+        return tr("Now on {channel}: {program}", ["channel": channelName, "program": program.name])
     }
 
     /// A channel response cannot label another channel's playback, or keep a program after its half-open airing interval.

@@ -735,6 +735,7 @@ enum SpecCaseManifest {
         catalog-items-ids|reference/http
         catalog-items-boxsets|reference/http
         catalog-played-true|reference/http
+        catalog-played-after-playing-sends-no-time|reference/http
         catalog-played-false|reference/http
         catalog-favorite-true|reference/http
         catalog-favorite-false|reference/http
@@ -955,7 +956,10 @@ enum SpecCaseManifest {
         music-queue.plan-jump-replaces|music-queue/plan
         music-queue.plan-nothing-to-do|music-queue/plan
         music-queue.play-with-empty-queue-plays|music-queue/decision
-        music-queue.other-album-asks-before-replacing|music-queue/decision
+        music-queue.other-album-replaces-at-once|music-queue/decision
+        music-queue.other-album-asks-while-an-added-song-waits|music-queue/decision
+        music-queue.other-album-asks-when-nobody-says|music-queue/decision
+        music-queue.attached-remote-asks-with-nothing-added|music-queue/decision
         music-queue.same-album-jumps-inside|music-queue/decision
         music-queue.attached-remote-is-never-overwritten-silently|music-queue/decision
         music-queue.attached-cast-asks-too|music-queue/decision
@@ -1133,6 +1137,10 @@ enum SpecCaseManifest {
         playback-information.conversion-notice.unknown-reason-with-video-reason|playback-information/conversion-notice
         playback-information.conversion-notice.empty-reason-with-video-reason|playback-information/conversion-notice
         playback-information.conversion-notice.phone-device-noun|playback-information/conversion-notice
+        playback-information.conversion-notice.already-the-copy-it-names|playback-information/conversion-notice
+        playback-information.conversion-notice.larger-than-the-copy-it-names|playback-information/conversion-notice
+        playback-information.conversion-notice.already-the-8-bit-copy|playback-information/conversion-notice
+        playback-information.conversion-notice.10-bit-has-a-remedy|playback-information/conversion-notice
         playback-mode.local-video-False|playback-mode/mode
         playback-mode.local-audio-True|playback-mode/mode
         playback-mode.local-audio-False|playback-mode/mode
@@ -1250,6 +1258,16 @@ enum SpecCaseManifest {
         queue-edit.move-c|queue-edit/queue
         queue-edit.move-b|queue-edit/queue
         queue-edit.clear-upcoming-preserves-history|queue-edit/queue
+        queue-edit.put-back-returns-a-removed-entry-to-its-place|queue-edit/queue
+        queue-edit.put-back-goes-after-the-song-it-followed|queue-edit/queue
+        queue-edit.put-back-never-lands-before-what-plays-now|queue-edit/queue
+        queue-edit.put-back-keeps-the-shuffled-order-and-the-list-apart|queue-edit/queue
+        queue-edit.put-back-of-an-entry-still-there-is-refused|queue-edit/queue
+        queue-edit.put-back-upcoming-restores-a-cleared-list|queue-edit/queue
+        queue-edit.put-back-upcoming-keeps-shuffle-and-what-came-since|queue-edit/queue
+        queue-edit.put-back-upcoming-restores-the-songs-before-this-one|queue-edit/queue
+        queue-edit.put-back-upcoming-keeps-new-songs-between-the-old-ones|queue-edit/queue
+        queue-edit.put-back-upcoming-restores-a-shuffled-list-and-its-own-order|queue-edit/queue
         queue-edit.clear-all-stops|queue-edit/queue
         queue-edit.stale-revision-and-generation|queue-edit/queue
         queue-edit.duplicate-entry-ids-rejected|queue-edit/queue
@@ -1275,6 +1293,8 @@ enum SpecCaseManifest {
         queue-edit.continuation-alone-is-a-valid-edit|queue-edit/queue
         queue-edit.continuation-ids-are-validated-with-the-block|queue-edit/queue
         queue-edit.edits-keep-automatic-consistent|queue-edit/queue
+        queue-edit.move-while-shuffled-changes-what-is-heard|queue-edit/queue
+        queue-edit.by-hand-lists-what-the-viewer-placed|queue-edit/queue
         queue-edit.restore-keeps-automatic-for-entries-that-remain|queue-edit/store
         queue-order.wrap-starts-new-shuffle-traversal|queue-order/queue
         queue-order.shuffle-explicit-permutation-history|queue-order/queue
@@ -1303,6 +1323,8 @@ enum SpecCaseManifest {
         queue-order.repeat-all-keeps-identity-and-inserts-ahead-of-the-next-automatic|queue-order/queue
         queue-order.repeat-one-replays-before-anything-added|queue-order/queue
         queue-order.play-next-survives-unshuffle-ahead-of-automatic|queue-order/queue
+        queue-order.played-out-stands-at-first|queue-order/queue
+        queue-order.played-out-one-song|queue-order/queue
         recovery.seek.reduced-rate|recovery/seek-required
         recovery.seek.copied-video|recovery/seek-required
         recovery.seek.explicit-rate-precedes-max|recovery/seek-required
@@ -2126,7 +2148,25 @@ enum SpecCaseManifest {
         offline-outbox.played-differs-server-wins|offline-outbox/outbox
         offline-outbox.played-intent-creates-with-identity|offline-outbox/outbox
         offline-outbox.played-intent-true-keeps-position|offline-outbox/outbox
-        offline-outbox.played-not-dirty-is-not-compared|offline-outbox/outbox
+        offline-outbox.watched-since-ends-a-kept-place|offline-outbox/outbox
+        offline-outbox.watched-again-keeps-its-place|offline-outbox/outbox
+        offline-outbox.watched-after-this-stop-stands|offline-outbox/outbox
+        offline-outbox.watched-again-to-the-end-after-this-stop-stands|offline-outbox/outbox
+        offline-outbox.watched-before-this-stop-gives-way|offline-outbox/outbox
+        offline-outbox.watched-before-this-stop-gives-way-over-an-older-date|offline-outbox/outbox
+        offline-outbox.watched-with-no-time-stands|offline-outbox/outbox
+        offline-outbox.watched-with-no-date-at-all-stands|offline-outbox/outbox
+        offline-outbox.watched-elsewhere-from-before-this-stop-gives-way|offline-outbox/outbox
+        offline-outbox.a-rewatch-keeps-its-place-over-its-own-start|offline-outbox/outbox
+        offline-outbox.a-place-sent-without-an-answer-is-this-devices-own|offline-outbox/outbox
+        offline-outbox.a-place-never-sent-is-another-devices|offline-outbox/outbox
+        offline-outbox.own-start-is-not-news-when-marked-without-a-time|offline-outbox/outbox
+        offline-outbox.own-start-on-a-server-whose-clock-is-ahead|offline-outbox/outbox
+        offline-outbox.own-start-today-against-yesterdays-place|offline-outbox/outbox
+        offline-outbox.own-start-read-after-somebody-watched-it|offline-outbox/outbox
+        offline-outbox.readback-finds-a-place-this-viewing-sent|offline-outbox/outbox
+        offline-outbox.readback-finds-the-place-wanted|offline-outbox/outbox
+        offline-outbox.readback-of-a-place-from-elsewhere-stays-a-conflict|offline-outbox/outbox
         offline-outbox.position-current-equals-desired-while-played-writes|offline-outbox/outbox
         offline-outbox.position-not-dirty-is-not-compared|offline-outbox/outbox
         offline-outbox.process-restart-no-record|offline-outbox/outbox
@@ -2424,7 +2464,7 @@ enum SpecCaseManifest {
         card-caption.series-shows-its-year|browse-cards/card-caption
         card-caption.ended-series-shows-year-range|browse-cards/card-caption
         card-caption.continuing-series-shows-present|browse-cards/card-caption
-        card-caption.episode-shows-series-number-and-length|browse-cards/card-caption
+        card-caption.episode-shows-number-series-and-length|browse-cards/card-caption
         card-caption.episode-without-a-length-leaves-it-out|browse-cards/card-caption
         card-caption.a-folder-shows-nothing|browse-cards/card-caption
         card-caption.a-collection-shows-no-year|browse-cards/card-caption
@@ -2635,9 +2675,22 @@ enum SpecCaseManifest {
         play-scope-shows-library-not-offered|home-browse/collection-play-scope
         play-scope-folder-not-offered|home-browse/collection-play-scope
         play-queue-limit|home-browse/queue-limit
+        watched-since-marked-watched-only|home-browse/watched-since
+        watched-since-watched-to-the-end|home-browse/watched-since
+        watched-since-started-again|home-browse/watched-since
+        watched-since-stopped-in-its-first-moments|home-browse/watched-since
+        watched-since-a-watched-title-watched-again|home-browse/watched-since
+        watched-since-nothing-happened|home-browse/watched-since
+        watched-since-nothing-happened-to-a-watched-title|home-browse/watched-since
+        watched-since-no-dates-at-all|home-browse/watched-since
+        watched-since-a-first-date-is-later-than-none|home-browse/watched-since
         home-browse.title-count.inexact-0|home-browse/title-count-label
         home-browse.title-count.inexact-1|home-browse/title-count-label
         home-browse.title-count.inexact-35|home-browse/title-count-label
+        home-notice-no-network-keeps-page|home-browse/home-notice
+        home-notice-slow-server-keeps-page|home-browse/home-notice
+        home-notice-no-network-leads-with-downloads|home-browse/home-notice
+        home-notice-nothing-left-says-which|home-browse/home-notice
         home-notice-unreachable-keeps-page-and-names-server|home-browse/home-notice
         home-notice-unreachable-keeps-page-offers-downloads|home-browse/home-notice
         home-notice-unnamed-server|home-browse/home-notice
@@ -3137,6 +3190,8 @@ enum SpecCaseManifest {
         search-presentation.group-order-exact-episode-after-films-that-begin|search-presentation/search-group-order
         search-presentation.group-order-exact-episode-before-films-that-contain|search-presentation/search-group-order
         search-presentation.group-order-unknown-type-goes-last|search-presentation/search-group-order
+        search-presentation.group-order-playlists-between-collections-and-music|search-presentation/search-group-order
+        search-presentation.group-order-exact-playlist-leads|search-presentation/search-group-order
         search-presentation.group-order-empty|search-presentation/search-group-order
         search-presentation.same-title-year|search-presentation/search-duplicate-ids
         search-presentation.same-title-different-year|search-presentation/search-duplicate-ids
