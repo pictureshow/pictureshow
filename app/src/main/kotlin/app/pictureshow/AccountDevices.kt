@@ -8,38 +8,11 @@ import app.pictureshow.core.AccountStore
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.JellyfinService
+import app.pictureshow.core.retireDeviceCredentials
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-
-/** Retired credentials survive a crash, but never revoke a device still used by a saved viewer. */
-internal suspend fun retireDeviceCredentials(accounts: AccountStore, service: JellyfinService) = withContext(NonCancellable) {
-    withTimeoutOrNull(2_000) {
-        for (old in accounts.snapshots.value.retiredDeviceAccounts) {
-            val shared = accounts.snapshots.value.accounts.any {
-                it.accessToken.isNotBlank() &&
-                    !it.expired &&
-                    it.server.id == old.server.id &&
-                    (it.deviceId == old.deviceId || (it.deviceId.isNullOrBlank() && old.deviceId.isNullOrBlank()))
-            }
-            if (shared) continue
-            try {
-                val result = service.logout(old)
-                if (result is ClientResult.Success ||
-                    result is ClientResult.Failure &&
-                    result.error.kind == ErrorKind.INVALID_CREDENTIALS
-                ) {
-                    accounts.completeDeviceRetirement(old)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Keep the queued credential for the next foreground launch.
-            }
-        }
-    }
-}
 
 internal suspend fun rememberSignedIn(
     accounts: AccountStore,

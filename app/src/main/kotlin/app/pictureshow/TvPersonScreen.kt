@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -45,7 +46,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.FilmographyRow
@@ -53,6 +53,10 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.filmographyRows
 import app.pictureshow.core.personFacts
 import app.pictureshow.core.summaryWithoutLinks
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Button
+import app.pictureshow.tv.toScreenEdges
+import app.pictureshow.ui.TvLook
 
 /**
  * CAT-17a: a person's page on TV. A large headshot beside the name, born/died and birthplace, and the biography clamped to a
@@ -86,35 +90,82 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
             }
         }
     }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeadKeepingSpec()) {
-        PersonList(state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
+    val list = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        HeadKeeping(list) {
+            PersonList(list, state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
+        }
+        ClockOverHead(list)
     }
 }
 
 /**
  * A card already whole on screen moves nothing, and one that isn't moves just enough, so the head stays above the first
  * row, and keeps [below] clear under it; tv's default pivot would push the name and facts off the top to put the focused row at a third of the screen.
+ * A scroll never leaves a row's heading cut by the top edge ([wholeHeadings]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun rememberHeadKeepingSpec(below: Dp = 0.dp): BringIntoViewSpec {
+internal fun HeadKeeping(list: LazyListState, below: Dp = 0.dp, content: @Composable () -> Unit) {
+    // A row's own sideways scrolling ([ShelfRowScrolling]) knows no headings.
+    CompositionLocalProvider(
+        LocalShelfRowBringIntoView provides rememberHeadKeepingSpec(null, below),
+        LocalBringIntoViewSpec provides rememberHeadKeepingSpec(list, below),
+        content = content
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun rememberHeadKeepingSpec(list: LazyListState?, below: Dp): BringIntoViewSpec {
     val room = with(LocalDensity.current) { below.toPx() }
+    val heading = with(LocalDensity.current) { MaterialTheme.typography.headlineSmall.lineHeight.toPx() }
     val platformSpec = LocalBringIntoViewSpec.current
-    return remember(platformSpec, room) {
+    return remember(platformSpec, room, heading, list) {
         object : BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
-                size > containerSize -> platformSpec.calculateScrollDistance(offset, size, containerSize)
-                offset < 0f -> offset
-                offset + size + room > containerSize -> minOf(offset, offset + size + room - containerSize)
-                else -> 0f
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                if (size > containerSize) return platformSpec.calculateScrollDistance(offset, size, containerSize)
+                val distance = when {
+                    offset < 0f -> offset
+                    offset + size + room > containerSize -> minOf(offset, offset + size + room - containerSize)
+                    else -> 0f
+                }
+                val info = list?.layoutInfo ?: return distance
+                val rows = info.visibleItemsInfo.filter { (it.key as? String)?.startsWith("row:") == true }
+                    .map { (it.offset - info.viewportStartOffset).toFloat() }
+                return wholeHeadings(distance, offset, rows, heading)
             }
         }
     }
 }
 
+/**
+ * [distance], changed so that no row's heading ([heading] tall, at each of [rows]' tops) is left half under the top edge: the
+ * focused row (the last one above [offset]) keeps its own heading, and the heading of a row above goes wholly out. It is asked
+ * again in every frame of a scroll, so it answers from where things stand, also once the card itself is already in view.
+ */
+internal fun wholeHeadings(distance: Float, offset: Float, rows: List<Float>, heading: Float): Float {
+    val own = rows.filter { it <= offset }.maxOrNull()
+    if (own != null && own < distance) return own
+    val cut = rows.firstOrNull { it - distance < 0f && it + heading - distance > 0f } ?: return distance
+    return cut + heading
+}
+
+/** Room a list of rows keeps past its end, so the last scroll can still take the heading above wholly out. */
+internal val RowHeadingRoom = 32.dp
+
+/** Which of a person's rows this is, whatever its heading says: each holds one kind of title. */
+private val FilmographyRow.kind: String get() = when (items.firstOrNull()?.type) {
+    "Movie" -> "Movies"
+    "Series" -> "Shows"
+    "Episode" -> "Episodes"
+    else -> "More"
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun PersonList(
+    list: LazyListState,
     state: PersonState,
     rows: List<FilmographyRow>,
     failure: String?,
@@ -125,8 +176,14 @@ private fun PersonList(
     onFocused: (String) -> Unit
 ) {
     LazyColumn(
+        state = list,
         modifier = Modifier.fillMaxSize().background(CatalogBackground).testTag("person"),
-        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 24.dp),
+        contentPadding = PaddingValues(
+            start = TvLook.margin,
+            end = TvLook.margin,
+            top = TvLook.marginTop,
+            bottom = 24.dp + RowHeadingRoom
+        ),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(key = "head") { PersonHead(state) }
@@ -134,52 +191,55 @@ private fun PersonList(
             item(key = "failure") {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(failure, color = CatalogMuted, modifier = Modifier.testTag("person:error"))
-                    Button(onClick = onRetry, modifier = Modifier.focusRequester(retry).testTag("person:retry")) { Text("Retry") }
+                    Button(onClick = onRetry, modifier = Modifier.focusRequester(retry).testTag("person:retry")) { Text(tr("Retry")) }
                 }
             }
         }
         if (rows.isEmpty() && failure == null) {
             item(key = "status") {
-                Text(
-                    if (state.grid.loading) "Loading…" else "Nothing in your library features ${state.person.name}.",
-                    color = CatalogMuted,
-                    modifier = Modifier.testTag("person:empty")
-                )
+                if (state.grid.loading) {
+                    ArrivingShapes(Arriving.Posters, tr("Loading…"), tv = true, Modifier.testTag("person:empty"))
+                } else {
+                    val line = tr("Nothing in your library features {person}.", "person" to state.person.name)
+                    EmptyPage(tvIcon("person"), line, tv = true, Modifier.testTag("person:empty"))
+                }
             }
         }
         rows.forEach { row ->
             val title = row.title
             val titles = row.items
-            item(key = "row:$title") {
+            item(key = "row:${row.kind}") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         title,
                         style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() }.testTag("person:row:$title")
+                        modifier = Modifier.semantics { heading() }.testTag("person:row:${row.kind}")
                     )
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth().focusRestorer(),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)
-                    ) {
-                        itemsIndexed(titles, key = { _, it -> it.id }) { index, title ->
-                            val requester = remember(title.id) { FocusRequester() }
-                            DisposableEffect(title.id) {
-                                requests[title.id] = requester
-                                onDispose { if (requests[title.id] === requester) requests.remove(title.id) }
+                    ShelfRowScrolling {
+                        LazyRow(
+                            modifier = Modifier.toScreenEdges().fillMaxWidth().remembersCard(),
+                            horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap),
+                            contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, top = 4.dp, bottom = 12.dp)
+                        ) {
+                            itemsIndexed(titles, key = { _, it -> it.id }) { index, title ->
+                                val requester = remember(title.id) { FocusRequester() }
+                                DisposableEffect(title.id) {
+                                    requests[title.id] = requester
+                                    onDispose { if (requests[title.id] === requester) requests.remove(title.id) }
+                                }
+                                CatalogCard(
+                                    title,
+                                    state.grid.account,
+                                    wide = false,
+                                    onClick = { onOpen(title) },
+                                    width = TvLook.posterWidth,
+                                    // CAT-17a: a guest star's episodes gather under their show, "3 episodes".
+                                    subtitle = row.captions[title.id],
+                                    modifier = Modifier.focusRequester(requester).testTag("person:${title.id}")
+                                        .staysInRow(index == 0, index == titles.lastIndex)
+                                        .onFocusChanged { if (it.isFocused) onFocused(title.id) }
+                                )
                             }
-                            CatalogCard(
-                                title,
-                                state.grid.account,
-                                wide = false,
-                                onClick = { onOpen(title) },
-                                width = 120.dp,
-                                // CAT-17a: a guest star's episodes gather under their show, "3 episodes".
-                                subtitle = row.captions[title.id],
-                                modifier = Modifier.focusRequester(requester).testTag("person:${title.id}")
-                                    .staysInRow(index == 0, index == titles.lastIndex)
-                                    .onFocusChanged { if (it.isFocused) onFocused(title.id) }
-                            )
                         }
                     }
                 }
@@ -192,7 +252,7 @@ private fun PersonList(
 private fun PersonHead(state: PersonState) {
     val person = state.person
     Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.width(PersonHeadshotWidth).height(PersonHeadshotWidth * 1.5f).clip(RoundedCornerShape(12.dp))) {
+        Box(Modifier.width(PersonHeadshotWidth).height(PersonHeadshotWidth * 1.5f).clip(RoundedCornerShape(TvLook.panelRadius))) {
             CatalogArtwork(person, state.grid.account, false, Modifier.fillMaxSize(), alignment = Alignment.TopCenter)
         }
         Column(Modifier.fillMaxWidth(.7f), verticalArrangement = Arrangement.spacedBy(10.dp)) {

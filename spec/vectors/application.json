@@ -11023,6 +11023,371 @@
       "expected": "Exit"
     },
     {
+      "id": "next-card.quiet-with-the-credits",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1200000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 12000000000,
+            "EndTicks": 12600000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "quiet",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.none-before-the-credits",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1199000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 12000000000,
+            "EndTicks": 12600000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "none",
+        "completes": false
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.gone-for-the-scene-after",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1265000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 12000000000,
+            "EndTicks": 12600000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "none",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.counts-in-the-last-30-seconds",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1290000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 12000000000,
+            "EndTicks": 12600000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "counting",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.put-away",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1240000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 12300000000,
+            "EndTicks": 13200000000
+          }
+        ],
+        "earlyNext": false,
+        "putAway": true
+      },
+      "expected": {
+        "card": "none",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.put-away-back-with-the-countdown",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1290000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 12300000000,
+            "EndTicks": 13200000000
+          }
+        ],
+        "earlyNext": false,
+        "putAway": true
+      },
+      "expected": {
+        "card": "counting",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.credits-later-than-the-countdown",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1292000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 13000000000,
+            "EndTicks": 13200000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "counting",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.second-credits",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1255000,
+        "segments": [
+          {
+            "Id": "a",
+            "Type": "Outro",
+            "StartTicks": 12000000000,
+            "EndTicks": 12300000000
+          },
+          {
+            "Id": "b",
+            "Type": "Outro",
+            "StartTicks": 12500000000,
+            "EndTicks": 13200000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "quiet",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.early-counts-at-once",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1230000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 12300000000,
+            "EndTicks": 13200000000
+          }
+        ],
+        "earlyNext": true
+      },
+      "expected": {
+        "card": "counting",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.early-put-away-counts",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1230000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 12300000000,
+            "EndTicks": 13200000000
+          }
+        ],
+        "earlyNext": true,
+        "putAway": true
+      },
+      "expected": {
+        "card": "counting",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.no-credits",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1289000,
+        "segments": [],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "none",
+        "completes": false
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.no-credits-counts",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 1320000,
+        "positionMs": 1290000,
+        "segments": [],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "counting",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.unknown-length",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 0,
+        "positionMs": 1240000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 12300000000,
+            "EndTicks": 13200000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "none",
+        "completes": false
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.two-episodes-in-one-file-first-credits",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 2820000,
+        "positionMs": 1330000,
+        "segments": [
+          {
+            "Id": "a",
+            "Type": "Outro",
+            "StartTicks": 13200000000,
+            "EndTicks": 13500000000
+          },
+          {
+            "Id": "b",
+            "Type": "Outro",
+            "StartTicks": 27000000000,
+            "EndTicks": 28200000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "none",
+        "completes": false
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.two-episodes-in-one-file-the-second",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 2820000,
+        "positionMs": 1800000,
+        "segments": [
+          {
+            "Id": "a",
+            "Type": "Outro",
+            "StartTicks": 13200000000,
+            "EndTicks": 13500000000
+          },
+          {
+            "Id": "b",
+            "Type": "Outro",
+            "StartTicks": 27000000000,
+            "EndTicks": 28200000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "none",
+        "completes": false
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
+      "id": "next-card.two-episodes-in-one-file-last-credits",
+      "operation": "next-card",
+      "input": {
+        "durationMs": 2820000,
+        "positionMs": 2710000,
+        "segments": [
+          {
+            "Id": "a",
+            "Type": "Outro",
+            "StartTicks": 13200000000,
+            "EndTicks": 13500000000
+          },
+          {
+            "Id": "b",
+            "Type": "Outro",
+            "StartTicks": 27000000000,
+            "EndTicks": 28200000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": {
+        "card": "quiet",
+        "completes": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt nextCard, nextCompletesFromMs"
+    },
+    {
       "id": "next-episode-will-auto-advance-default",
       "operation": "next-episode-will-auto-advance",
       "input": {

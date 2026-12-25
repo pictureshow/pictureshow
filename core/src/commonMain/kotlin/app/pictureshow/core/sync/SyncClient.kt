@@ -10,6 +10,7 @@ import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
+import app.pictureshow.core.tr
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -159,16 +160,16 @@ class SyncClient(private val client: HttpClient, private val identity: ClientIde
             client.get(url(account, path)) { header(HttpHeaders.Authorization, authorization(account)) }
         }
         when {
-            response == null -> ClientResult.Failure(ClientError(ErrorKind.NETWORK, "The server took too long to respond."))
+            response == null -> ClientResult.Failure(ClientError(ErrorKind.NETWORK, tr("The server took too long to respond.")))
 
-            response.status.value == 401 -> ClientResult.Failure(ClientError(ErrorKind.INVALID_CREDENTIALS, "Sign in again.", 401))
+            response.status.value == 401 -> ClientResult.Failure(ClientError(ErrorKind.INVALID_CREDENTIALS, tr("Sign in again."), 401))
 
             response.status.value == 403 -> ClientResult.Failure(
-                ClientError(ErrorKind.SERVER, "This viewer is not allowed to use Watch together.", 403)
+                ClientError(ErrorKind.SERVER, tr("This viewer is not allowed to use Watch together."), 403)
             )
 
             response.status.value !in 200..299 -> ClientResult.Failure(
-                ClientError(ErrorKind.SERVER, "The server could not load Watch together.", response.status.value)
+                ClientError(ErrorKind.SERVER, tr("The server could not load Watch together."), response.status.value)
             )
 
             else -> try {
@@ -176,13 +177,15 @@ class SyncClient(private val client: HttpClient, private val identity: ClientIde
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, "The server returned unreadable Watch together information."))
+                ClientResult.Failure(
+                    ClientError(ErrorKind.INVALID_RESPONSE, tr("The server returned unreadable Watch together information."))
+                )
             }
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Could not reach the server."))
+        ClientResult.Failure(ClientError(ErrorKind.NETWORK, tr("Could not reach the server.")))
     }
 
     suspend fun groups(account: Account): ClientResult<List<SyncGroup>> = get(account, "SyncPlay/List") { value ->

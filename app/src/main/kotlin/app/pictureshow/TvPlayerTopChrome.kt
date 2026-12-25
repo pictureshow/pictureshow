@@ -24,13 +24,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.PlayerLook
 import java.util.Date
 import kotlinx.coroutines.delay
 
@@ -54,7 +55,9 @@ internal fun TvPlayerTopChrome(
 ) {
     Box(
         modifier.fillMaxWidth().height(TV_PLAYER_TOP_CHROME + 24.dp)
-            .background(Brush.verticalGradient(listOf(Color(0xB30A0D14), Color(0x590A0D14), Color.Transparent)))
+            .background(
+                Brush.verticalGradient(listOf(PlayerLook.shade.copy(alpha = .70f), PlayerLook.shade.copy(alpha = .35f), Color.Transparent))
+            )
             .then(if (hiddenFromReader) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
             .testTag("player:top-chrome")
     ) {
@@ -80,7 +83,7 @@ internal fun TvPlayerTopChrome(
                     Text(
                         it,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFB8BFCE),
+                        color = DarkLook.second,
                         maxLines = 1,
                         modifier = Modifier.testTag("player:sleep-caption")
                     )
@@ -103,8 +106,7 @@ private fun PlayerClock() {
     Text(
         DateFormat.getTimeFormat(context).format(Date(now)),
         style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Medium,
-        color = Color(0xFFF2F5FA),
+        color = DarkLook.text,
         modifier = Modifier.testTag("player:clock").clearAndSetSemantics {}
     )
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +28,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -51,7 +52,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -71,19 +71,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.tv.material3.Button
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
@@ -94,6 +89,13 @@ import app.pictureshow.core.fixedHeadInList
 import app.pictureshow.core.narrowedSearch
 import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.searchTypes
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Button
+import app.pictureshow.tv.Surface
+import app.pictureshow.tv.toScreenEdges
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.TvType
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -167,8 +169,8 @@ fun SearchScreen(
     val returningToField = rows.isEmpty() && state.completed && !state.allFailed
     val returningToRetry = rows.isEmpty() && state.allFailed
     val returnLabel = returnItem?.let(::catalogAnnouncement) ?: when {
-        returningToRetry -> "Retry"
-        returningToField -> "Search your video library"
+        returningToRetry -> tr("Retry")
+        returningToField -> tr("Search your library")
         else -> null
     }
     var openerHasInput by remember { mutableStateOf(false) }
@@ -276,7 +278,7 @@ fun SearchScreen(
     }
     Column(
         Modifier.fillMaxSize().background(
-            Color(0xFF10131C)
+            DarkLook.page
         ).padding(start = 48.dp, end = 48.dp, top = SearchTopPadding).testTag("search").accessibilityGroup()
             // The first focus to enter a fresh visit lands on the field: geometry alone can pick the first card, as the field
             // starts right of the heading. Later entries (a reader turned on, the window back) keep what had focus.
@@ -318,10 +320,10 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // View 15: a clean TV pill search bar with leading voice mic (when available), search icon and trailing clear action.
-                val pillShape = RoundedCornerShape(50)
+                val pillShape = CircleShape
                 val clearFocus = remember { FocusRequester() }
                 val voiceFocus = remember { FocusRequester() }
-                val voiceController = rememberVoiceSearchController("Search movies, shows, episodes and people")
+                val voiceController = rememberVoiceSearchController(tr("Search movies, shows, episodes and people"))
                 var voiceNotice by remember { mutableStateOf<String?>(null) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (voiceController.available) {
@@ -339,18 +341,10 @@ fun SearchScreen(
                                         onQuery(spoken)
                                         onSubmit()
                                     },
-                                    onUnavailable = { voiceNotice = "Voice search is not available on this TV." }
+                                    onUnavailable = { voiceNotice = tr("Voice search is not available on this TV.") }
                                 )
                             },
-                            shape = ClickableSurfaceDefaults.shape(pillShape),
-                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = Color(0xFF1A2030),
-                                contentColor = Color(0xFFDDE2EE),
-                                focusedContainerColor = Color(0xFFF1F3F8),
-                                focusedContentColor = Color(0xFF10131C)
-                            ),
-                            modifier = Modifier.focusRequester(voiceFocus).size(44.dp).testTag("search:voice")
+                            modifier = Modifier.focusRequester(voiceFocus).size(TvLook.fieldHeight).testTag("search:voice")
                                 .onFocusChanged { if (it.isFocused) headControl = voiceFocus }
                                 .onPreviewKeyEvent {
                                     when {
@@ -366,7 +360,7 @@ fun SearchScreen(
                                         else -> false
                                     }
                                 }
-                                .semantics { contentDescription = "Voice search" }
+                                .semantics { contentDescription = tr("Voice search") }
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(tvIcon("mic"), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -388,8 +382,8 @@ fun SearchScreen(
                             },
                             readOnly = !editing,
                             singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
-                            cursorBrush = SolidColor(Color(0xFFB8C4FF)),
+                            textStyle = TvType.body.copy(color = DarkLook.text),
+                            cursorBrush = SolidColor(DarkLook.amber),
                             keyboardOptions = KeyboardOptions(
                                 autoCorrectEnabled = false,
                                 imeAction = ImeAction.Search
@@ -414,17 +408,17 @@ fun SearchScreen(
                                     Icon(
                                         tvIcon("search"),
                                         contentDescription = null,
-                                        tint = if (fieldFocused) Color.White else CatalogMuted,
+                                        tint = if (fieldFocused) DarkLook.focus else CatalogMuted,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Box(Modifier.weight(1f)) {
                                         if (fieldValue.text.isEmpty()) {
                                             // A hint for the eye only: the field's text stays what was typed, and its label speaks for it.
                                             Text(
-                                                "Search movies, shows, episodes and people",
+                                                tr("Films, shows, people, music"),
                                                 Modifier.clearAndSetSemantics {},
                                                 color = CatalogMuted,
-                                                fontSize = 18.sp,
+                                                style = TvType.body,
                                                 maxLines = 1
                                             )
                                         }
@@ -435,7 +429,7 @@ fun SearchScreen(
                             modifier = arrivalTarget(Modifier.weight(1f), returningToField)
                                 .focusRequester(field).testTag("search:field")
                                 .semantics {
-                                    contentDescription = "Search your video library"
+                                    contentDescription = tr("Search your library")
                                     traversalIndex = -1f
                                 }
                                 .editWithKeyboard {
@@ -487,12 +481,13 @@ fun SearchScreen(
                                         else -> false
                                     }
                                 }
-                                .background(if (fieldFocused) Color(0xFF232A3C) else Color(0xFF1A2030), pillShape)
+                                .background(if (fieldFocused) DarkLook.raised else DarkLook.panel, pillShape)
                                 .border(
                                     if (fieldFocused) 2.dp else 1.dp,
-                                    if (fieldFocused) Color.White else Color(0x33FFFFFF),
+                                    if (fieldFocused) DarkLook.focus else DarkLook.quietButton,
                                     pillShape
                                 )
+                                .heightIn(min = TvLook.fieldHeight)
                                 .padding(horizontal = 20.dp, vertical = 10.dp)
                         )
                     }
@@ -507,17 +502,10 @@ fun SearchScreen(
                                 focusField()
                                 typeAgain++
                             },
-                            shape = ClickableSurfaceDefaults.shape(pillShape),
-                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = Color(0xFF1A2030),
-                                contentColor = CatalogMuted,
-                                focusedContainerColor = Color(0xFFF1F3F8),
-                                focusedContentColor = Color(0xFF10131C)
-                            ),
-                            modifier = Modifier.focusRequester(clearFocus).size(44.dp).testTag("search:clear-query").semantics {
-                                contentDescription = "Clear search"
-                            }
+                            modifier = Modifier.focusRequester(clearFocus).size(TvLook.fieldHeight)
+                                .testTag("search:clear-query").semantics {
+                                    contentDescription = tr("Clear search")
+                                }
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(tvIcon("clear"), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -531,13 +519,14 @@ fun SearchScreen(
                 if (normalizeSearch(state.query).isEmpty()) {
                     if (state.recent.isNotEmpty()) {
                         Text(
-                            "Recent searches",
+                            tr("Recent searches"),
                             style = MaterialTheme.typography.headlineSmall,
-                            modifier = Modifier.catalogFocusTarget(!handoff).semantics { heading() }
+                            modifier = Modifier.padding(top = 4.dp).catalogFocusTarget(!handoff).semantics { heading() }
                         )
                         LazyRow(
-                            modifier = Modifier.catalogFocusTarget(!handoff) { !returning || (restored && !handoff) || interacted },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            modifier = Modifier.toScreenEdges()
+                                .catalogFocusTarget(!handoff) { !returning || (restored && !handoff) || interacted },
+                            contentPadding = PaddingValues(horizontal = TvLook.margin),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             itemsIndexed(state.recent, key = { _, term -> term }) { index, term ->
@@ -549,14 +538,6 @@ fun SearchScreen(
                                         onRecent(term)
                                         focusField()
                                     },
-                                    shape = ClickableSurfaceDefaults.shape(pillShape),
-                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-                                    colors = ClickableSurfaceDefaults.colors(
-                                        containerColor = Color(0xFF1D2333),
-                                        contentColor = CardTitle,
-                                        focusedContainerColor = Color(0xFFF1F3F8),
-                                        focusedContentColor = Color(0xFF10131C)
-                                    ),
                                     modifier = (if (index == 0) Modifier.focusRequester(recentFirst) else Modifier)
                                         .catalogFocusTarget(!handoff) {
                                             !returning || (restored && !handoff) || interacted
@@ -603,14 +584,6 @@ fun SearchScreen(
                                         selections = emptyMap()
                                         onClear()
                                     },
-                                    shape = ClickableSurfaceDefaults.shape(pillShape),
-                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-                                    colors = ClickableSurfaceDefaults.colors(
-                                        containerColor = Color(0xFF1D2333),
-                                        contentColor = CatalogMuted,
-                                        focusedContainerColor = Color(0xFFF1F3F8),
-                                        focusedContentColor = Color(0xFF10131C)
-                                    ),
                                     modifier = Modifier.catalogFocusTarget(
                                         !handoff,
                                         { !returning || (restored && !handoff) || interacted }
@@ -638,23 +611,30 @@ fun SearchScreen(
                                         }
                                 ) {
                                     Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                        Text("Clear", style = MaterialTheme.typography.labelLarge)
+                                        // For translators: a button after the recent searches: forget them all.
+                                        Text(tr("Clear"), style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                             }
                         }
                     }
                 } else if (normalizeSearch(state.query).length < 2) {
-                    Text("Enter at least 2 characters.", modifier = Modifier.catalogFocusTarget(!handoff))
+                    Text(tr("Enter at least 2 characters."), modifier = Modifier.catalogFocusTarget(!handoff))
                 }
-                if (state.loading) Text("Searching…", modifier = Modifier.catalogFocusTarget(!handoff))
+                if (state.loading) {
+                    if (state.rows.isEmpty()) {
+                        ArrivingShapes(Arriving.Posters, tr("Searching…"), tv = true, Modifier.catalogFocusTarget(!handoff))
+                    } else {
+                        Text(tr("Searching…"), modifier = Modifier.catalogFocusTarget(!handoff))
+                    }
+                }
                 if (state.allFailed || state.someFailed || state.refreshError != null) {
                     Text(
                         state.refreshError
                             ?: if (state.allFailed) {
-                                "Could not search your library. Try again."
+                                tr("Could not search your library. Try again.")
                             } else {
-                                "Some results could not load. Try again."
+                                tr("Some results could not load. Try again.")
                             },
                         modifier = Modifier.catalogFocusTarget(!handoff)
                     )
@@ -688,9 +668,15 @@ fun SearchScreen(
                                 }
                             }
                         }
-                    ) { Text("Retry") }
+                    ) { Text(tr("Retry")) }
                 } else if (state.completed && state.rows.isEmpty()) {
-                    Text("No results for “${normalizeSearch(state.query)}”", modifier = Modifier.catalogFocusTarget(!handoff))
+                    EmptyPage(
+                        tvIcon("search"),
+                        tr("No results for “{term}”", "term" to normalizeSearch(state.query)),
+                        tv = true,
+                        Modifier.catalogFocusTarget(!handoff),
+                        more = SEARCH_NOTHING_HINT
+                    )
                 }
                 state.showingFor?.let { Text(searchCorrectionLine(normalizeSearch(state.query), it)) }
                 if (types.isNotEmpty()) {
@@ -715,7 +701,7 @@ fun SearchScreen(
                 head()
                 if (headCollapsed) {
                     ContextStrip(
-                        "Results for “${state.showingFor ?: normalizeSearch(state.query)}”",
+                        tr("Results for “{term}”", "term" to (state.showingFor ?: normalizeSearch(state.query))),
                         null,
                         Modifier.pinnedToScreenTop(48.dp, SearchTopPadding, SearchGap).testTag("search:strip")
                     )
@@ -745,11 +731,11 @@ fun SearchScreen(
         CompositionLocalProvider(LocalBringIntoViewSpec provides resultsBringIntoView) {
             LazyColumn(
                 state = list,
-                modifier = reveal.weight(1f).testTag("search:results").onFocusChanged { resultsFocused = it.hasFocus }.semantics {
-                    traversalIndex = 1f
-                },
+                modifier = reveal.weight(1f).toScreenEdges().testTag("search:results")
+                    .onFocusChanged { resultsFocused = it.hasFocus }
+                    .semantics { traversalIndex = 1f },
                 // Room for the last row's focus scale, which this list would otherwise clip.
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(start = TvLook.margin, end = TvLook.margin, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (headInList) item(key = "search:head") { head() }
@@ -772,11 +758,11 @@ fun SearchScreen(
                             CompositionLocalProvider(LocalBringIntoViewSpec provides platformBringIntoView) {
                                 ShelfWithEnds(row.title, rowStates.getValue(row.key), row.items.lastIndex) { endCard, rowSemantics ->
                                     LazyRow(
-                                        modifier = rowSemantics,
+                                        modifier = Modifier.toScreenEdges().then(rowSemantics),
                                         state = rowStates.getValue(row.key),
                                         // Room for a focused card's scale.
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                        contentPadding = PaddingValues(horizontal = TvLook.margin, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap)
                                     ) {
                                         itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
                                             val target = "${row.key}:${item.id}"
@@ -925,9 +911,9 @@ fun SearchScreen(
 private val SearchPosterWidth = 104.dp
 private val SearchWideCardWidth = 200.dp
 
-/** The field's text centre sits near 38 dp, where the results strip puts its own, clear of a TV's overscan margin. */
-private val SearchTopPadding = 16.dp
-private val SearchGap = 8.dp
+/** Clear of a TV's overscan margin; the results strip puts its text on the same line. */
+private val SearchTopPadding = TvLook.marginTop
+private val SearchGap = 16.dp
 
 /** Where the focused result card sits in its shelf, read when the list scrolls to it. */
 private class FocusedResult {
@@ -964,7 +950,7 @@ private fun SearchTypeRow(
 ) {
     Row(modifier.testTag("search:types"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         types.forEachIndexed { index, type ->
-            androidx.tv.material3.FilterChip(
+            app.pictureshow.tv.FilterChip(
                 selected = type == chosen,
                 onClick = { onPick(type) },
                 modifier = (if (type == chosen) Modifier.focusRequester(focus) else Modifier).testTag("search:type:${type.name}")

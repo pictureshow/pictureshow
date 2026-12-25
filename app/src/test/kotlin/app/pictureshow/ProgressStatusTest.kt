@@ -150,7 +150,7 @@ class ProgressStatusTest {
                 }
             }
             compose.onNodeWithTag("detail:play").assertIsDisplayed()
-            compose.onNodeWithText("Mark unwatched").assertIsDisplayed()
+            compose.onNodeWithText("Watched").assertIsDisplayed()
             compose.runOnIdle {
                 assertTrue(!displayed.value.state.value.playbackPending)
                 assertTrue(!retained.state.value.playbackPending)

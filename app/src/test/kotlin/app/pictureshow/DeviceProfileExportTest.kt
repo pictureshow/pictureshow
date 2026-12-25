@@ -100,7 +100,7 @@ class DeviceProfileExportTest {
             "Expected profile:\n${report.profileJson}\nExported profile:\n${actual.toString(Charsets.UTF_8)}"
         )
         assertEquals("application/json", app.contentResolver.getType(uri))
-        assertEquals(report.sharedText, thisTvShareIntent(report).getStringExtra(android.content.Intent.EXTRA_TEXT))
+        assertEquals(report.sharedText, thisTvShareIntent(report, "This TV").getStringExtra(android.content.Intent.EXTRA_TEXT))
         listOf(
             "private-server",
             "Private Library",

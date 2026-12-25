@@ -17,6 +17,7 @@ import app.pictureshow.core.isHomeRowVisible
 import app.pictureshow.core.movieRecommendationRows
 import app.pictureshow.core.topCastFromHistory
 import app.pictureshow.core.topGenresFromHistory
+import app.pictureshow.core.tr
 import app.pictureshow.core.unwatchedGenrePicks
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -215,7 +216,7 @@ internal suspend fun loadTopGenreRows(
         } else {
             picks.forEach { seen.add(it.id) }
             val key = if (maxGenres == 1) keyPrefix else "$keyPrefix:$index"
-            HomeRow(key, "Unwatched in $genre", picks)
+            HomeRow(key, tr("Unwatched in {genre}", "genre" to genre), picks)
         }
     }
     ClientResult.Success(rows)
@@ -259,7 +260,7 @@ internal suspend fun loadContinueSeriesRow(
     val ordered = candidateIds.mapNotNull(byId::get)
     val activeResumeSeries = resume.mapNotNull { it.seriesId?.takeIf(String::isNotBlank) }.toSet()
     val items = continueSeriesItems(ordered, activeResumeSeriesIds = activeResumeSeries, limit = 16)
-    ClientResult.Success(if (items.isEmpty()) emptyList() else listOf(HomeRow(key, "Continue this series", items)))
+    ClientResult.Success(if (items.isEmpty()) emptyList() else listOf(HomeRow(key, tr("Continue this series"), items)))
 }
 
 /** Shared loader for the "Cast you watch" people row with round faces. */
@@ -273,7 +274,11 @@ internal suspend fun loadTopCastRow(
     val history = collectViewerHistoryWithMetadata(account, session, parentId, isTv)
     val (people, captions, heroTitles) = topCastFromHistory(history.items, limit = 16)
     return ClientResult.Success(
-        if (people.isEmpty()) emptyList() else listOf(HomeRow(key, "Cast you watch", people, captions = captions, heroItems = heroTitles))
+        if (people.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(HomeRow(key, tr("Cast you watch"), people, captions = captions, heroItems = heroTitles))
+        }
     )
 }
 

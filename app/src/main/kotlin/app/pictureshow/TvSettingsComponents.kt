@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -91,18 +92,20 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.tv.material3.ListItem
-import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.RadioButton
-import androidx.tv.material3.RadioButtonDefaults
-import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import app.pictureshow.core.tr
+import app.pictureshow.tv.ListItem
+import app.pictureshow.tv.RadioButton
+import app.pictureshow.tv.Switch
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 
 /** Optional visual metadata for the measured, non-lazy SyncPlay viewport only. */
 private val LocalTvSettingsVisuals = staticCompositionLocalOf<TvSettingsVisuals?> { null }
@@ -271,9 +274,8 @@ internal fun TvSettingsSectionHeader(title: String, modifier: Modifier = Modifie
                 heading()
             },
             // One style for every group header (leg 199): an accent label, so a header never reads as a row.
-            color = AppAccent,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+            color = DarkLook.amber,
+            style = MaterialTheme.typography.titleSmall
         )
         supportingText?.let {
             Text(
@@ -335,8 +337,7 @@ internal fun <T> TvSettingsChoiceRow(
                     label(value),
                     Modifier.weight(1f, fill = false),
                     textAlign = TextAlign.End,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -379,8 +380,7 @@ internal fun TvSettingsValueRow(
                 value,
                 Modifier.weight(1f, fill = false),
                 textAlign = TextAlign.End,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -429,11 +429,7 @@ internal fun <T> TvSettingsChoicePicker(
                     RadioButton(
                         option == value,
                         onClick = null,
-                        modifier = Modifier.testTag("tv-settings:radio:$index").clearAndSetSemantics {},
-                        colors = RadioButtonDefaults.colors(
-                            selectedColor = LocalContentColor.current,
-                            unselectedColor = LocalContentColor.current
-                        )
+                        modifier = Modifier.testTag("tv-settings:radio:$index").clearAndSetSemantics {}
                     )
                 }
             )
@@ -470,7 +466,7 @@ internal fun TvSettingsRow(
         if (!readOnly) role = if (checked != null) Role.Switch else Role.Button
         if (!readOnly && checked != null) {
             toggleableState = ToggleableState(checked)
-            stateDescription = if (checked) "On" else "Off"
+            stateDescription = if (checked) tr("On") else tr("Off")
         } else if (!readOnly && valueLabel != null) {
             stateDescription = valueLabel
         }
@@ -529,11 +525,9 @@ private fun TvSettingsNativeRow(
     val visual = rememberTvSettingsVisualItem(protectWholeItem = false)
     ListItem(
         selected, onClick,
-        // ListItem adds 12dp on each vertical edge. A centred 32dp minimum
-        // headline gives a 56dp one-line row even when the font's glyph box is
-        // shorter than its nominal line height, without top-aligning the text.
+        // A row is 44 tall and the item adds 8 above and below; the least height centres one line of text in the rest.
         headlineContent = {
-            Box(Modifier.heightIn(min = if (supportingText == null) 32.dp else 0.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.heightIn(min = if (supportingText == null) 28.dp else 0.dp), contentAlignment = Alignment.Center) {
                 Text(
                     title,
                     Modifier.testTag("tv-settings:label:$title").tvSettingsContentBounds(visual),
@@ -558,7 +552,6 @@ private fun TvSettingsNativeRow(
         },
         modifier = modifier.tvSettingsItemBounds(visual).fillMaxWidth(),
         enabled = enabled,
-        scale = ListItemDefaults.scale(focusedScale = 1f),
         interactionSource = interaction
     )
 }
@@ -568,20 +561,22 @@ private fun TvSettingsChevron() {
     val color = LocalContentColor.current
     Canvas(Modifier.size(20.dp).clearAndSetSemantics {}) {
         val stroke = 2.dp.toPx()
-        drawLine(
-            color,
-            Offset(size.width * .38f, size.height * .25f),
-            Offset(size.width * .65f, size.height * .5f),
-            stroke,
-            StrokeCap.Round
-        )
-        drawLine(
-            color,
-            Offset(size.width * .65f, size.height * .5f),
-            Offset(size.width * .38f, size.height * .75f),
-            stroke,
-            StrokeCap.Round
-        )
+        scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
+            drawLine(
+                color,
+                Offset(size.width * .38f, size.height * .25f),
+                Offset(size.width * .65f, size.height * .5f),
+                stroke,
+                StrokeCap.Round
+            )
+            drawLine(
+                color,
+                Offset(size.width * .65f, size.height * .5f),
+                Offset(size.width * .38f, size.height * .75f),
+                stroke,
+                StrokeCap.Round
+            )
+        }
     }
 }
 
@@ -662,7 +657,10 @@ internal fun TvSettingsPanel(
         ) {
             Column(
                 modifier.then(focusRepair).widthIn(max = panelWidth).fillMaxWidth().fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+                    .background(
+                        MaterialTheme.colorScheme.surface,
+                        RoundedCornerShape(topStart = TvLook.panelRadius, bottomStart = TvLook.panelRadius)
+                    )
                     .testTag("tv-settings:panel").semantics {
                         paneTitle = title
                         testTagsAsResourceId = true
@@ -899,13 +897,13 @@ internal fun TvSettingsList(
 @Composable
 internal fun TvSettingsRowPlaceholder(modifier: Modifier = Modifier) {
     Column(
-        modifier.tvSettingsVisualBlock().fillMaxWidth().heightIn(min = 64.dp)
+        modifier.tvSettingsVisualBlock().fillMaxWidth().heightIn(min = TvLook.settingsRow)
             .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            "Loading",
+            tr("Loading"),
             Modifier.clearAndSetSemantics {
             },
             color = Color.Transparent,
@@ -913,11 +911,11 @@ internal fun TvSettingsRowPlaceholder(modifier: Modifier = Modifier) {
             maxLines = 1
         )
         Text(
-            "Loading",
+            tr("Loading"),
             Modifier.clearAndSetSemantics {
             },
             color = Color.Transparent,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             maxLines = 1
         )
     }

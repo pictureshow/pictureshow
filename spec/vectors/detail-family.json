@@ -237,7 +237,7 @@
       "input": {
         "url": "https://www.youtube.com/watch?v=Cbnm1AYpY8o"
       },
-      "expected": "https://i.ytimg.com/vi/Cbnm1AYpY8o/hqdefault.jpg"
+      "expected": null
     },
     {
       "id": "trailer-thumbnail-1",
@@ -245,7 +245,7 @@
       "input": {
         "url": "https://youtu.be/Cbnm1AYpY8o"
       },
-      "expected": "https://i.ytimg.com/vi/Cbnm1AYpY8o/hqdefault.jpg"
+      "expected": null
     },
     {
       "id": "trailer-thumbnail-2",
@@ -463,6 +463,28 @@
       "expected": "Play"
     },
     {
+      "id": "primary-label-movie-resume-says-time-left",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "m", "Type": "Movie" },
+        "playItem": {
+          "Id": "m", "Type": "Movie", "Name": "Afterglow", "RunTimeTicks": 86400000000,
+          "UserData": { "PlaybackPositionTicks": 18000000000 }
+        }
+      },
+      "expected": "Resume · 1h 54m left",
+      "note": "CAT-05b: a film's button says what is left, so nothing is drawn in it."
+    },
+    {
+      "id": "primary-label-movie-unknown-length-says-where",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "m", "Type": "Movie" },
+        "playItem": { "Id": "m", "Type": "Movie", "Name": "Afterglow", "UserData": { "PlaybackPositionTicks": 7540000000 } }
+      },
+      "expected": "Resume from 12:34"
+    },
+    {
       "id": "primary-label-series-resume-adds-time-left",
       "operation": "detail-primary-label",
       "input": {
@@ -660,6 +682,116 @@
       "note": "No code and no date: no stand-in word."
     },
     {
+      "id": "numbered-episode-title-plain",
+      "operation": "numbered-episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "Code of Honor",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 4
+        }
+      },
+      "expected": "4. Code of Honor"
+    },
+    {
+      "id": "numbered-episode-title-dated",
+      "operation": "numbered-episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "Mario's Paradox",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 1222
+        }
+      },
+      "expected": "Mario's Paradox"
+    },
+    {
+      "id": "numbered-episode-title-no-number",
+      "operation": "numbered-episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "Pilot"
+        }
+      },
+      "expected": "Pilot"
+    },
+    {
+      "id": "season-title.plain-number",
+      "operation": "season-title",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Season",
+          "Name": "Season 3",
+          "IndexNumber": 3
+        }
+      },
+      "expected": "Season 3",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/DetailFamily.kt"
+    },
+    {
+      "id": "season-title.a-given-name-stays",
+      "operation": "season-title",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Season",
+          "Name": "Season of the Witch",
+          "IndexNumber": 2
+        }
+      },
+      "expected": "Season of the Witch",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/DetailFamily.kt"
+    },
+    {
+      "id": "season-title.a-name-after-the-number-stays",
+      "operation": "season-title",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Season",
+          "Name": "Season 3: The Reckoning",
+          "IndexNumber": 3
+        }
+      },
+      "expected": "Season 3: The Reckoning",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/DetailFamily.kt"
+    },
+    {
+      "id": "season-title.specials",
+      "operation": "season-title",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Season",
+          "Name": "Specials",
+          "IndexNumber": 0
+        }
+      },
+      "expected": "Specials",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/DetailFamily.kt"
+    },
+    {
+      "id": "season-title.another-language-stays",
+      "operation": "season-title",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Season",
+          "Name": "Staffel 3",
+          "IndexNumber": 3
+        }
+      },
+      "expected": "Staffel 3",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/DetailFamily.kt"
+    },
+    {
       "id": "episode-title-drops-own-date",
       "operation": "episode-title",
       "input": {
@@ -792,7 +924,7 @@
           "RunTimeTicks": 4800000000
         }
       },
-      "expected": "Vsauce · Dec 22, 2010 · 8m"
+      "expected": "Dec 22, 2010 · Vsauce · 8m"
     },
     {
       "id": "next-caption-dated",

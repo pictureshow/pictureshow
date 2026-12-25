@@ -325,9 +325,9 @@ class TouchCatalogScreensTest {
         var state by mutableStateOf(SearchState(query = "film", completed = true))
         var retries = 0
         compose.setContent { MaterialTheme { TouchSearchScreen(state, account, {}, {}, {}, {}, { retries++ }, {}) } }
-        compose.onNodeWithText("No results for “film”.").assertExists()
+        compose.onNodeWithText("No results for “film”").assertExists()
         compose.runOnIdle { state = state.copy(allFailed = true, someFailed = true) }
-        compose.onNodeWithText("No results for “film”.").assertDoesNotExist()
+        compose.onNodeWithText("No results for “film”").assertDoesNotExist()
         compose.onNodeWithText("Could not search the server. Check your connection and try again.").assertExists()
         compose.onNodeWithText("Retry").performClick()
         assertEquals(1, retries)

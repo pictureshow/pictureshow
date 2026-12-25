@@ -18,9 +18,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -68,14 +68,18 @@ class TouchFormsTest {
                 }, { connected = state.address }, {}, {}, {}, onDiscovered = {})
             }
         }
-        compose.onNodeWithText("Looking for servers…").assertExists()
+        compose.onNodeWithText("Looking for servers").assertExists()
+        compose.onNodeWithTag("touch:server-address").assertDoesNotExist()
+        compose.onNodeWithText("Type an address").performClick()
         compose.onNodeWithTag("touch:server-address").performTextInput("https://media.example.test")
         compose.onNodeWithTag("touch:server-address").performImeAction()
         compose.runOnIdle { assertEquals("https://media.example.test", connected) }
         compose.runOnIdle { state = state.copy(scanning = false, connecting = true, error = "Could not connect.") }
         compose.onNodeWithText("Connecting…").assertIsNotEnabled()
         compose.onNodeWithText("Could not connect.").assertExists()
-        compose.onNodeWithText("No servers found. Enter an address above, or search again.").assertExists()
+        compose.runOnIdle { state = ServerState() }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("No server found on this network").assertExists()
     }
 
     @Test fun loginRetainsInputDuringRestorationAndDoneSubmitsPassword() {
@@ -99,12 +103,12 @@ class TouchFormsTest {
         }
         compose.onNodeWithTag("touch:username").performTextInput("Viewer")
         compose.onNodeWithTag("touch:password").performTextInput("fixture-password")
-        compose.onNodeWithText("Show").performClick()
+        compose.onNodeWithContentDescription("Show password").performClick()
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Hide").assertExists()
+        compose.onNodeWithContentDescription("Hide password").assertExists()
         compose.onNodeWithTag("touch:password").performImeAction()
         compose.runOnIdle { assertEquals("Viewer:fixture-password", submitted) }
-        compose.onNodeWithText("Use Quick Connect").performScrollTo().performClick()
+        compose.onNodeWithText("Use a code").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, quick) }
         compose.runOnIdle { state = state.copy(busy = true, error = "Sign-in failed.") }
         compose.onNodeWithText("Signing in…").assertIsNotEnabled()
@@ -115,34 +119,33 @@ class TouchFormsTest {
         var state by mutableStateOf(QuickState())
         var retries = 0
         compose.setContent { MaterialTheme { TouchQuickConnect(state, server, { retries++ }, {}) } }
-        compose.onNodeWithText("Getting a code…").assertExists()
+        compose.onNodeWithContentDescription("Getting a code").assertExists()
         compose.runOnIdle { state = QuickState(code = "123456", busy = false, renewed = true) }
         compose.onNodeWithTag("touch:quick-code").assertIsDisplayed()
-        compose.onNodeWithText("The previous code expired. Enter the new code above.").assertExists()
-        compose.onNodeWithText("Waiting for approval…").assertExists()
+        compose.onNodeWithText("New code ready").assertExists()
         compose.runOnIdle { state = QuickState(busy = false, disabled = true) }
         compose.onNodeWithText("Quick Connect is disabled on this server. Go back to use your username and password.").assertExists()
-        compose.onNodeWithText("Waiting for approval…").assertDoesNotExist()
+        compose.onNodeWithTag("touch:quick-code").assertDoesNotExist()
         compose.runOnIdle { state = QuickState(busy = false, error = "Network unavailable.") }
         compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, retries) }
     }
 
-    // Five filled buttons read alike, Remove included: one way forward, and the rest quieter.
-    @Test fun accountsHaveOnePrimaryAndItIsTheCurrentAccount() {
+    // Switching is one tap; removing somebody is behind the dots beside the name.
+    @Test fun eachViewerIsARowAndTheOneInUseIsMarked() {
         val other = Account(server, User("other-viewer", "Other"), "other-token")
         val both = AccountSnapshot(listOf(other, account), account.key, lastServer = server)
-        assertEquals(account.key, touchAccountsPrimary(both))
-        assertEquals(other.key, touchAccountsPrimary(both.copy(currentKey = null)))
-        assertEquals(null, touchAccountsPrimary(both.copy(accounts = emptyList(), currentKey = null)))
-        var state by mutableStateOf(both)
-        compose.setContent { MaterialTheme { TouchAccounts(AccountsState(), state, {}, {}, {}, {}, {}) } }
-        compose.waitForIdle()
-        compose.onAllNodesWithTag("touch:accounts:primary").assertCountEquals(1)
-        compose.onNodeWithTag("touch:accounts:primary").assertTextContains("Continue as Viewer")
-        compose.runOnIdle { state = both.copy(accounts = emptyList(), currentKey = null) }
-        compose.waitForIdle()
-        compose.onNodeWithTag("touch:accounts:primary").assertTextContains("Add a server")
+        var chosen: Account? = null
+        compose.setContent { MaterialTheme { TouchAccounts(AccountsState(), both, { chosen = it }, {}, {}, {}, {}) } }
+        compose.onNodeWithTag("touch:account:Viewer").assertIsSelected()
+        compose.onNodeWithTag("touch:account:Other").assertIsNotSelected().performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(other, chosen) }
+        compose.onNodeWithText("Remove Other on Fixture server").assertDoesNotExist()
+    }
+
+    private fun more(name: String, action: String) {
+        compose.onNodeWithContentDescription("More for $name").performScrollTo().performClick()
+        compose.onNodeWithText(action).performClick()
     }
 
     @Test fun removalSurvivesRestorationAndBackCancelsWithoutRemoving() {
@@ -151,7 +154,7 @@ class TouchFormsTest {
         restoration.setContent {
             MaterialTheme { TouchAccounts(AccountsState(), snapshot, {}, { removals++ }, {}, {}, {}) }
         }
-        compose.onNodeWithText("Remove Viewer on Fixture server").performScrollTo().performClick()
+        more("Viewer", "Remove Viewer on Fixture server")
         compose.onNodeWithText("Remove remembered account?").assertExists()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Remove remembered account?").assertExists()
@@ -161,17 +164,17 @@ class TouchFormsTest {
         }
         compose.onNodeWithText("Remove remembered account?").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, removals) }
-        compose.onNodeWithText("Remove Viewer on Fixture server").performScrollTo().performClick()
+        more("Viewer", "Remove Viewer on Fixture server")
         compose.onNodeWithTag("touch:confirm-removal").performClick()
         compose.runOnIdle { assertEquals(1, removals) }
     }
 
     @Test fun removalSaysSavedDownloadsGoForAnAccountAndForAServer() {
         compose.setContent { MaterialTheme { TouchAccounts(AccountsState(), snapshot, {}, {}, {}, {}, {}) } }
-        compose.onNodeWithText("Remove Viewer on Fixture server").performScrollTo().performClick()
+        more("Viewer", "Remove Viewer on Fixture server")
         compose.onNodeWithText("Downloads saved for it on this device are deleted.").assertExists()
         compose.runOnIdle { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Remove server Fixture server").performScrollTo().performClick()
+        more("Fixture server", "Remove server Fixture server")
         compose.onNodeWithText("Downloads saved for it on this device are deleted.").assertExists()
     }
 
@@ -182,15 +185,15 @@ class TouchFormsTest {
         compose.setContent {
             MaterialTheme { TouchAccounts(AccountsState(), current, { selected = it }, {}, { removed = it }, {}, {}) }
         }
-        compose.onNodeWithText("Sign in again as Viewer").performScrollTo().performClick()
+        compose.onNodeWithTag("touch:account:Viewer").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(true, selected?.expired) }
-        compose.onNodeWithText("Remove server Fixture server").performScrollTo().performClick()
+        more("Fixture server", "Remove server Fixture server")
         compose.onNodeWithTag("touch:confirm-removal").performClick()
         compose.runOnIdle {
             assertEquals(server, removed)
             current = AccountSnapshot()
         }
-        compose.onNodeWithText("No remembered accounts. Sign in to start watching.").assertExists()
+        compose.onNodeWithText("Nobody is signed in on this device.").assertExists()
     }
 
     @Test fun oneServerByTwoAddressesCanBeToldApart() {
@@ -199,8 +202,18 @@ class TouchFormsTest {
         compose.setContent {
             MaterialTheme { TouchAccounts(AccountsState(), current, {}, {}, {}, {}, {}) }
         }
-        compose.onNodeWithText("Remove server Fixture server · http://other.example:8096").assertExists()
-        compose.onNodeWithText("Remove server Fixture server · ${server.url}").assertExists()
+        compose.onNodeWithText("http://other.example:8096").assertExists()
+        compose.onNodeWithText(server.url).assertExists()
+    }
+
+    // It stood there five times, for a server nobody had named (SHELL-01).
+    @Test fun anUnnamedServersAddressIsSaidOnce() {
+        val nameless = server.copy(name = "3f9a1c0be472")
+        val current = AccountSnapshot(listOf(account.copy(server = nameless)), null, lastServer = nameless)
+        compose.setContent { MaterialTheme { TouchAccounts(AccountsState(), current, {}, {}, {}, {}, {}) } }
+        compose.onAllNodesWithText(server.url, substring = true).assertCountEquals(1)
+        compose.onNodeWithText("Your server").assertExists()
+        more("Viewer", "Remove Viewer")
     }
 
     @Test fun signInSaysWhichOfTwoSameNamedServersItIsFor() {

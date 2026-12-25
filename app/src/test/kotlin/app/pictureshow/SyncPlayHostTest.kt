@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -761,6 +762,43 @@ class SyncPlayHostTest {
         runCurrent()
         assertTrue(rig.renderer.value.playing)
         assertEquals(50_000_000L, rig.renderer.value.positionTicks)
+    }
+
+    @Test fun aLostReportOfThePlayerSaysNothingAndIsSentAgain() = runTest {
+        val rig = Rig(this)
+        rig.join()
+        rig.snapshot()
+        advanceTimeBy(500)
+        runCurrent()
+        rig.httpStatus = 0
+        rig.renderer.value = rig.renderer.value.copy(ready = false, buffering = true)
+        advanceTimeBy(2_500)
+        runCurrent()
+        assertTrue(rig.operations().count { it == "Buffering" } in 2..3, "Again, and not at every look")
+        assertFalse(rig.host.state.value.notice?.tone == SyncNoticeTone.ERROR)
+        rig.httpStatus = 204
+        rig.renderer.value = rig.renderer.value.copy(ready = true, buffering = false)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals("Ready", rig.operations().last { it != "Ping" })
+        assertFalse(rig.host.state.value.notice?.tone == SyncNoticeTone.ERROR)
+    }
+
+    @Test fun anUnansweredPressIsSaidUntilTheGroupMoves() = runTest {
+        val rig = Rig(this)
+        rig.join()
+        rig.snapshot()
+        rig.httpStatus = 0
+        rig.host.queueRequest(SyncRequest("Pause"))
+        runCurrent()
+        assertEquals(SyncNoticeKind.REQUEST_FAILED, rig.host.state.value.notice?.kind)
+        rig.host.receive(rig.command("Unpause", delayMs = 1_000))
+        runCurrent()
+        assertNull(rig.host.state.value.notice)
+        rig.httpStatus = 403
+        rig.host.queueRequest(SyncRequest("Pause"))
+        runCurrent()
+        assertEquals(SyncNoticeKind.REQUEST_DENIED, rig.host.state.value.notice?.kind)
     }
 
     @Test fun futureUnpauseWaitsForTheCalibratedWhenAndDoesNotEcho() = runTest {

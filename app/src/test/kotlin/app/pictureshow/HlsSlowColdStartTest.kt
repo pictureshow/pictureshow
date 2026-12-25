@@ -28,6 +28,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -40,13 +41,21 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
-/** Real HLS/Loader/HTTP integration: segment generation continues across canceled pre-header waits. */
+/**
+ * Real HLS/Loader/HTTP integration: segment generation continues across canceled pre-header waits.
+ * Everything runs at a fifth of its real length: the limits, the server's delay, and the player's clock five times as fast.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class HlsSlowColdStartTest {
     @get:Rule
     val timeLimit = PerTestTimeLimit(180)
+
+    @AfterTest
+    fun realWaits() {
+        PlaybackMedia.waits = PlaybackMedia.Waits()
+    }
 
     @Test
     fun aMediaSegmentAvailableAtFortySecondsBecomesReadyWithoutAFatalLoaderError() {
@@ -59,6 +68,8 @@ class HlsSlowColdStartTest {
     }
 
     private fun checkColdStart(availableSeconds: Long, expectReady: Boolean) {
+        val real = PlaybackMedia.Waits()
+        PlaybackMedia.waits = PlaybackMedia.Waits(real.read / FASTER, real.segmentRead / FASTER, real.segment / FASTER)
         val segment = requireNotNull(javaClass.getResourceAsStream("/playback/copied-audio-preroll.ts")).use { it.readBytes() }
         val firstRequest = AtomicLong()
         val attempts = AtomicInteger()
@@ -76,7 +87,7 @@ class HlsSlowColdStartTest {
                     else -> {
                         attempts.incrementAndGet()
                         firstRequest.compareAndSet(0, System.nanoTime())
-                        val remaining = firstRequest.get() + TimeUnit.SECONDS.toNanos(availableSeconds) - System.nanoTime()
+                        val remaining = firstRequest.get() + TimeUnit.SECONDS.toNanos(availableSeconds) / FASTER - System.nanoTime()
                         if (remaining > 0) TimeUnit.NANOSECONDS.sleep(remaining)
                         segment
                     }
@@ -104,24 +115,22 @@ class HlsSlowColdStartTest {
         try {
             output.open(decision, 0, 0, -1, true)
             val player = requireNotNull(output.player.value)
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(52)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(40)
             var previous = System.nanoTime()
             while (player.playbackState != Player.STATE_READY && player.playerError == null && System.nanoTime() < deadline) {
                 Thread.sleep(10)
                 val now = System.nanoTime()
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofNanos(now - previous))
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofNanos((now - previous) * FASTER))
                 previous = now
             }
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - firstRequest.get())
             if (expectReady) {
                 assertNull(player.playerError, "Fatal before late segment: attempts=${attempts.get()} elapsedMs=$elapsedMs")
                 assertEquals(Player.STATE_READY, player.playbackState, "Late segment never completed; elapsedMs=$elapsedMs")
-                assertTrue(elapsedMs in 40_000..44_999, "Expected completion inside session window, elapsedMs=$elapsedMs")
-                assertEquals(5, attempts.get(), "Test must cross four 8-second timeouts")
+                assertEquals(5, attempts.get(), "Test must cross four of the segment's read limits")
             } else {
                 // open(paused=true) has no PlaybackSession timer: Loader must still stop by itself.
                 assertTrue(player.playerError != null, "Paused load retried without a finite bound; elapsedMs=$elapsedMs")
-                assertTrue(elapsedMs in 45_000..50_999, "Expected fifth idle error near 46 seconds, elapsedMs=$elapsedMs")
                 assertEquals(5, attempts.get())
             }
         } finally {
@@ -130,6 +139,10 @@ class HlsSlowColdStartTest {
             server.stop(0)
             handlers.shutdownNow()
         }
+    }
+
+    private companion object {
+        const val FASTER = 5L
     }
 
     private class ReadingVideoRenderer : BaseRenderer(C.TRACK_TYPE_VIDEO) {

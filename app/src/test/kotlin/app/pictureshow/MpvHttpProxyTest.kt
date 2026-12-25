@@ -96,6 +96,45 @@ class MpvHttpProxyTest {
         assertTrue(proxy.cut, "Nobody answers")
     }
 
+    /** A line that stood and ended is asked for again and then converted; nobody there never is (PLAY-02). */
+    @Test
+    fun aLineThatWasCutIsNotAServerThatIsGone() {
+        fun read() = runCatching {
+            val local = requireNotNull(proxy.local(upstream.url("/Videos/1/stream").toString()))
+            (URL(local).openConnection() as HttpURLConnection).responseCode
+        }
+        repeat(4) { upstream.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
+        read()
+        assertTrue(proxy.unanswered)
+        assertTrue(proxy.lineCut)
+        assertFalse(lineWasCut(java.net.SocketTimeoutException("timeout")))
+        val refused = java.net.ConnectException("refused").apply { initCause(java.io.IOException("errno")) }
+        assertFalse(lineWasCut(java.io.IOException(refused)))
+        assertFalse(lineWasCut(IllegalStateException()))
+    }
+
+    /** mpv only says that nothing loaded; whether the server was silent decides if it is asked again (PLAY-02). */
+    @Test
+    fun aGatewaysErrorPageAndAPlaylistAreNotFilm() {
+        fun read(path: String) = runCatching {
+            val connection = URL(requireNotNull(proxy.local(upstream.url(path).toString()))).openConnection() as HttpURLConnection
+            (if (connection.responseCode < 400) connection.inputStream else connection.errorStream)?.readBytes()
+        }
+        upstream.enqueue(MockResponse().setResponseCode(502).setBody("Bad gateway"))
+        read("/Videos/1/stream")
+        assertTrue(proxy.unanswered)
+        assertEquals(0L, proxy.received)
+        upstream.enqueue(MockResponse().setResponseCode(404).setBody("Not found"))
+        read("/Videos/1/stream")
+        assertFalse(proxy.unanswered, "It did answer")
+        upstream.enqueue(MockResponse().setBody("#EXTM3U"))
+        read("/videos/1/main.m3u8?a=b")
+        assertEquals(0L, proxy.received)
+        upstream.enqueue(MockResponse().setBody("film"))
+        read("/Videos/1/stream")
+        assertEquals(4L, proxy.received)
+    }
+
     /** A seek leaves the old request behind; it may break off long after the new one brought the rest of the film. */
     @Test
     fun aRequestLeftBehindSaysNothingAboutWhatPlays() {

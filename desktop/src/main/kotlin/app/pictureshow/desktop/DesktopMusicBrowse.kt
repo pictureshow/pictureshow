@@ -11,6 +11,7 @@ import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.ItemPage
 import app.pictureshow.core.JellyfinClient
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.tr
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.music.MUSIC_QUEUE_LIMIT
 import app.pictureshow.core.music.MusicDisc
@@ -46,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+// Not shown: server item types.
 private val MUSIC_ITEM_TYPES = setOf("MusicAlbum", "MusicArtist", "MusicGenre", "Audio")
 
 /** What opens on the music pages rather than the video grid or detail. A video playlist stays where it was. */
@@ -73,21 +75,27 @@ internal fun formatDesktopMusicTime(ms: Long): String {
 /** A whole album's length, written as film lengths are: "42m", "1h 5m". */
 internal fun desktopMusicLength(ms: Long): String {
     val minutes = ((ms + 30_000) / 60_000).coerceAtLeast(1)
-    return if (minutes < 60) "${minutes}m" else "${minutes / 60}h" + if (minutes % 60 == 0L) "" else " ${minutes % 60}m"
+    return when {
+        // For translators: how long an album plays, kept short: "54m", "1h 37m". h is hours, m is minutes.
+        minutes < 60 -> tr("{m}m", "m" to minutes)
+        minutes % 60 == 0L -> tr("{h}h", "h" to minutes / 60)
+        else -> tr("{h}h {m}m", "h" to minutes / 60, "m" to minutes % 60)
+    }
 }
 
 internal fun desktopMusicRepeatLabel(mode: String): String = when (mode) {
-    "one" -> "Repeat: this track"
-    "all" -> "Repeat: all"
-    else -> "Repeat: off"
+    "one" -> tr("Repeat: this track")
+    "all" -> tr("Repeat: all")
+    else -> tr("Repeat: off")
 }
 
-internal val DESKTOP_MUSIC_QUALITY_OPTIONS = listOf(
-    "auto" to "Auto (best the server can send)",
-    "original" to "Original",
-    "256" to "256 kbps",
-    "128" to "128 kbps"
-)
+internal val DESKTOP_MUSIC_QUALITY_OPTIONS: List<Pair<String, String>>
+    get() = listOf(
+        "auto" to tr("Auto (best the server can send)"),
+        "original" to tr("Original"),
+        "256" to tr("{n} kbps", "n" to 256),
+        "128" to tr("{n} kbps", "n" to 128)
+    )
 
 /** The read every music page makes: an expired session ends the account, the same as a catalog read does. */
 private suspend fun JellyfinClient.musicRead(account: Account, accounts: AccountStore, request: MusicRequest): ClientResult<ItemPage> {
@@ -197,7 +205,7 @@ class DesktopMusicLibrary internal constructor(
             mutable.update {
                 it.copy(shuffling = false, message = when {
                     answer is ClientResult.Failure -> answer.error.message
-                    tracks.isEmpty() -> "No songs here can play."
+                    tracks.isEmpty() -> tr("No songs here can play.")
                     else -> null
                 })
             }
@@ -444,7 +452,7 @@ class DesktopMusicDetail internal constructor(
             mutable.update {
                 it.copy(busy = false, message = when {
                     answer is ClientResult.Failure -> answer.error.message
-                    tracks.isEmpty() -> "The server has no mix for this yet."
+                    tracks.isEmpty() -> tr("The server has no mix for this yet.")
                     else -> null
                 })
             }
@@ -483,11 +491,11 @@ class DesktopMusicDetail internal constructor(
                     busy = false,
                     item = read?.let { fresh -> it.item.copy(name = fresh.name) } ?: it.item,
                     message = when {
-                        write.outcome == "denied" -> "The server didn't allow that change."
-                        write.outcome == "failed" -> "That change didn't save. Try again."
-                        read == null -> "Couldn't read the playlist back. Check it before changing it again."
-                        read.name != clean -> "The server didn't apply that change."
-                        else -> "Renamed to $clean."
+                        write.outcome == "denied" -> tr("The server didn't allow that change.")
+                        write.outcome == "failed" -> tr("That change didn't save. Try again.")
+                        read == null -> tr("Couldn't read the playlist back. Check it before changing it again.")
+                        read.name != clean -> tr("The server didn't apply that change.")
+                        else -> tr("Renamed to {name}.", "name" to clean)
                     }
                 )
             }
@@ -541,16 +549,16 @@ class DesktopMusicPicker internal constructor(
                 if (edit.phase != "sending" && edit.phase != "reading") mutable.update { it.copy(busy = false) }
             }
             if (editor.load() == null) {
-                mutable.update { it.copy(busy = false, message = "Couldn't read that playlist. Try again.") }
+                mutable.update { it.copy(busy = false, message = tr("Couldn't read that playlist. Try again.")) }
                 return@launch
             }
             if (!client.playlistCanEdit(account, playlist.id)) {
-                mutable.update { it.copy(busy = false, message = "You can't edit this playlist.") }
+                mutable.update { it.copy(busy = false, message = tr("You can't edit this playlist.")) }
                 return@launch
             }
             mutable.update { it.copy(busy = true) }
             editor.submit("append", { client.addToPlaylist(account, playlist.id, items) }) {
-                mutable.update { it.copy(busy = false, done = true, message = "Added to ${playlist.name}.") }
+                mutable.update { it.copy(busy = false, done = true, message = tr("Added to {playlist}.", "playlist" to playlist.name)) }
             }
         }
     }
@@ -563,10 +571,10 @@ class DesktopMusicPicker internal constructor(
             val write = client.createPlaylist(account, clean, items)
             mutable.update {
                 when (write.outcome) {
-                    "ok" -> it.copy(busy = false, done = true, message = "Created $clean.")
-                    "denied" -> it.copy(busy = false, message = "The server didn't allow that change.")
-                    "failed" -> it.copy(busy = false, message = "That playlist didn't save. Try again.")
-                    else -> it.copy(busy = false, done = true, message = "The server didn't answer, so check Playlists before trying again.")
+                    "ok" -> it.copy(busy = false, done = true, message = tr("Created {name}.", "name" to clean))
+                    "denied" -> it.copy(busy = false, message = tr("The server didn't allow that change."))
+                    "failed" -> it.copy(busy = false, message = tr("That playlist didn't save. Try again."))
+                    else -> it.copy(busy = false, done = true, message = tr("The server didn't answer, so check Playlists before trying again."))
                 }
             }
         }

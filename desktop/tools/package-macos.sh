@@ -26,10 +26,11 @@ done
 repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 cd "$repo"
 tools="$repo/desktop/tools/macos"
-version=${PICTURESHOW_VERSION:-1.0}
+# The number every Pictureshow carries, without a test build's suffix.
+version=${PICTURESHOW_VERSION:-$(sed -n 's/.*versionName = "\([0-9.]*\).*/\1/p' app/build.gradle.kts)}
 build_number=${PICTURESHOW_BUILD_NUMBER:-1}
 bundle_id=app.pictureshow
-[[ "$version" =~ ^[1-9][0-9]*\.[0-9]+(\.[0-9]+)?$ && "$build_number" =~ ^[1-9][0-9]*(\.[0-9]+){0,2}$ ]] || {
+[[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ && "$build_number" =~ ^[1-9][0-9]*(\.[0-9]+){0,2}$ ]] || {
   echo 'Use a dotted numeric marketing version and a positive numeric build number.' >&2; exit 2;
 }
 
@@ -41,9 +42,20 @@ evidence="$work/evidence"
 mkdir "$evidence"
 echo "Packaging work and evidence: $work"
 
-# Signed builds reuse prebuilt inputs only from a push or manual run of this repository at this exact commit. Pull request
-# runs, forks included, never upload them, and anything else is rebuilt here from pinned sources.
-if [[ "$channel" != unsigned && ( -n "${PICTURESHOW_MAC_NATIVE_BUILD:-}" || -n "${PICTURESHOW_MAC_RUNTIME:-}" ) ]]; then
+# Signed builds reuse prebuilt inputs only from this exact commit: from a push or manual run of this repository (pull request
+# runs, forks included, never upload them), or from an --unsigned build on another Mac of ours, which lists what it made in
+# inputs.txt. Anything else is rebuilt here from pinned sources.
+native_files() { (cd "$1" && find . \( -name '*.dylib' -o -name '*.tar.*' -o -name config.h -o -name config_components.h -o -name intro-buildoptions.json \) -type f | LC_ALL=C sort); }
+if [[ "$channel" != unsigned && -n "${PICTURESHOW_MAC_INPUTS_LIST:-}" ]]; then
+  [[ -z "$(git status --porcelain)" ]] || { echo 'Reused inputs need a clean checkout to compare against.' >&2; exit 2; }
+  [[ "$(head -1 "$PICTURESHOW_MAC_INPUTS_LIST")" == "commit $(git rev-parse HEAD)" ]] || { echo 'The inputs were built from another commit.' >&2; exit 2; }
+  list=$(cd "$(dirname "$PICTURESHOW_MAC_INPUTS_LIST")" && pwd -P)/$(basename "$PICTURESHOW_MAC_INPUTS_LIST")
+  (cd "${PICTURESHOW_MAC_NATIVE_BUILD:?}" && sed -n 's/^native //p' "$list" | shasum -a 256 --quiet -c)
+  (cd "${PICTURESHOW_MAC_RUNTIME:?}" && sed -n 's/^runtime //p' "$list" | shasum -a 256 --quiet -c)
+  [[ "$(native_files "$PICTURESHOW_MAC_NATIVE_BUILD" | wc -l)" -eq "$(grep -c '^native ' "$list")" &&
+    "$(find "$PICTURESHOW_MAC_RUNTIME" -name '*.jar' | wc -l)" -eq "$(grep -c '^runtime ' "$list")" ]] || { echo 'The inputs hold files that are not on the list.' >&2; exit 2; }
+  cp "$list" "$evidence/inputs.txt"
+elif [[ "$channel" != unsigned && ( -n "${PICTURESHOW_MAC_NATIVE_BUILD:-}" || -n "${PICTURESHOW_MAC_RUNTIME:-}" ) ]]; then
   inputs_run=${PICTURESHOW_MAC_INPUTS_RUN:?Set PICTURESHOW_MAC_INPUTS_RUN to the Desktop app run that built the reused inputs, or unset PICTURESHOW_MAC_NATIVE_BUILD and PICTURESHOW_MAC_RUNTIME to build them here.}
   [[ "$inputs_run" =~ ^[0-9]+$ ]] || { echo 'PICTURESHOW_MAC_INPUTS_RUN must be a numeric run id.' >&2; exit 2; }
   [[ -z "$(git status --porcelain)" ]] || { echo 'Reused inputs need a clean checkout to compare against.' >&2; exit 2; }
@@ -157,13 +169,15 @@ for size in 16 32 128 256 512; do
     pixels=$((size * scale))
     suffix=
     if [[ "$scale" == 2 ]]; then suffix=@2x; fi
-    sips -z "$pixels" "$pixels" app/src/main/res/mipmap-xxxhdpi/ic_launcher.png \
+    sips -z "$pixels" "$pixels" "$tools/Pictureshow.png" \
       --out "$iconset/icon_${size}x$size$suffix.png" >/dev/null
   done
 done
 iconutil -c icns "$iconset" -o "$work/Pictureshow.icns"
 
 java_options=(
+  # Otherwise the Dock and the app switcher show the main class.
+  --java-options '-Dapple.awt.application.name=Pictureshow'
   --java-options '--enable-native-access=ALL-UNNAMED'
   --java-options '--add-exports=java.desktop/com.apple.eawt=ALL-UNNAMED'
   --java-options '-Dcompose.application.configure.swing.globals=true'
@@ -177,12 +191,14 @@ if [[ "$channel" == app-store ]]; then
   java_options+=(--java-options '-Dpictureshow.storekit.library=$APPDIR/../Frameworks/libpictureshow_storekit.dylib')
 fi
 jpackage --type app-image --name Pictureshow --dest "$work" --input "$input" --main-jar desktop.jar \
-  --main-class app.pictureshow.desktop.PictureshowLauncherKt --app-version "$version" --mac-package-identifier "$bundle_id" \
+  --main-class app.pictureshow.desktop.PictureshowLauncherKt --app-version 1.0 --mac-package-identifier "$bundle_id" \
   --vendor 'Legitimate LLC' --icon "$work/Pictureshow.icns" \
   --add-modules java.se,jdk.charsets,jdk.crypto.ec,jdk.httpserver,jdk.unsupported,jdk.localedata \
   "${java_options[@]}" > "$evidence/jpackage.log" 2>&1
 
 app="$work/Pictureshow.app"
+# jpackage writes a reason for using the microphone, which the app never does.
+plutil -remove NSMicrophoneUsageDescription "$app/Contents/Info.plist"
 # DesktopMediaProxy opens a loopback HTTP server for authenticated playback.
 cp "$app/Contents/runtime/Contents/Home/release" "$evidence/java-runtime-modules.txt"
 grep '^MODULES=' "$evidence/java-runtime-modules.txt" | tr ' "' '\n' | grep -x jdk.httpserver >/dev/null
@@ -241,10 +257,18 @@ esac
 bundle_options=()
 if [[ "$channel" == app-store ]]; then bundle_options+=(--store-bridge "$work/libpictureshow_storekit.dylib"); fi
 python3 "$tools/bundle.py" "$app" "$native" "$evidence" \
-  --identity "$identity" --entitlements "$entitlements" --build "$build_number" "${bundle_options[@]}"
+  --identity "$identity" --entitlements "$entitlements" --version "$version" --build "$build_number" ${bundle_options[@]+"${bundle_options[@]}"}
 codesign -dvvv --entitlements :- "$app" > "$evidence/app-entitlements.plist" 2> "$evidence/app-signature.txt"
 case "$channel" in
   unsigned)
+    if [[ -z "$(git status --porcelain)" && -z "${PICTURESHOW_MAC_NATIVE_BUILD:-}${PICTURESHOW_MAC_RUNTIME:-}" ]]; then
+      {
+        echo "commit $(git rev-parse HEAD)"
+        (cd "$native" && native_files . | tr '\n' '\0' | xargs -0 shasum -a 256 | sed 's/^/native /')
+        (cd "$runtime" && shasum -a 256 ./*.jar | sed 's/^/runtime /')
+      } > "$work/inputs.txt"
+      echo "Inputs for a signed build elsewhere: PICTURESHOW_MAC_INPUTS_LIST=$work/inputs.txt PICTURESHOW_MAC_NATIVE_BUILD=$native PICTURESHOW_MAC_RUNTIME=$runtime"
+    fi
     echo "Local ad-hoc app image: $app"
     ;;
   app-store)
@@ -257,6 +281,8 @@ case "$channel" in
     mkdir "$work/disk-image"
     ditto "$app" "$work/disk-image/Pictureshow.app"
     ln -s /Applications "$work/disk-image/Applications"
+    # The window it opens in: the app on the left, Applications on the right, large icons.
+    cp "$tools/disk-image.DS_Store" "$work/disk-image/.DS_Store"
     dmg="$work/Pictureshow.dmg"
     hdiutil create -volname Pictureshow -srcfolder "$work/disk-image" -format UDZO -ov "$dmg"
     codesign --force --sign "$identity" --timestamp "$dmg"

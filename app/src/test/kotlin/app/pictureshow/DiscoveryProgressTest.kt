@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
@@ -118,28 +117,28 @@ class DiscoveryProgressTest {
     @Test
     fun eachServerAppearsWhenItAnswersAndTheFirstTakesFocusASecondLater() {
         launch()
-        compose.onNodeWithContentDescription("Server address").assertIsFocused()
-        compose.onNodeWithText("Looking for servers…").assertIsDisplayed()
+        compose.onNodeWithText("Type an address").assertIsFocused()
+        compose.onNodeWithText("Looking for servers").assertIsDisplayed()
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { firstAnswer.complete(Unit) }
         compose.mainClock.advanceTimeBy(100)
         // Listed while the search is still running, and only once although it answered twice.
-        compose.onNodeWithText("Screen room · https://media.example.test").assertIsDisplayed()
-        compose.onNodeWithText("Looking for servers…").assertIsDisplayed()
-        assertEquals(1, count("Screen room · https://media.example.test"))
-        compose.onNodeWithContentDescription("Server address").assertIsFocused()
+        compose.onNodeWithText("Screen room").assertIsDisplayed()
+        compose.onNodeWithText("Looking for more").assertIsDisplayed()
+        assertEquals(1, count("Screen room"))
+        compose.onNodeWithText("Type an address").assertIsFocused()
         compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithText("Screen room · https://media.example.test").assertIsFocused()
+        compose.onNodeWithText("Screen room").assertIsFocused()
         // A later server joins the list without taking focus from the first.
         compose.runOnIdle { secondAnswer.complete(Unit) }
         compose.mainClock.advanceTimeBy(1_200)
-        compose.onNodeWithText("Other room · https://other.example.test").assertIsDisplayed()
-        compose.onNodeWithText("Screen room · https://media.example.test").assertIsFocused()
+        compose.onNodeWithText("Other room").assertIsDisplayed()
+        compose.onNodeWithText("Screen room").assertIsFocused()
         compose.runOnIdle { windowClosed.complete(Unit) }
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithText("Search finished.").assertIsDisplayed()
-        assertEquals(1, count("Screen room · https://media.example.test"))
-        assertEquals(1, count("Other room · https://other.example.test"))
+        compose.onNodeWithText("Looking for more").assertDoesNotExist()
+        assertEquals(1, count("Screen room"))
+        assertEquals(1, count("Other room"))
     }
 
     @Test
@@ -152,7 +151,7 @@ class DiscoveryProgressTest {
             windowClosed.complete(Unit)
         }
         compose.waitForIdle()
-        compose.onNodeWithText("No servers found on your network.").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Server address").assertIsFocused()
+        compose.onNodeWithText("No server found on this network").assertIsDisplayed()
+        compose.onNodeWithText("Type an address").assertIsFocused()
     }
 }

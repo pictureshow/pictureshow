@@ -76,7 +76,7 @@ class ThisTvReportTest {
         prefs.edit().putString("device-id", "fixture-device-id").putString("library-title", "Private Movie").commit()
         assertEquals(fixture, accountStore.snapshots.value.currentAccount)
         val report = captureThisTv(context, PlaybackPreferences(bitrateMbps = 40))
-        val shared = thisTvShareIntent(report)
+        val shared = thisTvShareIntent(report, "This TV")
         assertEquals("text/plain", shared.type)
         val text = shared.getStringExtra(android.content.Intent.EXTRA_TEXT)!!
         assertEquals(report.sharedText, text)

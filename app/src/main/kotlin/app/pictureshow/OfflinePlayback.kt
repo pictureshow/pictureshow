@@ -20,6 +20,7 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflineMediaKind
+import app.pictureshow.core.offline.OfflineProgressStore
 import app.pictureshow.core.offline.OfflineResourceRole
 import app.pictureshow.core.offline.OfflineTrack
 import app.pictureshow.core.offline.offlineNextEpisode
@@ -201,8 +202,8 @@ private fun OfflineEntry.stream(track: OfflineTrack, resourceFile: (String) -> F
         index = track.serverIndex,
         codec = track.codec,
         language = track.language,
-        displayTitle = track.label,
-        title = track.label,
+        displayTitle = track.shownLabel(),
+        title = track.shownLabel(),
         isExternal = external,
         isDefault = track.isDefault,
         isForced = track.isForced,
