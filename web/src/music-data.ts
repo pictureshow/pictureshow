@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { ClientError, encode, type Jellyfin } from "@pictureshow/core";
+import { ClientError, encode, tr, type Jellyfin } from "@pictureshow/core";
 import {
     MUSIC_QUEUE_LIMIT,
     mergeMusicPage,
@@ -56,7 +56,7 @@ export async function musicPage(
     if (!Array.isArray(result?.Items))
         throw new ClientError(
             "INVALID_RESPONSE",
-            "Couldn't read the music list.",
+            tr("Couldn't read the music list."),
         );
     return {
         Items: result.Items,
@@ -165,6 +165,7 @@ export type MusicForYou = {
     artists: MusicItem[];
     albums: MusicItem[];
     mix: MusicItem[];
+    mixSeed?: string;
     mixTitle: string;
 };
 const MOST_PLAYED = 16,
@@ -200,7 +201,7 @@ export async function musicForYou(
         artists: [],
         albums: [],
         mix: [],
-        mixTitle: "Instant mix",
+        mixTitle: tr("Instant mix"),
     };
     if (page.played.length || added.length || released.length)
         show(page, false);
@@ -223,9 +224,10 @@ export async function musicForYou(
         mix: mix
             .filter((s, i) => mix.findIndex((x) => x.Id === s.Id) === i)
             .slice(0, MIX_TRACKS),
+        mixSeed: seed?.Name?.trim() || undefined,
         mixTitle: seed?.Name?.trim()
-            ? `Instant mix · ${seed.Name}`
-            : "Instant mix",
+            ? tr("Instant mix · {title}", { title: seed.Name })
+            : tr("Instant mix"),
     };
     const failed = reads.find((r) => r.status === "rejected");
     if (
@@ -289,7 +291,7 @@ export async function playlistCanEdit(client: Jellyfin, id: string) {
 }
 async function requireEdit(client: Jellyfin, id: string) {
     if (!(await playlistCanEdit(client, id)))
-        throw new Error("You can't edit this playlist.");
+        throw new Error(tr("You can't edit this playlist."));
 }
 function failure(error: unknown) {
     if (
@@ -302,7 +304,7 @@ function failure(error: unknown) {
     return "failed";
 }
 function playlistName(name: string) {
-    if (!name.trim()) throw new Error("Enter a name for the playlist.");
+    if (!name.trim()) throw new Error(tr("Enter a name for the playlist."));
     return name.trim();
 }
 export async function createPlaylist(
@@ -325,7 +327,9 @@ export async function createPlaylist(
     } catch (error) {
         if (failure(error) === "ambiguous")
             throw new Error(
-                "Check Playlists before trying again. The server may have saved your playlist.",
+                tr(
+                    "Check Playlists before trying again. The server may have saved your playlist.",
+                ),
             );
         throw error;
     }
@@ -349,10 +353,12 @@ export async function renamePlaylist(
         .catch(() => undefined);
     if (!saved)
         throw new Error(
-            "Couldn't confirm the new name. Check the playlist before trying again.",
+            tr(
+                "Couldn't confirm the new name. Check the playlist before trying again.",
+            ),
         );
     if (saved.Name !== body.Name)
-        throw new Error("The server didn't apply that change.");
+        throw new Error(tr("The server didn't apply that change."));
 }
 
 // A silent write may have succeeded. Keep its prior entries until a read
@@ -413,11 +419,15 @@ async function edit(
         // A failed batch may leave only the first part of a long append.
         if (!verify(fresh, state.entries.length))
             throw new Error(
-                "Couldn't confirm the full change. Check the playlist before trying again.",
+                tr(
+                    "Couldn't confirm the full change. Check the playlist before trying again.",
+                ),
             );
         if (previous)
             throw new Error(
-                "The previous change saved. Review the playlist before making another change.",
+                tr(
+                    "The previous change saved. Review the playlist before making another change.",
+                ),
             );
         if (result.message && state.phase !== "unknown")
             throw new Error(result.message);
@@ -447,7 +457,7 @@ export function addPlaylist(client: Jellyfin, id: string, ids: string[]) {
                     );
                 } catch (error) {
                     if (index > 0)
-                        throw new Error("Some tracks may have been added.");
+                        throw new Error(tr("Some tracks may have been added."));
                     throw error;
                 }
             }
@@ -478,7 +488,7 @@ export function movePlaylist(
             )
                 throw new ClientError(
                     "INVALID_ENTRY",
-                    "Invalid playlist entry.",
+                    tr("Invalid playlist entry."),
                     undefined,
                     400,
                 );
@@ -506,7 +516,7 @@ export function removePlaylist(client: Jellyfin, id: string, entryId: string) {
             if (!entryId || !before.some((i) => i.PlaylistItemId === entryId))
                 throw new ClientError(
                     "INVALID_ENTRY",
-                    "Invalid playlist entry.",
+                    tr("Invalid playlist entry."),
                     undefined,
                     400,
                 );

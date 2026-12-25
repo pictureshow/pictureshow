@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import type { Source, Stream } from "@pictureshow/core";
+import { listed, tr, trIn, trn, type Source, type Stream } from "@pictureshow/core";
 import { defaultStream, captionIndex } from "@pictureshow/core/parity";
 import { playerTrackLabels } from "./player-track-labels";
 type MediaStream = Stream & {
@@ -32,8 +32,11 @@ function trackSummary(label: string, others: number) {
 }
 function compact(label: string) {
     const kept: string[] = [];
+    const defaultBadge = tr("Default");
+    const roleBadges = [tr("Forced"), tr("SDH"), tr("External")];
+    const [before, after] = tr("Track {n}", { n: "\n" }).split("\n");
     for (const part of label.split(" · ")) {
-        if (part === "Default") continue;
+        if (part === defaultBadge) continue;
         const key = part.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
         const already = kept.some((old) => {
             const words = old.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -43,12 +46,8 @@ function compact(label: string) {
                     .some((_, b) => words.slice(a, a + b + 1).join("") === key),
             );
         });
-        if (
-            !already ||
-            ["Forced", "SDH", "External"].includes(part) ||
-            part.startsWith("Track ")
-        )
-            kept.push(part);
+        const numbered = part.startsWith(before) && part.endsWith(after);
+        if (!already || roleBadges.includes(part) || numbered) kept.push(part);
     }
     return kept.join(" · ");
 }
@@ -99,20 +98,22 @@ export function mediaFacts(
                     ? "SD"
                     : null;
     const spatial = audios[a]?.AudioSpatialFormat ?? audios[a]?.Profile ?? "";
-    const badges = [
-        resolution,
-        codec ? (codecs[codec] ?? codec.toUpperCase()) : null,
-        // Dolby Vision outside its own rules is named by the picture under it.
+    // Dolby Vision outside its own rules is named by the picture under it.
+    const look =
         range === "DOVIInvalid"
             ? ({ smpte2084: "HDR10", "arib-std-b67": "HLG" }[
                   video?.ColorTransfer?.toLowerCase() ?? ""
               ] ?? null)
             : range &&
-            (/^DOVI(?:With(?:HDR10(?:Plus)?|HLG|SDR|EL(?:HDR10Plus)?))?$/.test(
-                range,
-            )
-                ? "Dolby Vision"
-                : ranges[range]),
+              (/^DOVI(?:With(?:HDR10(?:Plus)?|HLG|SDR|EL(?:HDR10Plus)?))?$/.test(
+                  range,
+              )
+                  ? "Dolby Vision"
+                  : ranges[range]);
+    const badges = [
+        resolution,
+        codec ? (codecs[codec] ?? codec.toUpperCase()) : null,
+        look,
         /Dolby\s?Atmos/i.test(spatial)
             ? "Atmos"
             : /DTS:?X/i.test(spatial)
@@ -129,15 +130,33 @@ export function mediaFacts(
     const subtitle = !subs.length
         ? null
         : s < 0
-          ? trackSummary("Off", subs.length)
+          ? trackSummary(trIn("subtitles", "Off"), subs.length)
           : trackSummary(compact(playerTrackLabels(subs)[s]), subs.length - 1);
-    function spoken(t: ReturnType<typeof trackSummary>, noun: string) {
-        return (
-            t.label.replaceAll(" · ", ", ") +
-            (t.others
-                ? `, ${t.others} more ${noun}${t.others > 1 ? "s" : ""}`
-                : "")
-        );
+    function spokenAudio(t: ReturnType<typeof trackSummary>) {
+        const track = tr("Audio: {track}", {
+            track: t.label.replaceAll(" · ", ", "),
+        });
+        return t.others
+            ? track +
+                  ", " +
+                  trn(t.others, "{n} more audio track", "{n} more audio tracks")
+            : track;
+    }
+    function spokenSubtitle(t: ReturnType<typeof trackSummary>) {
+        if (s < 0)
+            return trn(
+                t.others,
+                "Subtitles: off, {n} available",
+                "Subtitles: off, {n} available",
+            );
+        const track = tr("Subtitles: {track}", {
+            track: t.label.replaceAll(" · ", ", "),
+        });
+        return t.others
+            ? track +
+                  ", " +
+                  trn(t.others, "{n} more subtitle", "{n} more subtitles")
+            : track;
     }
     return {
         badges,
@@ -145,18 +164,18 @@ export function mediaFacts(
         subtitle,
         spoken: [
             badges.join(", "),
-            audio ? "Audio: " + spoken(audio, "audio track") : null,
-            subtitle
-                ? "Subtitles: " +
-                  (subtitle.label === "Off"
-                      ? `off, ${subtitle.others} available`
-                      : spoken(subtitle, "subtitle"))
-                : null,
+            audio ? spokenAudio(audio) : null,
+            subtitle ? spokenSubtitle(subtitle) : null,
         ]
             .filter(Boolean)
             .join(". "),
     };
 }
+/** Of a file's badges, what a viewer can see: its size, and its colours when they are more than usual. */
+export const pictureFacts = (badges: string[]) =>
+    badges.filter((b) =>
+        /^(8K|4K|1080p|720p|SD|Dolby Vision|HDR10\+?|HLG)$/.test(b),
+    );
 export function creditsChoices(people: { Name: string; Type?: string }[]) {
     const names = (type: string) => [
         ...new Set(
@@ -168,24 +187,29 @@ export function creditsChoices(people: { Name: string; Type?: string }[]) {
     ];
     const namesText = (a: string[]) =>
         a.length <= 2
-            ? a.join(" and ")
-            : a[0] + ", " + a[1] + " and " + (a.length - 2) + " more";
+            ? listed(a)
+            : trn(
+                  a.length - 2,
+                  "{first}, {second} and {n} more",
+                  "{first}, {second} and {n} more",
+                  { first: a[0], second: a[1] },
+              );
     const directors = names("director"),
         writers = names("writer");
     const directed = directors.length
-        ? "Directed by " + namesText(directors)
+        ? tr("Directed by {names}", { names: namesText(directors) })
+        : null;
+    const written = writers.length
+        ? tr("Written by {names}", { names: namesText(writers) })
         : null;
     const full =
         directors.length &&
         directors.length === writers.length &&
         directors.every((v) => writers.includes(v))
-            ? "Written and directed by " + namesText(directors)
-            : [
-                  directed,
-                  writers.length ? "Written by " + namesText(writers) : null,
-              ]
-                  .filter(Boolean)
-                  .join(" · ");
+            ? tr("Written and directed by {names}", {
+                  names: namesText(directors),
+              })
+            : [directed, written].filter(Boolean).join(" · ");
     return [...new Set([full, directed].filter((v): v is string => !!v))];
 }
 export const tagline = (item: { Taglines?: string[] }) =>

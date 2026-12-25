@@ -58,4 +58,16 @@ describe("StartWait", () => {
             ended: 0,
         });
     });
+    it("gives an index that comes slowly, or a slow line, 45 seconds before it converts", () => {
+        for (const file of [
+            { opened: false, short: false },
+            { opened: true, short: true },
+        ]) {
+            const wait = new StartWait();
+            let at = 0;
+            for (let n = 1; n <= 45 && !at; n++)
+                if ("convert" in wait.tick(1000, false, file)) at = n;
+            expect(at).toBe(45);
+        }
+    });
 });

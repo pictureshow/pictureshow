@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.pictureshow.ui.TvLook
 
 internal fun liveCompactHeight(heightDp: Int, tv: Boolean): Boolean = !tv && heightDp < 480
 
@@ -75,7 +76,7 @@ internal fun LiveRecordingDeleteDialog(
         val cancel = remember { FocusRequester() }
         androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
             Column(
-                Modifier.width(480.dp).background(LiveBackground, RoundedCornerShape(16.dp))
+                Modifier.width(480.dp).background(LiveBackground, RoundedCornerShape(TvLook.panelRadius))
                     .verticalScroll(rememberScrollState()).padding(24.dp).testTag("live:delete-dialog")
             ) {
                 androidx.tv.material3.Text("Delete this recording?", style = androidx.tv.material3.MaterialTheme.typography.headlineSmall)
@@ -86,23 +87,17 @@ internal fun LiveRecordingDeleteDialog(
                 }
                 Spacer(Modifier.height(24.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    androidx.tv.material3.Button(
+                    app.pictureshow.tv.Button(
                         dismiss,
                         enabled = !writing,
                         modifier = Modifier.focusRequester(cancel).testTag("live:delete:cancel")
                     ) {
                         androidx.tv.material3.Text("Cancel")
                     }
-                    androidx.tv.material3.Button(
+                    app.pictureshow.tv.Button(
                         onDelete,
                         enabled = !writing,
-                        modifier = Modifier.testTag("live:delete:confirm"),
-                        colors = androidx.tv.material3.ButtonDefaults.colors(
-                            containerColor = androidx.tv.material3.MaterialTheme.colorScheme.errorContainer,
-                            contentColor = androidx.tv.material3.MaterialTheme.colorScheme.onErrorContainer,
-                            focusedContainerColor = androidx.tv.material3.MaterialTheme.colorScheme.errorContainer,
-                            focusedContentColor = androidx.tv.material3.MaterialTheme.colorScheme.onErrorContainer
-                        )
+                        modifier = Modifier.testTag("live:delete:confirm")
                     ) { androidx.tv.material3.Text("Delete") }
                 }
             }
@@ -124,7 +119,7 @@ internal fun LiveGuideWarning(
     val container = if (tv) LiveWarningContainer else colors.tertiaryContainer
     Row(
         Modifier.fillMaxWidth().padding(horizontal = if (tv) 0.dp else 16.dp, vertical = 4.dp)
-            .background(container, RoundedCornerShape(8.dp)).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+            .background(container, RoundedCornerShape(TvLook.pictureRadius)).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
             .testTag("live:guide-warning"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically

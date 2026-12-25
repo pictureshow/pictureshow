@@ -31,14 +31,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -70,6 +66,10 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.control.CastCapability
 import app.pictureshow.core.control.RemoteTarget
 import app.pictureshow.core.imageUrl
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.Slider
+import app.pictureshow.ui.look.Switch
 
 private const val TEN_SECONDS_TICKS = 100_000_000L
 private const val THIRTY_SECONDS_TICKS = 300_000_000L
@@ -590,7 +590,7 @@ private fun ChooserRecovery(label: String, onClick: () -> Unit, modifier: Modifi
     TextButton(
         onClick,
         modifier.heightIn(min = 48.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         contentPadding = PaddingValues(start = 0.dp, end = 12.dp)
     ) { Text(label) }
 }

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { encode, type Item } from "./index";
+import { tr } from "./words";
 
 export interface DiscoveryItem extends Item {
     LocationType?: string;
@@ -43,9 +44,26 @@ export function youTubeId(url: string) {
         return null;
     }
 }
-export function trailerThumbnail(url: string) {
-    const id = youTubeId(url);
-    return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+/**
+ * CAT-30a: the picture an online trailer's own address gives its card: none, whatever the address. Asking YouTube for a
+ * still would tell it which titles somebody looks at, so nothing outside is asked before a trailer is opened.
+ */
+export function trailerThumbnail(_url: string): string | null {
+    return null;
+}
+/** CAT-30a: the tag of the title's second backdrop, for its online trailers; the first one is behind the page. */
+export function secondBackdrop(item: { BackdropImageTags?: string[] }) {
+    const [first, second] = item.BackdropImageTags ?? [];
+    return second?.trim() && second !== first ? second : null;
+}
+/** A dim, slightly coloured gradient for a card that has no picture; the same title always has the same. */
+export function placeholderTint(seed: string) {
+    let hash = 0;
+    for (let i = 0; i < seed.length; i++)
+        hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+    const hue = (hash & 0x7fffffff) % 360;
+    // Not shown: CSS gradient value.
+    return `linear-gradient(135deg, hsl(${hue} 28% 22%), hsl(${(hue + 24) % 360} 30% 14%))`;
 }
 export function trailerChoices(
     local: DiscoveryItem[],
@@ -60,7 +78,8 @@ export function trailerChoices(
         youTubeId: string | null;
     }[] = [];
     let count = 0;
-    const unnamed = () => (++count === 1 ? "Trailer" : `Trailer ${count}`);
+    const unnamed = () =>
+        ++count === 1 ? tr("Trailer") : tr("Trailer {n}", { n: count });
     for (const item of local) {
         if (missing(item) || seen.has(item.Id)) continue;
         seen.add(item.Id);
@@ -98,31 +117,56 @@ export function trailerChoices(
     }
     return choices;
 }
-const extraNames: Record<string, string> = {
-    BehindTheScenes: "Behind the scenes",
-    Featurette: "Featurette",
-    Interview: "Interview",
-    DeletedScene: "Deleted scene",
-    Scene: "Scene",
-    Short: "Short",
-    Clip: "Clip",
-    Unknown: "Extra",
-};
-export const extraLabel = (kind?: string) =>
-    extraNames[kind ?? "Unknown"] ?? null;
+const EXTRA_ORDER = [
+    "BehindTheScenes",
+    "Featurette",
+    "Interview",
+    "DeletedScene",
+    "Scene",
+    "Short",
+    "Clip",
+    "Unknown",
+];
+export function extraLabel(kind?: string): string | null {
+    switch (kind ?? "Unknown") {
+        case "BehindTheScenes":
+            // For translators: a kind of bonus video, on its card.
+            return tr("Behind the scenes");
+        case "Featurette":
+            // For translators: a short film about the film, on its card.
+            return tr("Featurette");
+        case "Interview":
+            return tr("Interview");
+        case "DeletedScene":
+            return tr("Deleted scene");
+        case "Scene":
+            // For translators: a kind of bonus video, on its card.
+            return tr("Scene");
+        case "Short":
+            // For translators: a short film.
+            return tr("Short");
+        case "Clip":
+            // For translators: a piece of video.
+            return tr("Clip");
+        case "Unknown":
+            // For translators: a bonus video of no particular kind.
+            return tr("Extra");
+        default:
+            return null;
+    }
+}
 export function extras<T extends DiscoveryItem>(items: T[]) {
     const seen = new Set<string>();
-    const order = Object.keys(extraNames);
     return items
         .filter((item) => {
             if (missing(item) || seen.has(item.Id)) return false;
             seen.add(item.Id);
-            return !!extraLabel(item.ExtraType);
+            return EXTRA_ORDER.includes(item.ExtraType ?? "Unknown");
         })
         .sort(
             (a, b) =>
-                order.indexOf(a.ExtraType ?? "Unknown") -
-                order.indexOf(b.ExtraType ?? "Unknown"),
+                EXTRA_ORDER.indexOf(a.ExtraType ?? "Unknown") -
+                EXTRA_ORDER.indexOf(b.ExtraType ?? "Unknown"),
         );
 }
 export function similarItems<T extends DiscoveryItem>(
@@ -199,11 +243,7 @@ export function photoRequest(
 }
 
 export type StillWatchingPolicy =
-    | "Off"
-    | "TwoEpisodes"
-    | "ThreeEpisodes"
-    | "FiveEpisodes"
-    | "EightEpisodes";
+    "Off" | "TwoEpisodes" | "ThreeEpisodes" | "FiveEpisodes" | "EightEpisodes";
 
 const STILL_WATCHING_THRESHOLDS: Record<
     StillWatchingPolicy,

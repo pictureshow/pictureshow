@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { counted, tr, trn } from "./words";
 
 export type SyncQuality = "UNKNOWN" | "IN_SYNC" | "CATCHING_UP" | "OUT_OF_SYNC";
 
@@ -191,7 +192,9 @@ export function syncPlayerSpeedSelection(participating: boolean): {
 }
 
 export function syncWatchingCount(count: number): string {
-    return count === 1 ? "1 person watching" : `${count} people watching`;
+    return trn(count, "{n} person watching", "{n} people watching", {
+        n: counted(count),
+    });
 }
 
 export type RemotePickerPresentation = {
@@ -204,7 +207,10 @@ export function remotePickerPresentation(
     mediaRequestPresent: boolean,
 ): RemotePickerPresentation {
     return {
-        dialogTitle: mediaRequestPresent ? "Play on" : "Choose a TV",
+        dialogTitle: mediaRequestPresent
+            ? // For translators: heads a list of devices to play on.
+              tr("Play on")
+            : tr("Choose a TV"),
         titleIsHeading: true,
         thisDeviceOption: mediaRequestPresent,
     };

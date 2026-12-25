@@ -1,0 +1,670 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+/* The look: what every screen is made of. Values come from tokens.css; lengths are in rem, so a page grows with the
+   browser's text size, and a TV's browser scales it whole. */
+@import "./tokens.css";
+/* Android's letters on every computer, served by the app itself. */
+@font-face {
+    font-family: Roboto;
+    src: url("./fonts/roboto-latin.woff2") format("woff2");
+    font-weight: 400 700;
+    font-display: swap;
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+        U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2193,
+        U+2212, U+2215, U+2605, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: Roboto;
+    src: url("./fonts/roboto-more.woff2") format("woff2");
+    font-weight: 400 700;
+    font-display: swap;
+    unicode-range:
+        U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC,
+        U+02CE-02D7, U+02DD-02FF, U+0370-03FF, U+0400-052F, U+1E00-1FFF,
+        U+2070-209F, U+20A0-20AB, U+20AD-20CF, U+2100-2121, U+2123-214F;
+}
+/* Page names, the wordmark, and a title that has no logo. */
+@font-face {
+    font-family: Fraunces;
+    src: url("./fonts/fraunces.woff2") format("woff2");
+    font-weight: 700;
+    font-display: swap;
+}
+:root {
+    color-scheme: dark;
+    --page: var(--color-dark-page);
+    --panel: var(--color-dark-panel);
+    --raise: var(--color-dark-raised);
+    --text: var(--color-dark-text);
+    --second: var(--color-dark-second);
+    --dim: var(--color-dark-quiet);
+    --amber: var(--color-dark-amber);
+    --on-amber: var(--color-dark-onAmber);
+    --error: var(--color-dark-error);
+    --main: var(--color-dark-main);
+    --on-main: var(--color-dark-onMain);
+    --soft: var(--color-dark-quietButton);
+    --over: var(--color-dark-overPicture);
+    --field-edge: var(--color-dark-fieldEdge);
+    --ring: var(--color-dark-keyboardRing);
+    --rest: var(--color-dark-track);
+    --switch-off: var(--color-dark-switchOffKnob);
+    --mark-ground: var(--color-dark-badge);
+    --mouse-dim: var(--color-dark-mouseDim);
+    --mouse-more: var(--color-dark-mouseMore);
+    --sheet-dim: var(--color-dark-sheetDim);
+
+    --font-title: var(--type-wide-title);
+    --font-page: var(--type-wide-pageName);
+    --font-row: var(--type-wide-rowHeading);
+    --font-body: var(--type-wide-body);
+    --font-button: var(--type-wide-button);
+    --font-card: var(--type-wide-cardTitle);
+    --font-facts: var(--type-wide-facts);
+    --font-small: var(--type-wide-small);
+
+    --round-picture: var(--radius-wide-picture);
+    --round-panel: var(--radius-wide-panel);
+    --round-full: 6.1875rem;
+    --wide: var(--size-wide-wideCardWidth);
+    --poster: var(--size-wide-posterWidth);
+    --square: var(--size-wide-squareWidth);
+    --person: var(--size-wide-personWidth);
+    --gap: var(--layout-wide-cardGap);
+    --row: 3rem;
+    --field: 3rem;
+
+    /* The one left edge of a page and its right one; --rail is what the side menu takes. */
+    --rail: 0rem;
+    --inset: 2rem;
+    --inset-end: 2rem;
+    --curve: var(--motion-curve);
+
+    font: var(--font-body);
+    font-synthesis: none;
+    letter-spacing: 0;
+    color: var(--text);
+    background: var(--page);
+    -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+:root[data-theme="light"] {
+    color-scheme: light;
+    --page: var(--color-light-page);
+    --panel: var(--color-light-panel);
+    --raise: var(--color-light-raised);
+    --text: var(--color-light-text);
+    --second: var(--color-light-second);
+    --dim: var(--color-light-quiet);
+    --amber: var(--color-light-amber);
+    --on-amber: var(--color-light-onAmber);
+    --error: var(--color-light-error);
+    --main: var(--color-light-main);
+    --on-main: var(--color-light-onMain);
+    --soft: var(--color-light-quietButton);
+    --over: var(--color-light-overPicture);
+    --field-edge: var(--color-light-fieldEdge);
+    --ring: var(--color-light-keyboardRing);
+    --rest: var(--color-light-track);
+    --switch-off: var(--color-light-switchOffKnob);
+    --mark-ground: var(--color-light-badge);
+    --mouse-dim: var(--color-light-mouseDim);
+    --mouse-more: var(--color-light-mouseMore);
+    --sheet-dim: var(--color-light-sheetDim);
+}
+/* Video, the music player and photos are dark in every theme. */
+:root[data-theme="light"]
+    :is(.player-overlay, .music-now, .photo-viewer, .live-playback) {
+    color-scheme: dark;
+    --page: var(--color-dark-page);
+    --panel: var(--color-dark-panel);
+    --raise: var(--color-dark-raised);
+    --text: var(--color-dark-text);
+    --second: var(--color-dark-second);
+    --dim: var(--color-dark-quiet);
+    --amber: var(--color-dark-amber);
+    --on-amber: var(--color-dark-onAmber);
+    --error: var(--color-dark-error);
+    --main: var(--color-dark-main);
+    --on-main: var(--color-dark-onMain);
+    --soft: var(--color-dark-quietButton);
+    --over: var(--color-dark-overPicture);
+    --field-edge: var(--color-dark-fieldEdge);
+    --ring: var(--color-dark-keyboardRing);
+    --rest: var(--color-dark-track);
+    --switch-off: var(--color-dark-switchOffKnob);
+    --mark-ground: var(--color-dark-badge);
+    --mouse-more: var(--color-dark-mouseMore);
+    color: var(--text);
+}
+/* A phone, and a tablet held upright. */
+@media (max-width: 999px) {
+    :root {
+        --inset: 1.5rem;
+        --inset-end: 1.5rem;
+    }
+}
+@media (max-width: 599px) {
+    :root {
+        --font-title: var(--type-touch-title);
+        --font-page: var(--type-touch-pageName);
+        --font-row: var(--type-touch-rowHeading);
+        --wide: min(var(--size-touch-wideCardWidth), 78vw);
+        --poster: min(var(--size-touch-posterWidth), 40vw);
+        --square: min(var(--size-touch-squareWidth), 44vw);
+        --person: var(--size-touch-personWidth);
+        --gap: var(--layout-touch-cardGap);
+        --row: 3.25rem;
+        --field: 3.5rem;
+        --inset: 1rem;
+        --inset-end: 1rem;
+    }
+}
+/* The browser of a TV: the same page at the size of a sofa. */
+html[data-screen="tv"] {
+    font-size: calc(100vw / 1920 * 28);
+}
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+fieldset {
+    margin: 0;
+}
+h1 {
+    font: var(--font-page);
+    text-wrap: balance;
+}
+h2 {
+    font: var(--font-row);
+}
+h3 {
+    font: var(--font-button);
+}
+small {
+    font: var(--font-small);
+}
+strong,
+b {
+    font-weight: 600;
+}
+a {
+    color: inherit;
+}
+button,
+input,
+select,
+textarea {
+    font: inherit;
+    letter-spacing: 0;
+    color: inherit;
+}
+.quiet,
+.muted {
+    color: var(--second);
+}
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ---- Buttons. One white one to a page; the others are filled quietly, without an outline. */
+button {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 3rem;
+    padding: 0 1.5rem;
+    border: 0;
+    border-radius: var(--round-full);
+    background: var(--soft);
+    font: var(--font-button);
+    text-align: center;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        background-color var(--motion-hover) var(--curve),
+        filter var(--motion-hover) var(--curve),
+        transform var(--motion-press) var(--curve);
+}
+/* With keys the white is there at once: its dark words can't wait for it. */
+html[data-input="keyboard"] button:focus-visible {
+    transition-property: filter, transform, opacity;
+}
+button:active:not(:disabled, [aria-disabled="true"]) {
+    transform: scale(var(--motion-pressScale));
+}
+button .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+.primary {
+    min-width: min(12.5rem, calc(100vw - 2rem));
+    background: var(--main);
+    color: var(--on-main);
+}
+@media (hover: hover) {
+    html:not([data-input="keyboard"])
+        button:hover:not(:disabled, [aria-disabled="true"]) {
+        background-image: linear-gradient(
+            rgb(128 128 128 / var(--motion-hoverFill)),
+            rgb(128 128 128 / var(--motion-hoverFill))
+        );
+    }
+    html:not([data-input="keyboard"])
+        .primary:hover:not(:disabled, [aria-disabled="true"]) {
+        background-image: linear-gradient(
+            rgb(128 128 128 / 15%),
+            rgb(128 128 128 / 15%)
+        );
+    }
+}
+button:disabled,
+button[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+}
+/* A quiet action in words. */
+.text-button,
+button.link {
+    min-width: 0;
+    padding: 0 0.75rem;
+    margin-inline-start: -0.75rem;
+    background-color: transparent;
+    color: var(--second);
+    font: var(--font-card);
+    text-decoration: none;
+}
+@media (hover: hover) {
+    html:not([data-input="keyboard"]) .text-button:hover {
+        color: var(--text);
+    }
+}
+.danger {
+    color: var(--error);
+}
+
+/* ---- Focus: a 2 px ring standing 2 px clear, for keys only, never after a click or a tap (last-input.ts marks <html>). */
+:focus {
+    outline: none;
+}
+html[data-input="keyboard"]
+    :is(
+        button,
+        a,
+        input,
+        select,
+        textarea,
+        summary,
+        video,
+        [tabindex]:not(main)
+    ):focus-visible,
+html[data-input="keyboard"] button[data-ring]:focus {
+    outline: 0.125rem solid var(--ring);
+    outline-offset: 0.125rem;
+}
+html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus-visible {
+    border-radius: 0.5rem;
+}
+/* From the sofa a ring is not enough: what holds the focus turns white, and the main button rests until it does. */
+html[data-screen="tv"][data-input="keyboard"]
+    button:not(
+        .catalog-card,
+        .title-row,
+        .action-tile,
+        .player-overlay *,
+        .music-now *
+    ):focus-visible {
+    outline: none;
+    background: var(--main);
+    color: var(--on-main);
+}
+html[data-screen="tv"][data-input="keyboard"] .primary:not(:focus) {
+    background: var(--soft);
+    color: var(--text);
+}
+
+/* ---- Fields */
+input:not([type="range"], [type="checkbox"], [type="radio"]),
+textarea,
+select {
+    width: 100%;
+    min-height: var(--field);
+    padding: 0 1rem;
+    border: 1px solid var(--field-edge);
+    border-radius: var(--round-panel);
+    background-color: var(--panel);
+    outline: none;
+}
+input::placeholder {
+    color: var(--dim);
+    opacity: 1;
+}
+input:not([type="range"], [type="checkbox"], [type="radio"]):focus {
+    border-color: var(--text);
+}
+input[aria-invalid="true"] {
+    border-color: var(--error);
+}
+select {
+    cursor: pointer;
+    text-overflow: ellipsis;
+}
+select option,
+select optgroup {
+    background: var(--panel);
+    color: var(--text);
+}
+form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+label {
+    font: var(--font-card);
+}
+.field-error {
+    color: var(--error);
+    font: var(--font-facts);
+}
+input[type="radio"] {
+    accent-color: var(--amber);
+    width: 1.25rem;
+    height: 1.25rem;
+}
+input[type="range"] {
+    accent-color: var(--amber);
+}
+fieldset {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+}
+/* The one on/off control: 48 by 28, amber when on. A pressed button that is a switch looks the same. */
+input.switch,
+.ps-choice > .switch-face.switch-face {
+    --knob: var(--switch-off);
+    appearance: none;
+    -webkit-appearance: none;
+    flex: none;
+    position: relative;
+    width: 3rem;
+    height: 1.75rem;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--round-full);
+    background: var(--rest);
+    cursor: pointer;
+    font-size: 0;
+    transition: background-color var(--motion-focusIn) var(--curve);
+}
+input.switch::before,
+.ps-choice > .switch-face::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0.25rem;
+    inset-inline-start: 0.25rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    background: var(--knob);
+    transition: transform var(--motion-focusIn) var(--curve);
+}
+input.switch:checked,
+.ps-choice[aria-pressed="true"] > .switch-face.switch-face {
+    --knob: var(--on-amber);
+    background: var(--amber);
+}
+input.switch:checked::before,
+.ps-choice[aria-pressed="true"] > .switch-face::before {
+    transform: translateX(1.25rem);
+}
+[dir="rtl"] input.switch:checked::before {
+    transform: translateX(-1.25rem);
+}
+
+/* ---- Pills and tabs */
+.pill {
+    min-height: 2.25rem;
+    padding: 0 1rem 0 0.75rem;
+    font: var(--font-card);
+    white-space: nowrap;
+}
+.tab {
+    position: relative;
+    flex: none;
+    min-height: 2.5rem;
+    padding: 0 0.75rem;
+    background: transparent;
+    color: var(--second);
+    font: var(--font-card);
+    white-space: nowrap;
+}
+.tab:is([aria-pressed="true"], [aria-current]) {
+    color: var(--text);
+}
+.tab:is([aria-pressed="true"], [aria-current])::after {
+    content: "";
+    position: absolute;
+    inset: auto 0.75rem 0.125rem;
+    height: 0.125rem;
+    border-radius: 0.125rem;
+    background: var(--amber);
+}
+html[data-screen="tv"][data-input="keyboard"] .tab:focus-visible::after {
+    background: transparent;
+}
+
+/* ---- The marks in icons.tsx: filled shapes take the text's colour, drawn ones its stroke. */
+.icon {
+    display: block;
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: currentColor;
+}
+.icon-drawn {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.icon-number {
+    font-size: 11px;
+    font-weight: 700;
+}
+[dir="rtl"] .icon-mirrored {
+    transform: scaleX(-1);
+}
+
+/* ---- Progress: amber on a quiet track, round at both ends. */
+progress {
+    appearance: none;
+    -webkit-appearance: none;
+    display: block;
+    height: 0.25rem;
+    border: 0;
+    border-radius: 0.25rem;
+    overflow: hidden;
+    background: var(--rest);
+    color: var(--amber);
+}
+progress::-webkit-progress-bar {
+    background: transparent;
+}
+progress::-webkit-progress-value {
+    border-radius: 0.25rem;
+    background: var(--amber);
+}
+progress::-moz-progress-bar {
+    border-radius: 0.25rem;
+    background: var(--amber);
+}
+
+/* ---- Waiting: nothing for a moment, then the page's own shapes with a slow sweep. */
+.waiting {
+    opacity: 0;
+    animation: wait-in var(--loading-fade) linear var(--loading-delay) forwards;
+}
+.shape {
+    position: relative;
+    display: block;
+    border-radius: var(--round-picture);
+    background: var(--panel);
+    overflow: hidden;
+}
+/* The light moves by itself: the page is neither styled nor painted again while it waits. */
+.shape::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        100deg,
+        transparent 10%,
+        rgb(255 255 255 / 6%) 50%,
+        transparent 90%
+    );
+    transform: translateX(-100%);
+    animation: sweep var(--loading-sweep) linear infinite;
+}
+[data-theme="light"] .shape {
+    background-color: var(--raise);
+}
+.waiting > .catalog-grid {
+    margin-top: 1rem;
+}
+.shape-heading {
+    width: 10rem;
+    height: 1.5rem;
+    margin-bottom: 0.75rem;
+}
+.shape-line {
+    height: var(--row);
+    margin-top: 0.5rem;
+}
+@keyframes wait-in {
+    to {
+        opacity: 1;
+    }
+}
+@keyframes sweep {
+    to {
+        transform: translateX(100%);
+    }
+}
+@keyframes fade-in {
+    from {
+        opacity: 0;
+    }
+}
+@keyframes page-in {
+    from {
+        opacity: 0;
+        transform: translateY(0.75rem);
+    }
+}
+/* Nothing here: one mark, one line, one button, in the middle. */
+.catalog-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-height: 40vh;
+    padding: 1.5rem;
+    color: var(--second);
+    text-align: center;
+}
+.catalog-empty > .icon {
+    width: 3.5rem;
+    height: 3.5rem;
+    color: var(--dim);
+}
+
+/* ---- Something went wrong: said in a panel, with what can be done about it. */
+.error,
+.catalog-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-block: 1rem;
+    padding: 1rem;
+    border-radius: var(--round-panel);
+    background: var(--panel);
+}
+.error > .error-message,
+.catalog-error p {
+    flex: 1 1 10rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.error > .error-message::first-line {
+    color: var(--error);
+}
+.error-detail {
+    order: 3;
+    flex: 0 0 100%;
+    color: var(--second);
+}
+.error-detail summary {
+    width: fit-content;
+    padding: 0.5rem 0;
+    cursor: pointer;
+}
+.catalog-previous-reason {
+    display: block;
+    margin-top: 0.5rem;
+    color: var(--second);
+}
+
+/* ---- SET-28: how Pictureshow looks in this browser. */
+html[data-artwork="off"] .backdrop,
+html[data-marks="off"] .catalog-badges {
+    display: none;
+}
+html[data-motion="less"],
+html[data-motion="less"] *,
+html[data-motion="less"] *::before,
+html[data-motion="less"] *::after,
+html[data-motion="less"] *::backdrop {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after,
+    *::backdrop {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+    }
+}

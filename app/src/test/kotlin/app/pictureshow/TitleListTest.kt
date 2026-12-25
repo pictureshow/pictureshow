@@ -8,7 +8,9 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
 import app.pictureshow.core.BrowseQuery
 import app.pictureshow.core.CatalogService
+import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.ItemPage
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
@@ -20,6 +22,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +113,127 @@ class TitleListTest {
         vm.play(0, { played = it.map(MediaItem::id) }, {})
         advanceUntilIdle()
         assertEquals(listOf("a", "e1", "e2", "b"), played)
+    }
+
+    // A show longer than what is read before playing starts used to end the list inside it.
+    @Test fun aListGoesOnPastALongShow() = runTest(dispatcher) {
+        val show = MediaItem("show", "Show", "Series", isFolder = true)
+        val episodes = listOf(MediaItem("special", "Special", "Episode", seriesId = "show", parentIndexNumber = 0)) +
+            (1..750).map { MediaItem("e$it", "Episode $it", "Episode", seriesId = "show", parentIndexNumber = 1, indexNumber = it) }
+        service.pageBlock = { query ->
+            val all = if (query.parentId == "show") episodes else listOf(film("a"), show, film("b"))
+            ClientResult.Success(ItemPage(all.drop(query.startIndex).take(query.limit), all.size))
+        }
+        val vm = open(collection)
+        var list: PlayingList? = null
+        vm.play(0, { first ->
+            assertEquals(300, first.size, "It starts without waiting for all of it")
+            list = PlayingLists.find(PlayingLists.hold(PlayingList(first)))
+        }, {})
+        advanceUntilIdle()
+        assertEquals(listOf("a") + (1..750).map { "e$it" } + "b", list!!.titles.map(MediaItem::id))
+        assertEquals("e300", list!!.after("e299")?.id)
+        assertEquals("b", list!!.after("e750")?.id)
+        assertNull(list!!.after("b"))
+    }
+
+    // The last page read before playing starts can end the list and still hold more than the first titles.
+    @Test fun aLastShowThatCrossesTheFirstTitlesIsNotCut() = runTest(dispatcher) {
+        val show = MediaItem("show", "Show", "Series", isFolder = true)
+        val episodes = (1..350).map { MediaItem("e$it", "Episode $it", "Episode", seriesId = "show", parentIndexNumber = 1) }
+        service.pageBlock = { query ->
+            val all = if (query.parentId == "show") episodes else listOf(film("a"), show)
+            ClientResult.Success(ItemPage(all.drop(query.startIndex).take(query.limit), all.size))
+        }
+        val vm = open(collection)
+        var list: PlayingList? = null
+        vm.play(0, { list = PlayingLists.find(PlayingLists.hold(PlayingList(it))) }, {})
+        advanceUntilIdle()
+        assertEquals(listOf("a") + episodes.map(MediaItem::id), list!!.titles.map(MediaItem::id))
+    }
+
+    @Test fun aServerAwayForAMomentIsAskedAgainAndOneThatStaysAwayIsSaid() = runTest(dispatcher) {
+        val show = MediaItem("show", "Show", "Series", isFolder = true)
+        val episodes = (1..500).map { MediaItem("e$it", "Episode $it", "Episode", seriesId = "show", parentIndexNumber = 1) }
+        var away = 2
+        service.pageBlock = { query ->
+            val all = if (query.parentId == "show") episodes else listOf(show, film("b"))
+            if (query.startIndex == 400 && away-- > 0) {
+                ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Away"))
+            } else {
+                ClientResult.Success(ItemPage(all.drop(query.startIndex).take(query.limit), all.size))
+            }
+        }
+        val vm = open(collection)
+        var list: PlayingList? = null
+        val ready: (List<MediaItem>) -> Unit = { list = PlayingLists.find(PlayingLists.hold(PlayingList(it))) }
+        vm.play(0, ready, {})
+        advanceUntilIdle()
+        assertEquals(episodes.map(MediaItem::id) + "b", list!!.titles.map(MediaItem::id))
+        assertFalse(list!!.cutShort)
+        away = Int.MAX_VALUE
+        vm.play(0, ready, {})
+        advanceUntilIdle()
+        assertEquals(400, list!!.titles.size, "It ends where the reading stopped, and nothing is jumped over")
+        assertTrue(list!!.cutShort)
+    }
+
+    @Test fun aHalfReadPlaylistReadsTheRestBeforeItPlays() = runTest(dispatcher) {
+        val titles = (1..250).map { film("f$it") }
+        var away = true
+        service.pageBlock = { query ->
+            if (query.startIndex > 0 && away) {
+                ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Away"))
+            } else {
+                ClientResult.Success(ItemPage(titles.drop(query.startIndex).take(query.limit), titles.size))
+            }
+        }
+        val vm = open(playlist)
+        advanceUntilIdle()
+        assertEquals(200, vm.state.value.items.size)
+        val said = mutableListOf<String>()
+        vm.play(0, { error("half a list may not start") }, { said += it })
+        advanceUntilIdle()
+        vm.shuffle({ error("half a list may not start") }, { said += it })
+        advanceUntilIdle()
+        assertEquals(listOf(LIST_START_FAILED, LIST_START_FAILED), said)
+        away = false
+        var played = emptyList<String>()
+        vm.shuffle({ played = it.map(MediaItem::id) }, { said += it })
+        advanceUntilIdle()
+        assertEquals(titles.map(MediaItem::id).toSet(), played.toSet())
+        assertEquals(titles.map(MediaItem::id), vm.state.value.items.map(MediaItem::id), "The page has them all, once")
+    }
+
+    @Test fun aShowThatCannotBeReadIsNotReplacedByTheNextTitle() = runTest(dispatcher) {
+        val show = MediaItem("show", "Show", "Series", isFolder = true)
+        service.pageBlock = { query ->
+            if (query.parentId == "show" || query.sortBy == "Random") {
+                ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Away"))
+            } else {
+                ClientResult.Success(ItemPage(listOf(film("a"), show, film("b")), 3))
+            }
+        }
+        val vm = open(collection)
+        val said = mutableListOf<String>()
+        vm.play(1, { error("nothing else may start") }, { said += it })
+        advanceUntilIdle()
+        vm.shuffle({ error("nothing to shuffle") }, { said += it })
+        advanceUntilIdle()
+        assertEquals(listOf(LIST_START_FAILED, LIST_START_FAILED), said)
+        var played = emptyList<String>()
+        vm.play(0, { played = it.map(MediaItem::id) }, { said += it })
+        advanceUntilIdle()
+        assertEquals(listOf("a"), played, "Later on, the list ends before what can't be read")
+    }
+
+    @Test fun aListThatChangedDoesNotMoveUnderTheViewer() {
+        val first = listOf(film("a"), film("b"))
+        val list = PlayingList(first)
+        list.grow(listOf(film("b"), film("a"), film("c")))
+        assertEquals(first, list.titles)
+        list.grow(first + film("c"))
+        assertEquals("c", list.after("b")?.id)
     }
 
     @Test fun aCollectionShufflesOnTheServerAndSaysSoWhenNothingPlays() = runTest(dispatcher) {

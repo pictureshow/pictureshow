@@ -270,19 +270,19 @@ class CatalogRevisionPresentationTest {
                     if (tv) {
                         CatalogHome(state.value, account, {}, {}, {}, {}, onCustomize = { opens++ })
                     } else {
-                        TouchCatalogHome(state.value, account, {}, {}, onCustomize = { opens++ })
+                        TouchCatalogHome(state.value, account, {}, {}, onCustomize = { opens++ }, onSwitchUser = {}, onSignOut = {})
                     }
                 }
             }
         }
-        val entry = compose.onNodeWithTag(if (tv) "home:customize" else "touch:home-menu")
+        if (!tv) compose.onNodeWithTag("touch:account").performClick()
+        val entry = compose.onNodeWithTag(if (tv) "home:customize" else "touch:customize")
         entry.assertIsNotEnabled().performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle {
             assertEquals(0, opens, "Pending read must not open an editor populated with defaults")
             state.value = state.value.copy(preferencesReady = true, loading = false)
         }
         entry.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
-        if (!tv) compose.onNodeWithTag("touch:customize").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, opens) }
     }
 }

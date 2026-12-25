@@ -1,15 +1,23 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { ClientError, encode, type Item } from "./index";
+import { tr } from "./words";
 import { LiveTv, timerDraft, type Policy, type Schedule } from "./live-tv";
 import type { Program } from "./live-guide";
 
 export const days = [
+    // Not shown: Jellyfin API weekday names.
     "Sunday",
+    // Not shown: Jellyfin API weekday names.
     "Monday",
+    // Not shown: Jellyfin API weekday names.
     "Tuesday",
+    // Not shown: Jellyfin API weekday names.
     "Wednesday",
+    // Not shown: Jellyfin API weekday names.
     "Thursday",
+    // Not shown: Jellyfin API weekday names.
     "Friday",
+    // Not shown: Jellyfin API weekday names.
     "Saturday",
 ];
 export const keepUntil = [
@@ -19,17 +27,38 @@ export const keepUntil = [
     "UntilDate",
 ];
 export const fieldLabels: Record<string, string> = {
-    PrePaddingSeconds: "Start early (seconds)",
-    PostPaddingSeconds: "End late (seconds)",
-    Priority: "Recording priority",
-    RecordNewOnly: "New episodes only",
-    RecordAnyTime: "Any time",
-    RecordAnyChannel: "Any channel",
-    Days: "Days",
-    SkipEpisodesInLibrary: "Skip episodes already in your library",
-    KeepUpTo: "Maximum recordings to keep",
-    KeepUntil: "Keep recordings until",
+    get PrePaddingSeconds() {
+        return tr("Start early (seconds)");
+    },
+    get PostPaddingSeconds() {
+        return tr("End late (seconds)");
+    },
+    get Priority() {
+        return tr("Recording priority");
+    },
+    get RecordNewOnly() {
+        return tr("New episodes only");
+    },
+    get RecordAnyTime() {
+        return tr("Any time");
+    },
+    get RecordAnyChannel() {
+        return tr("Any channel");
+    },
+    get Days() {
+        return tr("Days");
+    },
+    get SkipEpisodesInLibrary() {
+        return tr("Skip episodes already in your library");
+    },
+    get KeepUpTo() {
+        return tr("Maximum recordings to keep");
+    },
+    get KeepUntil() {
+        return tr("Keep recordings until");
+    },
 };
+// Not shown: Jellyfin schedule field names.
 const timerKeys = ["PrePaddingSeconds", "PostPaddingSeconds", "Priority"];
 const same = (a: unknown, b: unknown) =>
     JSON.stringify(a) === JSON.stringify(b);
@@ -38,6 +67,7 @@ const instant = (v: unknown) =>
         ? Date.parse(v)
         : NaN;
 const pathFor = (series: boolean) =>
+    // Not shown: Jellyfin API path.
     "LiveTv/" + (series ? "SeriesTimers" : "Timers");
 export function optionsFor(series: boolean) {
     return series ? Object.keys(fieldLabels) : timerKeys;
@@ -51,7 +81,7 @@ export function editSchedule(
     for (const [key, value] of Object.entries(edits)) {
         if (!allowed.includes(key) || !Object.hasOwn(original, key))
             throw new Error(
-                "This provider does not support that recording option.",
+                tr("This provider does not support that recording option."),
             );
         if (timerKeys.includes(key) || key === "KeepUpTo") {
             if (
@@ -62,7 +92,9 @@ export function editSchedule(
                 (key !== "Priority" && value < 0)
             )
                 throw new Error(
-                    "Enter a whole number. Padding and retention must be zero or greater.",
+                    tr(
+                        "Enter a whole number. Padding and retention must be zero or greater.",
+                    ),
                 );
         } else if (key === "Days") {
             if (
@@ -71,18 +103,21 @@ export function editSchedule(
                 new Set(value).size !== value.length ||
                 !value.every((d) => days.includes(d))
             )
-                throw new Error("Select at least one valid day.");
+                throw new Error(tr("Select at least one valid day without duplicates."));
         } else if (key === "KeepUntil") {
             if (!keepUntil.includes(String(value)))
-                throw new Error("Choose a supported retention option.");
+                throw new Error(tr("Choose a supported retention option."));
         } else if (typeof value !== "boolean")
-            throw new Error("Select an on or off value.");
+            throw new Error(tr("Select an on or off value."));
     }
     return { ...original, ...edits };
 }
 export function statusTone(status?: string) {
+    // Not shown: semantic tone identifier for styling and vectors.
     if (status === "InProgress") return "Live";
+    // Not shown: semantic tone identifier for styling and vectors.
     if (status === "Error" || status === "ConflictedNotOk") return "Error";
+    // Not shown: semantic tone identifier for styling and vectors.
     return status === "Cancelled" ? "Muted" : "Neutral";
 }
 export function mayDelete(
@@ -122,10 +157,12 @@ function confirmed(draft: Schedule, saved: Schedule) {
     return comparable.every(
         (key) => !Object.hasOwn(draft, key) || same(draft[key], saved[key]),
     )
-        ? result("ok", "Recording scheduled.", saved)
+        ? result("ok", tr("Recording scheduled"), saved)
         : result(
               "failed",
-              "A schedule already exists with different options. Review its saved settings.",
+              tr(
+                  "A schedule for this airing exists with different recording options. Review or edit that schedule.",
+              ),
               saved,
           );
 }
@@ -143,15 +180,18 @@ function refused(error: unknown) {
     if ([401, 403, 404].includes(code ?? 0))
         return result(
             "denied",
-            "Access changed or the item was removed. Refresh Live TV.",
+            tr("Permission changed or the item was removed. Refresh Live TV."),
         );
     return code && code !== 408 && code >= 400 && code < 500
-        ? result("failed", "The server refused the change (" + code + ").")
+        ? result(
+              "failed",
+              tr("The server refused the change ({code}).", { code }),
+          )
         : null;
 }
 function checked<T>(list: T[]) {
     if (!Array.isArray(list))
-        throw new Error("The server returned an incomplete schedule list.");
+        throw new Error(tr("The server returned an incomplete schedule list."));
     return list;
 }
 type Journal = {
@@ -211,7 +251,7 @@ export class LiveDvr {
                         "failed",
                         error instanceof Error
                             ? error.message
-                            : "Could not refresh the recording. Try again.",
+                            : tr("Could not refresh the recording. Try again."),
                     )
                 );
             }
@@ -226,7 +266,7 @@ export class LiveDvr {
             policy.EnableLiveTvAccess !== true ||
             policy.EnableLiveTvManagement !== true
         )
-            throw new Error("This account cannot schedule recordings.");
+            throw new Error(tr("This account cannot schedule recordings."));
         const [program, defaults] = await Promise.all([
             this.api.program(airing.Id),
             this.api.get<Schedule>("LiveTv/Timers/Defaults", {
@@ -238,7 +278,9 @@ export class LiveDvr {
             Array.isArray(defaults) ||
             typeof defaults !== "object"
         )
-            throw new Error("The provider did not return recording defaults.");
+            throw new Error(
+                tr("The provider did not return recording defaults."),
+            );
         if (
             program.Id !== airing.Id ||
             !sameScope(
@@ -248,10 +290,12 @@ export class LiveDvr {
             instant(program.EndDate) <= this.now() ||
             (series && !program.IsSeries)
         )
-            throw new Error("This airing changed or ended. Refresh the guide.");
+            throw new Error(
+                tr("This airing changed or ended. Refresh the guide."),
+            );
         const draft = timerDraft(defaults, program, series);
         if (!draft)
-            throw new Error("Refresh the guide to get the airing times.");
+            throw new Error(tr("Refresh the guide to get the airing times."));
         return draft;
     }
     private async manage() {
@@ -261,7 +305,7 @@ export class LiveDvr {
             ? null
             : result(
                   "denied",
-                  "This account cannot manage recording schedules.",
+                  tr("This account cannot manage recording schedules."),
               );
     }
     /** Set the unresolved marker before transport. Repeat attempts reconcile by reading the server. */
@@ -292,13 +336,17 @@ export class LiveDvr {
         } catch {
             after = result(
                 "unknown",
-                "The change may have reached the server. Refresh to confirm its status.",
+                tr(
+                    "The change may have reached the server. Refresh to confirm its status.",
+                ),
             );
         }
         if (!acknowledged && after.outcome === "failed")
             return result(
                 "unknown",
-                "The server has not confirmed the requested options. Refresh and review its saved schedule.",
+                tr(
+                    "The server has not confirmed the requested options. Refresh and review its saved schedule.",
+                ),
                 after.schedule,
             );
         if (after.outcome === "ok" || after.outcome === "failed")
@@ -327,7 +375,7 @@ export class LiveDvr {
             )
                 return result(
                     "failed",
-                    "The airing is missing its channel or time.",
+                    tr("The airing is missing its channel or time."),
                 );
             const before = checked(await this.api.schedules(series)).filter(
                 active,
@@ -336,7 +384,9 @@ export class LiveDvr {
             if (fresh.Id !== programId)
                 return result(
                     "failed",
-                    "The server returned a different program. Refresh the guide.",
+                    tr(
+                        "The server returned a different program. Refresh the guide.",
+                    ),
                 );
             if (series && fresh.SeriesTimerId?.trim()) {
                 const linked = before.filter(
@@ -345,7 +395,9 @@ export class LiveDvr {
                 if (linked.length !== 1)
                     return result(
                         "failed",
-                        "The linked series rule could not be read. Refresh schedules.",
+                        tr(
+                            "The linked series rule could not be read. Refresh schedules.",
+                        ),
                     );
                 this.pending.clear(key);
                 return confirmed(draft, linked[0]);
@@ -358,7 +410,9 @@ export class LiveDvr {
             if (prior.length > 1 || this.pending.has(key))
                 return result(
                     "unknown",
-                    "An earlier request still needs confirmation. Check schedules before recording again.",
+                    tr(
+                        "An earlier request is still unresolved. Check schedules before creating another recording.",
+                    ),
                 );
             if (
                 !sameScope(draft, { ...fresh, ProgramId: fresh.Id }) ||
@@ -367,7 +421,7 @@ export class LiveDvr {
             )
                 return result(
                     "failed",
-                    "This airing changed or ended. Refresh the guide.",
+                    tr("This airing changed or ended. Refresh the guide."),
                 );
             const channel = await this.api.get<{ Id?: string }>(
                 "LiveTv/Channels/" + encode(draft.ChannelId),
@@ -375,7 +429,7 @@ export class LiveDvr {
             if (channel.Id !== draft.ChannelId)
                 return result(
                     "denied",
-                    "This channel is no longer available to this viewer.",
+                    tr("This channel, program or recording is no longer available."),
                 );
             return this.submit(key, route, draft, "POST", async () => {
                 const matches = checked(
@@ -385,7 +439,9 @@ export class LiveDvr {
                     ? confirmed(draft, matches[0])
                     : result(
                           "unknown",
-                          "Recording request sent. Check schedules for confirmation.",
+                          tr(
+                              "Recording request sent. Check schedules for confirmation.",
+                          ),
                       );
             });
         });
@@ -399,7 +455,7 @@ export class LiveDvr {
             if (fresh.Id !== id || !active(fresh))
                 return result(
                     "failed",
-                    "This schedule changed. Refresh schedules.",
+                    tr("This schedule changed. Refresh schedules."),
                 );
             const revised = editSchedule(fresh, edits, series);
             const matches = (s: Schedule) =>
@@ -416,15 +472,17 @@ export class LiveDvr {
                 ]);
             if (matches(fresh)) {
                 this.pending.clear(key);
-                return result("ok", "Recording options saved.", fresh);
+                return result("ok", tr("Recording options saved."), fresh);
             }
             return this.submit(key, route, revised, "POST", async () => {
                 const saved = await this.api.get<Schedule>(route);
                 return matches(saved)
-                    ? result("ok", "Recording options saved.", saved)
+                    ? result("ok", tr("Recording options saved."), saved)
                     : result(
                           "failed",
-                          "The server did not retain every edit. Review its saved options.",
+                          tr(
+                              "The server did not retain every edit. Review its saved values before retrying.",
+                          ),
                           saved,
                       );
             });
@@ -442,15 +500,17 @@ export class LiveDvr {
                 );
             if (!(await exists())) {
                 this.pending.clear(key);
-                return result("ok", "Schedule cancelled.");
+                return result("ok", tr("Schedule cancelled."));
             }
             return this.submit(key, route, undefined, "DELETE", async () =>
                 (await exists())
                     ? result(
                           "unknown",
-                          "The schedule is still listed. Refresh to confirm cancellation.",
+                          tr(
+                              "The schedule is still listed. Refresh to confirm cancellation.",
+                          ),
                       )
-                    : result("ok", "Schedule cancelled."),
+                    : result("ok", tr("Schedule cancelled.")),
             );
         });
     }
@@ -460,7 +520,7 @@ export class LiveDvr {
             if (policy.EnableLiveTvAccess !== true)
                 return result(
                     "denied",
-                    "This account cannot access Live TV recordings.",
+                    tr("This account cannot access Live TV recordings."),
                 );
             const entry = "LiveTv/Recordings/" + encode(id),
                 file = "Items/" + encode(id),
@@ -476,10 +536,12 @@ export class LiveDvr {
             };
             const reconcile = async () =>
                 (await absent(entry)) && (await absent(file))
-                    ? result("ok", "Recording deleted.")
+                    ? result("ok", tr("Recording deleted."))
                     : result(
                           "unknown",
-                          "The recorded item is still available. Refresh recordings to check.",
+                          tr(
+                              "The recorded item is still available. Refresh recordings.",
+                          ),
                       );
             if (this.pending.has(key)) {
                 const after = await reconcile();
@@ -492,7 +554,7 @@ export class LiveDvr {
             if (recording.Id !== id || !mayDelete(policy, recording))
                 return result(
                     "denied",
-                    "This account cannot delete this recorded file.",
+                    tr("This account cannot delete this recorded file."),
                 );
             return this.submit(key, file, undefined, "DELETE", reconcile);
         });

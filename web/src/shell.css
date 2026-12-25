@@ -1,1573 +1,365 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-/* Responsive shell built from the Android TV and touch design tokens. */
-/* Android's letters on every computer, served by the app itself (27 KB for Latin; the rest loads only when used). */
-@font-face {
-    font-family: Roboto;
-    src: url("./fonts/roboto-latin.woff2") format("woff2");
-    font-weight: 400 700;
-    font-display: swap;
-    unicode-range:
-        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-        U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2193,
-        U+2212, U+2215, U+2605, U+FEFF, U+FFFD;
-}
-@font-face {
-    font-family: Roboto;
-    src: url("./fonts/roboto-more.woff2") format("woff2");
-    font-weight: 400 700;
-    font-display: swap;
-    unicode-range:
-        U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC,
-        U+02CE-02D7, U+02DD-02FF, U+0370-03FF, U+0400-052F, U+1E00-1FFF,
-        U+2070-209F, U+20A0-20AB, U+20AD-20CF, U+2100-2121, U+2123-214F;
-}
-:root {
-    font-family: Roboto, system-ui, sans-serif;
-    font-synthesis: none;
-}
-header {
-    padding: 24px 48px;
-    gap: 24px;
-}
-.header-actions {
-    display: flex;
-    gap: 12px;
-    margin-left: auto;
-}
-header button {
-    margin: 0;
-}
-.wordmark {
-    letter-spacing: 0;
-    font-size: 28px;
-    font-weight: 700;
-}
-.connection {
-    font-size: 16px;
-}
+/* The page around a screen: its edges, the menu at the side or the foot, Back, and questions asked over it. */
 main {
-    padding: 24px 48px 64px;
-    max-width: 1800px;
+    min-height: 100vh;
+    padding: 1.5rem var(--inset-end) 4rem var(--inset);
 }
-.welcome,
-.signin {
-    max-width: 720px;
-    margin: 24px 0;
+[dir="rtl"] main {
+    padding-inline: var(--inset) var(--inset-end);
 }
-.welcome h1,
-.signin h1 {
-    font-size: 36px;
-    letter-spacing: 0;
-    line-height: 1.2;
-}
-h1 {
-    letter-spacing: 0;
-    font-size: 36px;
-}
-button {
-    border-radius: 24px;
-    min-height: 48px;
-}
-.settings-page,
-.account-page,
-.information {
-    max-width: 1000px;
-    margin: 24px 0;
-}
-.setting-list {
-    max-width: 720px;
-    display: grid;
-    gap: 20px;
-}
-.setting-list label {
-    display: grid;
-    gap: 8px;
-}
-/* The whole row is the switch's label: title and help text on the left, the
-   switch at the end, and a click or tap anywhere on the row flips it. */
-.setting-list .switch-row {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    min-height: 44px;
-    cursor: pointer;
-}
-.setting-list .switch-copy {
-    flex: 1 1 auto;
-    display: grid;
-    gap: 4px;
-}
-.setting-list .switch-caption {
-    display: block;
-    font-weight: 400;
-    line-height: 1.4;
-}
-/* One drawn switch for every boolean setting: a 52×30 track with a thumb that
-   moves to the end and fills with the accent when on. The track border keeps 3:1
-   against the page when off. */
-input.switch {
-    appearance: none;
-    -webkit-appearance: none;
-    flex: none;
-    box-sizing: border-box;
-    width: 52px !important;
-    height: 30px;
-    min-height: 30px !important;
-    margin: 0;
-    padding: 0;
-    border-radius: 15px;
-    border: 2px solid var(--muted);
-    background:
-        radial-gradient(circle at 13px 50%, var(--muted) 9px, transparent 10px)
-            no-repeat,
-        transparent;
-    cursor: pointer;
-    transition:
-        background 0.15s,
-        border-color 0.15s;
-}
-input.switch:checked {
-    border-color: var(--accent);
-    background:
-        radial-gradient(
-                circle at calc(100% - 13px) 50%,
-                var(--color-tv-buttonFocusedContent, #000) 9px,
-                transparent 10px
-            )
-            no-repeat,
-        var(--accent);
-}
-input.switch:focus-visible {
-    outline: 3px solid var(--accent);
-    outline-offset: 3px;
-}
-@media (prefers-reduced-motion: reduce) {
-    input.switch {
-        transition: none;
-    }
-}
-fieldset {
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 20px;
-    display: grid;
-    gap: 20px;
-}
-/* W-17: a short jump list opens Settings, so Accounts is a few presses away. */
-.settings-jump ul {
-    list-style: none;
-    margin: 0 0 24px;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-}
-.settings-jump button {
-    min-height: 44px;
-}
-.settings-page .settings-heading {
-    width: fit-content;
-    border-radius: 8px;
-    margin: 16px 0 0;
-    scroll-margin-top: 24px;
-}
-html[data-input="keyboard"] .settings-page .settings-heading:focus {
-    outline: 3px solid var(--ring);
-    outline-offset: 5px;
-    box-shadow: 0 0 0 8px var(--ring-halo);
-}
-/* SET-02 where the platform has no passthrough: a read-only line, not a switch. */
-.setting-list .setting-readonly {
-    display: grid;
-    gap: 4px;
-}
-/* Same label style as every other setting (labels are 0.95rem, 600). */
-.setting-list .setting-readonly .switch-text {
-    font-size: 0.95rem;
-    font-weight: 600;
-}
-/* SET-09: a failed server read sits where the language settings would be. */
-.setting-list .setting-load-error {
-    display: grid;
-    gap: 8px;
-    justify-items: start;
-}
-.setting-list .setting-load-error p {
-    margin: 0;
-}
-.settings-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 16px;
-}
-.account-list,
-.license-list {
-    list-style: none;
-    padding: 0;
-    display: grid;
-    gap: 16px;
-}
-.account-list li {
-    display: flex;
-    gap: 16px;
-}
-/* Remove sits well apart from Continue, so a slip lands on nothing (it confirms anyway). */
-.account-list .account-remove {
-    margin-inline-start: 48px;
-}
-.license-list button {
-    text-align: left;
-    white-space: normal;
-    max-width: 100%;
-}
-.license-list span {
-    display: block;
-}
-.information p,
-.information pre {
-    max-width: 90ch;
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-}
-.information pre {
-    white-space: pre-wrap;
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    font-size: 16px;
-}
-.license-text {
-    user-select: text;
-    padding: 12px;
-}
-.information a {
-    color: var(--accent);
-}
-dialog {
-    color: inherit;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 24px;
-    padding: 32px;
-    max-width: min(680px, calc(100vw - 32px));
-    max-height: calc(100dvh - 32px);
-    overflow: auto;
-}
-dialog::backdrop {
-    background: #000b;
-}
-dialog h2 {
-    margin-top: 0;
-}
-.sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-}
-.root-navigation {
-    display: none;
-}
-/* <main> takes focus from the skip link only to start Tab inside the page; it is not a control. A focused
-   heading keeps its ring (rc28), so a page heading holding focus while it loads still shows where focus is. */
 #main:focus {
     outline: none;
 }
-:where(html[data-input="keyboard"]) a:focus-visible,
-:where(html[data-input="keyboard"]) [tabindex]:focus-visible {
-    outline: 3px solid var(--ring);
-    outline-offset: 4px;
+main.theater {
+    padding: 0;
 }
-/* A heading that takes focus (a page holding focus while it loads, a reader landing on it) wears the
-   buttons' ring from style.css, with a rounded corner, not a square near-white outline. */
-#main :is(h1, h2)[tabindex]:focus {
-    outline: none;
-    box-shadow: none;
-}
-html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
-    outline: 3px solid var(--ring);
-    outline-offset: 5px;
-    box-shadow: 0 0 0 8px var(--ring-halo);
-    border-radius: 0.65rem;
-}
-@media (min-width: 1500px) {
-    :root {
-        font-size: 20px;
-    }
-    .app-content h1 {
-        font-size: 48px;
-    }
-    :where(html[data-input="keyboard"]) .app-content button:focus-visible {
-        transform: scale(1.04);
-        position: relative;
-        z-index: 2;
-    }
-    .settings-page,
-    .account-page,
-    .information {
-        max-width: 1300px;
-    }
-    header {
-        padding: 32px 48px;
-    }
-    .connection {
-        font-size: 20px;
-    }
-}
-@media (max-width: 1000px) {
-    header {
-        padding: 20px;
-        gap: 16px;
-    }
-    .header-actions {
-        gap: 8px;
-    }
-    main {
-        padding: 20px 20px 100px;
-    }
-    .app-content {
-        padding-left: 110px;
-    }
-    .root-navigation {
-        display: flex;
-        position: fixed;
-        left: 0;
-        top: 120px;
-        bottom: 0;
-        width: 88px;
-        flex-direction: column;
-        gap: 16px;
-        padding: 16px 4px;
-        background: var(--color-app-window);
-        z-index: 5;
-    }
-    .root-navigation button {
-        padding: 12px 4px;
-        font-size: 13px;
-        border-radius: 16px;
-        background: transparent;
-        border-color: transparent;
-    }
-    .root-navigation button[aria-current="page"] {
-        background: var(--surface);
-        color: var(--accent);
-    }
-    .information,
-    .settings-page,
-    .account-page {
-        max-width: 720px;
-    }
-    .information h1,
-    .settings-page h1,
-    .account-page h1 {
-        font-size: 32px;
-    }
-    .information pre {
-        font-size: 14px;
-    }
-}
-@media (max-width: 599px) {
-    header {
-        padding: 16px 20px;
-        min-height: 72px;
-    }
-    .wordmark {
-        font-size: 24px;
-    }
-    .header-actions,
-    .connection {
-        display: none;
-    }
-    main,
-    .app-content {
-        padding: 12px 20px 100px;
-    }
-    .topline {
-        min-height: 48px;
-    }
-    .welcome,
-    .signin {
-        margin: 12px auto;
-    }
-    .welcome h1,
-    .signin h1,
-    h1 {
-        font-size: 28px;
-    }
-    .root-navigation {
-        left: 0;
-        right: 0;
-        top: auto;
-        bottom: 0;
-        width: auto;
-        height: 80px;
-        flex-direction: row;
-        gap: 0;
-        justify-content: space-around;
-        padding: 8px 8px max(8px, env(safe-area-inset-bottom));
-        border-top: 1px solid var(--border);
-    }
-    .root-navigation button {
-        flex: 1;
-        font-size: 14px;
-    }
-    .account-list li {
-        flex-wrap: wrap;
-    }
-    .account-list button {
-        flex: 1;
-    }
-    .settings-links {
-        display: grid;
-    }
-    .settings-links button {
-        text-align: left;
-    }
-    footer {
-        padding-bottom: 100px;
-    }
-    .information pre {
-        font-size: 13px;
-    }
-    .setting-list {
-        gap: 16px;
-    }
-}
-@media (max-height: 480px) {
-    .welcome,
-    .signin {
-        margin: 0 auto;
-    }
-    h1,
-    .welcome h1,
-    .signin h1 {
-        font-size: 24px;
-        margin: 8px 0;
-    }
-    header {
-        padding: 10px 20px;
-    }
-    .root-navigation {
-        display: none;
-    }
-    main {
-        padding-bottom: 24px;
-    }
-    .topline {
-        min-height: 40px;
-    }
-    form {
-        margin-top: 12px;
-        gap: 8px;
-    }
-}
-.information pre,
-.license-text {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 180px;
-}
-@media (prefers-reduced-motion: reduce) {
-    :where(html[data-input="keyboard"]) .app-content button:focus-visible {
-        transform: none;
-    }
-}
-/* Keep authentication compact enough for keyboard and on-screen keyboards. */
-.signin form {
-    margin-top: 20px;
-    gap: 10px;
-}
-.signin form > label:not(:first-child) {
-    margin-top: 10px;
-}
-.password-field {
-    position: relative;
-}
-.password-field input {
-    padding-right: 100px;
-}
-.password-field button {
-    position: absolute;
-    right: 4px;
-    top: 4px;
-    bottom: 4px;
-    min-height: 40px;
-    padding: 4px 16px;
-    background: transparent;
-    border-color: transparent;
-    color: var(--accent);
-}
-.signin .actions {
-    margin-top: 12px;
-}
-.signin h2 {
-    margin: 20px 0 12px;
-}
-.account-list .account-choice:first-child {
-    min-width: 220px;
-}
-@media (min-width: 600px) and (max-width: 1499px) {
-    .app-content {
-        padding-left: 120px;
-    }
-    .root-navigation {
-        display: flex;
-        position: fixed;
-        left: 0;
-        top: 112px;
-        bottom: 0;
-        width: 96px;
-        flex-direction: column;
-        gap: 16px;
-        padding: 16px 4px;
-        background: var(--color-app-window);
-        z-index: 5;
-    }
-    .root-navigation button {
-        padding: 16px 4px;
-        font-size: 14px;
-        border-radius: 20px;
-        background: transparent;
-        border-color: transparent;
-    }
-    .root-navigation button[aria-current="page"] {
-        background: var(--surface);
-        color: var(--accent);
-    }
-}
-@media (min-width: 1500px) {
-    .keyhint,
-    footer,
-    .muted,
-    .eyebrow,
-    label {
-        font-size: 24px;
-    }
-    .welcome,
-    .signin {
-        max-width: 800px;
-    }
-    .signin h1 {
-        margin: 16px 0;
-    }
-    .signin input {
-        padding: 12px 16px;
-    }
-    .signin button {
-        padding-top: 12px;
-        padding-bottom: 12px;
-    }
-    .root-navigation {
-        display: none;
-    }
-    .app-content {
-        padding: 24px 48px 64px;
-    }
-    .app-header {
-        position: sticky;
-        top: 0;
-        z-index: 10;
-        background: var(--color-app-window);
-        padding: 48px;
-    }
-    html {
-        scroll-padding: 200px 48px 48px;
-    }
-    button,
-    input,
-    select,
-    [tabindex] {
-        scroll-margin: 8px;
-    }
-    .header-actions button,
-    .connection {
-        font-size: 24px;
-    }
-    .header-actions button {
-        min-height: 56px;
-    }
-    .catalog-home-heading nav {
-        display: none;
-    }
-    html[data-input="keyboard"] button:focus-visible {
-        outline: 4px solid var(--focus-tv-fieldRingColor);
-        outline-offset: 4px;
-        box-shadow: 0 0 0 8px var(--color-app-window);
-        background: var(--color-tv-buttonFocused);
-        color: var(--color-tv-buttonFocusedContent);
-    }
-    .header-actions [aria-current="page"]:not(:focus) {
-        border-color: var(--color-app-accent);
-        background: var(--color-app-field);
-        color: var(--color-app-accent);
-    }
-}
-@media (max-width: 599px) {
-    .account-list li,
-    .account-page .actions {
-        display: grid;
-        grid-template-columns: 1fr;
-    }
-    .account-list button {
-        width: 100%;
-        min-width: 0;
-    }
-    .account-list .account-remove {
-        margin: 12px 0 0;
-    }
-    .signin .code {
-        font-size: 40px;
-    }
-}
-
-.navigation-icon {
-    display: block;
-    width: 24px;
-    height: 24px;
-    margin: 0 auto 4px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-@media (max-width: 1499px) {
-    .header-actions,
-    .keyhint {
-        display: none;
-    }
-    .topline:not(:has(button)) {
-        display: none;
-    }
-}
-
-@media (min-width: 1500px) {
-    .app-content,
-    .welcome,
-    .signin {
-        font-size: 24px;
-    }
-    .switch-row .switch-text {
-        font-size: 24px;
-    }
-    .switch-row {
-        min-height: 48px;
-    }
-    html[data-input="keyboard"] .app-content button:focus-visible,
-    html[data-input="keyboard"] .welcome button:focus-visible,
-    html[data-input="keyboard"] .signin button:focus-visible,
-    html[data-input="keyboard"] .header-actions button:focus-visible {
-        outline: 4px solid var(--focus-tv-fieldRingColor);
-        outline-offset: 4px;
-        box-shadow: 0 0 0 8px var(--color-app-window);
-        background: var(--color-tv-buttonFocused);
-        color: var(--color-tv-buttonFocusedContent);
-    }
-    /* Secondary text shares the light focus fill, unlike artwork and badges
-       that retain their own dark surfaces. Keep it readable in the same frame. */
-    html[data-input="keyboard"] button:focus-visible .muted {
-        color: var(--color-tv-borderVariant);
-    }
-}
-.root-navigation .navigation-icon {
-    width: 48px;
-    height: 32px;
-    padding: 4px 12px;
-    border-radius: 16px;
-}
-.root-navigation [aria-current="page"] .navigation-icon {
-    background: var(--color-touch-secondaryContainer);
-    color: var(--color-touch-onSecondaryContainer);
-}
-@media (max-width: 599px) {
-    .root-navigation button[aria-current="page"] {
-        background: transparent;
-    }
-    footer {
-        display: none;
-    }
-}
-
-.root-navigation button[aria-current="page"] {
-    background: transparent;
-}
-.root-navigation button:hover:not([aria-current="page"]) {
-    background: transparent;
-}
-@media (min-width: 1500px) {
-    .header-actions [aria-current="page"]:not(:focus) {
-        background: var(--color-touch-secondaryContainer);
-        color: var(--color-touch-onSecondaryContainer);
-        border-color: var(--color-app-accent);
-    }
-}
-/* The library list alone scrolls; the profile and root actions remain reachable. */
-.rail-libraries,
-.root-navigation .rail-account {
+.theater-hidden,
+.theater > .topline {
     display: none;
 }
-@media (min-width: 1000px) and (min-height: 481px) {
-    body:has(.root-navigation) {
-        --rail-width: 72px;
-        --rail-expanded-width: 248px;
+.skip {
+    position: fixed;
+    top: -10rem;
+    left: 1rem;
+    z-index: 60;
+    padding: 0.75rem 1.5rem;
+    border-radius: var(--round-full);
+    background: var(--main);
+    color: var(--on-main);
+    font: var(--font-button);
+}
+.skip:focus {
+    top: 1rem;
+}
+html:has(.root-navigation) {
+    scroll-padding: 1rem;
+}
+button,
+input,
+select,
+[tabindex] {
+    scroll-margin: 0.5rem;
+}
+@media (max-width: 599px) {
+    main {
+        padding-top: 0.75rem;
     }
-    body:has(.root-navigation) .app-header {
-        position: relative;
-        top: auto;
-        padding: 1rem 2rem 1rem calc(var(--rail-width) + 2rem);
-        min-height: 0;
+    main.app-content {
+        padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
     }
-    body:has(.root-navigation) .app-header .header-actions,
-    .app-content .keyhint {
+    html:has(.root-navigation) {
+        scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+    }
+}
+
+/* ---- Back: an arrow on the page's own edge, level with the page's name. */
+.topline {
+    position: absolute;
+    z-index: 6;
+    top: 1.1875rem;
+    inset-inline-start: calc(var(--inset) - 0.75rem);
+}
+.back,
+.round {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    min-width: 0;
+    height: 3rem;
+    padding: 0;
+    border-radius: 50%;
+}
+.back {
+    background-color: transparent;
+}
+.back .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+}
+main:has(> .topline > .back)
+    :is(
+        .settings-page > h1,
+        .account-page > h1,
+        .information > h1,
+        .catalog-library-page h1,
+        .catalog-search > h1,
+        .libraries-title,
+        .live-tv > h1
+    ) {
+    padding-inline-start: 2.5rem;
+}
+@media (max-width: 599px) {
+    .topline {
+        top: 0.3125rem;
+    }
+    /* The bar at the foot is the way back from its own pages. */
+    main:has(> .topline > .back):has(
+            .catalog-search,
+            .settings-page:not([data-page])
+        )
+        > .topline {
         display: none;
     }
-    body:has(.root-navigation) .app-content {
-        padding-left: calc(var(--rail-width) + clamp(1.3rem, 2.5vw, 3rem));
+    main:has(> .topline > .back)
+        :is(.catalog-search > h1, .settings-page:not([data-page]) > h1) {
+        padding-inline-start: 0;
     }
-    body:has(.root-navigation) footer {
-        padding-left: calc(var(--rail-width) + 2rem);
+}
+/* Over a picture on a phone it stands on a small circle of the page's colour. */
+.over-picture {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    min-width: 0;
+    height: 3rem;
+    padding: 0;
+    background: none !important;
+}
+.over-picture::before {
+    content: "";
+    grid-area: 1/1;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    background: var(--over);
+}
+.over-picture > * {
+    grid-area: 1/1;
+    position: relative;
+}
+.over-picture > .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+}
+
+/* ---- The menu */
+.root-navigation {
+    position: fixed;
+    z-index: 20;
+    display: flex;
+    user-select: none;
+}
+.root-navigation button {
+    flex: none;
+    min-width: 0;
+    background-color: transparent;
+    color: var(--second);
+}
+.root-navigation .navigation-icon {
+    display: block;
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin: 0;
+    fill: currentColor;
+}
+.root-navigation .home-on,
+.root-navigation [aria-current="page"] .home-off {
+    display: none;
+}
+.root-navigation [aria-current="page"] .home-on {
+    display: block;
+}
+.rail-avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--raise);
+    color: var(--text);
+    font: var(--font-card);
+}
+.rail-libraries,
+.root-navigation .rail-account,
+.root-navigation .requests-open {
+    display: none;
+}
+/* A phone: four words along the foot. */
+@media (max-width: 599px) {
+    .root-navigation {
+        inset: auto 0 0;
+        height: calc(5rem + env(safe-area-inset-bottom));
+        padding: 0 0.5rem env(safe-area-inset-bottom);
+        background: var(--page);
     }
-    body:has(.root-navigation) .root-navigation {
-        position: fixed;
-        display: flex;
-        inset: 0 auto 0 0;
-        width: var(--rail-width);
-        height: 100dvh;
-        box-sizing: border-box;
-        overflow: hidden;
-        background: var(--bar);
+    .root-navigation button {
+        flex: 1 1 0;
         flex-direction: column;
         gap: 0.25rem;
-        padding: 0.9rem 0.5rem;
-        z-index: 20;
-        transition: width 180ms ease;
+        height: 5rem;
+        padding: 0;
+        border-radius: var(--round-panel);
+        color: var(--dim);
+        font: var(--font-small);
     }
-    body:has(.root-navigation) .root-navigation:focus-within,
-    body:has(.root-navigation)
-        .root-navigation.rail-hover-ready:not(.rail-returning):hover:not(
-            :focus-within
-        ) {
-        width: var(--rail-expanded-width);
-        background: var(--bar);
-        box-shadow: 12px 0 32px rgba(0, 0, 0, 0.35);
+    .root-navigation button[aria-current="page"] {
+        color: var(--text);
     }
-    body:has(.root-navigation:focus-within)::after,
-    body:has(
-            .root-navigation.rail-hover-ready:not(.rail-returning):hover:not(
-                    :focus-within
-                )
-        )::after {
-        content: "";
-        position: fixed;
-        inset: 0 0 0 var(--rail-width);
-        z-index: 15;
-        background: rgba(0, 0, 0, 0.45);
-        pointer-events: none;
+}
+/* A tablet, or a window too short for every icon: the same four at the side. */
+@media (min-width: 600px) {
+    body:has(.root-navigation) {
+        --rail: 6rem;
+        --inset: calc(var(--rail) + 1.5rem);
     }
-    .root-navigation button,
-    .root-navigation .rail-account {
-        display: flex;
-        align-items: center;
-        gap: 0.6em;
-        flex: 0 0 auto;
-        width: 100%;
-        padding: 0.6em 0.65em;
-        margin: 0;
-        min-height: 2.75rem;
-        background: transparent;
-        color: var(--color-tv-onSurface);
-        border: 0;
-        border-radius: 0.55rem;
-        text-align: left;
-        font-size: clamp(0.95rem, 1.2vw, 1.25rem);
+    .root-navigation {
+        inset-block: 0;
+        inset-inline-start: 0;
+        width: 6rem;
+        flex-direction: column;
+        justify-content: center;
+        gap: 0.5rem;
+        overflow-y: auto;
+        scrollbar-width: none;
     }
-    .root-navigation button > span {
-        min-width: 0;
+    .root-navigation button {
+        flex-direction: column;
+        gap: 0.25rem;
+        min-height: 4rem;
+        padding: 0;
+        border-radius: 0;
+        font: var(--font-small);
+    }
+    .root-navigation button[aria-current="page"] {
+        color: var(--amber);
+    }
+}
+@media (max-height: 380px) {
+    .root-navigation {
+        justify-content: flex-start;
+    }
+}
+/* A computer: icons on the picture itself, with their names when it is pointed at or holds the focus. */
+@media (min-width: 1000px) and (min-height: 481px) {
+    body:has(.root-navigation) {
+        --rail: 4.5rem;
+        --inset: var(--layout-wide-marginBesideMenu);
+    }
+    .root-navigation {
+        justify-content: flex-start;
+        width: 4.5rem;
+        gap: 0.25rem;
+        padding: 1rem 0 0.75rem;
         overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
+        transition:
+            width var(--motion-sheetOut) var(--curve),
+            background-color var(--motion-sheetOut) var(--curve);
+    }
+    .root-navigation button {
+        flex-direction: row;
+        justify-content: flex-start;
+        gap: 1.5rem;
+        width: 100%;
+        min-height: 3rem;
+        padding: 0 1.5rem;
+        font: var(--font-card);
     }
     .root-navigation button > span:not(.rail-avatar) {
+        min-width: 0;
+        overflow: hidden;
         opacity: 0;
-        transition: opacity 120ms ease;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        transition: opacity var(--motion-hover) var(--curve);
     }
-    .root-navigation:focus-within button > span:not(.rail-avatar),
-    .root-navigation.rail-hover-ready:not(.rail-returning):hover:not(
-            :focus-within
+    .root-navigation .rail-account {
+        display: flex;
+        gap: 1.25rem;
+        padding: 0 1.25rem;
+        margin-bottom: 0.5rem;
+        color: var(--text);
+    }
+    .root-navigation .requests-open {
+        display: flex;
+    }
+    .rail-libraries {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 0.25rem;
+        min-height: 0;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+        scrollbar-width: none;
+    }
+    .rail-libraries[data-bottom="true"] {
+        mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent);
+    }
+    .rail-libraries[data-top="true"] {
+        mask-image: linear-gradient(transparent, #000 1.5rem);
+    }
+    .rail-libraries[data-top="true"][data-bottom="true"] {
+        mask-image: linear-gradient(
+            transparent,
+            #000 1.5rem calc(100% - 1.5rem),
+            transparent
+        );
+    }
+    .root-navigation button:focus-visible {
+        outline-offset: -0.25rem !important;
+        color: var(--text);
+    }
+    html:not([data-input="keyboard"]) .root-navigation button:hover {
+        color: var(--text);
+    }
+    .root-navigation:is(
+        :focus-within:has(:focus-visible),
+        .rail-hover-ready:not(.rail-returning):hover
+    ) {
+        width: 15.5rem;
+        background: var(--panel);
+    }
+    .root-navigation:is(
+            :focus-within:has(:focus-visible),
+            .rail-hover-ready:not(.rail-returning):hover
         )
         button
         > span:not(.rail-avatar) {
         opacity: 1;
     }
-    .root-navigation .rail-avatar {
-        display: grid;
-        place-items: center;
-        flex: none;
-        width: 26px;
-        height: 26px;
-        border-radius: 50%;
-        font-size: 0.75rem;
-        font-weight: 700;
-    }
-    .root-navigation button[aria-current="page"] {
-        background: var(--bar-chosen);
-    }
-    .root-navigation .navigation-icon {
-        flex: none;
-        width: 1.25em;
-        height: 1.25em;
-        padding: 0;
-        margin: 0;
-        border-radius: 0;
-    }
-    .root-navigation [aria-current="page"] .navigation-icon {
-        background: none;
-        color: inherit;
-    }
-    .root-navigation .rail-account {
-        margin-bottom: 0.65rem;
-        border-bottom: 0;
-        border-radius: 0;
-    }
-    .rail-libraries {
-        display: flex;
-        flex: 1 1 auto;
-        min-height: 0;
-        flex-direction: column;
-        overflow-x: hidden;
-        overflow-y: auto;
-        gap: 0.2rem;
-        padding: 0.9rem 0 0.4rem;
-        scroll-padding: 0.5rem;
-        overscroll-behavior: contain;
-    }
-    .rail-libraries[data-bottom="true"] {
-        mask-image: linear-gradient(
-            to bottom,
-            black calc(100% - 0.5rem),
-            transparent
-        );
-    }
-    .rail-libraries[data-top="true"] {
-        mask-image: linear-gradient(to bottom, transparent, black 0.5rem);
-    }
-    .rail-libraries[data-top="true"][data-bottom="true"] {
-        mask-image: linear-gradient(
-            to bottom,
-            transparent,
-            black 0.5rem,
-            black calc(100% - 0.5rem),
-            transparent
-        );
-    }
-    body:has(.root-navigation) .app-header.home-header {
-        display: none;
-    }
-    body:has(.root-navigation) .app-content:has(.home-page) {
-        max-width: none;
-        padding: 0 0 4rem var(--rail-width);
-    }
-    .header-actions,
-    .home-page .catalog-home-heading nav {
-        display: none;
-    }
-    html:has(.root-navigation) {
-        scroll-padding: 12px;
+    html[data-screen="tv"] .root-navigation button:focus-visible {
+        border-radius: var(--round-full);
+        margin-inline: 0.5rem;
+        padding-inline: 1rem;
+        width: calc(100% - 1rem);
     }
 }
 
-.home-header .wordmark {
-    display: block;
-    line-height: 1.2;
+/* ---- A question: what it is, what happens, two answers. */
+dialog {
+    color: var(--text);
 }
-@media (max-width: 599px) {
-    .app-header.home-header {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        z-index: 4;
-        box-sizing: border-box;
-        min-height: 68px;
-        padding: max(14px, env(safe-area-inset-top)) 20px 14px;
-        border-bottom: 0;
-        background: transparent;
-        text-shadow: 0 2px 12px rgb(var(--shade) / 75%);
-    }
-    .app-header.home-header .wordmark {
-        font-size: 26px;
-    }
-    .app-content:has(.home-page) {
-        max-width: none;
-        padding: 0 0 100px;
-    }
+dialog::backdrop {
+    background: var(--sheet-dim);
 }
-@media (prefers-reduced-motion: reduce) {
-    .root-navigation,
-    .root-navigation button > span {
-        transition: none;
-    }
-}
-.settings-page .setting-list {
-    gap: 12px;
-    max-width: 48rem;
-    grid-template-columns: minmax(0, 1fr);
-}
-.settings-page .settings-heading {
-    margin-block: 1.7rem 0.35rem;
-    color: var(--accent);
-    font-size: 1.32rem;
-}
-.settings-page .settings-heading:first-child {
-    margin-top: 0;
-}
-.setting-list h3 {
-    margin: 1rem 0 0;
-    font-size: 1.05rem;
-}
-.setting-list .ps-choice {
-    gap: 1.1rem;
-    padding-inline: 0.15rem;
-}
-.setting-list .ps-choice > span:not(.choice-copy) {
-    text-align: end;
-    overflow-wrap: anywhere;
-}
-.setting-list .switch-row {
-    padding-block: 0.6rem;
-}
-.setting-list label.ps-line {
-    display: flex;
-}
-.setting-list fieldset,
-.setting-list select,
-.setting-list label {
-    min-width: 0;
-    max-width: 100%;
-}
-.setting-list fieldset {
-    display: grid;
-    gap: 1rem;
-}
-.settings-picker {
-    display: none;
-}
-@media (max-width: 600px) {
-    .settings-jump ul {
-        display: none;
-    }
-    .settings-picker {
-        display: block;
-        width: 100%;
-        margin-bottom: 1.2rem;
-    }
-}
-@media (min-width: 1160px) {
-    .settings-page {
-        display: grid;
-        grid-template-columns: 14rem minmax(0, 1fr);
-        gap: 1.5rem 3rem;
-        max-width: 65rem;
-    }
-    .settings-page > h1,
-    .settings-page > [role="alert"] {
-        grid-column: 1/-1;
-        margin: 0;
-    }
-    .settings-page .setting-list {
-        grid-column: 2;
-    }
-    .settings-jump {
-        position: sticky;
-        top: 2rem;
-        align-self: start;
-        grid-column: 1;
-        grid-row: 2 / span 2;
-    }
-    .settings-jump ul {
-        display: grid;
-        gap: 0.4rem;
-    }
-    .settings-jump button {
-        width: 100%;
-        text-align: start;
-        background: transparent;
-        border-color: transparent;
-    }
-    .settings-jump button:hover,
-    :where(html[data-input="keyboard"]) .settings-jump button:focus-visible {
-        background: var(--surface);
-        border-color: var(--border);
-    }
-}
-
-/* The marks in icons.tsx: filled shapes take the text's colour, drawn ones its stroke. */
-.icon {
-    display: block;
-    flex: none;
-    width: 1.5em;
-    height: 1.5em;
-    fill: currentColor;
-}
-.icon-drawn {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-.icon-number {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-}
-[dir="rtl"] .icon-mirrored {
-    transform: scaleX(-1);
-}
-
-/* ---- Signed in, the page starts at the top of the window: the rail or the bottom bar already
-   says where you are, as on Android. Home on a phone keeps the name over its picture. */
-body:has(.root-navigation) .app-header:not(.home-header) {
-    display: none;
-}
-@media (min-width: 600px) and (max-width: 999px) {
-    body:has(.root-navigation) .app-header {
-        display: none;
-    }
-    body:has(.root-navigation) .root-navigation {
-        top: 0;
-    }
-}
-/* Back is one round mark. */
-.back {
-    display: grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    padding: 0;
+dialog:not(
+    .ps-sheet,
+    .library-filters,
+    .photo-viewer,
+    .music-now,
+    .player-overlay *
+) {
+    width: min(27.5rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: 1.5rem;
     border: 0;
-    border-radius: 50%;
-    background: var(--glass);
+    border-radius: var(--round-panel);
+    background: var(--panel);
+    overflow: auto;
 }
-.back .icon {
-    width: 24px;
-    height: 24px;
+dialog h2 + p {
+    margin-top: 0.5rem;
+    color: var(--second);
 }
-
-/* A short question: what it is, what happens, two answers. */
-dialog.ask {
-    width: min(27rem, calc(100vw - 32px));
-    padding: 1.75rem;
-    border: 0;
-    border-radius: 28px;
-    background: var(--floating);
-}
-.ask h2 {
-    margin: 0 0 0.6rem;
-    font-size: 1.375rem;
-    font-weight: 600;
-}
-.ask p {
-    margin: 0;
-    color: var(--muted);
-}
-.ask-actions {
+:is(.actions, .ask-actions, .action-row) {
     display: flex;
     flex-wrap: wrap;
+    gap: 0.75rem;
+}
+dialog > :is(.actions, .ask-actions) {
     justify-content: flex-end;
-    gap: 0.6rem;
     margin-top: 1.5rem;
-}
-.ask-actions button:not(.primary) {
-    border: 0;
-    background: rgb(var(--ink) / 8%);
-}
-
-/* ---- Settings: the groups at one side, the open one at the other; a phone opens one as a page. */
-.settings-page {
-    display: block;
-    max-width: 74rem;
-    margin: 0;
-}
-.settings-page h1 {
-    margin: 0 0 1rem;
-    font-size: 1.75rem;
-    font-weight: 500;
-}
-.settings-groups {
-    display: grid;
-    align-content: start;
-    gap: 4px;
-}
-.settings-groups button {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    width: 100%;
-    min-height: 64px;
-    padding: 0.6rem 1rem;
-    border: 0;
-    border-radius: 16px;
-    background: transparent;
-    font-size: 1rem;
-    font-weight: 500;
-    text-align: start;
-}
-.settings-groups button > span {
-    flex: 1;
-    min-width: 0;
-}
-.settings-groups small,
-.choice-copy small {
-    display: block;
-    margin-top: 2px;
-    color: var(--muted);
-    font-size: 0.8125rem;
-    font-weight: 400;
-}
-.settings-groups .icon {
-    width: 22px;
-    height: 22px;
-    color: var(--muted);
-}
-.settings-groups .icon:last-child {
-    width: 18px;
-    height: 18px;
-}
-html:not([data-input="keyboard"]) .settings-groups button:hover {
-    background: rgb(var(--ink) / 7%);
-}
-.settings-groups button[aria-current],
-html:not([data-input="keyboard"]) .settings-groups button[aria-current]:hover {
-    background: var(--color-touch-secondaryContainer);
-    color: var(--color-touch-onSecondaryContainer);
-}
-.settings-groups button[aria-current] :is(small, .icon) {
-    color: inherit;
-}
-.setting-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    max-width: none;
-}
-.setting-rows,
-.setting-list .caption-editor {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-.setting-list > h2 {
-    margin: 0 0 0.5rem;
-    padding-inline: 1rem;
-    font-size: 1.375rem;
-    font-weight: 500;
-}
-.setting-list h3 {
-    margin: 1.4rem 0 0.25rem;
-    padding-inline: 1rem;
-    color: var(--accent);
-    font-size: 0.875rem;
-    font-weight: 600;
-}
-.setting-list > h2 + h3,
-.setting-list > h3:first-child {
-    margin-top: 0;
-}
-.setting-list p {
-    margin: 0.25rem 0;
-    padding-inline: 1rem;
-    font-size: 0.875rem;
-}
-/* A question asked from a row lines up with its own title. */
-.setting-list dialog:not(.ps-sheet) p {
-    padding-inline: 0;
-}
-.setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
-.setting-list .setting-readonly {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    min-height: 60px;
-    padding: 0.55rem 1rem;
-    border: 0;
-    border-radius: 14px;
-    font-size: 1rem;
-    font-weight: 500;
-}
-.setting-list .setting-readonly {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 2px;
-}
-html:not([data-input="keyboard"])
-    .setting-list
-    :is(.choice-row, .switch-row, .ps-line, .ps-choice):hover {
-    background: rgb(var(--ink) / 5%);
-}
-.setting-list :is(.switch-text, .setting-readonly .switch-text) {
-    font-size: 1rem;
-    font-weight: 500;
-}
-.setting-list :is(.switch-caption, .setting-readonly .muted) {
-    font-size: 0.8125rem;
-    font-weight: 400;
-}
-.setting-list .switch-copy,
-.choice-copy {
-    text-align: start;
-    flex: 1 1 auto;
-    min-width: 0;
-    gap: 2px;
-}
-.setting-list .ps-choice > span:not(.choice-copy) {
-    color: var(--muted);
-    font-size: 0.9375rem;
-    font-weight: 400;
-}
-.setting-list .ps-choice > .choice-copy {
-    color: inherit;
-    font-size: inherit;
-}
-/* The row under the keys turns light: everything it says turns dark with it. */
-html[data-input="keyboard"]
-    .setting-list
-    .ps-choice:focus-visible
-    :is(small, span) {
-    color: inherit;
-}
-/* What it is set to, quiet at the row's end; the whole control opens the list. */
-.setting-list :is(.choice-row, .ps-line) select {
-    flex: 0 0 auto;
-    width: auto;
-    max-width: 60%;
-    min-height: 44px;
-    margin: 0;
-    padding: 0 0.9rem;
-    border: 0;
-    border-radius: 99px;
-    /* As wide as what it is set to, not as its longest choice. */
-    field-sizing: content;
-    background-color: rgb(var(--ink) / 7%);
-    color: inherit;
-    font-size: 0.9375rem;
-    font-weight: 400;
-    text-overflow: ellipsis;
-}
-.setting-list select option {
-    background: var(--raised);
-}
-.setting-list .caption-example {
-    margin: 0.5rem 1rem 0.75rem;
-}
-@media (min-width: 900px) {
-    .settings-page {
-        display: grid;
-        grid-template-columns: minmax(16rem, 21rem) minmax(0, 1fr);
-        gap: 0.5rem clamp(1rem, 3vw, 3rem);
-    }
-    .settings-page > :is(h1, [role="alert"]) {
-        grid-column: 1/-1;
-    }
-    .settings-groups {
-        position: sticky;
-        top: 1.5rem;
-        align-self: start;
-        max-height: calc(100dvh - 3rem);
-        overflow-y: auto;
-        scrollbar-width: none;
-    }
-    .settings-groups .icon:last-child {
-        display: none;
-    }
-    .setting-list {
-        max-width: 46rem;
-    }
-}
-/* SET-28: how Pictureshow looks in this browser. */
-html[data-artwork="off"] :is(.home-backdrop, .title-backdrop),
-html[data-marks="off"] .catalog-badges {
-    display: none;
-}
-html[data-motion="less"],
-html[data-motion="less"] *,
-html[data-motion="less"] *::before,
-html[data-motion="less"] *::after,
-html[data-motion="less"] *::backdrop {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-}
-
-/* ---- Accounts: a face to press for each viewer. */
-.account-page {
-    max-width: 46rem;
-    margin: 0;
-}
-.account-page h1 {
-    font-size: 1.75rem;
-    font-weight: 500;
-}
-.account-page h2 {
-    margin-bottom: 0;
-    font-size: 1.25rem;
-    font-weight: 500;
-}
-.account-page h2 + p {
-    margin-top: 0.2rem;
-    font-size: 0.875rem;
-}
-.account-face {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background: var(--color-touch-secondaryContainer);
-    color: var(--color-touch-onSecondaryContainer);
-    font-size: 1.2rem;
-    font-weight: 600;
-}
-.person-face {
-    overflow: hidden;
-    color: white;
-}
-.person-face img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-.account-page .account-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin: 1rem 0;
-}
-.account-page .account-list button.account-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.4rem;
-    width: 9rem;
-    height: 100%;
-    padding: 1.1rem 0.75rem 0.9rem;
-    border: 0;
-    border-radius: 20px;
-    background: rgb(var(--ink) / 7%);
-    color: inherit;
-    font-size: 1rem;
-    font-weight: 500;
-    overflow-wrap: anywhere;
-}
-.account-card .account-face {
-    width: 72px;
-    height: 72px;
-    font-size: 1.9rem;
-}
-html:not([data-input="keyboard"]) .account-card:hover {
-    background: rgb(var(--ink) / 12%);
-}
-.account-add .account-face {
-    background: rgb(var(--ink) / 9%);
-    color: inherit;
-}
-.account-card small {
-    color: var(--muted);
-    font-size: 0.8125rem;
-    font-weight: 400;
-}
-.account-page .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-}
-.account-page .actions button {
-    display: inline-flex;
-    align-items: center;
-    width: auto;
-    gap: 0.6rem;
-}
-.account-page .actions .icon {
-    width: 20px;
-    height: 20px;
-}
-.account-page .actions button:not(.primary),
-.account-page .account-management button {
-    border: 0;
-    background: rgb(var(--ink) / 8%);
-}
-.account-management summary {
-    color: var(--muted);
-}
-.account-list .account-remove {
-    margin-inline-start: 0;
-}
-
-@media (max-width: 899px) {
-    .settings-page .settings-groups {
-        margin-inline: -0.5rem;
-    }
-    .setting-list {
-        margin-inline: -1rem;
-    }
-    /* The value has the line under the name to itself, as on Android, so none is cut. */
-    .setting-list :is(.choice-row, .ps-line:not(.home-row-line)) {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 0;
-    }
-    .setting-list .choice-row > .switch-copy {
-        display: contents;
-    }
-    .setting-list .choice-row .switch-caption {
-        order: 1;
-    }
-    .setting-list :is(.choice-row, .ps-line) select {
-        width: 100%;
-        max-width: none;
-        min-height: 44px;
-        margin-block: -8px;
-        padding: 0;
-        background-color: transparent;
-        color: var(--accent);
-    }
-}
-/* From the couch: Android TV's sizes. */
-@media (min-width: 1500px) {
-    .setting-list .switch,
-    .ps-choice.ps-choice > .switch-face:not(.choice-copy) {
-        zoom: 1.4;
-    }
-    .settings-page {
-        max-width: none;
-        grid-template-columns: 28rem minmax(0, 52rem);
-    }
-    .settings-page h1,
-    .account-page h1 {
-        font-size: 2.4rem;
-    }
-    .settings-groups {
-        max-height: calc(100dvh - 8rem);
-    }
-    .settings-groups button {
-        min-height: 88px;
-        font-size: 1.6rem;
-    }
-    .settings-groups .icon {
-        width: 32px;
-        height: 32px;
-    }
-    .settings-groups small,
-    .choice-copy small,
-    .setting-list :is(.switch-caption, .setting-readonly .muted, p, h3) {
-        font-size: 1.2rem;
-    }
-    .setting-list {
-        max-width: none;
-    }
-    .setting-list > h2 {
-        font-size: 1.9rem;
-    }
-    .setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
-    .setting-list .setting-readonly {
-        min-height: 88px;
-    }
-    .setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
-    .setting-list :is(.switch-text, .setting-readonly .switch-text) {
-        font-size: 1.6rem;
-    }
-    .setting-list :is(.choice-row, .ps-line) select,
-    .setting-list .ps-choice > span:not(.choice-copy) {
-        min-height: 60px;
-        font-size: 1.4rem;
-    }
-    .setting-list .ps-choice > span:not(.choice-copy) {
-        min-height: 0;
-    }
-    .account-page {
-        max-width: none;
-    }
-    .account-page h2 {
-        font-size: 1.7rem;
-    }
-    .account-page h2 + p,
-    .account-card small,
-    .account-management {
-        font-size: 1.2rem;
-    }
-    .account-page .account-list {
-        gap: 1.6rem;
-    }
-    .account-page .account-list button.account-card {
-        width: 15rem;
-        padding: 1.6rem 1rem 1.2rem;
-        font-size: 1.6rem;
-    }
-    .account-card .account-face {
-        width: 10rem;
-        height: 10rem;
-        margin-bottom: 0.4rem;
-        font-size: 4rem;
-    }
-    .account-add .icon {
-        width: 64px;
-        height: 64px;
-    }
-    .account-page .actions button,
-    .account-page .account-management button {
-        min-height: 68px;
-        padding-inline: 1.8rem;
-        font-size: 1.4rem;
-    }
-}
-
-/* A pressed button that is a switch looks like one. */
-.ps-choice.ps-choice > .switch-face:not(.choice-copy) {
-    flex: none;
-    width: 52px;
-    height: 30px;
-    overflow: hidden;
-    border: 2px solid var(--muted);
-    border-radius: 15px;
-    background: radial-gradient(
-            circle at 13px 50%,
-            var(--muted) 9px,
-            transparent 10px
-        )
-        no-repeat;
-    color: transparent;
-    font-size: 0;
-}
-.ps-choice[aria-pressed="true"] > .switch-face {
-    border-color: var(--accent);
-    background:
-        radial-gradient(
-                circle at calc(100% - 13px) 50%,
-                var(--color-app-window) 9px,
-                transparent 10px
-            )
-            no-repeat,
-        var(--accent);
-}
-body:has(.root-navigation) footer {
-    display: none;
-}
-
-@media (max-width: 599px) {
-    .account-page .account-list {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-    }
-    .account-page .account-list button.account-card {
-        width: 100%;
-    }
 }

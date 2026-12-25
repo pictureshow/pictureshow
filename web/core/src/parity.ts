@@ -1154,10 +1154,11 @@ export class ParityCatalogClient {
             fields: RESUME_CARD_FIELDS,
         });
     }
-    played(id: string, value: boolean) {
+    /** `at` is when the viewer marked it (CAT-06): without it another device can't tell which is newer, the mark or a place it holds. */
+    played(id: string, value: boolean, at?: string) {
         return this.request(
             `UserPlayedItems/${encode(id)}`,
-            {},
+            value && at ? { datePlayed: at } : {},
             value ? "POST" : "DELETE",
         );
     }

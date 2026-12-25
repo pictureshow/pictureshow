@@ -1,0 +1,352 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+/* A card: a picture and two lines under it, on nothing. One left edge with the heading; a row runs off the right edge. */
+.catalog-shelf {
+    margin-top: 2rem;
+}
+.catalog-shelf > h2 {
+    min-height: 1.625rem;
+}
+.catalog-cards,
+.catalog-grid {
+    margin-top: 0.75rem;
+    padding: 0;
+    list-style: none;
+}
+.catalog-cards {
+    display: flex;
+    gap: var(--gap);
+    /* The row is cut at the menu's edge, not at the first card, and its focus ring is never cut. */
+    margin-inline: calc(var(--rail) - var(--inset)) calc(-1 * var(--inset-end));
+    margin-bottom: -0.5rem;
+    padding: 0.5rem var(--inset-end) 0.5rem calc(var(--inset) - var(--rail));
+    margin-top: 0.25rem;
+    scroll-padding-inline: calc(var(--inset) - var(--rail)) var(--inset-end);
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+[dir="rtl"] .catalog-cards {
+    padding-inline: calc(var(--inset) - var(--rail)) var(--inset-end);
+}
+.catalog-shelf li {
+    --card: var(--poster);
+    --ratio: 2/3;
+    position: relative;
+    min-width: 0;
+}
+.catalog-shelf li[data-shape="wide"] {
+    --card: var(--wide);
+    --ratio: 16/9;
+}
+.catalog-shelf li[data-shape="square"] {
+    --card: var(--square);
+    --ratio: 1;
+}
+.catalog-shelf li[data-shape="person"] {
+    --card: var(--person);
+    --ratio: 1;
+}
+.catalog-cards > li {
+    flex: 0 0 var(--card);
+}
+.catalog-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border-radius: 0;
+    background: none !important;
+    text-align: start;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+.catalog-art {
+    /* The button stays the press target when a picture replaces its placeholder between press and release. */
+    pointer-events: none;
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: var(--ratio);
+    margin-bottom: 0.5rem;
+    border-radius: var(--round-picture);
+    overflow: hidden;
+    background: var(--panel);
+    color: var(--dim);
+}
+[data-theme="light"] .catalog-art {
+    background: var(--raise);
+}
+.catalog-art.catalog-face {
+    border-radius: 50%;
+}
+.catalog-art > :is(img, .catalog-placeholder, .home-frame) {
+    grid-area: 1/1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.catalog-placeholder {
+    display: grid;
+    place-items: center;
+}
+.catalog-art > img {
+    animation: fade-in var(--loading-fade) linear;
+}
+.catalog-art .home-frame[hidden] {
+    display: none;
+}
+.catalog-art .art-name {
+    padding: 0.75rem;
+    color: var(--second);
+    font: var(--font-card);
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.catalog-card-title,
+.catalog-card > .catalog-muted {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.catalog-card-title {
+    font: var(--font-card);
+}
+.catalog-card > :is(.catalog-muted, .catalog-card-state) {
+    min-height: 1.25rem;
+    color: var(--second);
+    font: var(--font-small);
+    line-height: 1.25rem;
+}
+.catalog-muted {
+    color: var(--second);
+}
+.catalog-shelf li[data-shape="person"] .catalog-card {
+    text-align: center;
+}
+.catalog-card-state {
+    display: none;
+}
+.catalog-list .catalog-card-state,
+.catalog-card-state[data-missing] {
+    display: block;
+}
+/* How far in: amber along the foot of the picture, over a shade of its own. */
+.catalog-art:has(> progress)::after,
+.title-row-art:has(> progress)::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 2.75rem;
+    background: linear-gradient(
+        transparent,
+        color-mix(in srgb, var(--color-dark-page) 80%, transparent) 60%
+    );
+}
+.catalog-art > progress,
+.title-row-art > progress {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0.5rem 0.5rem;
+    width: auto;
+    background: var(--color-dark-track);
+    color: var(--color-dark-amber);
+}
+:is(.catalog-art, .title-row-art) > progress::-webkit-progress-value {
+    background: var(--color-dark-amber);
+}
+:is(.catalog-art, .title-row-art) > progress::-moz-progress-bar {
+    background: var(--color-dark-amber);
+}
+/* One mark, top right: a tick for watched, or how many are left. */
+.catalog-badges {
+    position: absolute;
+    z-index: 1;
+    top: 0.5rem;
+    inset-inline-end: 0.5rem;
+    display: grid;
+    place-items: center;
+    min-width: 1.5rem;
+    height: 1.5rem;
+    padding: 0 0.5rem;
+    border-radius: var(--round-full);
+    background: var(--mark-ground);
+    color: var(--text);
+    font: var(--font-small);
+}
+.catalog-badges[data-watched] {
+    width: 1.5rem;
+    padding: 0;
+    background: var(--amber);
+    color: var(--on-amber);
+    box-shadow: 0 0 0 0.125rem color-mix(in srgb, var(--page) 85%, transparent);
+}
+.catalog-badges .icon {
+    width: 1rem;
+    height: 1rem;
+}
+
+/* ---- What the mouse finds on a picture: Play in its middle, More at its foot. It lies exactly over the picture. */
+.card-over {
+    position: absolute;
+    z-index: 2;
+    inset: 0 0 auto;
+    aspect-ratio: var(--ratio);
+    display: grid;
+    place-items: center;
+    border-radius: var(--round-picture);
+    pointer-events: none;
+}
+.card-over::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--mouse-dim);
+}
+.card-over::before,
+.card-play,
+.card-more {
+    opacity: 0;
+    transition: opacity var(--motion-hover) var(--curve);
+}
+.card-play {
+    position: relative;
+    width: 3rem;
+    min-width: 0;
+    height: 3rem;
+    min-height: 0;
+    padding: 0;
+    background-color: #fff;
+    color: var(--color-dark-page);
+}
+.card-play .icon {
+    width: 1.75rem;
+    height: 1.75rem;
+}
+.card-more {
+    position: absolute;
+    inset-block-end: 0.5rem;
+    inset-inline-end: 0.5rem;
+    width: 2rem;
+    min-width: 0;
+    height: 2rem;
+    min-height: 0;
+    padding: 0;
+    background-color: var(--mouse-more);
+    color: var(--text);
+}
+/* Over the line that says how far in. */
+.card-over[data-started] .card-more {
+    inset-block-end: 1rem;
+}
+.card-more .icon {
+    width: 1.125rem;
+    height: 1.125rem;
+}
+@media (hover: hover) {
+    html[data-mouse] li:hover > .card-over::before,
+    html[data-mouse] li:hover > .card-over > :is(.card-play, .card-more),
+    html[data-mouse] li:hover > .card-more {
+        opacity: 1;
+    }
+    html[data-mouse] li:hover > .card-over > :is(.card-play, .card-more),
+    html[data-mouse] li:hover > .card-more {
+        pointer-events: auto;
+    }
+}
+/* The keys find More one Tab past the card. */
+html[data-input="keyboard"] li:focus-within > .card-over > .card-more,
+html[data-input="keyboard"] li:focus-within > .card-more,
+.card-more:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* ---- Focus on a card is a ring around its picture. */
+html[data-input="keyboard"]
+    .catalog-card:is(:focus-visible, [data-ring]:focus) {
+    outline: none;
+}
+html[data-input="keyboard"]
+    .catalog-card:is(:focus-visible, [data-ring]:focus)
+    .catalog-art {
+    outline: 0.125rem solid var(--ring);
+    outline-offset: 0.125rem;
+}
+html[data-screen="tv"] .catalog-art {
+    transition: transform var(--motion-focusOut) var(--curve);
+}
+html[data-screen="tv"][data-input="keyboard"]
+    .catalog-card:focus-visible
+    .catalog-art {
+    transform: scale(1.05);
+    box-shadow: 0 0.5rem 1.25rem rgb(0 0 0 / 50%);
+    transition-duration: var(--motion-focusIn);
+}
+html[data-screen="tv"] .catalog-cards {
+    padding-block: 0.75rem;
+}
+
+/* ---- Grids */
+.catalog-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--poster), 1fr));
+    gap: 1.5rem var(--gap);
+}
+.catalog-grid:has(> [data-shape="wide"]) {
+    grid-template-columns: repeat(auto-fill, minmax(var(--wide), 1fr));
+}
+.catalog-grid:has(> [data-shape="square"]) {
+    grid-template-columns: repeat(auto-fill, minmax(var(--square), 1fr));
+}
+@media (max-width: 599px) {
+    .catalog-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem 0.8125rem;
+    }
+    .catalog-grid:has(> :is([data-shape="wide"], [data-shape="square"])) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+/* The way to all of a long row, in the place of one more card. */
+.catalog-all .catalog-art {
+    padding: 1rem;
+    background: var(--soft);
+    color: var(--text);
+    font: var(--font-button);
+}
+.row-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 0;
+    padding: 0;
+    border-radius: 0.25rem;
+    background: none !important;
+    font: inherit;
+}
+.row-link .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    color: var(--dim);
+}
+/* A set of round chips along one line. */
+.catalog-season-chips,
+.catalog-tabs,
+.search-types {
+    display: flex;
+    gap: 0.5rem;
+    margin-inline: calc(var(--rail) - var(--inset)) calc(-1 * var(--inset-end));
+    padding: 0.25rem var(--inset-end) 0.25rem calc(var(--inset) - var(--rail));
+    scroll-padding-inline: calc(var(--inset) - var(--rail)) var(--inset-end);
+    overflow-x: auto;
+    scrollbar-width: none;
+}

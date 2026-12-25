@@ -47,22 +47,10 @@ internal fun RecordingDetailMutationButton(
         containerModifier.width(RECORDING_DETAIL_MUTATION_SIZE_DP.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        androidx.tv.material3.IconButton(
+        app.pictureshow.tv.IconButton(
             onClick,
             modifier.size(RECORDING_DETAIL_MUTATION_SIZE_DP.dp),
-            enabled = enabled,
-            colors = androidx.tv.material3.IconButtonDefaults.colors(
-                containerColor = if (selected) {
-                    androidx.tv.material3.MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    androidx.tv.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = .1f)
-                },
-                contentColor = if (selected) {
-                    androidx.tv.material3.MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    androidx.tv.material3.MaterialTheme.colorScheme.onSurface
-                }
-            )
+            enabled = enabled
         ) {
             androidx.tv.material3.Icon(
                 touchActionIcon(

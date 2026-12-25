@@ -197,9 +197,14 @@ class TouchPlayerQualityContextRegressionTest {
         val geometry = org.json.JSONArray()
         val roots = linkedMapOf<Int, androidx.compose.ui.semantics.SemanticsNode>()
         for (tag in listOf(
-            "touch:player", "touch:panel", "touch:actions", "touch:conversion-notice",
-            "touch:open:Speed", "touch:quality-cue", "touch:quality-cue-text",
-            "touch:sheet:Speed", "touch:sheet:done"
+            "touch:player",
+            "touch:panel",
+            "touch:actions",
+            "touch:conversion-notice",
+            "touch:open:Speed",
+            "touch:quality-cue",
+            "touch:quality-cue-text",
+            "touch:sheet:Speed"
         )) {
             val nodes = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
             for (node in nodes) {
@@ -297,7 +302,7 @@ class TouchPlayerQualityContextRegressionTest {
         compose.onNodeWithTag("touch:quality:auto").assertIsDisplayed()
         assertTrue(expected.flag("automaticDetailReachable"))
         compose.onNodeWithText("$context\n$factA", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("touch:sheet:done").performClick()
+        compose.closeTouchSheet()
         advance(input.number("menuSettleMs"))
         compose.onNodeWithTag("touch:panel").assertIsDisplayed()
         compose.runOnIdle {
@@ -378,7 +383,7 @@ class TouchPlayerQualityContextRegressionTest {
         advance(sheetInput.number("holdMs"))
         assertCue(sheetExpected.flag("blockedCueVisible"), factA)
         compose.onNodeWithTag("touch:sheet:$sheetName").assertIsDisplayed()
-        compose.onNodeWithTag("touch:sheet:done").performClick()
+        compose.closeTouchSheet()
         settleNativeFrames("sheet-close", sheetInput.number("sheetSettleMs"))
         assertCue(sheetExpected.flag("resumedCueVisible"), factA)
         compose.runOnIdle {

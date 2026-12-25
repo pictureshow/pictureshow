@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import {
     ClientError,
     encode,
+    tr,
     type Account,
     type Jellyfin,
 } from "@pictureshow/core";
@@ -85,6 +86,7 @@ function createSession(client: Jellyfin) {
                     a.accessToken === account.accessToken,
             )
         )
+            // Not shown: internal abort caught by HomePreferencesStore.
             throw new Error("The account has changed.");
     }
 
@@ -101,6 +103,7 @@ function createSession(client: Jellyfin) {
                 );
                 if (!doc || typeof doc !== "object" || Array.isArray(doc))
                     throw new Error(
+                        // Not shown: caught by HomePreferencesStore, which reports its own status.
                         "The server returned unreadable preferences.",
                     );
                 return doc;
@@ -144,7 +147,7 @@ function createSession(client: Jellyfin) {
             async expire() {
                 expired = new ClientError(
                     "EXPIRED",
-                    "Your saved sign-in has ended. Sign in again.",
+                    tr("This saved sign-in has expired. Sign in again."),
                 );
             },
         },
@@ -165,7 +168,7 @@ function createSession(client: Jellyfin) {
             publish({
                 ...state,
                 ready: true,
-                status: "Could not update Home. Try again.",
+                status: tr("Could not update Home. Try again."),
                 saving: outstanding > 1,
             });
         } finally {
@@ -219,6 +222,9 @@ function sessionFor(client: Jellyfin) {
     }
     return session;
 }
+/** As far as this browser knows them; a page that shows them follows them with the hook. */
+export const homePreferences = (client: Jellyfin) =>
+    sessionFor(client).snapshot().prefs;
 export const changeHomePreferences = (
     client: Jellyfin,
     transform: (p: Required<HomePreferences>) => HomePreferences,

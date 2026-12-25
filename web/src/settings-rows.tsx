@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React from "react";
 
-/** One choice: its name and what it does at the start, what it is set to at the end. */
+/** One choice: its name at the start, what it is set to at the end. */
 export function ChoiceRow({
     label,
-    help,
+    note,
     value,
     options,
     onChange,
@@ -12,7 +12,8 @@ export function ChoiceRow({
     busy,
 }: {
     label: string;
-    help?: string;
+    /** What is happening to it right now. */
+    note?: string;
     value: string | number;
     options: readonly (readonly [string | number, string])[];
     onChange: (value: string) => void;
@@ -26,15 +27,15 @@ export function ChoiceRow({
                 <span className="switch-text" id={id}>
                     {label}
                 </span>
-                {help && (
-                    <span className="muted switch-caption" id={id + "help"}>
-                        {help}
-                    </span>
+                {note && (
+                    <small id={id + "note"} role="status">
+                        {note}
+                    </small>
                 )}
             </span>
             <select
                 aria-labelledby={id}
-                aria-describedby={help ? id + "help" : undefined}
+                aria-describedby={note && id + "note"}
                 aria-disabled={busy}
                 data-focus={focus}
                 value={value}
@@ -52,12 +53,11 @@ export function ChoiceRow({
 
 /**
  * The one on/off control for every boolean setting: a drawn switch (track and thumb)
- * at the row's end, its label and help text at the start. The thumb carries the
+ * at the row's end, its label at the start. The thumb carries the
  * state, and role="switch" tells assistive tech, so no On/Off text is needed.
  */
 export function SwitchRow({
     label,
-    caption,
     captionId,
     checked,
     onChange,
@@ -65,7 +65,6 @@ export function SwitchRow({
     busy,
 }: {
     label: string;
-    caption: string;
     captionId: string;
     checked: boolean;
     onChange: (value: boolean) => void;
@@ -73,17 +72,12 @@ export function SwitchRow({
     busy?: boolean;
 }) {
     const labelId = `${captionId}-label`;
-    // The whole row (title and help text) is one label, so a click or tap anywhere
-    // on it flips the switch. aria-labelledby keeps the name to the title alone;
-    // the help text is the description.
+    // The whole row is one label, so a click or tap anywhere on it flips the switch.
     return (
         <label className="switch-row">
             <span className="switch-copy">
                 <span className="switch-text" id={labelId}>
                     {label}
-                </span>
-                <span className="muted switch-caption" id={captionId}>
-                    {caption}
                 </span>
             </span>
             <input
@@ -92,7 +86,6 @@ export function SwitchRow({
                 className="switch"
                 data-focus={focus}
                 aria-labelledby={labelId}
-                aria-describedby={captionId}
                 aria-disabled={busy}
                 checked={checked}
                 onChange={(e) => onChange(e.target.checked)}

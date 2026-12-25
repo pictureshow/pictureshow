@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { tr } from "./words";
 
 export type RemoteTrack = {
     type: "Audio" | "Subtitle";
@@ -120,7 +121,11 @@ function extractTracks(streams: unknown): RemoteTrack[] {
         const label =
             textField(stream.DisplayTitle) ??
             textField(stream.Language) ??
-            `${type} ${index}`;
+            (type === "Audio"
+                ? // For translators: a sound track nobody named, with its number.
+                  tr("Audio {n}", { n: index })
+                : // For translators: a subtitle track nobody named, with its number.
+                  tr("Subtitle {n}", { n: index }));
         out.push({ type, index, label });
     }
     return out;
@@ -165,7 +170,7 @@ export function remoteTargets(
         rows.push({
             session,
             device,
-            name: textField(row.DeviceName) ?? "Unnamed device",
+            name: textField(row.DeviceName) ?? tr("Unnamed device"),
             client: textField(row.Client) ?? "",
             viewer: user,
             viewerName: user !== null ? textField(row.UserName) : null,

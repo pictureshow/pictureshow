@@ -59,11 +59,11 @@ class DetailLargeTypeRowTest {
     private val seven = listOf(
         "detail:play",
         "detail:from-start",
+        "detail:played",
         "detail:favorite",
         "detail:download",
         "detail:subtitles",
-        "detail:trailer",
-        "detail:played"
+        "detail:trailer"
     )
     private val movie = MediaItem(
         "book",

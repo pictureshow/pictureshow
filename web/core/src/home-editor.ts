@@ -2,6 +2,7 @@
 import { filterParameters, type LibraryFilters } from "../../src/library-browse";
 import { nextUpRule, type NextUpRule } from "./viewer-settings";
 import { homeRowSlot, type HomePrefs, type HomeRow } from "./home";
+import { tr, trn } from "./words";
 
 export type HomePinKind = "COLLECTION" | "PLAYLIST" | "FAVORITES" | "GENRE" | "STUDIO";
 
@@ -131,10 +132,20 @@ export function homeLanding(
 
 export function homeEditorPinLabel(pin: HomePin, rows: HomeRow[]): string {
     const key = homePinKey(pin);
-    return (
-        rows.find((r) => r.key === key && r.items.length > 0)?.title ??
-        `Pinned ${pin.kind.toLowerCase()}`
-    );
+    const found = rows.find((r) => r.key === key && r.items.length > 0)?.title;
+    if (found) return found;
+    switch (pin.kind) {
+        case "COLLECTION":
+            return tr("Pinned collection");
+        case "PLAYLIST":
+            return tr("Pinned playlist");
+        case "FAVORITES":
+            return tr("Pinned favorites");
+        case "GENRE":
+            return tr("Pinned genre");
+        case "STUDIO":
+            return tr("Pinned studio");
+    }
 }
 
 export function homePreferencesDocument(
@@ -189,12 +200,12 @@ export function homeRowEditHint(
     tv: boolean,
 ): string | null {
     const parts: string[] = [];
-    if (!shown) parts.push("Hidden");
+    if (!shown) parts.push(tr("Hidden"));
     if (moving) {
         parts.push(
             tv
-                ? "Moving · Up/Down · OK to drop"
-                : "Moving · Release to drop",
+                ? tr("Moving · Up/Down · OK to drop")
+                : tr("Moving · Release to drop"),
         );
     }
     return parts.length ? parts.join(" · ") : null;
@@ -266,7 +277,7 @@ export function offerRestoreAllSeries(
 }
 
 export function nextUpSeriesHint(shown: boolean): string {
-    return shown ? "Shown in Next up" : "Removed from Next up";
+    return shown ? tr("Shown in Next up") : tr("Removed from Next up");
 }
 
 export function homePinPickerSupport(
@@ -274,8 +285,8 @@ export function homePinPickerSupport(
     count: number | null | undefined,
 ): string | null {
     const parts: string[] = [];
-    if (pinned) parts.push("On your home");
-    if (count != null) parts.push(count === 1 ? "1 title" : `${count} titles`);
+    if (pinned) parts.push(tr("On your home"));
+    if (count != null) parts.push(trn(count, "{n} title", "{n} titles"));
     return parts.length ? parts.join(" · ") : null;
 }
 
@@ -387,7 +398,7 @@ export class HomePreferencesStore {
         if (snapshot.pendingHomePreferences.has(accountKey)) {
             return {
                 preferences: local,
-                status: "Couldn’t save to your server. Saved on this device.",
+                status: tr("Couldn’t save to your server. Saved on this device."),
                 retrySave: true,
             };
         }
@@ -398,7 +409,7 @@ export class HomePreferencesStore {
             if (err?.kind === "EXPIRED") await this.accounts.expire(accountKey);
             return {
                 preferences: local,
-                status: "Using this device's layout. Server preferences could not be read.",
+                status: tr("Using this device's layout. Server preferences could not be read."),
                 retrySave: false,
             };
         }
@@ -413,7 +424,7 @@ export class HomePreferencesStore {
             } catch {
                 return {
                     preferences,
-                    status: "Using the server layout. Could not save a copy on this device.",
+                    status: tr("Using the server layout. Could not save a copy on this device."),
                     retrySave: false,
                 };
             }
@@ -433,7 +444,7 @@ export class HomePreferencesStore {
             } catch {
                 return {
                     preferences: current,
-                    status: "Could not save the layout on this device. Try again.",
+                    status: tr("Could not save the layout on this device. Try again."),
                     retrySave: false,
                 };
             }
@@ -444,7 +455,7 @@ export class HomePreferencesStore {
                 if (err?.kind === "EXPIRED") await this.accounts.expire(accountKey);
                 return {
                     preferences: next,
-                    status: "Couldn’t save to your server. Saved on this device.",
+                    status: tr("Couldn’t save to your server. Saved on this device."),
                     retrySave: true,
                 };
             }
@@ -456,7 +467,7 @@ export class HomePreferencesStore {
                 if (err?.kind === "EXPIRED") await this.accounts.expire(accountKey);
                 return {
                     preferences: next,
-                    status: "Couldn’t save to your server. Saved on this device.",
+                    status: tr("Couldn’t save to your server. Saved on this device."),
                     retrySave: true,
                 };
             }
@@ -465,7 +476,7 @@ export class HomePreferencesStore {
             } catch {
                 return {
                     preferences: next,
-                    status: "Saved on the server and this device. Couldn’t confirm the save on this device.",
+                    status: tr("Saved on the server and this device. Couldn’t confirm the save on this device."),
                     retrySave: true,
                 };
             }

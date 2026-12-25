@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { tr } from "./words";
 export const qualityChoices = [null, 120, 80, 40, 20, 10, 4, 3, 2, 1] as const;
 export type QualityNetwork = "Home" | "Remote" | "Metered";
 export type QualitySelection = {
@@ -10,22 +11,31 @@ export const chooseQuality = (mbps: number | null): QualitySelection => ({
     estimatedBandwidth: null,
 });
 export const qualityLabel = (mbps: number | null) =>
-    mbps == null ? "Auto" : mbps + " Mbps";
+    // For translators: the video quality the app picks by itself.
+    mbps == null ? tr("Auto") : mbps + " Mbps";
 const bitrate = (bits: number) =>
     bits < 1000
         ? "<1 kbps"
         : bits % 1_000_000 === 0
           ? bits / 1_000_000 + " Mbps"
           : Math.floor(bits / 1000) + " kbps";
-export const qualityContext = (network: QualityNetwork, configured: number) =>
-    "Up to " +
-    bitrate(configured) +
-    " " +
-    {
-        Home: "on your home network",
-        Remote: "away from home",
-        Metered: "on mobile data or a metered hotspot",
-    }[network];
+export const qualityContext = (
+    network: QualityNetwork,
+    configured: number,
+) => {
+    const rate = bitrate(configured);
+    switch (network) {
+        case "Home":
+            // For translators: {rate} is a speed: "Up to 20 Mbps on your home network".
+            return tr("Up to {rate} on your home network", { rate });
+        case "Remote":
+            return tr("Up to {rate} away from home", { rate });
+        case "Metered":
+            return tr("Up to {rate} on mobile data or a metered hotspot", {
+                rate,
+            });
+    }
+};
 export function qualityNotice(
     override: number | null,
     active: number,
@@ -36,9 +46,10 @@ export function qualityNotice(
         active < configured &&
         stream != null &&
         stream > active
-        ? "Lowered to " +
-              bitrate(active) +
-              " because the connection slowed. Choose Quality → Auto to try again."
+        ? tr(
+              "Lowered to {rate} because the connection slowed. Choose Quality → Auto to try again.",
+              { rate: bitrate(active) },
+          )
         : null;
 }
 export function automaticQuality(

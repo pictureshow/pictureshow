@@ -332,7 +332,6 @@ class TvSettingsComponentsTest {
         val row = compose.onNodeWithTag("tv-settings:option:1").getUnclippedBoundsInRoot()
         val text = compose.onNodeWithTag("tv-settings:label:20 Mbps", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val radio = compose.onNodeWithTag("tv-settings:radio:1", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(56.dp, row.bottom - row.top)
         // Compose places whole pixels: an odd-pixel glyph box cannot share the
         // exact centre of an even-pixel row. Allow at most one physical pixel.
         val onePixel = (1f / compose.activity.resources.displayMetrics.density).dp

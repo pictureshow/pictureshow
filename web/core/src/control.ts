@@ -107,7 +107,8 @@ const intentFields = ["entry", "ticks", "paused", "queue", "repeat", "shuffle", 
 const queueFields = [
     "server", "viewer", "entries", "order", "history", "operations", "failed", "current",
     "positionTicks", "revision", "generation", "completion", "paused", "repeat", "shuffled", "visited",
- "automatic",];
+    "automatic", "byHand",
+];
 const queueEntryFields = ["id", "media", "downloaded"];
 
 function validateQueueInput(value: unknown, label: string) {
@@ -128,7 +129,7 @@ function validateQueueInput(value: unknown, label: string) {
                 throw new Error(`${label}.${field}[${index}].downloaded must be boolean`);
         }
     }
-    for (const field of ["order", "history", "operations", "failed", "visited", "automatic"])
+    for (const field of ["order", "history", "operations", "failed", "visited", "automatic", "byHand"])
         if (q[field] !== undefined && (!Array.isArray(q[field]) || q[field].some((x: unknown) => typeof x !== "string")))
             throw new Error(`${label}.${field} must be a string array`);
     if (q.current !== undefined && q.current !== null) string(q.current, `${label}.current`);
@@ -144,7 +145,7 @@ function normalizeQueue(value: unknown): Dict {
     const entries = clone(q.entries ?? []),
         order = clone(q.order ?? entries.map((e: Dict) => e.id)),
         history = clone(q.history ?? []);
-    for (const field of ["entries", "order", "history", "operations", "failed", "visited", "automatic"])
+    for (const field of ["entries", "order", "history", "operations", "failed", "visited", "automatic", "byHand"])
         if (!Array.isArray(q[field] ?? (field === "entries" ? entries : field === "order" ? order : field === "history" ? history : [])))
             throw new Error(`queue.${field} must be an array`);
     const seen = new Set<string>();
@@ -170,6 +171,8 @@ function normalizeQueue(value: unknown): Dict {
         shuffled: q.shuffled ?? false,
         visited: clone(q.visited ?? distinct(history)),
         automatic: clone(q.automatic ?? []),
+        // What the viewer put where it is: Play next, Add to queue, moved. One that was removed stays listed, for its Undo.
+        byHand: clone(q.byHand ?? []),
     };
 }
 
@@ -787,6 +790,7 @@ function queueEditEvent(input: Dict, event: Dict): Dict {
                 visited: before,
                 failed: [],
                 automatic: continuation,
+                byHand: event.byHand ? namedIds : [],
                 shuffled,
             };
             next = invalidateCompletion(next);
@@ -823,6 +827,7 @@ function queueEditEvent(input: Dict, event: Dict): Dict {
                 entries: [...canonical, ...fresh],
                 order: [...order, ...freshIds],
                 automatic: [...remaining, ...freshIds],
+                byHand: [...q.byHand, ...namedIds],
                 history: q.history.filter((id: string) => !superseded.has(id)),
                 visited: q.visited.filter((id: string) => !superseded.has(id)),
                 failed: q.failed.filter((id: string) => !superseded.has(id)),
@@ -854,16 +859,99 @@ function queueEditEvent(input: Dict, event: Dict): Dict {
         } else if (q.history.includes(id)) {
             next = { ...next, history };
         }
+    } else if (op === "put-back") {
+        // Undoes a remove: after the entry it followed in the playing order, wherever that is now, or at its old place
+        // when that one is gone or played; never before what plays now. `entry` is the one it followed in the list
+        // itself, which Shuffle keeps apart from the order.
+        const automatic = (event.automatic ?? []) as Dict[],
+            back = [...((event.entries ?? []) as Dict[]), ...automatic];
+        if (
+            back.length !== 1 ||
+            !back[0].id?.trim?.() ||
+            !back[0].media?.trim?.() ||
+            q.entries.some((e: Dict) => e.id === back[0].id)
+        )
+            return rejectQueue(q, "invalid-entries");
+        const [entry] = back,
+            current = currentIndex(q),
+            followed = q.order.indexOf(event.follows),
+            place = followed >= 0 && followed >= current ? followed + 1 : smallInteger(event.index, "queue put-back.index"),
+            order = [...q.order],
+            entries = [...q.entries],
+            after = entries.findIndex((e: Dict) => e.id === event.entry);
+        order.splice(Math.min(Math.max(place, current + 1), order.length), 0, entry.id);
+        entries.splice(after < 0 && event.entry != null ? entries.length : after + 1, 0, clone(entry));
+        next = {
+            ...q,
+            order,
+            entries: q.shuffled ? entries : order.map((id: string) => entries.find((e: Dict) => e.id === id)),
+            automatic: automatic.length ? order.filter((id: string) => id === entry.id || q.automatic.includes(id)) : q.automatic,
+        };
+    } else if (op === "put-back-upcoming") {
+        // Undoes a clear-upcoming. `permutation` is the whole playing order from before it, `entry` what played then and
+        // `list` the list's own order. What stood before that entry goes back before it, the rest to where it stood, or
+        // after whatever has come in since. Without an entry the permutation holds only what comes back, all of it after.
+        const automatic = (event.automatic ?? []) as Dict[],
+            back = [...((event.entries ?? []) as Dict[]), ...automatic],
+            backIds = back.map((e) => e.id as string),
+            ids = q.order as string[],
+            was = (event.permutation ?? []) as string[];
+        if (
+            !back.length ||
+            back.some((e) => !e.id?.trim?.() || !e.media?.trim?.()) ||
+            new Set(backIds).size !== backIds.length ||
+            backIds.some((id) => ids.includes(id))
+        )
+            return rejectQueue(q, "invalid-entries");
+        if (
+            new Set(was).size !== was.length ||
+            !backIds.every((id) => was.includes(id)) ||
+            (event.entry == null && was.length !== backIds.length)
+        )
+            return rejectQueue(q, "invalid-permutation");
+        const passed = was
+                .slice(0, Math.max(was.indexOf(event.entry), 0))
+                .filter((id) => backIds.includes(id)),
+            untouched = event.entry != null && ids.join("\n") === was.filter((id) => ids.includes(id)).join("\n");
+        let order = untouched ? was.filter((id) => ids.includes(id) || backIds.includes(id)) : [...ids];
+        if (!untouched) {
+            for (const id of [...passed].reverse()) {
+                const follower = was.slice(was.indexOf(id) + 1).find((other) => order.includes(other));
+                order.splice(follower === undefined ? 0 : order.indexOf(follower), 0, id);
+            }
+            order = [...order, ...was.filter((id) => backIds.includes(id) && !passed.includes(id))];
+        }
+        const all = [...q.entries, ...back.map((e) => clone(e))] as Dict[],
+            list = (event.list ?? []) as string[],
+            place = (e: Dict) => (list.includes(e.id) ? list.indexOf(e.id) : Infinity),
+            added = new Set([...q.automatic, ...automatic.map((e) => e.id)]);
+        next = {
+            ...q,
+            entries: q.shuffled
+                ? all
+                      .map((e, at) => ({ e, at }))
+                      .sort((a, b) => (place(a.e) === place(b.e) ? a.at - b.at : place(a.e) - place(b.e)))
+                      .map(({ e }) => e)
+                : order.map((id) => all.find((e) => e.id === id)),
+            order,
+            visited: [...new Set([...q.visited, ...passed])],
+            automatic: order.filter((id) => added.has(id)),
+        };
     } else if (op === "move") {
         const id = string(event.entry, "queue move.entry"),
-            from = q.entries.findIndex((e: Dict) => e.id === id),
+            // `index` is a place in the order that is heard and shown. Under Shuffle the list's own order stays.
+            from = q.order.indexOf(id),
             index = smallInteger(event.index, "queue move.index");
-        if (from < 0 || index >= q.entries.length) return rejectQueue(q, "invalid-entry");
+        if (from < 0 || index >= q.order.length) return rejectQueue(q, "invalid-entry");
         if (from === index) return rejectQueue(q, "unchanged");
-        const entries = [...q.entries], [entry] = entries.splice(from, 1);
-        entries.splice(index, 0, entry);
-        const order = q.shuffled ? [...q.order] : entries.map((e: Dict) => e.id);
-        next = { ...q, entries, order };
+        const order = [...q.order];
+        order.splice(index, 0, ...order.splice(from, 1));
+        next = {
+            ...q,
+            order,
+            entries: q.shuffled ? q.entries : order.map((x) => q.entries.find((e: Dict) => e.id === x)),
+            byHand: distinct([...q.byHand, id]),
+        };
     } else if (op === "clear-upcoming") {
         const keep = new Set<string>([...q.history, ...(q.current ? [q.current] : [])]);
         removed = q.order.filter((id: string) => !keep.has(id));
@@ -872,7 +960,7 @@ function queueEditEvent(input: Dict, event: Dict): Dict {
         if (!removed.length) outcome = "unchanged";
     } else if (op === "clear-all") {
         removed = q.entries.map((e: Dict) => e.id).filter((id: string) => id !== q.current);
-        next = { ...q, entries: [], order: [], current: null, history: [], operations: [], failed: [], visited: [], automatic: [], positionTicks: "0", paused: true, shuffled: false };
+        next = { ...q, entries: [], order: [], current: null, history: [], operations: [], failed: [], visited: [], automatic: [], byHand: [], positionTicks: "0", paused: true, shuffled: false };
         next = invalidateCompletion(next);
     } else if (op === "previous") {
         next = queuePrevious(q);
@@ -993,6 +1081,22 @@ function queueAdvance(q: Dict, op: string, event: Dict): Dict {
         nextId = q.order[0];
         wrap = true;
     }
+    if (!nextId && op === "end")
+        // A queue that played out stands at its first entry, ready to start over; nothing in it waits as placed by hand.
+        return {
+            queue: {
+                ...q,
+                current: q.order[0],
+                positionTicks: "0",
+                paused: true,
+                history: [],
+                visited: [],
+                byHand: [],
+                completion,
+                revision,
+            },
+            outcome: "stopped",
+        };
     if (!nextId)
         return { queue: { ...q, paused: true, completion, revision }, outcome: "stopped" };
     const history = [...q.history, current];
@@ -1182,10 +1286,13 @@ function modeEvent(state: Dict, event: Dict): Dict {
 }
 
 const queueEventFields: Record<string, string[]> = {
-    "play-now": ["op", "revision", "generation", "entries", "automatic", "entry", "permutation", "operationId"],
+    // `byHand`: really an Add to queue, on an empty queue.
+    "play-now": ["op", "revision", "generation", "entries", "automatic", "entry", "permutation", "byHand", "operationId"],
     "play-next": ["op", "revision", "generation", "entries", "automatic", "operationId"],
     append: ["op", "revision", "generation", "entries", "automatic", "operationId"],
     remove: ["op", "revision", "generation", "entry", "operationId"],
+    "put-back": ["op", "revision", "generation", "entries", "automatic", "entry", "index", "follows", "operationId"],
+    "put-back-upcoming": ["op", "revision", "generation", "entries", "automatic", "entry", "permutation", "list", "operationId"],
     move: ["op", "revision", "generation", "entry", "index", "operationId"],
     "clear-upcoming": ["op", "revision", "generation", "operationId"],
     "clear-all": ["op", "revision", "generation", "operationId"],
