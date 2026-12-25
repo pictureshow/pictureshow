@@ -20,10 +20,9 @@ import kotlin.test.*
 class DesktopAuthPagesTest {
     private class Recorder : AuthActions {
         val calls = mutableListOf<String>()
-        override fun discover() { calls += "discover" }
+        override fun discover(quietly: Boolean) { calls += "discover" }
         override fun connect(address: String) { calls += "connect:$address" }
         override fun signIn(username: String, password: String) { calls += "signIn:$username:$password" }
-        override fun quickConnect() { calls += "quickConnect" }
         override fun clearError() {}
         override fun accounts() { calls += "accounts" }
         override fun selectAccount(key: String) { calls += "select:$key" }
@@ -153,7 +152,8 @@ class DesktopAuthPagesTest {
     @Test fun returnInAddressConnects() = runComposeUiTest {
         val r = Recorder()
         setContent { PictureshowTheme { ServerForm(DesktopState(route = DesktopRoute.Servers), r) } }
-        onNodeWithTag("server-address").performClick()
+        onNodeWithTag("type-address").performClick()
+        onNodeWithTag("server-address").assertIsFocused()
         pressReturn("server-address")
         assertEquals(emptyList(), r.actions())
         onNodeWithText(ADDRESS_HELP).assertExists()
@@ -203,7 +203,8 @@ class DesktopAuthPagesTest {
         onNodeWithText("Saved on this computer").assertExists()
         onNodeWithText("Sign in another user on Home Media").performClick()
         onNodeWithText("Sign in another user on Cabin").performClick()
-        onNodeWithText("Add a server").performClick()
+        // Below this small window where the lettering is larger; the page scrolls there.
+        onNodeWithText("Add a server").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         onNodeWithTag("accounts-sign-out").performClick()
         assertEquals(listOf("addAccountOn:s1", "addAccountOn:s2", "addServer", "signOut"), r.actions())
         onNodeWithTag("initials:${mei.key}", useUnmergedTree = true).assertTextEquals("UM")
@@ -235,7 +236,7 @@ class DesktopAuthPagesTest {
     @Test fun initialsTellSimilarNamesApart() {
         assertEquals("UT", accountInitials("ux-tom"))
         assertEquals("MC", accountInitials("Mei Chen"))
-        assertEquals("A", accountInitials("alex"))
+        assertEquals("S", accountInitials("sam"))
         assertEquals("JD", accountInitials("j.d"))
         assertEquals("?", accountInitials("  "))
         assertEquals("http://jf.invalid/Users/a%20b/Images/Primary?maxWidth=96&maxHeight=96&quality=90", userImageUrl(home.copy(url = "http://jf.invalid/"), User("a b", "x")))

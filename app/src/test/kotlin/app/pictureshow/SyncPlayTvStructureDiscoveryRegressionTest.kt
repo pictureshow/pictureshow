@@ -166,7 +166,6 @@ class SyncPlayTvStructureDiscoveryRegressionTest {
         else -> error("Unbound portable focus behavior: $behavior")
     }
 
-    private fun text(resource: Int) = compose.activity.getString(resource)
     private fun bounds(node: SemanticsNodeInteraction) = node.getUnclippedBoundsInRoot()
     private fun layout(node: SemanticsNodeInteraction): TextLayoutResult {
         val values = mutableListOf<TextLayoutResult>()
@@ -202,7 +201,7 @@ class SyncPlayTvStructureDiscoveryRegressionTest {
             "wait" to compose.onNodeWithTag("sync:ignore-wait"),
             "groupHeading" to groupHeading,
             "groupScope" to groupFact,
-            "repeat" to compose.onNodeWithText(text(R.string.sync_repeat), useUnmergedTree = true)
+            "repeat" to compose.onNodeWithText("Repeat", useUnmergedTree = true)
         )
         val order = c.expected.getValue("readingOrder").jsonArray.map { it.jsonPrimitive.content }
         order.zipWithNext().forEach { (before, after) ->
@@ -273,7 +272,7 @@ class SyncPlayTvStructureDiscoveryRegressionTest {
                 "for a ${c.metric("indicatorMinimumPaintedRunDp")}dp run; " +
                 "maximumContrast=$maximumContrast longestNativeRun=$longest density=$density"
         }
-        val focusedLabel = compose.onNodeWithTag("tv-settings:label:${text(R.string.sync_wait_for_me)}", useUnmergedTree = true)
+        val focusedLabel = compose.onNodeWithTag("tv-settings:label:Wait for this TV", useUnmergedTree = true)
         assertEquals(c.number("fontScale"), layout(focusedLabel).layoutInput.density.fontScale, .01f)
         if (c.flag("currentLabelAboveMask")) {
             val ink = actualInkBounds(focusedLabel)
@@ -324,9 +323,9 @@ class SyncPlayTvStructureDiscoveryRegressionTest {
         val c = case(id)
         launch(c, joined = false)
         if (c.flag("nameFocused")) compose.onNodeWithTag("sync:name").assertIsFocused()
-        val privacy = compose.onNodeWithText(text(R.string.sync_privacy), useUnmergedTree = true).assertIsDisplayed()
+        val privacy = compose.onNodeWithText(PRIVACY, useUnmergedTree = true).assertIsDisplayed()
         val label = compose.onNode(
-            hasAnyAncestor(hasTestTag("sync:name")) and hasText(text(R.string.sync_group_name)),
+            hasAnyAncestor(hasTestTag("sync:name")) and hasText("Group name"),
             useUnmergedTree = true
         ).assertIsDisplayed()
         assertEquals(c.number("fontScale"), layout(privacy).layoutInput.density.fontScale, .01f)
@@ -425,7 +424,7 @@ class SyncPlayTvStructureDiscoveryRegressionTest {
         assertEquals(c.number("windowHeightDp"), (panel.bottom - panel.top).value, tolerance)
         val errors = mutableListOf<String>()
         val footer = bounds(compose.onNodeWithTag("sync:touch-footer"))
-        val caption = bounds(compose.onNodeWithText(text(R.string.sync_leave_explanation), useUnmergedTree = true))
+        val caption = bounds(compose.onNodeWithText("Leaving pauses this device.", useUnmergedTree = true))
         val leave = bounds(compose.onNodeWithTag("sync:leave"))
         if (
             caption.right + c.metric("footerHorizontalGapDp").dp > leave.left + tolerance.dp ||
@@ -437,7 +436,7 @@ class SyncPlayTvStructureDiscoveryRegressionTest {
         if (minOf(leaveTouchTarget.width, leaveTouchTarget.height) / density < c.metric("minimumLeaveTargetDp") - tolerance) {
             errors += "Compact row must preserve actual native Leave touch target: target=$leaveTouchTarget density=$density"
         }
-        val shuffle = compose.onNodeWithText(text(R.string.sync_shuffle), useUnmergedTree = true)
+        val shuffle = compose.onNodeWithText("Shuffle", useUnmergedTree = true)
         val ownerNode = generateSequence(shuffle.fetchSemanticsNode().parent) { it.parent }.firstOrNull {
             it.config.contains(SemanticsActions.ScrollBy) && it.config.contains(SemanticsProperties.VerticalScrollAxisRange)
         } ?: error("Phone fixture must use actual production scroll owner")
@@ -545,3 +544,5 @@ class SyncPlayTvStructureDiscoveryRegressionTest {
         return Rect(box.left + left, box.top + top, box.left + right + 1, box.top + bottom + 1)
     }
 }
+
+private const val PRIVACY = "People on this server can see your group and members. No public invite link."

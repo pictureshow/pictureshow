@@ -169,22 +169,41 @@ class MusicHostTest {
     /** Tracks the server streams at three seconds rather than a tenth, so one is still playing while a test acts. */
     private val longStreams = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** The server answers for the original, then can't be reached for the conversion, or takes its time over it. */
+    @Volatile private var conversionUnreachable = false
+    private var conversionGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /** Half a second of AMR, and then a frame whose header can't be one. */
+    private val halfwaySong by lazy {
+        ByteArrayOutputStream().apply {
+            write("#!AMR\n".toByteArray())
+            val frame = ByteArray(32).also { it[0] = 0x3C }
+            repeat(25) { write(frame) }
+            repeat(2_000) { write(0xFF) }
+        }.toByteArray()
+    }
+
     private inner class Gateway : MusicGateway {
-        override suspend fun negotiate(account: Account, media: String, ceiling: Int): ClientResult<PlayOutcome> {
+        override suspend fun negotiate(account: Account, media: String, ceiling: Int, converting: Boolean): ClientResult<PlayOutcome> {
             negotiateGate?.await()
-            if (unreachable) {
+            if (converting) conversionGate?.await()
+            if (unreachable || (converting && conversionUnreachable)) {
                 negotiated += "unreachable $media"
                 return ClientResult.Failure(app.pictureshow.core.ClientError(app.pictureshow.core.ErrorKind.NETWORK, "offline"))
             }
-            negotiated += media
+            negotiated += if (converting) "$media converted" else media
             tokens += "${account.accessToken}:$media"
             return ClientResult.Success(
                 PlayOutcome.Play(
                     PlayDecision(
                         media,
                         MediaSourceInfo(id = media),
-                        PlayMethod.DirectPlay,
-                        if (media in deadStreams) "http://127.0.0.1:$closedPort/$media.wav" else server.url("/$media.wav").toString(),
+                        if (converting) PlayMethod.Transcode else PlayMethod.DirectPlay,
+                        when {
+                            media in deadStreams -> "http://127.0.0.1:$closedPort/$media.wav"
+                            converting -> server.url("/$media.m3u8").toString()
+                            else -> server.url("/$media.wav").toString()
+                        },
                         emptyMap(),
                         "session-$media"
                     )
@@ -320,6 +339,10 @@ class MusicHostTest {
         ).also { hosts += it }
     }
 
+    private val convertedPiece by lazy {
+        requireNotNull(javaClass.getResourceAsStream("/playback/aac-stereo.ts")).use { it.readBytes() }
+    }
+
     @Before fun open() {
         val audio = wav()
         val long = wav(3_000)
@@ -327,7 +350,13 @@ class MusicHostTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val response = when {
                     request.path!!.startsWith("/denied") -> MockResponse().setResponseCode(401)
-                    request.path!!.startsWith("/broken") -> MockResponse().setBody("this is not audio at all, not even close".repeat(40))
+                    // A damaged file the server can still read: it converts it.
+                    request.path!!.startsWith("/damaged.m3u8") || request.path!!.startsWith("/halfway.m3u8") ->
+                        MockResponse().setBody("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\ndamaged.ts\n#EXT-X-ENDLIST\n")
+                    request.path!!.startsWith("/damaged.ts") -> MockResponse().setBody(Buffer().write(convertedPiece))
+                    request.path!!.startsWith("/halfway") -> MockResponse().setBody(Buffer().write(halfwaySong))
+                    request.path!!.startsWith("/broken") || request.path!!.startsWith("/damaged") ->
+                        MockResponse().setBody("this is not audio at all, not even close".repeat(40))
                     request.path!!.removePrefix("/").substringBefore(".wav") in longStreams ->
                         MockResponse().setHeader("Content-Type", "audio/wav").setBody(Buffer().write(long))
                     else ->
@@ -528,11 +557,23 @@ class MusicHostTest {
         until("the stop") { !music.state.value.outputActive }
     }
 
-    @Test fun anotherAlbumAsksFirstAndCancelLeavesTheQueue() {
+    @Test fun anotherAlbumPlaysAtOnceWhenNothingWasPutInByHand() {
         val music = host()
         ready(music)
         music.request(album("a", "b"))
         until("the queue") { music.state.value.queue?.entries?.size == 2 }
+        music.request(album("x", context = "other"))
+        until("the other album") { music.state.value.queue?.entries?.map { it.media } == listOf("x") }
+        assertEquals(null, music.state.value.prompt)
+    }
+
+    @Test fun anotherAlbumAsksWhenAnAddedSongWaitsAndCancelLeavesTheQueue() {
+        val music = host()
+        ready(music)
+        music.request(album("a", "b"))
+        until("the queue") { music.state.value.queue?.entries?.size == 2 }
+        music.append(account, tracks("c"))
+        until("the added song") { music.state.value.queue?.entries?.size == 3 }
         music.request(album("x", context = "other"))
         until("the question") { music.state.value.prompt?.kind == "replace" }
         val before = music.state.value.queue!!.order
@@ -692,6 +733,61 @@ class MusicHostTest {
         music.request(album("broken", "b"))
         until("the next track") { "start b" in log }
         assertEquals("b", music.state.value.current!!.track.id)
+        assertEquals(1, negotiated.count { it == "broken converted" }, "Asked for once as the server converts it")
+    }
+
+    /** MUS-06: also behind a song that played, where the player had this one open already. */
+    @Test fun aFileThatWontPlayIsPlayedAsTheServerConvertsItAndSaysSo() {
+        val music = host()
+        ready(music)
+        val said = java.util.Collections.synchronizedSet(linkedSetOf<Pair<String?, String?>>())
+        scopes.last().launch { music.state.collect { said += it.current?.track?.id to it.output?.reason } }
+        music.request(album("a", "damaged", "b"))
+        until("the album to end") { log.size >= 6 && !music.state.value.outputActive }
+        assertEquals(listOf("start a", "stop a", "start damaged", "stop damaged", "start b", "stop b"), log)
+        assertTrue("damaged" to "The original file didn't open, so the server converts it." in said, said.toString())
+    }
+
+    /** MUS-06: "press Play to try again" tries this song again; an empty player must not read as the song's end. */
+    @Test fun playTriesTheSameSongAgainAfterTheConversionCouldntBeAskedFor() {
+        conversionUnreachable = true
+        val music = host()
+        ready(music)
+        music.request(album("damaged", "b"))
+        until("the pause that says why") { music.state.value.message != null && music.state.value.queue?.paused == true }
+        conversionUnreachable = false
+        // The answer takes a moment, as it does over a network: meanwhile the player holds nothing.
+        conversionGate = kotlinx.coroutines.CompletableDeferred()
+        music.play()
+        pump(300)
+        assertEquals("damaged", music.state.value.current!!.track.id)
+        conversionGate!!.complete(Unit)
+        until("the album to end") { log.size >= 4 && !music.state.value.outputActive }
+        assertEquals(listOf("start damaged", "stop damaged", "start b", "stop b"), log)
+    }
+
+    /** MUS-06: a song that breaks part-way goes on converted from there, as one listen. */
+    @Test fun aSongThatBreaksPartWayIsOneListenAndGoesOnFromThere() {
+        val music = host()
+        ready(music)
+        music.request(album("halfway", "b"))
+        until("the album to end") { log.size >= 4 && !music.state.value.outputActive }
+        assertEquals(1, negotiated.count { it == "halfway converted" })
+        assertEquals(listOf("start halfway", "stop halfway", "start b", "stop b"), log)
+    }
+
+    @Test fun stopWhileTheConversionIsAskedForKeepsThePlace() {
+        conversionGate = kotlinx.coroutines.CompletableDeferred()
+        val music = host()
+        ready(music)
+        music.request(album("halfway", "b"))
+        until("the song to break") { playerErrors.isNotEmpty() && lastPlayer?.mediaItemCount == 0 }
+        music.stop()
+        until("the stop") { !music.state.value.outputActive }
+        assertEquals(listOf("start halfway", "stop halfway"), log)
+        assertEquals("halfway", music.state.value.current!!.track.id)
+        assertTrue(music.state.value.queue!!.positionTicks > 0, "The place is gone")
+        until("the place on disk") { runBlocking { MusicStore(context).load(account) }!!.queue.positionTicks > 0 }
     }
 
     /** MUS-10: with no server at all, a downloaded album plays through from the device and its listens wait in the outbox. */

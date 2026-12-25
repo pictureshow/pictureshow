@@ -132,10 +132,10 @@ class DetailForwardPublicationTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithText(if (playback) "Player" else "Grid").assertIsDisplayed()
         compose.runOnIdle { nav.popBackStack() }
-        compose.mainClock.advanceTimeBy(400)
+        compose.mainClock.advanceTimeBy(if (playback) 400 else 100)
         if (!playback) {
             assertTrue(compose.onAllNodesWithTag("detail:play").fetchSemanticsNodes().none { it.config[SemanticsProperties.Focused] })
-            compose.mainClock.advanceTimeBy(450)
+            compose.mainClock.advanceTimeBy(750)
         }
         compose.onNodeWithTag("detail:play").assertIsFocused()
     }

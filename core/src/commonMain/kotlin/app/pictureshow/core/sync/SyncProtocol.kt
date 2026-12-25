@@ -3,6 +3,7 @@
  */
 package app.pictureshow.core.sync
 
+import app.pictureshow.core.tr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -249,7 +250,7 @@ fun beginSyncJoin(state: SyncMembership, groupId: String? = null): SyncMembershi
 /** The local resume stays in the renderer; this transition never sends Stop to the group. */
 fun leaveSync(state: SyncMembership): SyncMembership = SyncMembership(generation = state.generation + 1)
 
-fun recoverSync(state: SyncMembership, notice: String = "Synchronization needs a fresh group snapshot."): SyncMembership =
+fun recoverSync(state: SyncMembership, notice: String = tr("Synchronization needs a fresh group snapshot.")): SyncMembership =
     state.copy(phase = "Reconnecting", queue = null, command = null, notice = notice)
 
 fun reduceSyncEvent(state: SyncMembership, event: SyncEvent, generation: Long): SyncMembership {
@@ -347,9 +348,10 @@ fun reduceSyncEvent(state: SyncMembership, event: SyncEvent, generation: Long): 
             phase = "Error",
             queue = null,
             notice = when (event.reason) {
-                "LibraryAccessDenied" -> "This viewer cannot access the group's media. Leave or ask the server administrator for access."
-                "GroupDoesNotExist", "NotInGroup" -> "This group is no longer available. Choose a group again."
-                else -> "This viewer is not allowed to create or join this group."
+                "LibraryAccessDenied" ->
+                    tr("This viewer cannot access the group's media. Leave or ask the server administrator for access.")
+                "GroupDoesNotExist", "NotInGroup" -> tr("This group is no longer available. Choose a group again.")
+                else -> tr("This viewer is not allowed to create or join this group.")
             }
         )
 

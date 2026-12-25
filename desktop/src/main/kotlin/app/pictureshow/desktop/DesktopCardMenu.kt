@@ -5,6 +5,12 @@
 
 package app.pictureshow.desktop
 
+import androidx.compose.foundation.LocalIndication
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.Motion
+import app.pictureshow.ui.WideLook
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,7 +77,7 @@ internal class DesktopCardMenus(val play: (MediaItem) -> Unit) {
 internal val LocalCardMenus = staticCompositionLocalOf<DesktopCardMenus?> { null }
 
 internal fun hasCardMenu(item: MediaItem) = item.type in CARD_MENU_TYPES && item.extraType == null
-private fun MediaItem.playsFromCard() = type in CARD_PLAY_TYPES && !isMissing && !isEmptyContainer
+internal fun MediaItem.playsFromCard() = type in CARD_PLAY_TYPES && !isMissing && !isEmptyContainer
 
 /** CAT-40: right click, the Menu key and Shift+F10 open the card's menu. */
 internal fun Modifier.cardMenu(item: MediaItem, inWatching: Boolean, opener: FocusRequester): Modifier = composed {
@@ -98,20 +104,28 @@ internal fun Modifier.cardMenu(item: MediaItem, inWatching: Boolean, opener: Foc
 @Composable
 internal fun BoxScope.CardHoverActions(item: MediaItem, inWatching: Boolean, opener: FocusRequester) {
     val menus = LocalCardMenus.current?.takeIf { hasCardMenu(item) } ?: return
-    if (item.playsFromCard()) HoverButton(if (item.isResumable) "Resume" else "Play", touchActionIcon("play"), 48.dp, 26.dp, Modifier.align(Alignment.Center)) { menus.play(item) }
-    var at by remember { mutableStateOf(Rect.Zero) }
-    HoverButton("More for ${episodeTitle(item)}", touchActionIcon("more"), 32.dp, 20.dp,
-        Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 14.dp).onGloballyPositioned { at = it.boundsInWindow() }) {
-        menus.open = DesktopCardMenuRequest(item, inWatching, at.bottomLeft, opener)
+    BoxWithConstraints(Modifier.matchParentSize()) {
+        if (item.playsFromCard()) HoverButton(if (item.isResumable) tr("Resume") else tr("Play"), touchActionIcon("play"), if (maxWidth < 130.dp) WideLook.mousePlaySmall else WideLook.mousePlay, WideLook.mousePlayIcon,
+            DarkLook.main, DarkLook.onMain, Modifier.align(Alignment.Center)) { menus.play(item) }
+        var at by remember { mutableStateOf(Rect.Zero) }
+        val started = progress(item) > 0f && !item.isWatched
+        HoverButton(tr("More for {name}", "name" to episodeTitle(item)), DesktopGlyph.More, WideLook.mouseMore, WideLook.mouseMoreIcon, DarkLook.mouseMore, DarkLook.text,
+            Modifier.align(Alignment.BottomEnd).padding(end = WideLook.mouseMoreInset, bottom = if (started) 16.dp else WideLook.mouseMoreInset).onGloballyPositioned { at = it.boundsInWindow() }) {
+            menus.open = DesktopCardMenuRequest(item, inWatching, at.bottomLeft, opener)
+        }
     }
 }
 
 @Composable
-private fun HoverButton(label: String, icon: ImageVector, size: Dp, glyph: Dp, modifier: Modifier, onClick: () -> Unit) =
-    Box(modifier.size(size).focusProperties { canFocus = false }.clip(CircleShape).background(markGround(.78f)).clickable(role = Role.Button, onClick = onClick)
+internal fun HoverButton(label: String, icon: ImageVector, size: Dp, glyph: Dp, ground: Color, mark: Color, modifier: Modifier, onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val over by interaction.collectIsHoveredAsState()
+    val grown by androidx.compose.animation.core.animateFloatAsState(if (over) 1f + Motion.hoverFill else 1f, moving(Motion.hover))
+    Box(modifier.size(size).graphicsLayer { scaleX = grown; scaleY = grown }.focusProperties { canFocus = false }.clip(CircleShape).background(ground).clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(glyph), tint = Color.White)
+        Icon(icon, null, Modifier.size(glyph), tint = mark)
     }
+}
 
 /** At the point it was asked for, turned back from any side of the window it would cross. */
 internal class AtPoint(private val at: IntOffset, private val edge: Int) : PopupPositionProvider {
@@ -177,12 +191,13 @@ internal fun DesktopCardMenuHost(menus: DesktopCardMenus, account: Account?, c: 
                     Column(Modifier.padding(8.dp)) {
                         Text(episodeTitle(item), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val plays = item.playsFromCard()
-                        if (plays) MenuLine(if (item.isResumable) "Resume" else "Play", "play", touchActionIcon("play"), Modifier.focusRequester(first)) { close(); menus.play(item) }
-                        MenuLine("Open", "open", playIcon(item), if (plays) Modifier else Modifier.focusRequester(first)) { close(); c.open(item) }
-                        if (!item.isMissing && !item.isEmptyContainer) MenuLine(if (item.isWatched) "Mark unwatched" else "Mark watched", "watched", touchActionIcon("check")) {
-                            ask({ c.client.played(account, item.id, !item.isWatched) }) { item = item.copy(userData = it); changed = true; note = null }
+                        if (plays) MenuLine(if (item.isResumable) tr("Resume") else tr("Play"), "play", touchActionIcon("play"), Modifier.focusRequester(first)) { close(); menus.play(item) }
+                        MenuLine(tr("Open"), "open", playIcon(item), if (plays) Modifier else Modifier.focusRequester(first)) { close(); c.open(item) }
+                        if (!item.isMissing && !item.isEmptyContainer) MenuLine(if (item.isWatched) tr("Mark unwatched") else tr("Mark watched"), "watched", touchActionIcon("check")) {
+                            if (item.type == "Series") { close(); c.askAboutShow(item) { c.refreshHome() } }
+                            else ask({ c.client.played(account, item.id, !item.isWatched, watchedNow()) }) { c.forgetPlace(account, item.id); item = item.copy(userData = it); changed = true; note = null }
                         }
-                        MenuLine(if (item.userData.isFavorite) "Remove from favorites" else "Add to favorites", "favorite", touchActionIcon(if (item.userData.isFavorite) "heart" else "heart-outline")) {
+                        MenuLine(if (item.userData.isFavorite) tr("Remove from favorites") else tr("Add to favorites"), "favorite", touchActionIcon(if (item.userData.isFavorite) "heart" else "heart-outline")) {
                             ask({ c.client.favorite(account, item.id, !item.userData.isFavorite) }) { item = item.copy(userData = it); changed = true; note = null }
                         }
                         if (asked.inWatching) MenuLine(if (takenOut) PUT_BACK_IN_WATCHING else REMOVE_FROM_WATCHING, "watching", if (takenOut) DesktopGlyph.Plus else touchActionIcon("close")) {

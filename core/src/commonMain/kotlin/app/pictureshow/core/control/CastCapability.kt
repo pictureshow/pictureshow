@@ -5,6 +5,8 @@
 
 package app.pictureshow.core.control
 
+import app.pictureshow.core.leadsHome
+import app.pictureshow.core.parseIpv4
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -172,27 +174,8 @@ fun castReach(input: CastReachInput): CastReach {
         if (v4 != null && v4 ushr 22 == (100L shl 2 or 1L)) return CastReach("sender-vpn", false)
         if (v4 == null) return CastReach("vpn-possible", true)
     }
-    val private = host.endsWith(".local") ||
-        host.endsWith(".lan") ||
-        host.endsWith(".home.arpa") ||
-        ('.' !in host && !isV6) ||
-        (isV6 && (host.startsWith("fc") || host.startsWith("fd"))) ||
-        (v4 != null && isPrivateV4(v4))
-    return CastReach((if (private) "private-" else "public-") + scheme, true)
+    return CastReach((if (leadsHome(host)) "private-" else "public-") + scheme, true)
 }
-
-private fun parseIpv4(host: String): Long? {
-    val parts = host.split('.')
-    if (parts.size != 4) return null
-    var value = 0L
-    parts.forEach { part ->
-        val octet = part.toIntOrNull()?.takeIf { it in 0..255 && it.toString() == part } ?: return null
-        value = value shl 8 or octet.toLong()
-    }
-    return value
-}
-
-private fun isPrivateV4(v: Long) = v ushr 24 == 10L || v ushr 20 == 0xAC1L || v ushr 16 == 0xC0A8L
 
 private fun inRange(v: Long, cidr: String): Boolean {
     val network = parseIpv4(cidr.substringBefore('/')) ?: return false

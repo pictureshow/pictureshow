@@ -41,6 +41,9 @@ interface JellyfinService {
 
     suspend fun me(account: Account): ClientResult<User>
 
+    /** Whether this person runs the server. Null: it can't be told. */
+    suspend fun ownsServer(account: Account): Boolean? = null
+
     /** Optional same-user credential rotation; unsupported services retain the original account. */
     suspend fun separateDevice(account: Account): ClientResult<Account> = ClientResult.Success(account)
 
@@ -48,10 +51,11 @@ interface JellyfinService {
 }
 
 /** AUTH-01: an empty address, or one that can't be an address, gets an example rather than a rule. */
-const val ADDRESS_HELP = "Type your server's address, like jellyfin.example.com"
+val ADDRESS_HELP: String get() = tr("Type your server's address, like jellyfin.example.com")
 
 /** AUTH-01: nothing answered at the address that was typed. */
-const val ADDRESS_UNREACHED = "Couldn't reach a server at that address. Check the address, and that the server is on."
+val ADDRESS_UNREACHED: String
+    get() = tr("Couldn't reach a server at that address. Check the address, and that the server is on.")
 
 class JellyfinClient(
     private val client: HttpClient,
@@ -76,29 +80,20 @@ class JellyfinClient(
         var error = unreached
         var hint: String? = null
         for (url in candidates) {
-            val result = request(
-                url,
-                "System/Info/Public",
-                timeoutMillis = probeTimeout,
-                onNetworkFailure = { failure -> hint = hint ?: probeConnectionHint(url, failure) }
-            ) { text ->
-                val info = json.parseToJsonElement(text).jsonObject
-                if (info.string("ProductName") != "Jellyfin Server") {
-                    throw ProtocolFailure(ErrorKind.NOT_JELLYFIN, "This address is not a Jellyfin server.")
-                }
-                val version = info.string("Version")
-                if (!supportedVersion(version)) {
-                    throw ProtocolFailure(ErrorKind.UNSUPPORTED_VERSION, "Jellyfin 10.10.0 or newer is required (server reports $version).")
-                }
-                Server(info.string("Id"), info.string("ServerName"), url, version)
-            }
+            var moved: String? = null
+            var result = publicInfo(url, probeTimeout, { failure -> hint = hint ?: probeConnectionHint(url, failure) }) { moved = it }
+            moved?.let { result = publicInfo(it, probeTimeout) }
             when (result) {
-                is ClientResult.Success -> return result
+                is ClientResult.Success -> return if (AddressCandidates.asksFirst(address, result.value.url)) {
+                    ClientResult.Failure(unencrypted(result.value.url))
+                } else {
+                    result
+                }
                 is ClientResult.Failure -> {
                     val candidateError = if (result.error.kind == ErrorKind.INVALID_CREDENTIALS) {
                         ClientError(
                             ErrorKind.SERVER,
-                            "This address blocks public server information. Check the server or reverse proxy settings."
+                            tr("This address blocks public server information. Check the server or reverse proxy settings.")
                         )
                     } else {
                         // Before sign-in the likely fault is the address just typed, not the connection.
@@ -109,6 +104,33 @@ class JellyfinClient(
             }
         }
         return ClientResult.Failure(hint?.takeIf { error.kind == ErrorKind.NETWORK }?.let { error.copy(message = it) } ?: error)
+    }
+
+    /** Reads who answers at [url]. [onMoved] hears of its own https address, when that is all it says. */
+    private suspend fun publicInfo(
+        url: String,
+        timeoutMillis: Long,
+        onNetworkFailure: suspend (Throwable) -> Unit = {},
+        onMoved: (String) -> Unit = {}
+    ): ClientResult<Server> = request(
+        url,
+        PUBLIC_INFO,
+        timeoutMillis = timeoutMillis,
+        onNetworkFailure = onNetworkFailure,
+        onRedirect = { location -> AddressCandidates.movedToHttps(url, PUBLIC_INFO, location)?.let(onMoved) }
+    ) { text ->
+        val info = json.parseToJsonElement(text).jsonObject
+        if (info.string("ProductName") != "Jellyfin Server") {
+            throw ProtocolFailure(ErrorKind.NOT_JELLYFIN, tr("This address is not a Jellyfin server."))
+        }
+        val version = info.string("Version")
+        if (!supportedVersion(version)) {
+            throw ProtocolFailure(
+                ErrorKind.UNSUPPORTED_VERSION,
+                tr("Jellyfin 10.10.0 or newer is required (server reports {version}).", "version" to version)
+            )
+        }
+        Server(info.string("Id"), info.string("ServerName"), url, version)
     }
 
     override suspend fun publicUsers(server: Server): ClientResult<List<User>> = request(server.url, "Users/Public") { text ->
@@ -227,6 +249,12 @@ class JellyfinClient(
             user(json.parseToJsonElement(it).jsonObject)
         }
 
+    override suspend fun ownsServer(account: Account): Boolean? = (
+        request(account.server.url, "Users/Me", token = account.accessToken, requestIdentity = identity.forAccount(account)) {
+            json.parseToJsonElement(it).jsonObject.getValue("Policy").jsonObject.getValue("IsAdministrator").jsonPrimitive.boolean
+        } as? ClientResult.Success
+        )?.value
+
     override suspend fun logout(account: Account): ClientResult<Unit> = request(
         account.server.url,
         "Sessions/Logout",
@@ -236,15 +264,18 @@ class JellyfinClient(
     ) {
     }
 
-    /** Existing authorization approves a fresh identity for the same user; no password is retained or requested. */
-    suspend fun renewDevice(account: Account, newDeviceId: String): ClientResult<Account> {
+    /**
+     * Existing authorization approves a fresh identity for the same user; no password is retained or requested. The short limits
+     * keep a start from waiting for it; whoever has the time to wait gives longer ones.
+     */
+    suspend fun renewDevice(account: Account, newDeviceId: String, stepMs: Long = 1_000, exchangeMs: Long = 2_000): ClientResult<Account> {
         val fresh = JellyfinClient(client, identity.copy(deviceId = newDeviceId))
-        val enabled = fresh.request(account.server.url, "QuickConnect/Enabled", timeoutMillis = 1_000) {
+        val enabled = fresh.request(account.server.url, "QuickConnect/Enabled", timeoutMillis = stepMs) {
             json.parseToJsonElement(it).jsonPrimitive.boolean
         }
         if (enabled is ClientResult.Failure) return enabled
-        if (!(enabled as ClientResult.Success).value) return failure(ErrorKind.SERVER, "The server could not complete the request.")
-        val initiated = fresh.request(account.server.url, "QuickConnect/Initiate", HttpMethod.Post, timeoutMillis = 1_000) {
+        if (!(enabled as ClientResult.Success).value) return failure(ErrorKind.SERVER, tr("The server could not complete the request."))
+        val initiated = fresh.request(account.server.url, "QuickConnect/Initiate", HttpMethod.Post, timeoutMillis = stepMs) {
             val value = json.parseToJsonElement(it).jsonObject
             val code = value.string("Code")
             require(code.length == 6 && code.all(Char::isDigit))
@@ -258,35 +289,35 @@ class JellyfinClient(
             HttpMethod.Post,
             token = account.accessToken,
             requestIdentity = identity.forAccount(account),
-            timeoutMillis = 1_000
+            timeoutMillis = stepMs
         ) { require(json.parseToJsonElement(it).jsonPrimitive.boolean) }
         if (approved is ClientResult.Failure && approved.error.kind == ErrorKind.INVALID_CREDENTIALS) {
             // Quick Connect can be disabled between Enabled and Authorize. Only expire the saved
             // credential when a normal authenticated endpoint also refuses it.
-            val checked = withTimeoutOrNull(1_000) { me(account) }
+            val checked = withTimeoutOrNull(stepMs) { me(account) }
             return if (checked is ClientResult.Failure && checked.error.kind == ErrorKind.INVALID_CREDENTIALS) {
                 approved
             } else {
-                failure(ErrorKind.SERVER, "The server could not complete the request.")
+                failure(ErrorKind.SERVER, tr("The server could not complete the request."))
             }
         }
         if (approved is ClientResult.Failure && approved.error.kind != ErrorKind.NETWORK) return approved
         // Exchange is cached by the server. A lost reply can safely be retried with the same
         // secret and identity, within one bounded window rather than minting another device.
-        val exchanged = withTimeoutOrNull(2_000) {
+        val exchanged = withTimeoutOrNull(exchangeMs) {
             suspend fun exchange() = fresh.request(
                 account.server.url,
                 "Users/AuthenticateWithQuickConnect",
                 HttpMethod.Post,
                 buildJsonObject { put("Secret", secret) },
-                timeoutMillis = 2_000
+                timeoutMillis = exchangeMs
             ) { fresh.account(account.server, it) }
             val first = exchange()
             if (first is ClientResult.Failure && first.error.kind == ErrorKind.NETWORK) exchange() else first
-        } ?: failure(ErrorKind.NETWORK, "The server took too long to respond. Check your connection and try again.")
+        } ?: failure(ErrorKind.NETWORK, tr("The server took too long to respond. Check your connection and try again."))
         return if (exchanged is ClientResult.Success && exchanged.value.user.id != account.user.id) {
-            withTimeoutOrNull(2_000) { fresh.logout(exchanged.value) }
-            failure(ErrorKind.INVALID_RESPONSE, "The server returned an unexpected response.")
+            withTimeoutOrNull(exchangeMs) { fresh.logout(exchanged.value) }
+            failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an unexpected response."))
         } else {
             exchanged
         }
@@ -311,6 +342,7 @@ class JellyfinClient(
         expiryStatus: Boolean = false,
         timeoutMillis: Long = ApiTimeouts.REQUEST_MILLIS,
         onNetworkFailure: suspend (Throwable) -> Unit = {},
+        onRedirect: (String) -> Unit = {},
         decode: (String) -> T
     ): ClientResult<T> = try {
         withTimeoutOrNull(timeoutMillis) {
@@ -323,17 +355,19 @@ class JellyfinClient(
                     setBody(body.toString())
                 }
             }
+            if (response.status.value in REDIRECTS) response.headers[HttpHeaders.Location]?.let(onRedirect)
             when (response.status.value) {
                 in 200..299 -> ClientResult.Success(decode(response.bodyAsText()))
                 401, 404 -> if (expiryStatus) {
+                    // Not shown: a new code takes its place.
                     failure(ErrorKind.EXPIRED, "The Quick Connect code expired.")
                 } else if (response.status.value == 401) {
                     failure(
                         ErrorKind.INVALID_CREDENTIALS,
                         if (path == "Users/AuthenticateByName") {
-                            "That username and password didn't work. Check them and try again."
+                            tr("That username and password didn't work. Check them and try again.")
                         } else {
-                            "This sign-in has expired. Sign in again."
+                            tr("This sign-in has expired. Sign in again.")
                         }
                     )
                 } else {
@@ -342,26 +376,27 @@ class JellyfinClient(
                 403 -> ClientResult.Failure(accessRefusal(signIn = path == "Users/AuthenticateByName"))
                 else -> statusFailure(response.status.value)
             }
-        } ?: failure(ErrorKind.NETWORK, "The server took too long to respond. Check your connection and try again.")
+        } ?: failure(ErrorKind.NETWORK, tr("The server took too long to respond. Check your connection and try again."))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: ProtocolFailure) {
         failure(error.kind, error.message.orEmpty())
     } catch (_: SerializationException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned an unreadable response.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an unreadable response."))
     } catch (_: IllegalArgumentException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned an incomplete response.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an incomplete response."))
     } catch (_: NoSuchElementException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned an incomplete response.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an incomplete response."))
     } catch (_: ClassCastException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned an unexpected response.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an unexpected response."))
     } catch (error: Exception) {
         onNetworkFailure(error)
-        failure(ErrorKind.NETWORK, "Could not reach the server. Check your connection and try again.")
+        failure(ErrorKind.NETWORK, tr("Could not reach the server. Check your connection and try again."))
     }
 
-    private fun statusFailure(status: Int): ClientResult.Failure =
-        ClientResult.Failure(ClientError(ErrorKind.SERVER, "The server could not complete the request ($status).", status))
+    private fun statusFailure(status: Int): ClientResult.Failure = ClientResult.Failure(
+        ClientError(ErrorKind.SERVER, tr("The server could not complete the request ({status}).", "status" to status), status)
+    )
 
     private class ProtocolFailure(val kind: ErrorKind, message: String) : Exception(message)
 }
@@ -382,6 +417,16 @@ private fun supportedVersion(version: String): Boolean {
     return !version.contains('-')
 }
 
+private const val PUBLIC_INFO = "System/Info/Public"
+private val REDIRECTS = setOf(301, 302, 303, 307, 308)
+
+/** AUTH-29: the sentence under "Connect without encryption?". A page that can't ask shows it and goes no further. */
+fun unencrypted(url: String): ClientError = ClientError(
+    ErrorKind.UNENCRYPTED,
+    tr("{address} doesn't offer a secure connection. Others on this network could get into your account.", "address" to serverHost(url)),
+    address = url
+)
+
 private fun probeErrorPriority(kind: ErrorKind): Int = when (kind) {
     ErrorKind.UNSUPPORTED_VERSION -> 4
     ErrorKind.NOT_JELLYFIN -> 3
@@ -399,9 +444,15 @@ private fun probeErrorPriority(kind: ErrorKind): Int = when (kind) {
 fun accessRefusal(signIn: Boolean): ClientError = ClientError(
     ErrorKind.SERVER,
     if (signIn) {
-        "The server turned this account away. It may be outside its allowed viewing hours, or turned off. Ask your server administrator."
+        tr(
+            "The server turned this account away. It may be outside its allowed viewing hours, or turned off. " +
+                "Ask your server administrator."
+        )
     } else {
-        "The server didn't allow this for your account. If it has viewing hours, this may be outside them. Ask your server administrator."
+        tr(
+            "The server didn't allow this for your account. If it has viewing hours, this may be outside them. " +
+                "Ask your server administrator."
+        )
     },
     403
 )

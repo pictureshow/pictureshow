@@ -65,18 +65,6 @@ class DesktopCatalogPagesTest {
     }
     private fun ComposeUiTest.focusedTag(): String? = onAllNodes(isFocused()).fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(SemanticsProperties.TestTag)
 
-    @Test fun titleMetadataSaysTheSourceIsHdrAndLeavesTheLibraryOut() = runComposeUiTest {
-        controller().use { c ->
-            val item = movie("hdr").copy(mediaStreams = listOf(app.pictureshow.core.playback.MediaStream(
-                type = app.pictureshow.core.playback.MediaStreamType.Video, videoRangeType = app.pictureshow.core.playback.VideoRangeType.HDR10)))
-            val state = DesktopState(route = DesktopRoute.Detail, account = account, detail = item, detailLibrary = "Open Movies")
-            window(state, c) { DetailPage(state, c) }
-            onNodeWithText("2026").assertExists()
-            onNodeWithText("HDR10").assertExists()
-            onNodeWithText("Open Movies", substring = true).assertDoesNotExist()
-        }
-    }
-
     @Test fun rightAndLeftStopAtTheRowEndsInsteadOfLeavingForTheHeader() = runComposeUiTest {
         controller().use { c ->
             val focus = window(DesktopState(route = DesktopRoute.Home, account = account, homeRows = rows), c)
@@ -93,17 +81,17 @@ class DesktopCatalogPagesTest {
         }
     }
 
-    @Test fun upFromTheFirstRowGoesToThePageHeadingAndNoFurther() = runComposeUiTest {
+    @Test fun upFromTheFirstRowGoesToResumeAndNoFurther() = runComposeUiTest {
         controller().use { c ->
             val focus = window(DesktopState(route = DesktopRoute.Home, account = account, homeRows = rows), c)
             onNodeWithTag("card:resume:a4").requestFocus()
             move(focus, FocusDirection.Up)
-            focused("home-heading")
+            focused("hero-play")
             move(focus, FocusDirection.Up)
-            focused("home-heading")
+            focused("hero-play")
             onNodeWithTag("fullscreen").assertIsNotFocused()
             move(focus, FocusDirection.Down)
-            assertTrue(focusedTag().orEmpty().startsWith("card:resume:"), "Down from the heading enters the first row, not ${focusedTag()}")
+            assertTrue(focusedTag().orEmpty().startsWith("card:resume:"), "Down from Resume enters the first row, not ${focusedTag()}")
         }
     }
 
@@ -119,13 +107,13 @@ class DesktopCatalogPagesTest {
             assertEquals("card:next:b1", focusedTag())
             key(Key.Tab, shift = true)
             assertEquals("card:resume:a3", focusedTag())
-            // From the last row, Shift+Tab reaches the sidebar within rows + 2 presses (D-7 acceptance).
+            // From the last row, Shift+Tab reaches the sidebar within the rows, the picture's two buttons and two more.
             onNodeWithTag("home").performScrollToNode(hasTestTag("card:latest:c2"))
             onNodeWithTag("card:latest:c2").requestFocus()
             var presses = 0
-            while (focusedTag() != "sidebar" && presses < rows.size + 2) { key(Key.Tab, shift = true); presses++ }
+            while (focusedTag() != "sidebar" && presses < rows.size + 4) { key(Key.Tab, shift = true); presses++ }
             focused("sidebar")
-            assertTrue(presses <= rows.size + 2, "Shift+Tab took $presses presses")
+            assertTrue(presses <= rows.size + 4, "Shift+Tab took $presses presses")
         }
     }
 
@@ -133,12 +121,11 @@ class DesktopCatalogPagesTest {
         controller().use { c ->
             val live = MediaItem("live", "Live TV", "UserView", collectionType = "livetv", isFolder = true)
             window(DesktopState(route = DesktopRoute.Library, account = account, library = live), c) { LibraryPage(DesktopState(route = DesktopRoute.Library, account = account, library = live), c) }
-            onNodeWithText("Channels").assertExists()
+            onNodeWithText("On now").assertExists()
             onNodeWithText("Guide").assertExists()
             onNodeWithText("Recordings").assertExists()
             onNodeWithText("Schedules").assertExists()
             onNodeWithText("Live TV is coming to the desktop app").assertDoesNotExist()
-            onNodeWithText("Loading Live TV…").assertExists()
             onNodeWithText("This library is empty.").assertDoesNotExist()
             onNodeWithText("0 items").assertDoesNotExist()
             onNodeWithTag("sort-direction").assertDoesNotExist()

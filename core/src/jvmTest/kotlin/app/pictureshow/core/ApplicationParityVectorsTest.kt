@@ -686,6 +686,15 @@ class ApplicationParityVectorsTest {
                         Json.decodeFromJsonElement(input.getValue("segments")),
                         input["earlyNext"]?.jsonPrimitive?.booleanOrNull ?: true
                     )?.let(::JsonPrimitive) ?: JsonNull
+                    "next-card" -> buildJsonObject {
+                        val segments = Json.decodeFromJsonElement<List<MediaSegment>>(input.getValue("segments"))
+                        val duration = input.getValue("durationMs").jsonPrimitive.long
+                        val position = input.getValue("positionMs").jsonPrimitive.long
+                        val early = input.getValue("earlyNext").jsonPrimitive.boolean
+                        val putAway = input["putAway"]?.jsonPrimitive?.booleanOrNull ?: false
+                        put("card", nextCard(position, duration, segments, early, putAway).name.lowercase())
+                        put("completes", nextCompletes(position, duration, segments, early))
+                    }
                     "season-watched-shown" -> detailSeasonShownWatched(
                         Json.decodeFromJsonElement<MediaItem>(input.getValue("season")),
                         input.getValue("episodes").jsonArray.map {

@@ -17,8 +17,13 @@ kotlin {
             implementation(libs.serialization.json)
             implementation(libs.coroutines.core)
         }
-        jvmTest.dependencies {
-            implementation(libs.ktor.client.okhttp)
+        jvmMain.dependencies {
+            implementation(libs.bouncycastle)
+        }
+        jvmTest {
+            // Stand-ins for a Cast device and its server, which app/'s tests use too.
+            kotlin.srcDir("src/castFakes/kotlin")
+            dependencies { implementation(libs.ktor.client.okhttp) }
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -149,5 +154,13 @@ tasks.named<ProcessResources>("jvmTestProcessResources") {
     from(rootProject.file("spec/vectors")) {
         include("*.json")
         into("vector-inventory")
+    }
+}
+
+// What every platform's translation reader must answer (spec/words/README.md).
+tasks.named<ProcessResources>("jvmTestProcessResources") {
+    from(rootProject.file("spec/words")) {
+        include("cases.json")
+        into("words")
     }
 }

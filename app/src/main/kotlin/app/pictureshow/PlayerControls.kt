@@ -8,11 +8,7 @@ package app.pictureshow
 import android.content.Context
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -20,14 +16,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,25 +29,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.util.Util
-import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.ButtonScale
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.ProvideTextStyle
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
+import app.pictureshow.tv.Button
+import app.pictureshow.tv.RoundButton
 import kotlinx.coroutines.delay
 
 /**
@@ -145,16 +131,12 @@ internal fun ControlsAutoHide(
     }
 }
 
-/** Keep player pills inside TalkBack's native outline; remote-only focus retains TV enlargement. */
-@Composable
-internal fun playerButtonScale() = ButtonDefaults.scale(focusedScale = if (rememberAssistiveServiceInUse()) 1f else 1.1f)
-
 internal fun playbackToggleState(paused: Boolean, showPlayButton: Boolean): String = if (paused) {
-    "Paused"
+    tr("Paused")
 } else if (showPlayButton) {
-    "Not playing"
+    tr("Not playing")
 } else {
-    "Playing"
+    tr("Playing")
 }
 
 /** The label names the next action; the state names what playback is doing now. */
@@ -182,7 +164,7 @@ internal fun PlaybackToggle(
         // The anchor of the transport row: larger, no caption (the icon is universal); its words stay in semantics.
         TvChromeButton(
             touchActionIcon(if (showPlayButton) "play" else "pause"),
-            actionLabel ?: if (showPlayButton) "Play" else "Pause",
+            actionLabel ?: if (showPlayButton) tr("Play") else tr("Pause"),
             onClick = onClick,
             modifier = modifier.onFocusChanged { focused = it.isFocused }.semantics {
                 stateDescription = if (ended && focused && primaryState == null) beforeEnd[0] else current
@@ -198,7 +180,6 @@ internal fun PlaybackToggle(
         enabled = enabled,
         liveStyle = liveStyle,
         fillContentWidth = liveStyle,
-        scale = playerButtonScale(),
         icon = if (liveStyle) null else playerActionIcon(if (showPlayButton) "play" else "pause"),
         modifier = modifier.onFocusChanged { focused = it.isFocused }.semantics {
             stateDescription = if (ended && focused && primaryState == null) beforeEnd[0] else current
@@ -208,7 +189,7 @@ internal fun PlaybackToggle(
             Icon(touchActionIcon(if (showPlayButton) "play" else "pause"), null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(actionLabel ?: if (showPlayButton) "Play" else "Pause", maxLines = 1, softWrap = false)
+        Text(actionLabel ?: if (showPlayButton) tr("Play") else tr("Pause"), maxLines = 1, softWrap = false)
     }
 }
 
@@ -226,89 +207,28 @@ internal fun PlayerActionButton(
     enabled: Boolean = true,
     liveStyle: Boolean = false,
     fillContentWidth: Boolean = false,
-    scale: ButtonScale = playerButtonScale(),
     icon: ImageVector? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     if (!liveStyle && icon != null) {
-        var focused by remember { mutableStateOf(false) }
-        val accessible = rememberAssistiveServiceInUse()
-        Surface(
+        RoundButton(
+            label = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    content = content
+                )
+            },
             onClick = onClick,
-            enabled = enabled,
-            modifier = modifier
-                .wholePlayerActionPaint()
-                .widthIn(min = 56.dp)
-                .onFocusChanged { focused = it.isFocused },
-            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(14.dp)),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                contentColor = Color(0xFFD0D5E2),
-                focusedContainerColor = Color.Transparent,
-                focusedContentColor = Color.White,
-                pressedContainerColor = Color.Transparent,
-                pressedContentColor = Color.White,
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = Color(0xFF7A8090)
-            ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = if (accessible) 1f else 1.08f)
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val circleBg = when {
-                    !enabled -> Color.White.copy(alpha = 0.08f)
-                    focused -> Color.White
-                    else -> Color.White.copy(alpha = 0.14f)
-                }
-                val circleBorder = when {
-                    !enabled -> Color.White.copy(alpha = 0.10f)
-                    focused -> Color.White
-                    else -> Color.White.copy(alpha = 0.24f)
-                }
-                val iconTint = when {
-                    !enabled -> Color.White.copy(alpha = 0.35f)
-                    focused -> Color(0xFF10131C)
-                    else -> Color(0xFFF0F3FA)
-                }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(circleBg, CircleShape)
-                        .border(1.dp, circleBorder, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
-                }
-                val captionColor = when {
-                    !enabled -> Color(0xFF7A8090)
-                    focused -> Color.White
-                    else -> Color(0xFFD0D5E2)
-                }
-                CompositionLocalProvider(LocalContentColor provides captionColor) {
-                    ProvideTextStyle(
-                        MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            content = content
-                        )
-                    }
-                }
-            }
-        }
+            modifier = modifier.wholePlayerActionPaint(),
+            enabled = enabled
+        ) { Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp)) }
         return
     }
     Button(
         onClick = onClick,
         modifier = modifier.wholePlayerActionPaint().then(if (liveStyle) Modifier.height(48.dp) else Modifier),
         enabled = enabled,
-        scale = scale,
         contentPadding = if (liveStyle) PaddingValues(horizontal = 16.dp) else ButtonDefaults.ContentPadding
     ) {
         if (liveStyle) {
@@ -341,5 +261,13 @@ internal class PlayerLastAction<T : Any> {
 }
 
 /** What a Back or Forward button is called: the seconds it really moves (SET-25). */
-internal fun skipLabel(forward: Boolean, milliseconds: Long): String =
-    "${if (forward) "Forward" else "Back"} ${milliseconds / 1_000} seconds"
+internal fun skipLabel(forward: Boolean, milliseconds: Long): String {
+    val seconds = (milliseconds / 1_000).toInt()
+    return if (forward) {
+        // For translators: a player button that jumps ahead in the video.
+        trn(seconds, "Forward {n} second", "Forward {n} seconds")
+    } else {
+        // For translators: a player button that jumps back in the video.
+        trn(seconds, "Back {n} second", "Back {n} seconds")
+    }
+}

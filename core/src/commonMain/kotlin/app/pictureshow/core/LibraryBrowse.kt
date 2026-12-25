@@ -58,7 +58,7 @@ fun letterJump(sortNames: List<String>, letter: String): LetterJump {
     return LetterJump(letters.indexOf(letter), JUMP_LETTERS.filter { it in present })
 }
 
-/** BROWSE-06: most titles a Play or Shuffle queue holds. */
+/** BROWSE-06: how many titles are read before a list starts playing, and the most a Shuffle holds. */
 const val QUEUE_LIMIT = 300
 
 data class CollectionPlayScope(val includeItemTypes: String, val recursive: Boolean, val filtered: Boolean)

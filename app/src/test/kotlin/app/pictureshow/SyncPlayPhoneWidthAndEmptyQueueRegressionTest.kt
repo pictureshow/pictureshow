@@ -199,21 +199,21 @@ class SyncPlayPhoneWidthAndEmptyQueueRegressionTest {
             state = state.copy(phase = "Paused", queue = listOf(SyncPlayQueueRow("entry-a", "A real film", true)))
         }
         compose.waitForIdle()
-        assertUnavailableFactStillVisible()
+        assertUnavailableFactStillVisible(tv)
         compose.runOnIdle {
             state = state.copy(phase = "Error", notice = SyncNotice(SyncNoticeKind.PLAYBACK_FAILED, SyncNoticeTone.ERROR))
         }
         compose.waitForIdle()
         compose.onNodeWithTag("sync:status").assertExists()
-        assertUnavailableFactStillVisible()
+        assertUnavailableFactStillVisible(tv)
         compose.runOnIdle { state = state.copy(phase = "Idle", notice = null, queue = emptyList()) }
         compose.waitForIdle()
         compose.onNodeWithTag("sync:local").assertDoesNotExist()
     }
 
-    private fun assertUnavailableFactStillVisible() {
+    private fun assertUnavailableFactStillVisible(tv: Boolean) {
         compose.onNodeWithTag("sync:local").performScrollTo().assertIsDisplayed()
-            .assertTextContains("This device: Playback status unavailable", substring = true)
+            .assertTextContains("${if (tv) "This TV" else "This device"}: Playback status unavailable", substring = true)
     }
 
     @Test fun joinedEmptyDebugFixtureUsesTheRealNoMediaProjection() {

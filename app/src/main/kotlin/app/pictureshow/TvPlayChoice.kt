@@ -6,13 +6,15 @@ package app.pictureshow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,7 +26,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -33,10 +34,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.tv.Button
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.RowShape
+import app.pictureshow.ui.TvLook
 
 /** PLAY-65 on TV: the row's last line, as quiet as text until the remote is on it. */
 @Composable
@@ -45,22 +49,19 @@ internal fun TvPlayChoiceLine(choice: PlayChoiceState, enabled: Boolean, modifie
     Button(
         onClick = { open = true },
         enabled = enabled,
-        scale = ButtonDefaults.scale(focusedScale = 1f),
-        shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ButtonDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
-            focusedContainerColor = MaterialTheme.colorScheme.inverseSurface,
-            focusedContentColor = MaterialTheme.colorScheme.inverseOnSurface
-        ),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-        modifier = modifier.testTag("detail:choice").semantics { contentDescription = "Plays ${choice.line}. Change" }
+        modifier = modifier.testTag("detail:choice").semantics { contentDescription = playChoiceSpoken(choice) },
+        rest = Rest.Clear,
+        shape = RowShape
     ) {
-        Text("${choice.line}  \u203A", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            choice.parts.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        Icon(tvIcon("chevron-down"), contentDescription = null, modifier = Modifier.padding(start = 6.dp).size(TvLook.buttonIcon))
     }
     if (open) {
         rememberReadyChoice(choice)?.let { ready ->
-            PlayerPanel(PLAY_CHOICE_TITLE, { open = false }, scrollable = false) { TvPlayChoiceSheet(ready) }
+            PlayerPanel(PLAY_CHOICE_TITLE, { open = false }, scrollable = false, overPage = true) { TvPlayChoiceSheet(ready) }
         }
     }
 }
@@ -73,7 +74,9 @@ private fun TvPlayChoiceSheet(choice: PlayChoiceState) {
         first.requestIfAttached()
     }
     Column(
-        Modifier.tvSheetSurface(TV_SHEET_WIDTH).padding(horizontal = 20.dp, vertical = 28.dp).testTag("detail:choice-sheet"),
+        Modifier.tvSheetSurface(
+            TV_SHEET_WIDTH
+        ).padding(horizontal = TV_SHEET_EDGE, vertical = TvLook.marginTop).testTag("detail:choice-sheet"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(PLAY_CHOICE_TITLE, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
@@ -94,12 +97,19 @@ private fun TvPlayChoiceSheet(choice: PlayChoiceState) {
                     val opens = group === focused && (chosen || group.selected == null && key == group.rows.first().first)
                     Button(
                         onClick = { choice.choose(group, key) },
-                        scale = ButtonDefaults.scale(focusedScale = 1f),
-                        shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
-                        colors = tvSheetRowColors(),
                         contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = (if (opens) Modifier.focusRequester(first) else Modifier).fillMaxWidth().height(TV_SHEET_ROW_HEIGHT)
-                            .testTag("detail:choice:${group.tag}:$key").semantics { selected = chosen }
+                        modifier = (
+                            if (opens) {
+                                Modifier.focusRequester(
+                                    first
+                                )
+                            } else {
+                                Modifier
+                            }
+                            ).fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT)
+                            .testTag("detail:choice:${group.tag}:$key").semantics { selected = chosen },
+                        rest = Rest.Clear,
+                        shape = RowShape
                     ) { TvSheetRowContent(label, selected = chosen, track = group.tag != "version") }
                 }
             }
@@ -113,6 +123,6 @@ private fun TvPlayChoiceSheet(choice: PlayChoiceState) {
  */
 internal fun Modifier.underDetailActions() = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
-    val lift = 14.dp.roundToPx()
+    val lift = 4.dp.roundToPx()
     layout(placeable.width, (placeable.height - lift).coerceAtLeast(0)) { placeable.placeRelative(-12.dp.roundToPx(), -lift) }
 }
