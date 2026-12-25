@@ -3,6 +3,7 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.core.tr
 import java.net.InetAddress
 import java.net.NoRouteToHostException
 import java.net.SocketException
@@ -11,8 +12,10 @@ import java.net.UnknownHostException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal const val MAC_LOCAL_NETWORK_HINT = "Pictureshow needs Local Network access to connect to this server. " +
-    "Allow Pictureshow in System Settings > Privacy & Security > Local Network, then try again."
+internal val MAC_LOCAL_NETWORK_HINT: String get() = tr(
+    "Pictureshow needs Local Network access to connect to this server. " +
+        "Allow Pictureshow in System Settings > Privacy & Security > Local Network, then try again."
+)
 
 internal suspend fun macLocalNetworkHint(
     url: String,
@@ -20,6 +23,7 @@ internal suspend fun macLocalNetworkHint(
     os: String = System.getProperty("os.name"),
     resolve: (String) -> Array<InetAddress> = InetAddress::getAllByName
 ): String? {
+    // Not shown: OS name.
     if (!os.startsWith("Mac")) return null
     val blocked = generateSequence(failure) { it.cause }.take(16).any { cause ->
         cause is NoRouteToHostException ||

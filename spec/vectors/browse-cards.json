@@ -486,6 +486,53 @@
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
     {
+      "id": "card-caption.movie-with-two-versions-says-so",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "ProductionYear": 1978,
+          "MediaSourceCount": 2
+        }
+      },
+      "expected": {
+        "caption": "1978 · 2 versions"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-caption.one-version-is-not-worth-a-word",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "ProductionYear": 1978,
+          "MediaSourceCount": 1
+        }
+      },
+      "expected": {
+        "caption": "1978"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-caption.versions-without-a-year",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "MediaSourceCount": 3
+        }
+      },
+      "expected": {
+        "caption": "3 versions"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
       "id": "card-caption.movie-without-a-year-shows-nothing",
       "operation": "card-caption",
       "input": {
@@ -548,7 +595,7 @@
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
     {
-      "id": "card-caption.episode-shows-series-number-and-length",
+      "id": "card-caption.episode-shows-number-series-and-length",
       "operation": "card-caption",
       "input": {
         "item": {
@@ -561,7 +608,7 @@
         }
       },
       "expected": {
-        "caption": "Show · S1 E2 · 45m"
+        "caption": "S1 E2 · Show · 45m"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
@@ -578,7 +625,7 @@
         }
       },
       "expected": {
-        "caption": "Show · Special E3"
+        "caption": "Special E3 · Show"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },

@@ -192,11 +192,11 @@ class CatalogDetailReadRecoveryTest {
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { state.value = state.value.copy(loading = false) }
         awaitFreshRetryPublication()
-        compose.onNodeWithTag("detail:favorite").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        // CAT-05: Mark watched now follows Favorite, away from Play.
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        // CAT-05: Favorite follows Watched, away from Play.
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         advanceFrames(12)
-        compose.onNodeWithTag("detail:played").assertIsFocused()
+        compose.onNodeWithTag("detail:favorite").assertIsFocused()
         compose.onNodeWithTag("detail:retry").assertDoesNotExist()
         compose.mainClock.autoAdvance = true
     }
@@ -344,11 +344,11 @@ class CatalogDetailReadRecoveryTest {
         compose.runOnIdle { state.value = state.value.copy(loading = true) }
         advanceFrames(6)
         compose.onNodeWithTag("detail:retry").assertIsFocused()
-        compose.onNodeWithTag("detail:favorite").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        // CAT-05: Mark watched now follows Favorite, away from Play.
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        // CAT-05: Favorite follows Watched, away from Play.
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         advanceFrames(12)
-        compose.onNodeWithTag("detail:played").assertIsFocused()
+        compose.onNodeWithTag("detail:favorite").assertIsFocused()
         compose.onNodeWithTag("detail:retry").assertDoesNotExist()
         compose.runOnIdle { assertTrue(state.value.loading) }
         compose.mainClock.autoAdvance = true
@@ -632,7 +632,7 @@ class CatalogDetailReadRecoveryTest {
         val episode = MediaItem("episode", "Invented episode", "Episode")
         val service = CatalogModelsTest.FakeCatalog().apply {
             detail = ClientResult.Success(series)
-            seasonItems = ClientResult.Success(ItemPage(listOf(season)))
+            seasonItems = ClientResult.Success(ItemPage(listOf(season, season.copy(id = "other", name = "Another season"))))
             episodeBlock = { _, _ -> ClientResult.Success(ItemPage(listOf(episode))) }
         }
         val accounts = AccountStore(object : TextPersistence {
@@ -649,8 +649,8 @@ class CatalogDetailReadRecoveryTest {
             PictureshowTheme { CatalogDetail(state, {}, vm::season, {}, {}, vm::reload, origin = series) }
         }
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        compose.onNodeWithTag("detail:seasons:season").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
+        compose.onNodeWithTag("detail:season-tab:season").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithTag("detail:season-tab:season").assertIsFocused()
         compose.runOnIdle {
             service.episodeBlock = { _, _ -> ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Episodes unavailable")) }
             vm.season(season)
@@ -760,7 +760,7 @@ class CatalogDetailReadRecoveryTest {
         }
         advanceFrames(12)
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        compose.onNodeWithText("Mark unwatched").assertExists()
+        compose.onNodeWithText("Watched").assertExists()
     }
 
     @Test fun aFailedSeasonActionKeepsItsUnknownValueNeutralUntilTheFreshRead() {
@@ -782,10 +782,10 @@ class CatalogDetailReadRecoveryTest {
         }
         compose.onNodeWithTag("detail:played", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Mark watched").assertDoesNotExist()
-        compose.onNodeWithText("Mark unwatched").assertDoesNotExist()
+        compose.onNodeWithText("Watched").assertDoesNotExist()
         compose.runOnIdle { state.value = state.value.copy(playbackPending = false, readFailed = false, error = null) }
         advanceFrames(12)
-        compose.onNodeWithText("Mark unwatched").assertExists()
+        compose.onNodeWithText("Watched").assertExists()
     }
 
     @Test fun aMovieRetrySaysLoadingItemRatherThanLoadingEpisodes() {

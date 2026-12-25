@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,16 +50,30 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.core.counted
+import app.pictureshow.core.decimal
 import app.pictureshow.core.playback.SubtitleTiming
-import java.util.Locale
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.RowShape
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
-/** PLAY-11 (core `SubtitleTiming.label`) without its "Timing: " prefix, for the Subtitles sheet's row value. */
-internal fun subtitleDelayValue(delayMs: Int): String =
-    SubtitleTiming.label(delayMs).removePrefix("Timing: ").replaceFirstChar { it.uppercase() }
+/** PLAY-11's wording (core `SubtitleTiming.label`) without its "Timing: ", for the Subtitles sheet's row value. */
+internal fun subtitleDelayValue(delayMs: Int): String {
+    val value = SubtitleTiming.normalize(delayMs)
+    val amount = counted(abs(value))
+    return when {
+        value == 0 -> tr("In sync")
+        value > 0 -> tr("+{n} ms (later)", "n" to amount)
+        else -> tr("−{n} ms (earlier)", "n" to amount)
+    }
+}
 
 /**
  * PLAY-11 on TV: a small card over the picture, so the whole line being timed stays in view. The value has focus:
@@ -73,8 +88,7 @@ internal fun SubtitleDelayBar(
     /** PLAY-64 times the sound with the same card. */
     audio: Boolean = false
 ) {
-    val name = if (audio) "Audio delay" else "Subtitle delay"
-    val moved = if (audio) "Audio" else "Subtitles"
+    val name = if (audio) tr("Audio delay") else tr("Subtitle delay")
     val value = remember { FocusRequester() }
     val reset = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
@@ -86,9 +100,12 @@ internal fun SubtitleDelayBar(
         live[0] = next
         onChange(next, held)
     }
-    val state = String.format(Locale.ROOT, "%+.1f s", delayMs / 1000.0)
+    // For translators: a delay in seconds, with its sign: "+0.5 s".
+    val state = tr("{n} s", "n" to (if (delayMs < 0) "-" else "+") + decimal(abs(delayMs) / 1000.0, 1, fixed = true))
     Column(
-        modifier.width(480.dp).background(tvSheetColor(), RoundedCornerShape(16.dp)).padding(horizontal = 20.dp, vertical = 14.dp)
+        modifier.width(
+            480.dp
+        ).background(tvSheetColor(), RoundedCornerShape(TvLook.panelRadius)).padding(horizontal = 20.dp, vertical = 14.dp)
             .testTag("delay:bar"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -96,14 +113,17 @@ internal fun SubtitleDelayBar(
         Text(
             name,
             style = MaterialTheme.typography.titleSmall,
-            color = Color(0xFFB8BFCE),
+            color = DarkLook.second,
             // The panel itself already says its name.
             modifier = Modifier.clearAndSetSemantics { hideFromAccessibility() }
         )
         val content = if (focused) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface
         Row(
-            Modifier.fillMaxWidth().height(TV_SHEET_ROW_HEIGHT)
-                .background(if (focused) MaterialTheme.colorScheme.inverseSurface else Color.Transparent, RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT)
+                .background(
+                    if (focused) MaterialTheme.colorScheme.inverseSurface else Color.Transparent,
+                    RoundedCornerShape(TvLook.pictureRadius)
+                )
                 .testTag("delay:value")
                 .semantics(mergeDescendants = false) {
                     contentDescription = name
@@ -133,7 +153,9 @@ internal fun SubtitleDelayBar(
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDone),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DelayEnd("‹  Earlier", "$moved earlier", "delay:earlier", state, content, SubtitleTiming.canStep(delayMs, -1)) {
+            val earlier = if (audio) tr("Audio earlier") else tr("Subtitles earlier")
+            val sooner = "‹  " + trIn("subtitle timing", "Earlier")
+            DelayEnd(sooner, earlier, "delay:earlier", state, content, SubtitleTiming.canStep(delayMs, -1)) {
                 change(SubtitleTiming.step(live[0], -1), false)
             }
             Text(
@@ -144,24 +166,25 @@ internal fun SubtitleDelayBar(
                 maxLines = 1,
                 modifier = Modifier.weight(1f).clearAndSetSemantics { hideFromAccessibility() }
             )
-            DelayEnd("Later  ›", "$moved later", "delay:later", state, content, SubtitleTiming.canStep(delayMs, 1)) {
+            val later = if (audio) tr("Audio later") else tr("Subtitles later")
+            val further = trIn("subtitle timing", "Later") + "  ›"
+            DelayEnd(further, later, "delay:later", state, content, SubtitleTiming.canStep(delayMs, 1)) {
                 change(SubtitleTiming.step(live[0], 1), false)
             }
         }
         // Keeps its place at zero, so the card never changes size under the viewer.
-        androidx.tv.material3.Button(
+        app.pictureshow.tv.Button(
             onClick = {
                 value.requestFocus()
                 change(0, false)
             },
             enabled = delayMs != 0,
-            scale = ButtonDefaults.scale(focusedScale = 1f),
-            shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
-            colors = tvSheetRowColors(),
             contentPadding = PaddingValues(horizontal = 16.dp),
             modifier = Modifier.height(36.dp).focusRequester(reset).focusProperties { up = value }.testTag("delay:reset")
-                .semantics { stateDescription = state }
-        ) { Text("Reset", style = MaterialTheme.typography.bodyMedium) }
+                .semantics { stateDescription = state },
+            rest = Rest.Clear,
+            shape = RowShape
+        ) { Text(tr("Reset"), style = MaterialTheme.typography.bodyMedium) }
     }
     LaunchedEffect(Unit) {
         withFrameNanos { }

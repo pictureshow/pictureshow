@@ -114,7 +114,7 @@ class SupporterScreenTest {
         compose.onNodeWithText("Waiting for Google Play to confirm your payment.").assertIsDisplayed()
         compose.onNodeWithTag("supporter:purchase").assertDoesNotExist()
         compose.runOnIdle { state = SupporterState.Unavailable(BillingFailure.ProductMissing) }
-        compose.onNodeWithText(compose.activity.getString(R.string.supporter_product_unavailable)).assertIsDisplayed()
+        compose.onNodeWithText("The Supporter subscription is not available in Google Play.").assertIsDisplayed()
         compose.onNodeWithTag("supporter:purchase").assertDoesNotExist()
         compose.onNodeWithTag("supporter:back").assertDoesNotExist()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -128,7 +128,7 @@ class SupporterScreenTest {
         compose.onNodeWithTag("supporter:purchase").assertDoesNotExist()
         compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         compose.onNodeWithText(
-            compose.activity.getString(R.string.supporter_manage_fallback)
+            "To manage or cancel, open Google Play Store → Payments and subscriptions → Subscriptions."
         ).assertIsDisplayed()
     }
 }

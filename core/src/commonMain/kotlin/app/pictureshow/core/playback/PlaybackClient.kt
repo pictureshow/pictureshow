@@ -7,6 +7,7 @@ import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
+import app.pictureshow.core.tr
 import io.ktor.client.HttpClient
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -36,7 +37,9 @@ data class PlaybackRequest(
     /** A track: its file is opened from the audio route. */
     val audio: Boolean = false,
     /** PLAY-60: whose device profile to send; the decision carries it back. */
-    val engine: PlaybackEngine = PlaybackEngine.Media3
+    val engine: PlaybackEngine = PlaybackEngine.Media3,
+    /** PLAY-68: the player can show an [Hdr10Base] file through a plain HEVC decoder, so it may be offered as it is. */
+    val hdr10Base: Boolean = false
 )
 
 /** Jellyfin ticks are 100 ns. */
@@ -68,7 +71,13 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
         itemId: String,
         capabilities: DeviceCapabilities,
         playback: PlaybackRequest = PlaybackRequest()
-    ): ClientResult<PlayOutcome> = negotiate(account, itemId, playbackInfoRequest(account, capabilities, playback), playback)
+    ): ClientResult<PlayOutcome> = negotiate(
+        account,
+        itemId,
+        playbackInfoRequest(account, capabilities, playback),
+        playback,
+        capabilities.takeIf { playback.hdr10Base && !playback.audio && playback.engine == PlaybackEngine.Media3 }
+    )
 
     /**
      * The same negotiation for an output that isn't this device, such as a Cast receiver: [profile] is that output's
@@ -103,7 +112,8 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
         account: Account,
         itemId: String,
         requestBody: PlaybackInfoRequest,
-        playback: PlaybackRequest
+        playback: PlaybackRequest,
+        hdr10Base: DeviceCapabilities? = null
     ): ClientResult<PlayOutcome> {
         var body = requestBody.copy(audioStreamIndex = requestBody.audioStreamIndex?.takeIf { it >= 0 })
         var info = playbackInfo(account, itemId, body)
@@ -141,6 +151,32 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
                 }
             }
         }
+        // PLAY-68. Nothing was opened yet, so asking again starts no encoder. A failed or converting answer changes nothing.
+        if (hdr10Base != null && body.enableDirectPlay && info is ClientResult.Success && info.value.errorCode == null) {
+            val source = info.value.mediaSources.firstOrNull {
+                (boundSourceId == null || it.id == boundSourceId) &&
+                    (it.requiresOpening || it.supportsDirectPlay || it.supportsDirectStream || !it.transcodingUrl.isNullOrBlank())
+            }
+            val video = source?.mediaStreams?.firstOrNull { it.type == MediaStreamType.Video }
+            if (source != null &&
+                !source.id.isNullOrBlank() &&
+                !source.requiresOpening &&
+                !Hdr10Base.keep(source) &&
+                video != null &&
+                Hdr10Base.plays(video, hdr10Base)
+            ) {
+                val again = playbackInfo(
+                    account,
+                    itemId,
+                    body.copy(mediaSourceId = source.id, deviceProfile = DeviceProfileBuilder.buildForHdr10Base(hdr10Base))
+                )
+                val opened = (again as? ClientResult.Success)?.value?.takeIf { it.errorCode == null }
+                if (opened?.mediaSources?.any { it.id == source.id && Hdr10Base.keep(it) } == true) {
+                    boundSourceId = source.id
+                    info = again
+                }
+            }
+        }
         return when (val result = info) {
             is ClientResult.Failure -> result
             is ClientResult.Success -> {
@@ -153,7 +189,7 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
                     }
                     if (source?.requiresOpening == true && source.liveStreamId.isNullOrBlank()) {
                         val token = source.openToken?.takeIf(String::isNotBlank)
-                            ?: return failure(ErrorKind.INVALID_RESPONSE, "The server did not supply a live source open token.")
+                            ?: return failure(ErrorKind.INVALID_RESPONSE, tr("The server didn't open this channel."))
                         val opened = openLiveStream(
                             account,
                             OpenLiveStreamRequest(
@@ -177,7 +213,10 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
                             is ClientResult.Success -> {
                                 val live = opened.value.mediaSource
                                 if (live.liveStreamId.isNullOrBlank()) {
-                                    return failure(ErrorKind.INVALID_RESPONSE, "The server did not return the opened live source identity.")
+                                    return failure(
+                                        ErrorKind.INVALID_RESPONSE,
+                                        tr("The server did not return the opened live source identity.")
+                                    )
                                 }
                                 ownedLiveStream = live.liveStreamId?.takeIf { live.requiresClosing && it.isNotBlank() }
                                 // The opened source can have a different source id. It is the authoritative answer.
@@ -240,7 +279,14 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
                 if (outcome is PlayOutcome.Unplayable && ownedLiveStream != null) {
                     val cleanup = closeLiveStream(account, ownedLiveStream)
                     if (cleanup is ClientResult.Failure) {
-                        return failure(ErrorKind.SERVER, "${outcome.message} The live source could not be closed: ${cleanup.error.message}")
+                        return failure(
+                            ErrorKind.SERVER,
+                            tr(
+                                "{problem} The live source could not be closed: {reason}",
+                                "problem" to outcome.message,
+                                "reason" to cleanup.error.message
+                            )
+                        )
                     }
                 }
                 ClientResult.Success(outcome)
@@ -336,32 +382,32 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
                             decode("")
                         )
                     } else {
-                        failure(ErrorKind.SERVER, "The requested media is no longer available (404).", 404)
+                        failure(ErrorKind.SERVER, tr("The requested media is no longer available ({status}).", "status" to 404), 404)
                     }
-                    401 -> failure(ErrorKind.INVALID_CREDENTIALS, "The server no longer accepts this sign-in. Sign in again.", 401)
+                    401 -> failure(ErrorKind.INVALID_CREDENTIALS, tr("The server no longer accepts this sign-in. Sign in again."), 401)
                     // The number travels with it: a proxy's 502 to 504 means the server gave no answer, and the player waits (PLAY-66).
                     else -> failure(
                         ErrorKind.SERVER,
-                        "The server could not complete the request (${response.status.value}).",
+                        tr("The server could not complete the request ({status}).", "status" to response.status.value),
                         response.status.value
                     )
                 }
             } ?: run {
                 failure = PlaybackReportFailure.Timeout
-                failure(ErrorKind.NETWORK, "The server took too long to respond. Check your connection and try again.")
+                failure(ErrorKind.NETWORK, tr("The server took too long to respond. Check your connection and try again."))
             }
         } catch (cancelled: CancellationException) {
             failure = PlaybackReportFailure.Cancelled
             throw cancelled
         } catch (_: SerializationException) {
             failure = PlaybackReportFailure.InvalidResponse
-            return failure(ErrorKind.INVALID_RESPONSE, "The server returned an unreadable response.")
+            return failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an unreadable response."))
         } catch (_: IllegalArgumentException) {
             failure = PlaybackReportFailure.InvalidResponse
-            return failure(ErrorKind.INVALID_RESPONSE, "The server returned an incomplete response.")
+            return failure(ErrorKind.INVALID_RESPONSE, tr("The server returned an incomplete response."))
         } catch (_: Exception) {
             failure = PlaybackReportFailure.Network
-            return failure(ErrorKind.NETWORK, "Could not reach the server. Check your connection and try again.")
+            return failure(ErrorKind.NETWORK, tr("Could not reach the server. Check your connection and try again."))
         } finally {
             observe?.invoke(PlaybackHttpOutcome(status, failure))
         }

@@ -34,20 +34,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.pictureshow.core.tr
 
 /** The overflow belongs to its trigger; choosing Delete opens the separate scoped confirmation. */
 @Composable
 internal fun LiveTouchRecordingMenu(itemId: String, title: String, onDeleteRecording: () -> Unit) {
     var expanded by remember(itemId) { mutableStateOf(false) }
     Box(Modifier.testTag("live:recording:options:$itemId")) {
-        LiveIcon("more", "Recording options for $title", false) { expanded = true }
+        LiveIcon("more", tr("Recording options for {title}", "title" to title), false) { expanded = true }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.testTag("live:recording:menu:$itemId")
         ) {
             DropdownMenuItem(
-                text = { Text("Delete recording…") },
+                text = { Text(tr("Delete recording…")) },
                 onClick = {
                     expanded = false
                     onDeleteRecording()
@@ -69,7 +70,7 @@ internal fun LiveTouchChoiceMenu(
     title: String,
     onDismiss: () -> Unit,
     actions: List<Pair<String, () -> Unit>>,
-    destructiveLabels: Set<String>,
+    destructiveIndex: Int?,
     selectedIndex: Int?
 ) {
     val scroll = rememberScrollState()
@@ -87,7 +88,7 @@ internal fun LiveTouchChoiceMenu(
                         .selectableGroup().testTag("live:menu-choices")
                 ) {
                     actions.forEachIndexed { index, action ->
-                        val destructive = action.first in destructiveLabels
+                        val destructive = index == destructiveIndex
                         val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                         if (selectedIndex != null) {
                             TouchRadioRow(
@@ -120,6 +121,6 @@ internal fun LiveTouchChoiceMenu(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Close")) } }
     )
 }

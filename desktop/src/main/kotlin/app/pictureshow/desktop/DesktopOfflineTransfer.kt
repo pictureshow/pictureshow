@@ -250,6 +250,7 @@ internal class OfflineResourceTransfer(
     }
 }
 
+// Not shown: OS error text for a full disk.
 private fun isDiskFull(e: IOException): Boolean = e.message.orEmpty().contains("ENOSPC") || e.message.orEmpty().contains("No space left")
 
 

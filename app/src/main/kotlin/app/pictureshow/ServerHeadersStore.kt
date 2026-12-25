@@ -23,6 +23,7 @@ import app.pictureshow.core.retainedServerHeaderOrigins
 import app.pictureshow.core.sanitizeSavedHeaders
 import app.pictureshow.core.secureServerHeaderOrigin
 import app.pictureshow.core.serverHeaderOrigin
+import app.pictureshow.core.tr
 import java.io.IOException
 import java.security.KeyStore
 import java.util.UUID
@@ -189,18 +190,21 @@ private fun writeReentryOrigins(values: MutablePreferences, origins: Set<String>
     }
 }
 
+/** A server that still has to cancel a token is only reached with its headers, though it is off the list. */
+private fun AccountSnapshot.serversAsked(): List<app.pictureshow.core.Server> = rememberedServers + retiredDeviceAccounts.map { it.server }
+
 /** Called in the same DataStore transaction as [AccountPersistence.write] when servers are removed. */
 private fun retainServerHeaders(values: MutablePreferences, snapshot: AccountSnapshot): Boolean {
     val saved = decodeSavedServerHeadersOrNull(values)
     if (saved == null) {
         values.remove(SERVER_HEADERS_PREF)
     } else if (saved.isNotEmpty()) {
-        val kept = retainedServerHeaderOrigins(saved.keys, snapshot.rememberedServers)
+        val kept = retainedServerHeaderOrigins(saved.keys, snapshot.serversAsked())
         if (kept.size != saved.size) writeSavedServerHeaders(values, saved.filterKeys { it in kept })
     }
     if (values[SERVER_HEADERS_REENTRY_PREF] != null) {
         val reentry = decodeReentryOrigins(values)
-        val keptReentry = retainedServerHeaderOrigins(reentry, snapshot.rememberedServers)
+        val keptReentry = retainedServerHeaderOrigins(reentry, snapshot.serversAsked())
         if (keptReentry.size != reentry.size) writeReentryOrigins(values, keptReentry)
     }
     return saved == null
@@ -214,11 +218,18 @@ private fun writeSavedServerHeaders(values: MutablePreferences, entries: Map<Str
     }
 }
 
-internal enum class HeaderProblem(val message: String) {
-    NEEDS_REENTRY("Custom headers need re-entry."),
-    RETRY("Custom headers are unavailable. Try again."),
-    HTTPS_REQUIRED("Use an HTTPS address for custom headers."),
-    SERVER_REMOVED("This server is no longer remembered.")
+internal enum class HeaderProblem {
+    NEEDS_REENTRY,
+    RETRY,
+    HTTPS_REQUIRED,
+    SERVER_REMOVED;
+
+    val message get() = when (this) {
+        NEEDS_REENTRY -> tr("Custom headers need re-entry.")
+        RETRY -> tr("Custom headers are unavailable. Try again.")
+        HTTPS_REQUIRED -> tr("Use an HTTPS address for custom headers.")
+        SERVER_REMOVED -> tr("This server is no longer remembered.")
+    }
 }
 
 internal data class SavedHeaderNames(val names: List<String>, val missing: Set<String>)
@@ -232,10 +243,10 @@ internal data class HeaderIssues(val byOrigin: Map<String, HeaderProblem> = empt
 }
 
 internal fun customHeadersLabel(count: Int, problem: HeaderProblem?): String = when (problem) {
-    HeaderProblem.NEEDS_REENTRY -> "Custom headers · needs re-entry"
-    HeaderProblem.RETRY -> "Custom headers · unavailable"
-    HeaderProblem.HTTPS_REQUIRED -> "Custom headers · HTTPS required"
-    else -> if (count == 0) "Custom headers" else "Custom headers ($count)"
+    HeaderProblem.NEEDS_REENTRY -> tr("Custom headers · needs re-entry")
+    HeaderProblem.RETRY -> tr("Custom headers · unavailable")
+    HeaderProblem.HTTPS_REQUIRED -> tr("Custom headers · HTTPS required")
+    else -> customHeadersTitle(count)
 }
 
 internal const val SIGN_IN_HEADERS = "auth.staged_headers"
@@ -506,7 +517,7 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
             val current = memory.value ?: return@serializeWrite
             val active = retainedServerHeaderOrigins(
                 current.headers.keys + current.issues.byOrigin.keys + listOfNotNull(attempt?.origin),
-                snapshot.rememberedServers
+                snapshot.serversAsked()
             )
             val headers = current.headers.filterKeys { it in active }.toMutableMap()
             if (attempt != null) headers[attempt.origin] = checkNotNull(committed)

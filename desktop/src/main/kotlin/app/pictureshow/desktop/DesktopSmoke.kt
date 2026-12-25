@@ -452,7 +452,9 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
             File(out,"discovery-result.json").writeText("{\"found\":true}\n")
         }
         screenshot("01-server");screenshot("01b-server-minimum",listOf(800 to 600))
-        click("server-address");type(server);click("connect");ready(DesktopRoute.SignIn);checks["server"]=true;screenshot("02-sign-in");screenshot("02c-sign-in-minimum",listOf(800 to 600))
+        click("type-address");click("server-address");type(server);click("connect");ready(DesktopRoute.SignIn);checks["server"]=true;screenshot("02-sign-in");screenshot("02c-sign-in-minimum",listOf(800 to 600))
+        waitFor("a code or the form") { DesktopUiProbe.bounds.containsKey("quick-code") || DesktopUiProbe.bounds.containsKey("username") }
+        if (!DesktopUiProbe.bounds.containsKey("username")) click("use-password")
         click("username");waitFor("username has actual keyboard focus") { DesktopUiProbe.focus["username"]==true };type(user);click("password");waitFor("password has actual keyboard focus") { DesktopUiProbe.focus["password"]==true };type("wrong-password");click("sign-in")
         waitFor("recoverable password rejection") { c.state.value.route==DesktopRoute.SignIn && !c.state.value.busy && c.state.value.errorKind==ErrorKind.INVALID_CREDENTIALS }
         waitFor("rejected password is focused") { DesktopUiProbe.focus["password"]==true }
@@ -652,7 +654,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
             check(c.state.value.server?.url?.trimEnd('/')==server.trimEnd('/')) { "Sign-out did not retain the selected server" }
         } else {
             if(c.state.value.route==DesktopRoute.Accounts) click("add-server")
-            ready(DesktopRoute.Servers);click("server-address");type(server);click("connect");ready(DesktopRoute.SignIn)
+            ready(DesktopRoute.Servers);click("type-address");click("server-address");type(server);click("connect");ready(DesktopRoute.SignIn)
         }
         // The code stands beside the form; nothing has to be pressed for it.
         waitFor("Quick Connect code"){c.state.value.route==DesktopRoute.SignIn&&c.state.value.quickCode!=null&&DesktopUiProbe.bounds.containsKey("quick-code")}
