@@ -33,6 +33,14 @@ export const browseSliceVectors: Record<
         "voice-search-query": (i) => search.voiceQuery(i.results),
     },
     "title-lists": {
+        "show-page-episode": (i) =>
+            lists.showPageEpisode(
+                i.title,
+                i.season,
+                i.episodes,
+                i.shown,
+                i.nextUp,
+            )?.Id ?? null,
         "season-page-episode": (i) =>
             lists.seasonPageEpisode(i.season, i.episodes, i.shown, i.nextUp)
                 ?.Id ?? null,
@@ -44,6 +52,22 @@ export const browseSliceVectors: Record<
                 .collectionRows(i.items)
                 .map((r) => ({ title: r.title, ids: ids(r.items) })),
         "list-queue": (i) => ids(lists.listQueue(i.items, i.from)),
+        "list-read": async (i) => {
+            const pages = structuredClone(i.pages),
+                asked: number[] = [],
+                reader = new lists.ListReader<any>(i.titles, async (t, at) => {
+                    asked.push(at);
+                    return pages[t.Id].shift();
+                });
+            let read = await reader.read(300);
+            for (let n = i.again ?? 0; n > 0; n--)
+                read = await reader.read(300);
+            return {
+                ids: ids(read),
+                failed: reader.failed,
+                ...(i.again !== undefined && { asked }),
+            };
+        },
         "list-place": (i) => lists.listPlace(i.queue, i.at, i.playing),
         "list-count": (i) => lists.listCountLabel(i.items, i.total),
         "list-length": (i) => lists.listLengthLabel(i.ticks),
@@ -53,6 +77,7 @@ export const browseSliceVectors: Record<
         "air-date": (i) => family.airDate(i.item),
         "episode-marker": (i) => family.episodeMarker(i.item),
         "episode-title": (i) => family.episodeTitle(i.item),
+        "numbered-episode-title": (i) => family.numberedEpisodeTitle(i.item),
         "series-years": (i) => family.seriesYears(i.item),
         "series-network": (i) => family.seriesNetwork(i.item),
         "person-facts": (i) => family.personFacts(i.item, i.today),
@@ -72,6 +97,7 @@ export const browseSliceVectors: Record<
         "chapter-fallback-backdrop": (i) => family.chapterBackdrop(i.item),
         "chapter-row-times-only": (i) => family.chapterTimesOnly(i.item),
         "person-credit": (i) => family.credit(i.person),
+        "season-title": (i) => family.seasonTitle(i.item),
         "detail-play-label": (i) => family.playLabel(i.item, i.playItem),
         "detail-primary-label": (i) => family.primaryLabel(i.item, i.playItem),
         "card-caption": (i) => card.cardCaption(i.item),
@@ -218,11 +244,8 @@ export const browseSliceVectors: Record<
         "music-most-played-artists": (i) =>
             personal.musicMostPlayedArtistIds(i.tracks),
         "music-instant-mix-seed": (i) =>
-            personal.musicInstantMixSeed(
-                i.played,
-                i.favorites,
-                i.recentAlbums,
-            )?.Id ?? null,
+            personal.musicInstantMixSeed(i.played, i.favorites, i.recentAlbums)
+                ?.Id ?? null,
     },
     "seek-previews": {
         "library-kind": (i) =>
@@ -231,8 +254,7 @@ export const browseSliceVectors: Record<
         "options-for": (i) =>
             SeekPreviewPolicy.optionsFor(i.target, i.options, i.currentMode),
         eligible: (i) => SeekPreviewPolicy.eligible(i.item, i.intervalMs),
-        progress: (i) =>
-            SeekPreviewPolicy.progress(i.items, i.options, i.mode),
+        progress: (i) => SeekPreviewPolicy.progress(i.items, i.options, i.mode),
         percent: (i) => SeekPreviewPolicy.percent(i.done, i.total),
         "days-left": (i) =>
             SeekPreviewPolicy.daysLeft(i.earlier ?? null, i.now, i.remaining),

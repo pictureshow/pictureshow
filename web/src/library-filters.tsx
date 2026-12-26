@@ -5,10 +5,10 @@
 import { Icon } from "./icons";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { spatialKey } from "./navigation";
-import { encode, type Jellyfin } from "@pictureshow/core";
+import { encode, sentences, tr, type Jellyfin } from "@pictureshow/core";
 import {
     RESOLUTIONS,
-    WATCH_STATES,
+    watchStates,
     constraintKeys,
     filterLanguages,
     filterResultLabel,
@@ -34,10 +34,31 @@ type Languages = {
 type Named = { Id: string; Name: string };
 type Pick = "Studio" | "Tag" | "Person";
 
+function pickLabel(kind: Pick): string {
+    switch (kind) {
+        case "Studio":
+            return tr("Studio");
+        case "Tag":
+            return tr("Tag");
+        case "Person":
+            return tr("Person");
+    }
+}
+function findPickLabel(kind: Pick): string {
+    switch (kind) {
+        case "Studio":
+            return tr("Find a studio");
+        case "Tag":
+            return tr("Find a tag");
+        case "Person":
+            return tr("Find a person");
+    }
+}
+
 const message = (error: unknown) =>
     error instanceof Error
         ? error.message
-        : "The server could not complete the request. Try again.";
+        : tr("The server could not complete the request. Try again.");
 
 /** A long list opens in the same sheet: found by name, one chosen. */
 function Picker({
@@ -112,22 +133,25 @@ function Picker({
     ];
     return (
         <>
-            <div className="sheet-top library-filter-pick-top">
+            <div
+                // Not shown: CSS class names.
+                className="sheet-top library-filter-pick-top"
+            >
                 <button
                     type="button"
                     className="sheet-close"
-                    aria-label="Back to filters"
-                    title="Back"
+                    aria-label={tr("Back to filters")}
+                    title={tr("Back")}
                     onClick={back}
                 >
                     <Icon name="back" />
                 </button>
-                <h2>{kind}</h2>
+                <h2>{pickLabel(kind)}</h2>
             </div>
             <div className="library-filter-people">
                 <input
-                    aria-label={"Find a " + kind.toLowerCase()}
-                    placeholder={"Find a " + kind.toLowerCase()}
+                    aria-label={findPickLabel(kind)}
+                    placeholder={findPickLabel(kind)}
                     type="search"
                     autoFocus
                     value={term}
@@ -139,7 +163,7 @@ function Picker({
                 />
                 <div
                     role="radiogroup"
-                    aria-label={kind}
+                    aria-label={pickLabel(kind)}
                     onKeyDown={(e) => {
                         if (e.key !== "Enter") return;
                         e.preventDefault();
@@ -158,22 +182,28 @@ function Picker({
                                         back();
                                 }}
                             />
-                            {value?.Name ?? "Any"}
+                            {value?.Name ?? tr("Any")}
                         </label>
                     ))}
                 </div>
-                {!found && !error && <p role="status">Loading choices…</p>}
+                {!found && !error && (
+                    <p role="status">{tr("Loading choices…")}</p>
+                )}
                 {found && !found.length && term.trim() && (
-                    <p>Nothing matches “{term.trim()}”.</p>
+                    <p>
+                        {tr("Nothing matches “{query}”.", {
+                            query: term.trim(),
+                        })}
+                    </p>
                 )}
                 {error && (
                     <div role="alert">
-                        <p>Choices couldn't load. {error}</p>
+                        <p>{sentences([tr("Choices couldn't load."), error])}</p>
                         <button
                             type="button"
                             onClick={() => setAttempt((a) => a + 1)}
                         >
-                            Retry
+                            {tr("Retry")}
                         </button>
                     </div>
                 )}
@@ -279,13 +309,14 @@ export function FilterDialog({
     const years = [...new Set(facets?.Years ?? [])].sort((a, b) => b - a),
         decades = [...new Set(years.map((y) => Math.floor(y / 10) * 10))];
     const row = (
+        fieldKey: string,
         label: string,
         chosen: string,
         options: React.ReactNode,
         change: (value: string) => void,
         extra: { disabled?: boolean; autoFocus?: boolean } = {},
     ) => {
-        const at = id + label.replaceAll(" ", "-");
+        const at = id + "-" + fieldKey;
         return (
             <div className="library-filter-row">
                 <label htmlFor={at}>{label}</label>
@@ -303,7 +334,7 @@ export function FilterDialog({
     /** "Any" and the server's list; what is chosen stays listed when the list lacks it. */
     const anyOf = (list: string[], chosen?: string | null) => (
         <>
-            <option value="">Any</option>
+            <option value="">{tr("Any")}</option>
             {[
                 ...new Set([
                     ...(chosen && !list.includes(chosen) ? [chosen] : []),
@@ -337,12 +368,13 @@ export function FilterDialog({
             data-pick={kind}
             onClick={() => setPick(kind)}
         >
-            {kind}
-            <span>{chosen ?? "Any"}</span>
+            {pickLabel(kind)}
+            <span>{chosen ?? tr("Any")}</span>
             <Icon name="chevron-right" />
         </button>
     );
     const language = (
+        fieldKey: string,
         label: string,
         list: LanguageFacet[] | undefined,
         chosen: FilterLanguage | null | undefined,
@@ -351,6 +383,7 @@ export function FilterDialog({
         const all = filterLanguages(list ?? []);
         if (!all.length && !chosen) return null;
         return row(
+            fieldKey,
             label,
             chosen?.name ?? "",
             anyOf(
@@ -405,7 +438,7 @@ export function FilterDialog({
                                           Id: draft.personId,
                                           Name:
                                               draft.personName ??
-                                              "Selected person",
+                                              tr("Selected person"),
                                       }
                                     : undefined
                                 : pick === "Studio"
@@ -433,12 +466,13 @@ export function FilterDialog({
                     />
                 )}
                 <div className="sheet-top" hidden={!!pick}>
-                    <h2 id={`${id}-title`}>Filters</h2>
+                    <h2 id={`${id}-title`}>{tr("Filters")}</h2>
                     <button
                         type="button"
-                        className="sheet-close"
-                        aria-label="Cancel"
-                        title="Close"
+                        // Not shown: CSS class names.
+                        className="sheet-close sheet-done"
+                        aria-label={tr("Cancel")}
+                        title={tr("Close")}
                         onClick={() => ref.current?.close()}
                     >
                         <Icon name="close" />
@@ -451,19 +485,22 @@ export function FilterDialog({
                 >
                     {error && (
                         <div className="library-filter-error" role="alert">
-                            <p>Choices couldn't load. {error}</p>
+                            <p>
+                                {sentences([tr("Choices couldn't load."), error])}
+                            </p>
                             <button
                                 type="button"
                                 onClick={() => setAttempt((a) => a + 1)}
                             >
-                                Retry
+                                {tr("Retry")}
                             </button>
                         </div>
                     )}
                     {row(
-                        "Watched or not",
+                        "watched",
+                        tr("Watched or not"),
                         watchState(draft),
-                        WATCH_STATES.map(([key, label]) => (
+                        watchStates().map(([key, label]) => (
                             <option key={key} value={key}>
                                 {label}
                             </option>
@@ -471,19 +508,28 @@ export function FilterDialog({
                         (key) => setDraft((d) => withWatchState(d, key)),
                         { autoFocus: true },
                     )}
-                    {toggle("Favorites", !!draft.favorite, (favorite) =>
+                    {toggle(tr("Favorites"), !!draft.favorite, (favorite) =>
                         set({ favorite }),
                     )}
                     {shows &&
                         row(
-                            "Still being made",
+                            "status",
+                            tr("Still being made"),
                             draft.status ?? "",
                             <>
-                                <option value="">Any</option>
+                                <option value="">{tr("Any")}</option>
                                 <option value="Continuing">
-                                    Still running
+                                    {
+                                        // For translators: whether a show is over or new episodes still come.
+                                        tr("Still running")
+                                    }
                                 </option>
-                                <option value="Ended">Ended</option>
+                                <option value="Ended">
+                                    {
+                                        // For translators: whether a show is over or new episodes still come.
+                                        tr("Ended")
+                                    }
+                                </option>
                             </>,
                             (v) =>
                                 set({
@@ -492,7 +538,8 @@ export function FilterDialog({
                                 }),
                         )}
                     {row(
-                        "Genre",
+                        "genre",
+                        tr("Genre"),
                         draft.genre ?? "",
                         anyOf(facets?.Genres ?? [], draft.genre),
                         (v) => set({ genre: v || null }),
@@ -502,16 +549,20 @@ export function FilterDialog({
                     {(!!facets?.Tags?.length || !!draft.tag) &&
                         picker("Tag", draft.tag)}
                     {row(
-                        "Year",
+                        "year",
+                        tr("Year"),
                         draft.year != null ? String(draft.year) : "",
                         <>
-                            <option value="">Any</option>
+                            <option value="">{tr("Any")}</option>
                             {draft.year != null &&
                                 !years.includes(draft.year) && (
                                     <option>{draft.year}</option>
                                 )}
                             {decades.map((decade) => (
-                                <optgroup key={decade} label={`${decade}s`}>
+                                <optgroup
+                                    key={decade}
+                                    label={tr("{year}s", { year: decade })}
+                                >
                                     {years
                                         .filter(
                                             (y) =>
@@ -528,7 +579,8 @@ export function FilterDialog({
                         waiting,
                     )}
                     {row(
-                        "Age rating",
+                        "rating",
+                        tr("Age rating"),
                         draft.officialRating ?? "",
                         anyOf(
                             facets?.OfficialRatings ?? [],
@@ -538,7 +590,8 @@ export function FilterDialog({
                         waiting,
                     )}
                     {row(
-                        "Picture quality",
+                        "resolution",
+                        tr("Picture quality"),
                         draft.resolution ?? "ANY",
                         RESOLUTIONS.filter(
                             (r) =>
@@ -547,41 +600,44 @@ export function FilterDialog({
                         ).map((r) => (
                             <option key={r.value} value={r.value}>
                                 {shows && r.value === "HD"
-                                    ? "HD or better"
+                                    ? tr("HD or better")
                                     : r.summary}
                             </option>
                         )),
                         (v) => set({ resolution: v as Resolution }),
                     )}
                     {language(
-                        "Audio language",
+                        "audio",
+                        tr("Audio language"),
                         languages.AudioLanguages,
                         draft.audio,
                         (audio) => set({ audio }),
                     )}
                     {language(
-                        "Subtitle language",
+                        "subtitles",
+                        tr("Subtitle language"),
                         languages.SubtitleLanguages,
                         draft.subtitles,
                         (subtitles) => set({ subtitles }),
                     )}
-                    {toggle("Has subtitles", !!draft.hasSubtitles, (v) =>
+                    {toggle(tr("Has subtitles"), !!draft.hasSubtitles, (v) =>
                         set({ hasSubtitles: v }),
                     )}
-                    {toggle("Has a trailer", !!draft.hasTrailer, (v) =>
+                    {toggle(tr("Has a trailer"), !!draft.hasTrailer, (v) =>
                         set({ hasTrailer: v }),
                     )}
-                    {toggle("Has extras", !!draft.hasExtras, (v) =>
+                    {toggle(tr("Has extras"), !!draft.hasExtras, (v) =>
                         set({ hasExtras: v }),
                     )}
                     {picker(
                         "Person",
                         draft.personId
-                            ? (draft.personName ?? "Selected person")
+                            ? (draft.personName ?? tr("Selected person"))
                             : null,
                     )}
                 </div>
                 <div
+                    // Not shown: CSS class names.
                     className="library-filter-actions action-row"
                     hidden={!!pick}
                 >
@@ -593,7 +649,7 @@ export function FilterDialog({
                         )}
                     </button>
                     <button type="button" onClick={() => setDraft({})}>
-                        Clear all
+                        {tr("Clear all")}
                     </button>
                 </div>
             </form>

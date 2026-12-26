@@ -26,7 +26,7 @@ export function ArtPlaceholder({ hash }: { hash?: string }) {
     return (
         <canvas
             aria-hidden="true"
-            className="home-placeholder"
+            className="art-placeholder"
             ref={ref}
             width={20}
             height={12}
@@ -201,98 +201,4 @@ export function ResumeFrame({
     return target ? (
         <canvas className="home-frame" ref={canvas} hidden aria-hidden="true" />
     ) : null;
-}
-
-/** Hold the previous decoded frame through a quick change. Slow artwork gets its own placeholder. */
-export function HeroBackdrop({
-    client,
-    path,
-    hash,
-}: {
-    client: Jellyfin;
-    path: string;
-    hash?: string;
-}) {
-    const [layers, setLayers] = React.useState<{
-        front?: string;
-        back?: string;
-    }>({});
-    const visible = useRef<string | undefined>(undefined),
-        urls = useRef(new Set<string>());
-    useEffect(() => {
-        const controller = new AbortController();
-        let fade: ReturnType<typeof setTimeout> | undefined;
-        const clean = (keep?: string) => {
-            for (const url of urls.current)
-                if (url !== keep) {
-                    URL.revokeObjectURL(url);
-                    urls.current.delete(url);
-                }
-        };
-        const slow = setTimeout(() => {
-            if (!controller.signal.aborted) {
-                visible.current = undefined;
-                setLayers({});
-                clean();
-            }
-        }, 700);
-        async function load() {
-            const response = await fetchMedia(client.account!, path, {
-                signal: controller.signal,
-            });
-            const blob = await response.blob();
-            if (controller.signal.aborted) return;
-            const url = URL.createObjectURL(blob);
-            urls.current.add(url);
-            const image = new Image();
-            image.src = url;
-            try {
-                await image.decode();
-            } catch {
-                urls.current.delete(url);
-                URL.revokeObjectURL(url);
-                return;
-            }
-            if (controller.signal.aborted) {
-                urls.current.delete(url);
-                URL.revokeObjectURL(url);
-                return;
-            }
-            clearTimeout(slow);
-            const previous = visible.current;
-            visible.current = url;
-            setLayers({ front: url, back: previous });
-            fade = setTimeout(() => {
-                setLayers({ front: url });
-                clean(url);
-            }, 230);
-        }
-        void load().catch(() => {});
-        return () => {
-            controller.abort();
-            clearTimeout(slow);
-            clearTimeout(fade);
-        };
-    }, [client, path]);
-    useEffect(
-        () => () => {
-            for (const url of urls.current) URL.revokeObjectURL(url);
-            urls.current.clear();
-        },
-        [],
-    );
-    return (
-        <div className="home-backdrop">
-            {!layers.front && <ArtPlaceholder hash={hash} />}
-            {layers.back && <img key={layers.back} alt="" src={layers.back} />}
-            {layers.front && (
-                <img
-                    className="home-backdrop-current"
-                    key={layers.front}
-                    alt=""
-                    src={layers.front}
-                />
-            )}
-        </div>
-    );
 }

@@ -8,6 +8,8 @@ const saved = (key: string) => `pictureshow.search:${key}`;
 const draft = (key: string) => `pictureshow.search-draft:${key}`;
 /** What Search shows when its page comes back; forgotten with the person. */
 export const searchResults = new Map<string, unknown>();
+/** The rows of Search before anything is typed, as they last stood. */
+export const suggested = new Map<string, unknown>();
 
 export function readSearches(key: string): string[] {
     const value = JSON.parse(localStorage.getItem(saved(key)) ?? "[]");
@@ -37,6 +39,7 @@ export const saveDraft = (key: string, text: string) =>
 export function forgetSearches(account: Account) {
     const key = accountKey(account);
     searchResults.delete(key);
+    suggested.delete(key);
     try {
         localStorage.removeItem(saved(key));
         sessionStorage.removeItem(draft(key));

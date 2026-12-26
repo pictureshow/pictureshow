@@ -251,7 +251,8 @@ class ViewingSessionHttpTest {
             assertTrue(
                 wire.calls.indexOfLast { it.first.endsWith("/Stopped") } > wire.calls.indexOfLast { it.first.endsWith("/PlaybackInfo") }
             )
-            assertEquals(true, wire.reports("/Stopped").single()["Failed"]?.jsonPrimitive?.boolean)
+            // It had played, and the server keeps no place from a stop that failed.
+            assertEquals(false, wire.reports("/Stopped").single()["Failed"]?.jsonPrimitive?.boolean)
             session.close()
             runCurrent()
             assertEquals(2_400_000_000L, wire.reports("/Stopped").single()["PositionTicks"]?.jsonPrimitive?.long)

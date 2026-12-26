@@ -193,7 +193,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
 
     /** Opens a media response; the caller reads and closes it. [onCall] gets what ends the request from another thread. */
     open fun open(url: String, headers: Map<String, String>, range: String?, onCall: (cancel: () -> Unit) -> Unit): DesktopOfflineHttpResponse {
-        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(180)).GET().apply {
+        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(180)).GET().serverHeaders(url).apply {
             headers.forEach { (name, value) -> header(name, value) }
             // A compressed body would make Content-Length and resume offsets lie.
             header("Accept-Encoding", "identity")
@@ -209,13 +209,14 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
     }
 
     private fun <T> await(future: CompletableFuture<T>): T = try { future.get() }
+    // Not shown: internal error, caught and mapped to a status or network loss.
     catch (e: ExecutionException) { throw (e.cause as? IOException) ?: IOException(e.cause?.javaClass?.simpleName ?: "request failed") }
     catch (e: java.util.concurrent.CancellationException) { throw IOException("cancelled") }
 
     protected open suspend fun call(url: String, authorization: String, body: String? = null, method: String? = null): String =
         withContext(Dispatchers.IO) {
             desktopWithCallCancel { onCall ->
-                val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).header("Authorization", authorization).apply {
+                val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).serverHeaders(url).header("Authorization", authorization).apply {
                     when {
                         method != null -> method(method, HttpRequest.BodyPublishers.noBody())
                         body != null -> header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body))
@@ -283,6 +284,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
         val body = buildJsonObject {
             write.positionTicks?.let { put("PlaybackPositionTicks", it) }
             write.played?.let { put("Played", it) }
+            write.lastPlayedDate?.let { put("LastPlayedDate", it) }
         }
         call("${server(account)}/UserItems/$itemId/UserData?userId=${account.user.id}", interactive(account), body.toString())
     }
@@ -297,6 +299,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
         when (call("${serverUrl.trimEnd('/')}/QuickConnect/Enabled", authorization(identity.deviceId, null)).trim()) {
             "true" -> true
             "false" -> false
+            // Not shown: internal error, caught by caller.
             else -> throw IOException("Not this server's answer")
         }
 
@@ -316,6 +319,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
 
     private fun authResult(text: String): Pair<String, String> {
         val auth = json.decodeFromString<DesktopOfflineAuth>(text)
+        // Not shown: internal error, caught by caller.
         return (auth.token ?: throw IOException("No token")) to (auth.user?.id ?: throw IOException("No viewer"))
     }
 
@@ -349,11 +353,19 @@ internal sealed interface DesktopOfflineSetToken {
  * written before the server call, so a crash after the issue still leaves something to revoke; sign-out revokes it, and a revocation
  * the server didn't hear stays pending and is retried.
  */
-internal class DesktopOfflineSessions(private val file: File, private val api: DesktopOfflineApi, private val installationDeviceId: () -> String) {
+internal class DesktopOfflineSessions(private val file: File, private val api: DesktopOfflineApi, private val tokens: DesktopTokenCipher? = null, private val installationDeviceId: () -> String) {
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private fun load(): DesktopOfflineSessionsFile = runCatching { json.decodeFromString<DesktopOfflineSessionsFile>(file.readText()) }.getOrDefault(DesktopOfflineSessionsFile())
-    private fun save(value: DesktopOfflineSessionsFile) = atomicPrivateWrite(file, json.encodeToString(DesktopOfflineSessionsFile.serializer(), value).toByteArray())
+    private fun load(): DesktopOfflineSessionsFile = runCatching { json.decodeFromString<DesktopOfflineSessionsFile>(file.readText()) }.getOrDefault(DesktopOfflineSessionsFile()).let { saved ->
+        // A set whose key is gone gets a new token, as one that never had any. One that is only out of reach stays encrypted as it is.
+        saved.copy(tokens = saved.tokens.mapNotNull { (ref, token) ->
+            var kept: String? = null
+            (if (tokens == null) token else tokens.open(ref, token) { kept = token } ?: kept)?.let { ref to it }
+        }.toMap())
+    }
+    private fun locked(token: String) = tokens?.sealed(token) == true
+    private fun save(value: DesktopOfflineSessionsFile) = atomicPrivateWrite(file, json.encodeToString(DesktopOfflineSessionsFile.serializer(),
+        value.copy(tokens = value.tokens.mapValues { (ref, token) -> tokens?.seal(ref, token) ?: token })).toByteArray())
 
     private fun binding(account: Account, generation: Long) = TemporarySession(account.server.id, account.user.id,
         offlineDownloadSetDevice(installationDeviceId(), account.server.id, account.user.id), SENDER, generation)
@@ -362,7 +374,9 @@ internal class DesktopOfflineSessions(private val file: File, private val api: D
         val wanted = binding(account, 0)
         var saved = load()
         val existing = saved.state.records.firstOrNull { it.server == wanted.server && it.viewer == wanted.viewer && it.device == wanted.device }
-        if (existing?.phase == "active") saved.tokens[existing.secretRef]?.let { return DesktopOfflineSetToken.Ready(existing.device, it) }
+        if (existing?.phase == "active") saved.tokens[existing.secretRef]?.let {
+            return if (locked(it)) DesktopOfflineSetToken.Unavailable("key-out-of-reach") else DesktopOfflineSetToken.Ready(existing.device, it)
+        }
         if (existing != null) {
             settle(existing)
             saved = load()
@@ -429,7 +443,7 @@ internal class DesktopOfflineSessions(private val file: File, private val api: D
         val record = saved.state.records.firstOrNull { it.device == binding.device } ?: return
         val token = saved.tokens[record.secretRef]
         val server = saved.servers[record.server]
-        val ok = token == null || server == null || try { api.logout(server, record.device, token); true }
+        val ok = token == null || server == null || !locked(token) && try { api.logout(server, record.device, token); true }
             catch (e: DesktopOfflineHttpException) { e.status == 401 } // an already-dead token is revoked
             catch (e: IOException) { false }
         val after = reduceTemporary(saved.state, TemporaryEvent(if (ok) "logout-ok" else "logout-failed", record))

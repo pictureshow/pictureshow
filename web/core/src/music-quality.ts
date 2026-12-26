@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { tr } from "./words";
 
 export const MUSIC_QUALITY_AUTO = "auto";
 export const MUSIC_QUALITIES = [MUSIC_QUALITY_AUTO, "original", "256", "128"] as const;
@@ -126,6 +127,7 @@ export type MusicDeviceProfile = {
 export function musicDeviceProfile(
     decoders: Iterable<MusicAudioCodec>,
     ceiling: number,
+    // Not shown: for the server.
     name = "Pictureshow music",
 ): MusicDeviceProfile {
     const decoderSet = new Set(decoders);
@@ -203,41 +205,60 @@ export function musicOutputFacts(
 
     let label: string;
     if (converted) {
-        label = `Converted to AAC, up to ${rate} kbps (lossy)`;
+        label = tr("Converted to AAC, up to {n} kbps (lossy)", { n: rate });
     } else {
-        const base = codec || "Original file";
-        if (lossless) label = `${base} (lossless)`;
+        // For translators: stands where a format's name would (FLAC, AAC) when nobody knows it.
+        const format = codec || tr("Original file");
+        if (lossless) label = tr("{format} (lossless)", { format });
         else if (sourceLossless) {
             label =
                 route === "bluetooth"
-                    ? `${base} sent over Bluetooth (lossy)`
-                    : `${base} sent to another device`;
+                    ? tr("{format} sent over Bluetooth (lossy)", { format })
+                    : tr("{format} sent to another device", { format });
         } else {
-            label = `${base} (original)`;
+            // For translators: {format} is the file as it is, not converted: "AAC (original)".
+            label = tr("{format} (original)", { format });
         }
     }
 
     let reason: string | null = null;
     if (converted) {
         if (reasons.some((r) => r.includes("Bitrate"))) {
-            reason =
-                "It's above the Music quality you picked. Change Music quality in Settings to hear the original.";
+            reason = tr(
+                "It's above the Music quality you picked. Change Music quality in Settings to hear the original.",
+            );
         } else {
-            const name = codec || "this file";
-            const shapes: readonly [string, [string, string]][] = [
-                ["AudioChannelsNotSupported", ["channel count", "a stereo copy"]],
-                ["AudioSampleRateNotSupported", ["sample rate", "a 48 kHz copy"]],
-                ["AudioBitDepthNotSupported", ["bit depth", "a 16-bit copy"]],
-            ];
-            const shape = shapes.find(([code]) => reasons.includes(code))?.[1];
-            const format =
-                sourceLossless && stream?.Codec?.toLowerCase() !== "flac"
-                    ? "a FLAC copy"
-                    : "an AAC copy";
-            const [why, copy] = shape
-                ? [`This device can't play ${name} at its ${shape[0]}`, shape[1]]
-                : [`This device can't decode ${name}`, format];
-            reason = `${why}, so the server converts it. It still plays, and ${copy} on the server plays directly.`;
+            // For translators: stands where a format's name would: "This device can't decode this file".
+            const format = codec || tr("this file");
+            if (reasons.includes("AudioChannelsNotSupported")) {
+                reason = tr(
+                    "This device can't play {format} at its channel count, so the server converts it. It still plays, and a stereo copy on the server plays directly.",
+                    { format },
+                );
+            } else if (reasons.includes("AudioSampleRateNotSupported")) {
+                reason = tr(
+                    "This device can't play {format} at its sample rate, so the server converts it. It still plays, and a 48 kHz copy on the server plays directly.",
+                    { format },
+                );
+            } else if (reasons.includes("AudioBitDepthNotSupported")) {
+                reason = tr(
+                    "This device can't play {format} at its bit depth, so the server converts it. It still plays, and a 16-bit copy on the server plays directly.",
+                    { format },
+                );
+            } else if (
+                sourceLossless &&
+                stream?.Codec?.toLowerCase() !== "flac"
+            ) {
+                reason = tr(
+                    "This device can't decode {format}, so the server converts it. It still plays, and a FLAC copy on the server plays directly.",
+                    { format },
+                );
+            } else {
+                reason = tr(
+                    "This device can't decode {format}, so the server converts it. It still plays, and an AAC copy on the server plays directly.",
+                    { format },
+                );
+            }
         }
     }
 

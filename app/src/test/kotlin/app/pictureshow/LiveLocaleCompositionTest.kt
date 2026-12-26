@@ -7,15 +7,14 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.DeviceConfigurationOverride
-import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.text.intl.LocaleList
+import app.pictureshow.core.Words
 import java.time.Instant
 import java.util.Locale
 import kotlin.test.assertNotEquals
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,21 +26,20 @@ import org.robolectric.annotation.Config
 class LiveLocaleCompositionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun formatterFollowsTheObservableCompositionLocaleAfterItChanges() {
-        val locales = mutableStateOf(LocaleList("en-US"))
+    @After fun english() = Words.use(Words.ENGLISH)
+
+    @Test fun datesFollowTheAppsLanguageAfterItChanges() {
+        val language = mutableStateOf(Words.ENGLISH)
         val target = Instant.parse("2030-01-01T12:00:00Z").toEpochMilli()
         val english = LiveTime(false, Locale.US).day(target)
         val japanese = LiveTime(false, Locale.JAPAN).day(target)
-        assertNotEquals(english, japanese, "The fixture must distinguish the two composition locales")
+        assertNotEquals(english, japanese, "The fixture must distinguish the two languages")
         compose.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(locales.value)) {
-                Text(liveTime().day(target))
-            }
+            Words.use(language.value)
+            Text(liveTime().day(target))
         }
         compose.onNodeWithText(english).assertIsDisplayed()
-        compose.runOnIdle {
-            locales.value = LocaleList("ja-JP")
-        }
+        compose.runOnIdle { language.value = "ja" }
         compose.onNodeWithText(japanese).assertIsDisplayed()
         compose.onNodeWithText(english).assertDoesNotExist()
     }

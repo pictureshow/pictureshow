@@ -4,6 +4,7 @@
 package app.pictureshow.core.music
 
 import app.pictureshow.core.control.QueueState
+import app.pictureshow.core.tr
 
 /** What the queue does with a track it couldn't get from the server for want of a connection (MUS-10). */
 data class MusicUnreachable(
@@ -12,7 +13,7 @@ data class MusicUnreachable(
     val message: String
 )
 
-const val MUSIC_UNREACHABLE_TEXT = "Can't reach the server. Your queue is saved: press Play to try again."
+val MUSIC_UNREACHABLE_TEXT: String get() = tr("Can't reach the server. Your queue is saved: press Play to try again.")
 
 /**
  * The current track isn't downloaded and the server can't be reached. A queue with a downloaded track still ahead on this traversal
@@ -23,7 +24,8 @@ const val MUSIC_UNREACHABLE_TEXT = "Can't reach the server. Your queue is saved:
  */
 fun musicUnreachable(q: QueueState, local: Set<String>, title: String): MusicUnreachable {
     val media = q.entries.associate { it.id to it.media }
-    val name = title.ifBlank { "This track" }
+    // For translators: stands where a song's title would: "Skipped This track: it isn't downloaded".
+    val name = title.ifBlank { tr("This track") }
     if (q.entries.none { it.media in local }) return MusicUnreachable("pause", MUSIC_UNREACHABLE_TEXT)
     val at = q.order.indexOf(q.current)
     val ahead = when {
@@ -32,8 +34,11 @@ fun musicUnreachable(q: QueueState, local: Set<String>, title: String): MusicUnr
     }
     val downloadedAhead = ahead.any { it !in q.failed && media[it] in local }
     return if (downloadedAhead) {
-        MusicUnreachable("skip", "Skipped $name: it isn't downloaded, and the server can't be reached.")
+        MusicUnreachable("skip", tr("Skipped {title}: it isn't downloaded, and the server can't be reached.", "title" to name))
     } else {
-        MusicUnreachable("pause", "$name isn't downloaded, and the server can't be reached. Nothing after it is downloaded.")
+        MusicUnreachable(
+            "pause",
+            tr("{title} isn't downloaded, and the server can't be reached. Nothing after it is downloaded.", "title" to name)
+        )
     }
 }

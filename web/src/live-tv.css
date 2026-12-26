@@ -1,34 +1,158 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-.live-tv,
-.live-playback {
-    margin: auto;
-    max-width: 86rem;
-    width: 100%;
-    padding: clamp(1rem, 3vw, 3rem);
-    box-sizing: border-box;
+.live-tv {
+    padding: 0 0 3rem;
 }
-.live-tv nav,
 .live-tools,
 .airings {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.6rem;
-    margin-block: 0.75rem;
+    gap: 0.5rem;
+    margin-block: 1rem;
 }
-.live-tv [aria-current="page"] {
-    background: rgb(var(--ink));
-    color: rgb(var(--paper));
+.live-tools :is(button, input, select) {
+    min-height: 2.5rem;
+    font: var(--font-card);
 }
-.live-channels article,
-.live-tv > article {
-    padding: 1rem 0;
-    border-bottom: 1px solid var(--line);
+.live-tools button {
+    min-width: 0;
+    padding: 0 1rem;
+}
+.live-tools label {
+    margin: 0;
+}
+.live-tools input {
+    width: 16rem;
+    max-width: 100%;
+    border-radius: var(--round-full);
+    padding-inline: 1rem;
+}
+.live-tools [aria-pressed="true"] {
+    background: var(--amber);
+    color: var(--on-amber);
+}
+.live-fresh {
+    color: var(--dim);
+    font: var(--font-small);
+}
+.live-channels {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(min(var(--wide), 100%), 1fr)
+    );
+    gap: 1.75rem var(--gap);
+    margin-top: 1rem;
 }
 .live-channels article {
+    min-width: 0;
+}
+.live-card {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(8rem, 20%) minmax(0, 1fr);
-    gap: 1rem;
+    place-items: center;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--round-picture);
+    background: var(--panel);
+    color: var(--dim);
+}
+.live-card .live-picture {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.live-card .live-logo {
+    max-width: 55%;
+    max-height: 45%;
+    object-fit: contain;
+}
+.live-card .icon {
+    width: 2.5rem;
+    height: 2.5rem;
+}
+.live-gone {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 0.25rem;
+    background: var(--amber);
+}
+.live-channels :is(.live-name, .live-next) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    margin-top: 0.5rem;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 0.25rem;
+    background: none;
+    color: var(--text);
+    font: var(--font-card);
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.live-facts {
+    position: relative;
+}
+.live-facts:has(.live-star) > :not(.live-star) {
+    padding-inline-end: 2.75rem;
+}
+.live-star {
+    position: absolute;
+    inset-block-start: 0.125rem;
+    inset-inline-end: -0.5rem;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    min-width: 0;
+    height: 2.75rem;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--second);
+}
+.live-star .icon {
+    width: 1.375rem;
+    height: 1.375rem;
+}
+.live-star[aria-pressed="true"],
+.guide-star {
+    color: var(--amber);
+}
+.live-star[aria-pressed="true"] .icon-drawn,
+.guide-star .icon-drawn {
+    fill: currentColor;
+}
+.guide-star {
+    flex: none;
+    width: 0.875rem;
+    height: 0.875rem;
+    margin-inline-start: 0.375rem;
+}
+.live-on {
+    overflow: hidden;
+    color: var(--second);
+    font: var(--font-facts);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.live-channels .live-next {
+    margin-top: 0.125rem;
+    color: var(--dim);
+    font: var(--font-small);
+}
+.live-tv > article {
+    padding: 1rem 0;
 }
 .airings {
     margin: 0;
@@ -42,27 +166,41 @@
     display: block;
 }
 .live-tv dialog {
-    color: inherit;
-    background: var(--raised);
-    border: 1px solid var(--line);
-    border-radius: 1rem;
-    max-width: min(35rem, 90vw);
-    max-height: 85dvh;
-    overflow: auto;
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(25rem, 100vw);
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
     padding: 1.5rem;
+    overflow: auto;
+    border: 0;
+    border-radius: 0;
+    background: var(--panel);
+    color: var(--text);
 }
-.live-tv dialog::backdrop {
-    background: #000a;
+.live-tv dialog[open] {
+    animation: sheet-in var(--motion-sheetIn) var(--curve);
 }
-.live-playback video {
+.live-tv dialog p {
+    margin-top: 0.5rem;
+    color: var(--second);
+}
+.live-tv dialog button {
     width: 100%;
-    max-height: 70dvh;
-    background: #000;
+    margin-top: 0.75rem;
 }
-@media (max-width: 40rem) {
-    .live-channels article {
-        grid-template-columns: 1fr;
-        gap: 0.4rem;
+@media (max-width: 599px) {
+    .live-tv dialog {
+        inset: auto 0 0;
+        width: 100vw;
+        height: auto;
+        max-height: 85dvh;
+        border-radius: var(--round-panel) var(--round-panel) 0 0;
+    }
+    .live-tv dialog[open] {
+        animation-name: sheet-up;
     }
 }
 .live-guide-scroll {
@@ -76,7 +214,6 @@
     display: grid;
     grid-template-columns: var(--channel-width) var(--timeline-width);
     width: max-content;
-    border-bottom: 1px solid var(--line);
 }
 .guide-channel {
     position: sticky;
@@ -84,24 +221,27 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    background: var(--raised);
-    box-shadow: 1px 0 var(--line);
-    padding: 0 0.3rem;
+    background: var(--page);
+    padding: 0;
     overflow: hidden;
+    color: var(--second);
+    font: var(--font-card);
 }
 .guide-channel button {
-    overflow-wrap: anywhere;
-    max-width: 100%;
+    justify-content: flex-start;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    padding: 0 0.75rem 0 0;
+    border-radius: 0.25rem;
+    background: none;
+    font: var(--font-card);
     text-align: start;
+    overflow-wrap: break-word;
 }
 .guide-track {
     position: relative;
     min-width: 0;
-    background: repeating-linear-gradient(
-        90deg,
-        transparent 0 179px,
-        var(--line) 179px 180px
-    );
 }
 .guide-ruler .guide-track span,
 .guide-track > .guide-program,
@@ -109,7 +249,7 @@
     position: absolute;
 }
 .guide-ruler .guide-track span {
-    bottom: 4px;
+    bottom: 0.25rem;
     font-variant-numeric: tabular-nums;
 }
 .guide-program {
@@ -119,15 +259,15 @@
     overflow: hidden;
     text-align: start;
     padding: 0;
-    background: var(--guide-cell);
-    color: rgb(var(--ink));
-    border: 1px solid var(--line);
-    border-radius: 0.35rem;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--page);
+    border-radius: var(--round-picture);
+    font: var(--font-card);
     min-width: 0;
 }
 .guide-program[aria-current="time"] {
-    border-color: var(--accent);
-    background: var(--guide-now);
+    background: var(--raise);
 }
 .guide-program > span {
     display: block;
@@ -139,25 +279,26 @@
 }
 .guide-program small {
     display: block;
-    color: var(--muted);
+    color: var(--second);
+    font: var(--font-small);
     font-variant-numeric: tabular-nums;
 }
 .guide-program:focus-visible {
-    outline: 3px solid rgb(var(--ink));
-    outline-offset: -3px;
+    outline: 0.125rem solid var(--text);
+    outline-offset: -0.1875rem;
     z-index: 1;
 }
 .guide-playhead {
     top: 0;
     bottom: 0;
     z-index: 1;
-    width: 2px;
+    width: 0.125rem;
     pointer-events: none;
-    background: #f3bd79;
+    background: var(--amber);
 }
 .guide-linear-row {
     padding-block: 0.7rem;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--raise);
 }
 .guide-linear-track {
     display: flex;
@@ -180,7 +321,7 @@
     grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
     gap: 0.7rem;
 }
-.live-recordings button {
+.dvr-recording > button:first-child {
     text-align: start;
     display: grid;
     align-content: start;

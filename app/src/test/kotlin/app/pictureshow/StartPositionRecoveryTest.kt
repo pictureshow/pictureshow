@@ -232,7 +232,7 @@ class StartPositionRecoveryTest {
     @Test
     fun aStartThatFailsOnlyEverReportsAFailure() = runTest {
         for (way in listOf("error", "silent")) {
-            val gateway = Gateway()
+            val gateway = Gateway(setOf(1, 2))
             val output = Output().apply { if (way == "silent") arrived = 0 }
             val session = PlaybackSession(gateway, output, backgroundScope, "en")
             session.start(160_000)
@@ -241,6 +241,11 @@ class StartPositionRecoveryTest {
             if (way == "error") session.failed(false) else session.buffering(true)
             advanceTimeBy(46_000)
             runCurrent()
+            if (way == "silent") {
+                session.buffering(true)
+                advanceTimeBy(46_000)
+                runCurrent()
+            }
             assertNotNull(session.state.value.error, way)
             session.close()
             runCurrent()
@@ -366,16 +371,117 @@ class StartPositionRecoveryTest {
         session.close()
         runCurrent()
 
-        val silent = Gateway()
+        val silent = Gateway(setOf(1, 2))
         val waiting = PlaybackSession(silent, Output().apply { arrived = 0 }, backgroundScope, "en")
         waiting.start(160_000)
         runCurrent()
         waiting.buffering(true)
         advanceTimeBy(46_000)
         runCurrent()
+        assertNull(waiting.state.value.error)
+        assertEquals(2, silent.requests.size, "Once more by itself, on a new connection")
+        assertTrue(silent.requests.last().enableDirectPlay, "Silence says nothing about the file")
+        assertTrue(waiting.state.value.bufferingSlow, "The ways out stay while it asks again")
+        waiting.buffering(true)
+        advanceTimeBy(46_000)
+        runCurrent()
         assertNotNull(waiting.state.value.error, "A server that never answers must not leave an endless spinner")
-        assertEquals(1, silent.requests.size)
+        assertEquals(2, silent.requests.size)
         waiting.close()
+        runCurrent()
+    }
+
+    /** rc81 on an overloaded machine, 2026-12-25: the original was only slow, and its conversion never sent a byte. */
+    @Test
+    fun aConversionThatSendsNothingGivesWayToTheOriginalOnceAtTheSamePlace() = runTest {
+        for (way in listOf("silence", "error page")) {
+            val gateway = Gateway(setOf(1, 3))
+            val output = Output()
+            val session = PlaybackSession(gateway, output, backgroundScope, "en")
+            session.start(160_000)
+            runCurrent()
+            session.buffering(true)
+            advanceTimeBy(11_000)
+            runCurrent()
+            assertFalse(gateway.requests.last().enableDirectPlay, way)
+            output.arrived = 0
+            session.buffering(true)
+            if (way == "silence") advanceTimeBy(46_000) else session.failed(true, reason = CONNECTION_LOST)
+            runCurrent()
+            assertEquals(3, gateway.requests.size, way)
+            assertTrue(gateway.requests.last().enableDirectPlay, way)
+            assertEquals(160_000L, gateway.requests.last().startPosition.inWholeMilliseconds, way)
+            assertNull(session.state.value.error, way)
+            output.arrived = 5_000_000
+            session.buffering(true)
+            advanceTimeBy(29_000)
+            runCurrent()
+            assertNull(session.state.value.error, "$way: it gets thirty seconds now")
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertNotNull(session.state.value.error, way)
+            assertEquals(3, gateway.requests.size, "$way: never a second round trip")
+            assertTrue(gateway.starts.isEmpty(), way)
+            session.close()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun aLineCutTwiceBeforeAnyOfTheFilmIsConverted() = runTest {
+        // The engine that has no way of its own to a conversion says false.
+        val gateway = Gateway(setOf(1, 2))
+        val session = PlaybackSession(gateway, Output().apply { arrived = 0 }, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        repeat(2) {
+            session.failed(false, reason = CONNECTION_CUT)
+            runCurrent()
+            assertNull(session.state.value.error)
+        }
+        assertEquals(listOf(true, true, false), gateway.requests.map { it.enableDirectPlay })
+        assertEquals(listOf(160L, 160L, 160L), gateway.requests.map { it.startPosition.inWholeSeconds })
+        session.failed(false, reason = CONNECTION_CUT)
+        runCurrent()
+        assertNotNull(session.state.value.error)
+        assertEquals(3, gateway.requests.size)
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aServerThatIsNotThereIsAskedOnceMoreAndNeverConverted() = runTest {
+        val gateway = Gateway(setOf(1, 2))
+        val session = PlaybackSession(gateway, Output().apply { arrived = 0 }, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.failed(true, reason = CONNECTION_LOST)
+        runCurrent()
+        assertNull(session.state.value.error)
+        session.failed(true, reason = CONNECTION_LOST)
+        runCurrent()
+        assertNotNull(session.state.value.error)
+        assertEquals(listOf(true, true), gateway.requests.map { it.enableDirectPlay })
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aFirstFrameWhileNothingPlaysIsStillAStart() = runTest {
+        val gateway = Gateway()
+        val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.ready()
+        runCurrent()
+        session.seek(900_000)
+        session.buffering(true)
+        advanceTimeBy(11_000)
+        runCurrent()
+        assertEquals(2, gateway.requests.size)
+        assertFalse(gateway.requests.last().enableDirectPlay)
+        assertEquals(900_000L, gateway.requests.last().startPosition.inWholeMilliseconds, "Where the viewer jumped to meanwhile")
+        session.close()
         runCurrent()
     }
 
@@ -406,6 +512,56 @@ class StartPositionRecoveryTest {
         advanceTimeBy(4_000)
         runCurrent()
         assertEquals(2, gateway.requests.size, "Ten seconds with data and still no picture: converted")
+        session.close()
+        runCurrent()
+    }
+
+    /** Seen on a TV with a disk that had been asleep: the index took eight seconds, and a film that could play was converted. */
+    @Test
+    fun anIndexThatArrivesSlowlyIsNotTheFilesFault() = runTest {
+        val gateway = Gateway()
+        val output = Output().apply {
+            arrived = 14_780
+            open = false
+            wantsMore = true
+        }
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.buffering(true)
+        repeat(14) {
+            output.arrived = requireNotNull(output.arrived) + 300_000
+            advanceTimeBy(1_000)
+        }
+        runCurrent()
+        assertEquals(1, gateway.requests.size, "The index was still on its way")
+        assertTrue(session.state.value.bufferingSlow)
+        assertFalse(session.state.value.serverSilent)
+        output.open = true
+        advanceTimeBy(9_000)
+        runCurrent()
+        assertEquals(1, gateway.requests.size)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(2, gateway.requests.size, "Ten seconds with the file open and still no picture: converted")
+        assertEquals(160_000, gateway.requests.last().startPosition.inWholeMilliseconds)
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aDecoderThatHangsFromTheVeryBeginningEndsInTheConversionToo() = runTest {
+        val gateway = Gateway()
+        val session = PlaybackSession(gateway, Output().apply { arrived = 60_000_000 }, backgroundScope, "en")
+        session.start(0)
+        runCurrent()
+        session.buffering(true)
+        advanceTimeBy(11_000)
+        runCurrent()
+        assertNull(session.state.value.error)
+        assertEquals(2, gateway.requests.size)
+        assertFalse(gateway.requests.last().enableDirectPlay)
+        assertEquals(ConvertedAfter.SlowStart, session.state.value.converted)
         session.close()
         runCurrent()
     }
@@ -476,6 +632,7 @@ class StartPositionRecoveryTest {
             runCurrent()
             assertNull(session.state.value.error)
             assertEquals(2, gateway.requests.size, "Then it is converted: $firstByteAt")
+            assertTrue(session.state.value.bufferingSlow, "Try again stays where it was")
             session.close()
             runCurrent()
         }
@@ -547,6 +704,10 @@ class StartPositionRecoveryTest {
         override fun received() = arrived
         var asking = false
         override fun unanswered() = asking
+        var open = true
+        override fun opened() = open
+        var wantsMore = false
+        override fun taking() = wantsMore
         override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
             snapshot = PlaybackPosition(positionMs, paused)
         }
@@ -559,7 +720,7 @@ class StartPositionRecoveryTest {
         override fun release() = Unit
     }
 
-    private class Gateway : PlaybackGateway {
+    private class Gateway(private val originals: Set<Int> = setOf(1)) : PlaybackGateway {
         val requests = mutableListOf<PlaybackRequest>()
         val starts = mutableListOf<PlaybackProgressInfo>()
         val stops = mutableListOf<PlaybackStopInfo>()
@@ -576,7 +737,7 @@ class StartPositionRecoveryTest {
                     PlayDecision(
                         "film",
                         MediaSourceInfo(id = "source", runTimeTicks = 2_000_000_000),
-                        if (requests.size == 1) PlayMethod.DirectPlay else PlayMethod.Transcode,
+                        if (requests.size in originals) PlayMethod.DirectPlay else PlayMethod.Transcode,
                         "https://example.test/Videos/film/stream",
                         emptyMap(),
                         "encode-${requests.size}"

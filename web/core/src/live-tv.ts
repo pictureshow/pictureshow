@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { type Jellyfin, type Item } from "./index";
+import { tr, trIn } from "./words";
 import {
     sortedChannels,
     guidePrograms,
@@ -28,6 +29,7 @@ export type Schedule = {
 } & Record<string, unknown>;
 type Page<T> = { Items: T[]; TotalRecordCount?: number };
 const recordFields = new Set(
+    // Not shown: Jellyfin timer field names.
     "ChannelId ProgramId Name Overview StartDate EndDate PrePaddingSeconds PostPaddingSeconds IsPrePaddingRequired IsPostPaddingRequired Priority ServiceName ExternalChannelId ExternalId ExternalProgramId KeepUntil ChannelName".split(
         " ",
     ),
@@ -41,7 +43,8 @@ export function timerDraft(
         return null;
     const fields = Object.entries(defaults).filter(([k]) =>
         series
-            ? !["Id", "SeriesTimerId", "Status"].includes(k)
+            ? // Not shown: Jellyfin schedule field names.
+              !["Id", "SeriesTimerId", "Status"].includes(k)
             : recordFields.has(k),
     );
     return {
@@ -54,23 +57,24 @@ export function timerDraft(
     };
 }
 export function recordingStatus(status: string) {
-    const names: Record<string, string> = {
-        New: "Scheduled",
-        InProgress: "Recording",
-        Completed: "Completed",
-        Cancelled: "Cancelled",
-        ConflictedOk: "Overlaps",
-        ConflictedNotOk: "Won’t record",
-        Error: "Failed",
-    };
-    return names[status] ?? "Unknown status (" + status + ")";
+    // Not shown: Jellyfin recording status values.
+    if (status === "New")
+        // For translators: these say how a planned TV recording stands, beside its name.
+        return trIn("a TV recording", "Scheduled");
+    if (status === "InProgress") return trIn("a TV recording", "Recording");
+    if (status === "Completed") return trIn("a TV recording", "Completed");
+    if (status === "Cancelled") return trIn("a TV recording", "Cancelled");
+    if (status === "ConflictedOk") return trIn("a TV recording", "Overlaps");
+    if (status === "ConflictedNotOk") return tr("Won’t record");
+    if (status === "Error") return trIn("a TV recording", "Failed");
+    return tr("Unknown status ({status})", { status });
 }
 async function pages<T>(read: (offset: number) => Promise<Page<T>>) {
     const items: T[] = [];
     for (let offset = 0; offset < 50000;) {
         const page = await read(offset);
         if (!Array.isArray(page?.Items))
-            throw new Error("The server returned an incomplete list.");
+            throw new Error(tr("The server returned an incomplete list."));
         items.push(...page.Items);
         offset += page.Items.length;
         if (
@@ -82,7 +86,9 @@ async function pages<T>(read: (offset: number) => Promise<Page<T>>) {
             return items;
     }
     throw new Error(
-        "The server returned too many guide entries. Narrow the channel list.",
+        tr(
+            "The server returned too many guide entries. Narrow the channel list.",
+        ),
     );
 }
 export class LiveTv {
@@ -101,6 +107,14 @@ export class LiveTv {
         );
         return user.Policy ?? {};
     }
+    /** What the viewer's other devices see as well; a channel of this list, so the list is read again after it. */
+    async favorite(channel: Channel, on: boolean) {
+        await this.client.request(
+            "UserFavoriteItems/" + encodeURIComponent(channel.Id) + "?userId=" + encodeURIComponent(this.user),
+            undefined,
+            on ? "POST" : "DELETE",
+        );
+    }
     async availability() {
         const policy = await this.policy();
         if (!policy.EnableLiveTvAccess)
@@ -114,7 +128,10 @@ export class LiveTv {
             // Jellyfin 12's M3U service can report an empty physical tuner list
             // while returning authorized virtual channels for this viewer.
             const page = await this.get<Page<Channel>>("LiveTv/Channels", {startIndex:"0",limit:"1"});
-            if (!Array.isArray(page.Items)) throw new Error("The server returned an incomplete channel list.");
+            if (!Array.isArray(page.Items))
+                throw new Error(
+                    tr("The server returned an incomplete channel list."),
+                );
             available = page.Items.length > 0;
         }
         return { state: available ? "available" as const : "no-tuner" as const, policy };
@@ -165,6 +182,7 @@ export class LiveTv {
         return this.get<Program>("LiveTv/Programs/" + encodeURIComponent(id));
     }
     private schedulePath(series: boolean) {
+        // Not shown: Jellyfin API path.
         return "LiveTv/" + (series ? "SeriesTimers" : "Timers");
     }
 }

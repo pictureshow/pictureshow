@@ -1,0 +1,569 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+/* ---- A library: its name, its tabs, then the titles, with what changes them at the right. */
+.catalog-library-page h1,
+.libraries-title {
+    font: var(--font-page);
+}
+.catalog-library-page .title-place {
+    min-height: 0;
+}
+.catalog-tabs {
+    gap: 1.5rem;
+    margin-top: 0.75rem;
+    padding-block: 0;
+}
+.catalog-browser {
+    --cell: 11.75rem;
+    position: relative;
+    margin-top: 1rem;
+}
+.catalog-browse-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 3rem;
+}
+.catalog-tabs button {
+    position: relative;
+    flex: none;
+    min-width: 0;
+    min-height: 2.5rem;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--second);
+    font: var(--font-button);
+    white-space: nowrap;
+}
+.catalog-tabs button:is([aria-pressed="true"], [aria-current]) {
+    color: var(--text);
+}
+.catalog-tabs button:is([aria-pressed="true"], [aria-current])::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 0.125rem;
+    border-radius: 0.125rem;
+    background: var(--amber);
+}
+.search-types [aria-pressed="true"] {
+    background: var(--amber);
+    color: var(--on-amber);
+}
+/* The room of the types, for a search whose music may still bring them. */
+.search-types > span {
+    min-height: 2.25rem;
+}
+.search-types button {
+    flex: none;
+    min-height: 2.25rem;
+    padding: 0 1rem;
+    font: var(--font-card);
+}
+.catalog-count {
+    margin-inline-end: auto;
+    color: var(--second);
+    font: var(--font-facts);
+    font-variant-numeric: tabular-nums;
+}
+.catalog-sort,
+.catalog-queue-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+.catalog-queue-actions button,
+.tool-button,
+.sort-field > select,
+.library-search > button {
+    min-height: 2.25rem;
+    padding: 0 1rem;
+    min-width: 0;
+    font: var(--font-card);
+}
+.sort-field {
+    position: relative;
+    display: inline-flex;
+}
+.sort-field > .icon {
+    position: absolute;
+    z-index: 1;
+    top: calc(50% - 0.5625rem);
+    inset-inline-start: 0.875rem;
+    width: 1.125rem;
+    height: 1.125rem;
+    pointer-events: none;
+}
+.sort-field > select {
+    field-sizing: content;
+    width: auto;
+    max-width: 15rem;
+    padding-inline: 2.5rem 2.25rem;
+    border-color: transparent;
+    border-radius: var(--round-full);
+    background-color: var(--soft);
+}
+.tool-button .icon,
+.catalog-queue-actions .icon {
+    width: 1.125rem;
+    height: 1.125rem;
+}
+.tool-button.only-icon {
+    width: 2.25rem;
+    min-width: 0;
+    padding: 0;
+}
+.catalog-filter-on {
+    background: var(--amber);
+    color: var(--on-amber);
+}
+.catalog-filter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    padding: 0;
+    list-style: none;
+}
+.catalog-filter-chips button {
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    font: var(--font-card);
+}
+.catalog-filter-chips .catalog-filter-clear {
+    background-color: transparent;
+    color: var(--second);
+}
+.catalog-browser > .catalog-shelf {
+    margin-top: 1rem;
+}
+/* The number above says it already. */
+.catalog-browser > .catalog-shelf > h2:not(:only-child) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.catalog-person-page .catalog-browser > .catalog-shelf > h2 {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+}
+.catalog-load-more {
+    display: flex;
+    margin: 2rem auto 0;
+}
+/* Sizes, from the View sheet. */
+
+.catalog-browser[data-size="Small"] {
+    --cell: 8.75rem;
+}
+.catalog-browser[data-size="Large"] {
+    --cell: 16rem;
+}
+.catalog-browser[data-look="wide"] {
+    --cell: 16.25rem;
+}
+.catalog-browser[data-look="wide"][data-size="Small"] {
+    --cell: 13rem;
+}
+.catalog-browser[data-look="wide"][data-size="Large"] {
+    --cell: 22.5rem;
+}
+.catalog-browser:not(.catalog-list) .catalog-grid.catalog-grid {
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(min(var(--cell), 100%), 1fr)
+    );
+}
+/* A handful of titles keep a poster's size instead of filling the page. */
+.catalog-browser:not(.catalog-list)
+    .catalog-grid.catalog-grid:not(:has(> :nth-child(6))) {
+    grid-template-columns: repeat(auto-fill, min(var(--cell), 100%));
+}
+.catalog-list .catalog-grid.catalog-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+}
+.catalog-list .catalog-card {
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    align-items: center;
+    column-gap: 1rem;
+    padding: 0.375rem 3.5rem 0.375rem 0.5rem;
+    border-radius: 0.75rem;
+}
+.catalog-list li[data-shape="wide"] .catalog-card {
+    grid-template-columns: 7rem minmax(0, 1fr);
+}
+.catalog-list .catalog-art {
+    grid-row: 1 / span 3;
+    margin: 0;
+    border-radius: 0.375rem;
+}
+.catalog-list .catalog-badges {
+    top: 0.25rem;
+    inset-inline-end: 0.25rem;
+}
+.catalog-list .catalog-card-title {
+    align-self: end;
+    font: var(--font-button);
+}
+.catalog-list .catalog-card > .catalog-muted {
+    align-self: start;
+}
+.catalog-list .card-over {
+    inset: 0;
+    aspect-ratio: auto;
+}
+.catalog-list .card-over::before,
+.catalog-list .card-play {
+    display: none;
+}
+.catalog-list .card-over .card-more {
+    inset-block: calc(50% - 1rem) auto;
+    inset-inline-end: 0.75rem;
+}
+html[data-input="keyboard"] .catalog-list .catalog-card:focus-visible {
+    outline: 0.125rem solid var(--ring);
+    outline-offset: -0.125rem;
+}
+html[data-input="keyboard"]
+    .catalog-list
+    .catalog-card:focus-visible
+    .catalog-art {
+    outline: none;
+}
+/* A to Z, down the right edge. */
+.catalog-letter-rail {
+    position: fixed;
+    z-index: 4;
+    inset-block: 1.5rem;
+    inset-inline-end: 0.25rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: 1.5rem;
+}
+.catalog-letter-rail button {
+    flex: 0 1 1.75rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border-radius: 0.375rem;
+    background-color: transparent;
+    color: var(--second);
+    font: var(--font-small);
+}
+.catalog-letter-rail button:disabled {
+    opacity: 0.35;
+}
+.catalog-letter-rail [aria-current] {
+    color: var(--amber);
+}
+@media (max-width: 599px) {
+    .catalog-letter-rail {
+        inset-block: 4rem calc(5.5rem + env(safe-area-inset-bottom));
+        inset-inline-end: 0;
+        width: 1rem;
+    }
+    .catalog-letter-rail button {
+        font-size: min(0.75rem, 2.2vh);
+        line-height: 1;
+    }
+    /* Three in a row, or two when the text is large. */
+    .catalog-browser:not(.catalog-list) .catalog-grid.catalog-grid {
+        grid-template-columns: repeat(
+            auto-fill,
+            minmax(max(4.5rem, (100% - 1.625rem) / 3 - 1px), 1fr)
+        );
+    }
+    .catalog-browser[data-size="Large"]:not(.catalog-list)
+        .catalog-grid.catalog-grid,
+    .catalog-browser[data-look="wide"]:not(.catalog-list)
+        .catalog-grid.catalog-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .catalog-browser[data-size="Small"]:not(.catalog-list)
+        .catalog-grid.catalog-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .catalog-browse-heading {
+        flex-wrap: nowrap;
+        margin-inline-end: calc(-1 * var(--inset-end));
+        padding-inline-end: var(--inset-end);
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    .catalog-browse-heading > *,
+    .catalog-sort,
+    .catalog-queue-actions {
+        flex: none;
+        flex-wrap: nowrap;
+    }
+    .catalog-count {
+        order: 1;
+    }
+    /* Its mark alone, so the die beside it is on the screen too. */
+    .tool-button:has(+ [data-focus="library-surprise"]) {
+        width: 2.5rem;
+        padding: 0;
+    }
+    .tool-button:has(+ [data-focus="library-surprise"]) > span {
+        display: none;
+    }
+    .catalog-sort:has([data-focus="library-surprise"]) .sort-field > select {
+        padding-inline: 2.25rem 1.75rem;
+    }
+    :is(.tool-button, .catalog-queue-actions button, .sort-field > select) {
+        min-height: 2.5rem;
+    }
+}
+.libraries-title + .catalog-shelf > h2 {
+    display: none;
+}
+
+/* ---- Filters: one page of choices, and what they leave on the button at its foot. */
+.library-filters > form {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+}
+.library-filter-fields {
+    flex: 1;
+}
+.library-filter-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    min-height: var(--row);
+    padding: 0;
+    border-radius: 0;
+    background: none !important;
+    color: var(--text);
+    font: var(--font-body);
+    text-align: start;
+}
+button.library-filter-row > span {
+    margin-inline-start: auto;
+    color: var(--second);
+}
+button.library-filter-row > .icon {
+    margin-inline-start: -0.5rem;
+    color: var(--dim);
+}
+.library-filter-row > label {
+    font: inherit;
+    color: inherit;
+}
+.library-filter-row > select {
+    width: auto;
+    max-width: 58%;
+    min-height: 2.5rem;
+    border-color: transparent;
+    background-color: transparent;
+    color: var(--second);
+    text-align: end;
+    text-align-last: end;
+}
+.library-filter-actions {
+    position: sticky;
+    bottom: -1.5rem;
+    margin-inline: -1.5rem;
+    margin-bottom: -1.5rem;
+    padding: 1rem 1.5rem 1.5rem;
+    background: var(--panel);
+}
+.library-filter-actions.action-row {
+    flex-wrap: nowrap;
+}
+.library-filter-actions .primary {
+    flex: 1;
+    min-width: 0;
+}
+.library-filter-people label {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-height: var(--row);
+    color: var(--text);
+    font: var(--font-body);
+}
+.library-filter-people > input {
+    margin-bottom: 0.5rem;
+}
+@media (max-width: 599px) {
+    .library-filter-actions {
+        bottom: calc(-1 * max(1rem, env(safe-area-inset-bottom)));
+        margin-inline: -1rem;
+        margin-bottom: calc(-1 * max(1rem, env(safe-area-inset-bottom)));
+        padding: 0.75rem 1rem max(1rem, env(safe-area-inset-bottom));
+    }
+    @container (max-width: 17rem) {
+        .library-filter-actions.action-row {
+            flex-direction: column;
+        }
+        .library-filter-actions .primary {
+            flex: none;
+        }
+    }
+}
+
+/* ---- Search */
+.catalog-search > form {
+    max-width: 40rem;
+    margin-top: 1rem;
+}
+.catalog-search-entry {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+.catalog-search-entry > .icon {
+    position: absolute;
+    inset-inline-start: 1rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    color: var(--second);
+    pointer-events: none;
+}
+/* Searching on, while what was found still stands: a ring in place of the glass, not for an answer that comes at once. */
+.catalog-search-entry::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 1.125rem;
+    box-sizing: border-box;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 0.125rem solid var(--second);
+    border-right-color: transparent;
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+}
+.catalog-search-entry[data-busy]::before {
+    opacity: 1;
+    animation: search-ring 0.9s linear infinite;
+}
+.catalog-search-entry::before,
+.catalog-search-entry > .icon {
+    transition: opacity 0.15s;
+}
+.catalog-search-entry[data-busy]::before,
+.catalog-search-entry[data-busy] > .icon {
+    transition-delay: 0.5s;
+}
+.catalog-search-entry[data-busy] > .icon {
+    opacity: 0;
+}
+@keyframes search-ring {
+    to {
+        transform: rotate(360deg);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .catalog-search-entry[data-busy]::before {
+        animation-duration: 2.7s;
+    }
+}
+.catalog-search-entry > input {
+    min-height: 3.25rem;
+    padding-inline: 3.5rem;
+    border-color: transparent;
+    border-radius: var(--round-full);
+    background-color: var(--raise);
+}
+.catalog-search-entry > input::-webkit-search-cancel-button {
+    display: none;
+}
+.catalog-search-entry > button {
+    position: absolute;
+    inset-inline-end: 0.25rem;
+    width: 2.75rem;
+    min-width: 0;
+    height: 2.75rem;
+    min-height: 0;
+    padding: 0;
+    background-color: transparent;
+    color: var(--second);
+}
+.catalog-search-entry > button .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+}
+.search-types {
+    margin-top: 0.75rem;
+}
+.catalog-recent {
+    max-width: 40rem;
+    margin-top: 1.5rem;
+}
+.recent-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.recent-clear {
+    min-height: 2.5rem;
+    margin-inline-end: -1rem;
+    padding: 0 1rem;
+    background-color: transparent;
+    color: var(--second);
+    font: var(--font-card);
+}
+.recent-rows {
+    display: grid;
+    margin-top: 0.25rem;
+}
+.recent-rows button {
+    justify-content: flex-start;
+    gap: 1rem;
+    min-width: 0;
+    margin-inline: -0.75rem;
+    padding: 0 0.75rem;
+    border-radius: 0.75rem;
+    background-color: transparent;
+    font: var(--font-body);
+    text-align: start;
+}
+.recent-rows .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+    color: var(--second);
+}
+@media (max-width: 599px) {
+    .catalog-search > h1 {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    .catalog-search > form {
+        margin-top: 0;
+    }
+}
+
+/* Few titles: a picture of one of them stands behind the page, far back. */
+.few-picture {
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    object-fit: cover;
+    object-position: 50% 20%;
+    opacity: 0.2;
+    pointer-events: none;
+    animation: fade-in var(--motion-hero) var(--curve);
+}
+[data-artwork="off"] .few-picture {
+    display: none;
+}

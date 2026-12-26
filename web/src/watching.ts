@@ -3,13 +3,15 @@
 import {
     ClientError,
     encode,
+    tr,
     type Item,
     type Jellyfin,
 } from "@pictureshow/core";
-import { watchingRemoval, type HomeItem } from "../core/src/home";
+import { watchedSince, watchingRemoval, type HomeItem } from "../core/src/home";
 import { accountKey } from "./accounts";
 import { invalidateCatalogAccount } from "./detail-reads";
 import { changeHomePreferences } from "./home-store";
+import { forgetStop, stopsAnswered } from "./last-stop";
 
 /** What each title was when this viewer took it out; gone when the page is reloaded. */
 const takenOut = new Map<string, HomeItem>();
@@ -55,6 +57,7 @@ export async function takeOutOfWatching<T extends HomeItem>(
     client: Jellyfin,
     item: T,
 ): Promise<T> {
+    await stopsAnswered(client, item.Id);
     // The card's copy can be old: what is put back must be the place the server had.
     const before = (await client.detail(item.Id)) as HomeItem,
         show = showOf(item);
@@ -83,7 +86,10 @@ export async function takeOutOfWatching<T extends HomeItem>(
             putAway: { ...p.putAway, [id]: removal.lastWatched ?? "" },
         }));
         if (!Object.hasOwn(kept.putAway, id))
-            throw new ClientError("SERVER", "Couldn’t remove it. Try again.");
+            throw new ClientError(
+                "SERVER",
+                tr("Couldn’t remove it. Try again."),
+            );
     }
     let after = before.UserData;
     if (removal.positionTicks !== undefined)
@@ -98,6 +104,7 @@ export async function takeOutOfWatching<T extends HomeItem>(
             if (removal.seriesId) await bringBack(client, removal.seriesId);
             throw error;
         }
+    forgetStop(client, item.Id);
     takenOut.set(keyOf(client, item.Id), before);
     invalidateCatalogAccount(client);
     return { ...item, UserData: after };
@@ -108,7 +115,7 @@ const bringBack = (client: Jellyfin, show: string) =>
         return { ...p, putAway };
     });
 
-/** A title started again since, here or on another device, keeps its newer place. */
+/** A title with a newer place, or finished since, here or on another device, stays as it is now. */
 export async function putBackInWatching<T extends HomeItem>(
     client: Jellyfin,
     item: T,
@@ -118,12 +125,17 @@ export async function putBackInWatching<T extends HomeItem>(
     const now = ((await client.detail(item.Id)) as HomeItem).UserData,
         place = before.UserData?.PlaybackPositionTicks ?? 0;
     let after = now;
-    if (place > 0 && (now?.PlaybackPositionTicks ?? 0) <= 0)
+    if (
+        place > 0 &&
+        (now?.PlaybackPositionTicks ?? 0) <= 0 &&
+        !watchedSince(before.UserData, now)
+    )
         after = {
             ...now,
             PlaybackPositionTicks: place,
             ...(await savePlace(client, item.Id, place)),
         };
+    forgetStop(client, item.Id);
     const show = showOf(before);
     if (show) await bringBack(client, show);
     takenOut.delete(keyOf(client, item.Id));
@@ -133,10 +145,12 @@ export async function putBackInWatching<T extends HomeItem>(
 
 /** What a menu says once a title is out. */
 export const removedNote = (item: Item) =>
-    "Removed from Continue watching." +
-    (item.Type === "Episode" && item.SeriesName
-        ? ` ${item.SeriesName} comes back when you watch it again.`
-        : "");
+    item.Type === "Episode" && item.SeriesName
+        ? tr(
+              "Removed from Continue watching. {show} comes back when you watch it again.",
+              { show: item.SeriesName },
+          )
+        : tr("Removed from Continue watching.");
 
 /** Whether a card of Continue watching stands for what was taken out. */
 export const goneFromWatching = (card: Item, out: Item) =>

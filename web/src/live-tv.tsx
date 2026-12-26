@@ -1,6 +1,13 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ClientError, type Item, type Jellyfin } from "@pictureshow/core";
+import {
+    ClientError,
+    tr,
+    trIn,
+    Words,
+    type Item,
+    type Jellyfin,
+} from "@pictureshow/core";
 import { LiveTv, type Policy, type Schedule } from "../core/src/live-tv";
 import {
     onAir,
@@ -24,6 +31,7 @@ import {
     programLines,
     relativeAiring,
     scheduleGroup,
+    scheduleGroupLabel,
     scheduleGroups,
     scheduleKey,
     startWindow,
@@ -41,6 +49,8 @@ import {
     DvrRecordingActions,
 } from "./live-dvr-actions";
 import { LivePlayback } from "./live-playback";
+import { Icon } from "./icons";
+import { imagePath, PrivateImage, type CatalogItem } from "./catalog";
 import "./live-tv.css";
 type Rule = { schedule: Schedule; series: boolean };
 type Listing = {
@@ -56,6 +66,52 @@ const blank = (): Listing => ({
     rules: [],
 });
 const time = (stamp?: string) => guideClock(Date.parse(stamp ?? ""));
+function tabLabel(tab: Tab) {
+    if (tab === "Channels")
+        // For translators: tab showing what is playing on live TV channels right now.
+        return tr("On now");
+    if (tab === "Guide")
+        // For translators: the TV guide, what is on and when.
+        return tr("Guide");
+    if (tab === "Recordings") return tr("Recordings");
+    return tr("Schedules");
+}
+function updatingLabel(tab: Tab) {
+    if (tab === "Channels") return tr("Updating channels…");
+    if (tab === "Guide") return tr("Updating guide…");
+    if (tab === "Recordings") return tr("Updating recordings…");
+    return tr("Updating schedules…");
+}
+/** How far a programme has come, as a width. */
+const gone = (p: Program, now: number) => {
+    const from = Date.parse(p.StartDate ?? ""),
+        to = Date.parse(p.EndDate ?? "");
+    return to > from
+        ? Math.min(100, Math.max(0, (100 * (now - from)) / (to - from))) + "%"
+        : 0;
+};
+/** The programme's picture; without one the channel's logo, small, on the panel. */
+function LiveArt({
+    client,
+    channel,
+    program,
+}: {
+    client: Jellyfin;
+    channel: Channel;
+    program?: Program;
+}) {
+    const picture = imagePath((program ?? {}) as CatalogItem, 640, true),
+        logo = imagePath(channel as CatalogItem, 320);
+    return picture || logo ? (
+        <PrivateImage
+            client={client}
+            path={(picture || logo)!}
+            className={picture ? "live-picture" : "live-logo"}
+        />
+    ) : (
+        <Icon name="live-tv" />
+    );
+}
 export function LiveTelevision({
     client,
     openRecording,
@@ -67,6 +123,7 @@ export function LiveTelevision({
 }) {
     const input = useLastInput();
     const api = useMemo(() => new LiveTv(client), [client]);
+    // Not shown: internal tab id.
     const [tab, setTab] = useState<Tab>("Channels"),
         [hour, setHour] = useState(() => startWindow(Date.now())),
         [focusRequest, setFocusRequest] = useState(0),
@@ -144,7 +201,7 @@ export function LiveTelevision({
                 setFailure(
                     e instanceof Error
                         ? e.message
-                        : "Could not refresh Live TV.",
+                        : tr("Could not refresh Live TV."),
                 );
             })
             .finally(() => {
@@ -196,6 +253,29 @@ export function LiveTelevision({
         dismiss();
         setChannel(c);
     };
+    const [starring, setStarring] = useState("");
+    async function star(c: Channel) {
+        if (starring) return;
+        const on = !c.UserData?.IsFavorite;
+        setStarring(c.Id);
+        setNotice("");
+        try {
+            await api.favorite(c, on);
+            setData((d) => ({
+                ...d,
+                channels: d.channels.map((x) =>
+                    x.Id === c.Id
+                        ? { ...x, UserData: { ...x.UserData, IsFavorite: on } }
+                        : x,
+                ),
+            }));
+            setReload((n) => n + 1);
+        } catch {
+            setNotice(tr("Could not update favorites."));
+        } finally {
+            setStarring("");
+        }
+    }
     function onDvrSaved(message: string) {
         dismiss();
         setNotice(message);
@@ -206,13 +286,14 @@ export function LiveTelevision({
             <LivePlayback
                 client={client}
                 channel={channel}
-                onBack={() => {
+                channels={data.channels}
+                onBack={(last) => {
                     setChannel(null);
                     requestAnimationFrame(() =>
                         document
                             .querySelector<HTMLElement>(
                                 '[data-live-channel="' +
-                                    CSS.escape(channel.Id) +
+                                    CSS.escape(last.Id) +
                                     '"]',
                             )
                             ?.focus(),
@@ -274,7 +355,9 @@ export function LiveTelevision({
     });
     function recover(action: keyof typeof recoveryActions) {
         if (action === "Retry") setReload((n) => n + 1);
+        // Not shown: internal tab id.
         if (action === "Channels") dest("Channels");
+        // Not shown: internal tab id.
         if (action === "Guide") dest("Guide");
         if (action === "AllChannels" || action === "ClearFilters") {
             setSearch("");
@@ -283,14 +366,21 @@ export function LiveTelevision({
     }
     return (
         <section className="live-tv">
-            <h1>Live TV</h1>
+            <h1>{tr("Live TV")}</h1>
             {permitted && (
-                <nav aria-label="Live TV sections">
+                <nav
+                    aria-label={tr("Live TV sections")}
+                    className="catalog-tabs"
+                >
                     {(
                         [
+                            // Not shown: internal tab id.
                             "Channels",
+                            // Not shown: internal tab id.
                             "Guide",
+                            // Not shown: internal tab id.
                             "Recordings",
+                            // Not shown: internal tab id.
                             "Schedules",
                         ] as Tab[]
                     ).map((t) => (
@@ -301,17 +391,21 @@ export function LiveTelevision({
                                 if (t !== tab) dest(t);
                             }}
                         >
-                            {t}
+                            {tabLabel(t)}
                         </button>
                     ))}
                 </nav>
             )}
-            {reading && <p role="status">Updating {tab.toLowerCase()}…</p>}
+            {reading && (
+                <p role="status" className="sr-only">
+                    {updatingLabel(tab)}
+                </p>
+            )}
             {failure && !empty && (
                 <div role="status">
                     <p>{failure}</p>
                     <button onClick={() => setReload((n) => n + 1)}>
-                        Retry Live TV
+                        {tr("Retry Live TV")}
                     </button>
                 </div>
             )}
@@ -328,14 +422,17 @@ export function LiveTelevision({
             )}
             {permitted && (
                 <>
-                    <h2>{tab}</h2>
+                    <h2 className="sr-only">{tabLabel(tab)}</h2>
                     {(tab === "Guide" || tab === "Channels") && (
                         <>
                             <div className="live-tools">
                                 <label>
-                                    Find a channel{" "}
+                                    <span className="sr-only">
+                                        {tr("Find a channel")}
+                                    </span>
                                     <input
                                         type="search"
+                                        placeholder={tr("Find a channel")}
                                         value={search}
                                         onChange={(e) =>
                                             setSearch(e.target.value)
@@ -346,7 +443,7 @@ export function LiveTelevision({
                                     aria-pressed={favorites}
                                     onClick={() => setFavorites(!favorites)}
                                 >
-                                    Favorite channels
+                                    {tr("Favorite channels")}
                                 </button>
                             </div>
                             {tab === "Guide" && (
@@ -356,7 +453,10 @@ export function LiveTelevision({
                                             changeWindow(hour - guideDuration)
                                         }
                                     >
-                                        Earlier
+                                        {
+                                            // For translators: shifts the TV guide window back in time.
+                                            tr("Earlier")
+                                        }
                                     </button>
                                     <button
                                         disabled={
@@ -374,14 +474,17 @@ export function LiveTelevision({
                                             setFocusRequest((n) => n + 1);
                                         }}
                                     >
-                                        Now
+                                        {trIn("the TV guide", "Now")}
                                     </button>
                                     <button
                                         onClick={() =>
                                             changeWindow(hour + guideDuration)
                                         }
                                     >
-                                        Later
+                                        {
+                                            // For translators: shifts the TV guide window forward in time.
+                                            tr("Later")
+                                        }
                                     </button>
                                     <GuideDay
                                         start={hour}
@@ -389,8 +492,12 @@ export function LiveTelevision({
                                         change={changeWindow}
                                     />
                                     <strong>
-                                        {new Date(hour).toLocaleDateString()} ·{" "}
-                                        {time(new Date(hour).toISOString())} –{" "}
+                                        {Words.given(
+                                            new Date(hour).toLocaleDateString(
+                                                Words.locale,
+                                            ),
+                                        )}{" "}
+                                        · {time(new Date(hour).toISOString())} –{" "}
                                         {time(
                                             new Date(
                                                 hour + guideDuration,
@@ -400,7 +507,9 @@ export function LiveTelevision({
                                 </div>
                             )}
                             {updated != null && (
-                                <p>{freshnessLabel(updated, !!failure)}</p>
+                                <p className="live-fresh">
+                                    {freshnessLabel(updated, !!failure)}
+                                </p>
                             )}
                             {guideReference(updated, !!failure, now) && (
                                 <p role="status">
@@ -408,7 +517,7 @@ export function LiveTelevision({
                                     <button
                                         onClick={() => setReload((n) => n + 1)}
                                     >
-                                        Refresh guide
+                                        {tr("Refresh guide")}
                                     </button>
                                 </p>
                             )}
@@ -444,27 +553,68 @@ export function LiveTelevision({
                                         );
                                         return (
                                             <article key={c.Id}>
-                                                <div>
-                                                    <button
-                                                        data-live-channel={c.Id}
-                                                        onClick={() => tune(c)}
-                                                        aria-label={
-                                                            "Watch " + c.Name
-                                                        }
-                                                    >
-                                                        {c.ChannelNumber && (
-                                                            <small>
-                                                                {
-                                                                    c.ChannelNumber
-                                                                }{" "}
-                                                            </small>
-                                                        )}
-                                                        {c.Name}
-                                                    </button>
-                                                </div>
-                                                <div>
+                                                <button
+                                                    className="live-card"
+                                                    data-live-channel={c.Id}
+                                                    onClick={() => tune(c)}
+                                                    aria-label={tr(
+                                                        "Watch {channel}",
+                                                        { channel: c.Name },
+                                                    )}
+                                                >
+                                                    <LiveArt
+                                                        client={client}
+                                                        channel={c}
+                                                        program={current}
+                                                    />
+                                                    {current && (
+                                                        <i
+                                                            className="live-gone"
+                                                            style={{
+                                                                width: gone(
+                                                                    current,
+                                                                    now,
+                                                                ),
+                                                            }}
+                                                        />
+                                                    )}
+                                                </button>
+                                                <div className="live-facts">
+                                                    {policy.EnableUserPreferenceAccess !==
+                                                        false && (
+                                                        <button
+                                                            className="live-star"
+                                                            aria-pressed={
+                                                                !!c.UserData
+                                                                    ?.IsFavorite
+                                                            }
+                                                            aria-label={
+                                                                (c.UserData
+                                                                    ?.IsFavorite
+                                                                    ? tr(
+                                                                          "Remove favorite",
+                                                                      )
+                                                                    : tr(
+                                                                          "Add favorite",
+                                                                      )) +
+                                                                " · " +
+                                                                c.Name
+                                                            }
+                                                            onClick={() =>
+                                                                void star(c)
+                                                            }
+                                                        >
+                                                            <Icon name="star" />
+                                                        </button>
+                                                    )}
                                                     {current ? (
                                                         <button
+                                                            className="live-name"
+                                                            aria-label={guidePreview(
+                                                                current,
+                                                                c.Name,
+                                                                now,
+                                                            )}
                                                             onClick={(event) =>
                                                                 inspect(
                                                                     current,
@@ -472,14 +622,10 @@ export function LiveTelevision({
                                                                 )
                                                             }
                                                         >
-                                                            {guidePreview(
-                                                                current,
-                                                                c.Name,
-                                                                now,
-                                                            )}
+                                                            {current.Name}
                                                         </button>
                                                     ) : (
-                                                        <p>
+                                                        <p className="live-name">
                                                             {channelIdle(
                                                                 !!failure,
                                                                 shows.length >
@@ -487,8 +633,17 @@ export function LiveTelevision({
                                                             )}
                                                         </p>
                                                     )}
+                                                    <p className="live-on">
+                                                        {[
+                                                            c.ChannelNumber,
+                                                            c.Name,
+                                                        ]
+                                                            .filter(Boolean)
+                                                            .join(" · ")}
+                                                    </p>
                                                     {next && (
                                                         <button
+                                                            className="live-next"
                                                             onClick={(event) =>
                                                                 inspect(
                                                                     next,
@@ -496,7 +651,11 @@ export function LiveTelevision({
                                                                 )
                                                             }
                                                         >
-                                                            Next ·{" "}
+                                                            {
+                                                                // For translators: introduces the next show on a channel: "Next · 8:00 PM · News".
+                                                                tr("Next")
+                                                            }{" "}
+                                                            ·{" "}
                                                             {time(
                                                                 next.StartDate,
                                                             )}{" "}
@@ -534,7 +693,8 @@ export function LiveTelevision({
                                 const rules = data.rules.filter(
                                     (r) =>
                                         (r.series
-                                            ? "Series rules"
+                                            ? // Not shown: internal schedule group name.
+                                              "Series rules"
                                             : scheduleGroup(
                                                   r.schedule,
                                                   now,
@@ -542,7 +702,7 @@ export function LiveTelevision({
                                 );
                                 return rules.length ? (
                                     <section key={group}>
-                                        <h3>{group}</h3>
+                                        <h3>{scheduleGroupLabel(group)}</h3>
                                         {rules.map((rule) => (
                                             <DvrScheduleActions
                                                 key={scheduleKey(rule)}
@@ -594,13 +754,14 @@ export function LiveTelevision({
                                 ),
                                 program.EpisodeTitle,
                                 matchMedia(
+                                    // Not shown: CSS media query.
                                     "(pointer:coarse) and (min-width: 1000px)",
                                 ).matches,
-                            ).map((line) => (
-                                <p key={line}>{line}</p>
+                            ).map((line, i) => (
+                                <p key={i}>{line}</p>
                             ))}
                             {isScheduled(program.TimerId) && (
-                                <p>Recording scheduled</p>
+                                <p>{tr("Recording scheduled")}</p>
                             )}
                             <p>{program.Overview}</p>
                             {onAir(program, now) &&
@@ -619,7 +780,7 @@ export function LiveTelevision({
                                             if (c) tune(c);
                                         }}
                                     >
-                                        Watch channel
+                                        {tr("Watch channel")}
                                     </button>
                                 )}
                             {policy.EnableLiveTvManagement ? (
@@ -643,12 +804,16 @@ export function LiveTelevision({
                                     />
                                 )
                             ) : (
-                                <p>Recording is unavailable for this viewer.</p>
+                                <p>
+                                    {tr(
+                                        "Recording is unavailable for this viewer.",
+                                    )}
+                                </p>
                             )}
                         </>
                     )}
                     {notice && <p role="status">{notice}</p>}
-                    <button onClick={dismiss}>Back</button>
+                    <button onClick={dismiss}>{tr("Back")}</button>
                 </dialog>
             )}
             {!dialogOpen && notice && <p role="status">{notice}</p>}

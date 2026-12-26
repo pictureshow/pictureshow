@@ -1,23 +1,32 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 // What a title page is drawn from: the picture behind, the title's logo, its actions, its story.
 import React, { useEffect, useRef, useState } from "react";
-import { encode, type Jellyfin } from "@pictureshow/core";
+import { Words, encode, tr } from "@pictureshow/core";
 import {
     heroArt,
     spokenLength,
     type ArtRef,
 } from "../core/src/catalog-presentation";
-import { PrivateImage, type CatalogItem } from "./catalog";
-import { HeroBackdrop } from "./home-art";
+import type { CatalogItem } from "./catalog";
 import { Icon, type IconName } from "./icons";
 
-const imageOf = (art: ArtRef, width: number) =>
+/** One of the server's pictures, as wide as it is needed. */
+export const imageOf = (art: ArtRef, width: number) =>
     `Items/${encode(art.itemId)}/Images/${art.type}?tag=${encode(art.tag)}&maxWidth=${width}&quality=85`;
+/** As wide as this window can show. */
+export const pictureWidth = () =>
+    innerWidth * Math.min(devicePixelRatio, 2) > 1500 ? 1920 : 1280;
 export const titleArt = (item: CatalogItem) => heroArt(item);
 
 export const clockTime = (at: number) =>
-    new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-export const endsAtLabel = (at: number) => "Ends at " + clockTime(at);
+    Words.given(
+        new Date(at).toLocaleTimeString(Words.locale, {
+            hour: "numeric",
+            minute: "2-digit",
+        }),
+    );
+export const endsAtLabel = (at: number) =>
+    tr("Ends at {time}", { time: clockTime(at) });
 /** The time now, for lines that move on while a page stays open. */
 export function useClock() {
     const [clock, setClock] = useState(Date.now);
@@ -30,8 +39,9 @@ export function useClock() {
 
 /** Words with a length in them: written "2h 8m", read out as "2 hours 8 minutes". */
 export function Lengths({ children }: { children: string }) {
-    const spoken = spokenLength(children);
-    if (spoken === children) return <>{children}</>;
+    const plain = children.replaceAll("\u00a0", " "),
+        spoken = spokenLength(plain);
+    if (spoken === plain) return <>{children}</>;
     return (
         <>
             <span aria-hidden="true">{children}</span>
@@ -40,61 +50,19 @@ export function Lengths({ children }: { children: string }) {
     );
 }
 
-/** The title's picture, across the top of the page and behind its words. */
-export function TitleBackdrop({
-    client,
-    item,
-    art,
-}: {
-    client: Jellyfin;
-    item: CatalogItem;
-    art: ArtRef;
-}) {
-    const [width] = useState(() =>
-        innerWidth * devicePixelRatio > 1300 ? 1920 : 1280,
-    );
-    return (
-        <div className="title-backdrop" aria-hidden="true">
-            <HeroBackdrop
-                client={client}
-                path={imageOf(art, width)}
-                hash={
-                    (
-                        item as {
-                            ImageBlurHashes?: Record<
-                                string,
-                                Record<string, string>
-                            >;
-                        }
-                    ).ImageBlurHashes?.[art.type]?.[art.tag]
-                }
-            />
-        </div>
-    );
-}
-
-/** The title's own lettering. `onShown` tells the page its written name can step back. */
-export function TitleLogo({
-    client,
-    art,
-    onShown,
-}: {
-    client: Jellyfin;
-    art: ArtRef;
-    onShown: (key: string) => void;
-}) {
-    const path = imageOf(art, 800);
-    return (
-        <div className="title-logo">
-            <PrivateImage
-                key={path}
-                client={client}
-                path={path}
-                onLoad={() => onShown(art.tag)}
-            />
-        </div>
-    );
-}
+/** A line of facts, broken between them and never inside one: "★ 7.3" stays together, and no line starts with a dot. */
+export const factLine = (
+    facts: (string | number | null | undefined | false)[],
+) =>
+    facts
+        .filter(Boolean)
+        // A long one, such as a birthplace, still has to fit a phone.
+        .map((fact) =>
+            String(fact).length > 24
+                ? fact
+                : String(fact).replaceAll(" ", "\u00a0"),
+        )
+        .join("\u00a0· ");
 
 /** Inside a round action: its mark over one or two words. A waiting action turns instead. */
 export function ActionFace({
@@ -120,8 +88,14 @@ export function ActionFace({
     );
 }
 
-/** The story: four lines, and the rest a press away. */
-export function Overview({ text }: { text?: string | null }) {
+/** The story, in a few lines; a click opens the rest where it stands. All of it is under About too. */
+export function Overview({
+    text,
+    onLong,
+}: {
+    text?: string | null;
+    onLong?: (long: boolean) => void;
+}) {
     const words = useRef<HTMLParagraphElement>(null),
         [open, setOpen] = useState(false),
         [long, setLong] = useState(false);
@@ -131,8 +105,11 @@ export function Overview({ text }: { text?: string | null }) {
     useEffect(() => {
         const node = words.current;
         if (!node || open) return;
-        const measure = () =>
-            setLong(node.scrollHeight > node.clientHeight + 2);
+        const measure = () => {
+            const cut = node.scrollHeight > node.clientHeight + 2;
+            setLong(cut);
+            onLong?.(cut);
+        };
         measure();
         const watch = new ResizeObserver(measure);
         watch.observe(node);
@@ -143,26 +120,17 @@ export function Overview({ text }: { text?: string | null }) {
         <div className="title-overview">
             <p
                 ref={words}
-                className="catalog-overview"
-                data-clamped={open ? undefined : ""}
-                // The cut words open where they are clicked; the keys have More. Selecting text isn't a click.
+                className={"catalog-overview" + (open ? "" : " clamp")}
+                data-long={long || undefined}
+                // Selecting text isn't a click.
                 onClick={() => {
-                    if (long && !open && getSelection()?.isCollapsed !== false)
-                        setOpen(true);
+                    if (long && getSelection()?.isCollapsed !== false)
+                        setOpen(!open);
                 }}
             >
-                {text}
+                {/* An empty line would cost one of the few that show. */}
+                {open ? text : text.trim().replace(/\s*\n\s*/g, "\n")}
             </p>
-            {(long || open) && (
-                <button
-                    className="text-button"
-                    data-focus="overview-more"
-                    aria-expanded={open}
-                    onClick={() => setOpen(!open)}
-                >
-                    {open ? "Less" : "More"}
-                </button>
-            )}
         </div>
     );
 }

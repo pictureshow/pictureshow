@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useEffect, useRef, useState } from "react";
-import { encode, type Jellyfin } from "@pictureshow/core";
+import { encode, tr, trn, type Jellyfin } from "@pictureshow/core";
 import { artworkWithheld } from "@pictureshow/core/parity";
 import {
     Cards,
@@ -24,11 +24,14 @@ import {
     photoRequest,
     photoStep,
     similarItems,
+    placeholderTint,
+    secondBackdrop,
     trailerChoices,
-    trailerThumbnail,
     missing,
 } from "../core/src/discovery";
 import { runtimeLabel } from "../core/src/catalog-presentation";
+import { Icon } from "./icons";
+import { usePhotoZoom } from "./photo-zoom";
 import { Lengths } from "./title-parts";
 type Props = {
     client: Jellyfin;
@@ -102,8 +105,13 @@ export function Chapters({ client, item, navigate, ready }: Props) {
     const cards = chapterCards(item.Chapters ?? []);
     if (!cards.length || missing(item)) return null;
     return (
-        <section aria-label="Chapters">
-            <h2>Chapters</h2>
+        <section aria-label={tr("Chapters")}>
+            <h2>
+                {
+                    // For translators: the parts a film is divided into.
+                    tr("Chapters")
+                }
+            </h2>
             <div className="chapter-strip">
                 {cards.map((c) => (
                     <button
@@ -131,14 +139,43 @@ export function Chapters({ client, item, navigate, ready }: Props) {
         </section>
     );
 }
+/**
+ * A trailer's picture: a file on the server has its own; an online one shows the title's second backdrop, else a tint.
+ * The play mark stands in the middle of each (CAT-30a).
+ */
+function TrailerArt({
+    client,
+    item,
+    file,
+}: Pick<Props, "client" | "item"> & { file?: CatalogItem }) {
+    const own = file?.ImageTags?.Primary?.trim(),
+        second = secondBackdrop(item);
+    const path = artworkWithheld(item)
+        ? undefined
+        : file
+          ? own &&
+            `Items/${encode(file.Id)}/Images/Primary?tag=${encode(own)}&maxWidth=640&quality=85`
+          : second &&
+            `Items/${encode(item.Id)}/Images/Backdrop/1?tag=${encode(second)}&maxWidth=640&quality=85`;
+    return (
+        <span
+            // Not shown: CSS class names.
+            className="chapter-art trailer-art"
+            aria-hidden="true"
+            style={{ backgroundImage: placeholderTint(item.Id) }}
+        >
+            {path && <PrivateImage client={client} path={path} lazy />}
+            <Icon name="play" />
+        </span>
+    );
+}
 export function DiscoveryRows({
     client,
     item,
     navigate,
     onError,
     ready,
-    onTrailers,
-}: Props & { onTrailers: (v: boolean) => void }) {
+}: Props) {
     const [state, setState] = useState<{
             local: CatalogItem[];
             extra: CatalogItem[];
@@ -183,34 +220,27 @@ export function DiscoveryRows({
         state?.local ?? [],
         item.RemoteTrailers ?? [],
     );
-    useEffect(() => {
-        onTrailers(trailers.length > 0);
-    }, [trailers.length, onTrailers]);
     return (
         <>
             {!!trailers.length && (
                 <section id="title-trailers">
-                    <h2>Trailers</h2>
+                    <h2>{tr("Trailers")}</h2>
                     <div className="chapter-strip">
                         {trailers.map((t) => {
                             if (t.url) {
-                                const thumb = trailerThumbnail(t.url);
                                 return (
                                     <a
                                         key={t.key}
                                         data-focus={t.key}
                                         href={t.url}
                                         target="_blank"
+                                        // Not shown: HTML link relation.
                                         rel="noopener noreferrer"
                                     >
-                                        {thumb && !artworkWithheld(item) && (
-                                            <img
-                                                loading="lazy"
-                                                referrerPolicy="no-referrer"
-                                                alt=""
-                                                src={thumb}
-                                            />
-                                        )}{" "}
+                                        <TrailerArt
+                                            client={client}
+                                            item={item}
+                                        />
                                         {t.title}
                                     </a>
                                 );
@@ -232,6 +262,13 @@ export function DiscoveryRows({
                                             });
                                     }}
                                 >
+                                    <TrailerArt
+                                        client={client}
+                                        item={item}
+                                        file={state?.local.find(
+                                            (i) => i.Id === t.itemId,
+                                        )}
+                                    />
                                     {t.title}
                                 </button>
                             );
@@ -241,7 +278,12 @@ export function DiscoveryRows({
             )}
             {state?.extra.length ? (
                 <section>
-                    <h2>Extras</h2>
+                    <h2>
+                        {
+                            // For translators: a heading: deleted scenes, interviews and other videos that come with a film.
+                            tr("Extras")
+                        }
+                    </h2>
                     <div className="chapter-strip">
                         {state.extra.map((e) => (
                             <button
@@ -279,7 +321,7 @@ export function DiscoveryRows({
                 <Cards
                     row={{
                         key: "similar:" + item.Id,
-                        title: "More like this",
+                        title: tr("More like this"),
                         items: state.similar,
                     }}
                     client={client}
@@ -289,9 +331,9 @@ export function DiscoveryRows({
             ) : null}
             {state?.failed && (
                 <p role="status">
-                    Some related titles could not be loaded.{" "}
+                    {tr("Some related titles could not be loaded.")}{" "}
                     <button onClick={() => retry((n) => n + 1)}>
-                        Retry related titles
+                        {tr("Retry related titles")}
                     </button>
                 </p>
             )}
@@ -322,7 +364,8 @@ export function PhotoViewer({
         [seconds, setSeconds] = useState(5),
         [running, setRunning] = useState(false);
     const dialog = useRef<HTMLDialogElement>(null),
-        start = useRef<number | null>(null);
+        stage = useRef<HTMLDivElement>(null),
+        photo = useRef<HTMLDivElement>(null);
     useEffect(() => {
         dialog.current?.showModal();
     }, []);
@@ -350,23 +393,32 @@ export function PhotoViewer({
         const n = photoStep(index, photos.length, forward, auto);
         if (n !== null) setId(photos[n].Id);
     };
+    const closer = usePhotoZoom(stage, photo, item.Id, move),
+        [sharper, setSharper] = useState("");
     useEffect(() => {
-        if (!running) return;
+        if (closer) setSharper(item.Id);
+        // Only what is looked at closely, not the photo turned to from there.
+    }, [closer]);
+    useEffect(() => {
+        // Nobody wants the photo they are looking at closely turned away.
+        if (!running || closer) return;
         const t = setTimeout(() => move(true, true), seconds * 1000);
         return () => clearTimeout(t);
-    }, [running, index, photos, seconds]);
-    const path = artworkWithheld(item)
-        ? null
-        : photoPath(
-              item,
-              Math.round(innerWidth * devicePixelRatio),
-              Math.round(innerHeight * devicePixelRatio),
-          );
+    }, [running, closer, index, photos, seconds]);
+    const sized = (times: number) =>
+            artworkWithheld(item)
+                ? null
+                : photoPath(
+                      item,
+                      Math.round(innerWidth * devicePixelRatio * times),
+                      Math.round(innerHeight * devicePixelRatio * times),
+                  ),
+        path = sized(1);
     return (
         <dialog
             ref={dialog}
             className="photo-viewer"
-            aria-label="Photo viewer"
+            aria-label={tr("Photo viewer")}
             onClose={onClose}
             onKeyDown={(e) => {
                 if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -378,66 +430,74 @@ export function PhotoViewer({
         >
             <div
                 className="photo-stage"
-                onTouchStart={(e) => {
-                    start.current = e.touches[0].clientX;
-                }}
-                onTouchEnd={(e) => {
-                    if (
-                        start.current !== null &&
-                        Math.abs(e.changedTouches[0].clientX - start.current) >
-                            45
-                    )
-                        move(e.changedTouches[0].clientX < start.current);
-                    start.current = null;
-                }}
+                ref={stage}
+                data-closer={closer ? "" : undefined}
             >
-                {path ? (
-                    <PrivateImage
-                        key={item.Id}
-                        client={client}
-                        path={path}
-                        alt={item.Name}
-                    />
-                ) : (
-                    <p>Photo unavailable</p>
-                )}
+                <div ref={photo}>
+                    {path ? (
+                        <PrivateImage
+                            key={item.Id}
+                            client={client}
+                            path={path}
+                            alt={item.Name}
+                        />
+                    ) : (
+                        <p>{tr("Photo unavailable")}</p>
+                    )}
+                    {path && sharper === item.Id && (
+                        <PrivateImage
+                            key={item.Id + ":sharper"}
+                            className="photo-sharper"
+                            client={client}
+                            path={sized(2.5)!}
+                        />
+                    )}
+                </div>
             </div>
             <div className="photo-actions">
                 <h2 aria-live={running ? "off" : "polite"}>
                     {item.Name}{" "}
                     <small>
-                        {Math.max(1, index + 1)} of {photos.length}
+                        {
+                            // For translators: which photo of how many: "3 of 27".
+                            tr("{n} of {total}", {
+                                n: Math.max(1, index + 1),
+                                total: photos.length,
+                            })
+                        }
                     </small>
                 </h2>
                 <button disabled={index <= 0} onClick={() => move(false)}>
-                    Previous
+                    {tr("Previous")}
                 </button>
                 <button
                     disabled={index >= photos.length - 1}
                     onClick={() => move(true)}
                 >
-                    Next
+                    {tr("Next")}
                 </button>
                 {photos.length > 1 && (
                     <>
                         <button onClick={() => setRunning(!running)}>
-                            {running ? "Pause slideshow" : "Start slideshow"}
+                            {running
+                                ? tr("Pause slideshow")
+                                : tr("Start slideshow")}
                         </button>
                         <select
-                            aria-label="Slideshow speed"
+                            aria-label={tr("Slideshow speed")}
                             value={seconds}
                             onChange={(e) => setSeconds(Number(e.target.value))}
                         >
                             {[3, 5, 10, 20].map((n) => (
                                 <option key={n} value={n}>
-                                    {n} seconds
+                                    {trn(n, "{n} second", "{n} seconds")}
                                 </option>
                             ))}
                         </select>
                     </>
                 )}
                 <button autoFocus onClick={() => dialog.current?.close()}>
-                    Close
+                    {tr("Close")}
                 </button>
             </div>
         </dialog>

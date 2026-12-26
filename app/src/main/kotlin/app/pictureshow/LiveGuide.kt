@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.livetv.LiveChannel
 import app.pictureshow.core.livetv.LiveProgram
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
 import kotlinx.coroutines.flow.collectLatest
 
 internal const val LIVE_GUIDE_WIDTH = 1080f
@@ -78,7 +80,7 @@ internal fun LiveGuideContent(
     restore: Boolean,
     onFocus: (String) -> Unit,
     guideUnavailable: Boolean = false,
-    channelHeader: @Composable () -> Unit = { LiveText("Channel", tv, small = true) },
+    channelHeader: @Composable () -> Unit = { LiveText(tr("Channel"), tv, small = true) },
     onOpen: (LiveProgram) -> Unit
 ) {
     val time = liveTime()
@@ -183,12 +185,13 @@ internal fun LiveGuideContent(
                                 LiveChannelMark(channel, account, tv, compact = true)
                                 Column(Modifier.weight(1f)) {
                                     LiveText(channel.name, tv, maxLines = 1)
-                                    if (channel.userData.isFavorite) LiveText("★ Favorite", tv, small = true)
+                                    if (channel.userData.isFavorite) LiveText("★ " + tr("Favorite"), tv, small = true)
                                 }
                             } else {
                                 Column(
                                     Modifier.fillMaxWidth().semantics {
-                                        contentDescription = "Channel ${channel.number.orEmpty()}, ${channel.name}"
+                                        contentDescription =
+                                            tr("Channel {number}, {name}", "number" to channel.number.orEmpty(), "name" to channel.name)
                                     },
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
@@ -209,14 +212,15 @@ internal fun LiveGuideContent(
                                     val key = "p:${show.id}"
                                     val width = cell.widthFraction * LIVE_GUIDE_WIDTH
                                     val label = "${show.name} · ${time.range(show.startDate, show.endDate)}" +
-                                        if (show.hasRecordingTimer()) " · Recording scheduled" else ""
+                                        if (show.hasRecordingTimer()) " · " + tr("Recording scheduled") else ""
                                     val x = inset + cell.startFraction * LIVE_GUIDE_WIDTH
                                     var isFocused by remember(show.id) { mutableStateOf(false) }
                                     val target = Modifier.offset(x = x.dp, y = rowHeight * cell.lane + if (tv) 4.dp else 0.dp)
                                         .width(width.dp).height(rowHeight - if (tv) 8.dp else 2.dp)
                                         .graphicsLayer {
                                             val shift = if (tv && isFocused) {
-                                                liveGuideFocusShift(x, width - 2, scroll.value / density.density, viewportWidth)
+                                                val from = scroll.value / density.density
+                                                liveGuideFocusShift(x, width - 2, from, viewportWidth, growth = 0f)
                                             } else {
                                                 0f
                                             }
@@ -245,22 +249,18 @@ internal fun LiveGuideContent(
                                             viewportFocus = null
                                             onFocus(key)
                                         }.semantics { contentDescription = label }
-                                    // Surface owns the focus scale, while the outer layer owns its edge translation.
-                                    // Intersect the painted content bounds, then convert that interval back to local dp.
+                                    // The outer layer owns the focused cell's edge translation: the text keeps to what is painted in view.
                                     val textWindow by remember(scroll, x, width, tv, isFocused, viewportWidth, density.density) {
                                         derivedStateOf {
                                             val viewportStart = scroll.value / density.density
                                             val contentWidth = (width - 2).coerceAtLeast(0f)
-                                            val scale = if (tv && isFocused) 1.1f else 1f
                                             val shift = if (tv && isFocused) {
-                                                liveGuideFocusShift(x, contentWidth, viewportStart, viewportWidth)
+                                                liveGuideFocusShift(x, contentWidth, viewportStart, viewportWidth, growth = 0f)
                                             } else {
                                                 0f
                                             }
-                                            val paintedStart = x + 1 - contentWidth * (scale - 1) / 2 + shift
-                                            val visible =
-                                                liveGuideTextWindow(paintedStart, contentWidth * scale, viewportStart, viewportWidth)
-                                            LiveGuideTextWindow(visible.inset / scale, visible.width / scale)
+                                            val paintedStart = x + 1 + shift
+                                            liveGuideTextWindow(paintedStart, contentWidth, viewportStart, viewportWidth)
                                         }
                                     }
                                     val content: @Composable () -> Unit = {
@@ -311,19 +311,14 @@ internal fun LiveGuideContent(
                                         }
                                     }
                                     val color = when {
-                                        liveInstant(show.endDate) <= now -> androidx.compose.ui.graphics.Color(0xFF1B202C)
-                                        app.pictureshow.core.livetv.canTune(show, now) -> androidx.compose.ui.graphics.Color(0xFF333C50)
-                                        else -> androidx.compose.ui.graphics.Color(0xFF252B39)
+                                        liveInstant(show.endDate) <= now -> DarkLook.panel
+                                        app.pictureshow.core.livetv.canTune(show, now) -> DarkLook.raised
+                                        else -> DarkLook.raised
                                     }
                                     if (tv) {
-                                        androidx.tv.material3.Surface(
+                                        app.pictureshow.tv.Surface(
                                             onClick = { onOpen(show) },
-                                            modifier = target.padding(horizontal = 1.dp),
-                                            shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(5.dp)),
-                                            colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
-                                                containerColor = color
-                                            ),
-                                            scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.1f)
+                                            modifier = target.padding(horizontal = 1.dp)
                                         ) { content() }
                                     } else {
                                         androidx.compose.material3.Surface(
@@ -365,8 +360,14 @@ internal fun LiveGuideContent(
 }
 
 /** Only the focus treatment shifts at a viewport edge; the broadcast/time coordinates stay exact. */
-internal fun liveGuideFocusShift(x: Float, width: Float, viewportLeft: Float, viewportWidth: Float): Float {
-    val growth = width.coerceAtLeast(0f) * .05f
+internal fun liveGuideFocusShift(
+    x: Float,
+    width: Float,
+    viewportLeft: Float,
+    viewportWidth: Float,
+    /** What focus adds on each side; the guide's cells only change colour, so it asks for none. */
+    growth: Float = width.coerceAtLeast(0f) * .05f
+): Float {
     val minimum = viewportLeft + 8 - (x - growth)
     val maximum = viewportLeft + viewportWidth - 8 - (x + width + growth)
     val requested = if (minimum <= maximum) 0f.coerceIn(minimum, maximum) else minimum

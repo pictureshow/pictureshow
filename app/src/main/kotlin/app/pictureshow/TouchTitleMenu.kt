@@ -23,9 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,10 +40,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.pictureshow.core.tr
+import app.pictureshow.ui.look.OutlinedTextField
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TouchTitleMenu(menu: TitleMenuHost) {
+internal fun TouchTitleMenu(menu: TitleMenuHost, first: List<TitleMenuRow> = emptyList()) {
     if (!menu.isOpen) return
     val page = menu.page
     ModalBottomSheet(onDismissRequest = menu::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -57,7 +57,7 @@ internal fun TouchTitleMenu(menu: TitleMenuHost) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (menu.inside) {
                     IconButton(menu::back, Modifier.offset(x = (-12).dp).size(48.dp).testTag("touch:title-menu:back")) {
-                        Icon(touchActionIcon("back"), "Back")
+                        Icon(touchActionIcon("back"), tr("Back"))
                     }
                 }
                 Text(
@@ -67,7 +67,6 @@ internal fun TouchTitleMenu(menu: TitleMenuHost) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).semantics { heading() }
                 )
-                TextButton(menu::close, Modifier.heightIn(min = 48.dp).offset(x = 12.dp)) { Text("Done") }
             }
             page.note?.let {
                 Text(
@@ -86,9 +85,12 @@ internal fun TouchTitleMenu(menu: TitleMenuHost) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("touch:title-menu:name")
                 )
-                Button({ save(name) }, Modifier.padding(top = 8.dp).heightIn(min = 48.dp), enabled = name.isNotBlank()) { Text("Create") }
+                Button({ save(name) }, Modifier.padding(top = 8.dp).heightIn(min = 48.dp), enabled = name.isNotBlank()) {
+                    Text(tr("Create"))
+                }
             }
             LazyColumn {
+                if (!menu.inside) items(first, key = TitleMenuRow::key) { TouchTitleMenuRow(it.closing(menu)) }
                 items(page.rows, key = TitleMenuRow::key) { TouchTitleMenuRow(it) }
                 items(page.facts, key = { it.first }) { (name, value) ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {}) {

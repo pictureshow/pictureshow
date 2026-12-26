@@ -34,6 +34,7 @@ import {
     type SyncNavigationAuthority,
 } from "./sync-presentation";
 import { seekStepPreview, syncPcmRateSupported } from "./sync-timing";
+import { decimal, tr } from "./words";
 
 // --- Socket session readiness (RemoteTargetHost.kt) ---
 
@@ -89,12 +90,17 @@ export class SyncSocketReadiness {
 
 export const PLAYBACK_SPEED_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
-export const ENCODED_AUDIO_SPEED_MESSAGE =
-    "Speed is limited to 1× while audio passthrough or encoded offload is active. Turn off " +
-    "audio passthrough in Settings and reopen playback to use other speeds.";
+export function encodedAudioSpeedMessage(): string {
+    return tr(
+        "Speed is limited to 1× while audio passthrough or encoded offload is active. Turn off " +
+            "audio passthrough in Settings and reopen playback to use other speeds.",
+    );
+}
+
+export const ENCODED_AUDIO_SPEED_MESSAGE = encodedAudioSpeedMessage();
 
 export function playbackSpeedLabel(speed: number): string {
-    return `${Number.isInteger(speed) ? String(speed) : String(speed)}×`;
+    return tr("{speed}×", { speed: decimal(speed, 8) });
 }
 
 export function playbackSpeedAllowed(speed: number, encodedAudio: boolean): boolean {
@@ -136,14 +142,20 @@ export class ViewingPlaybackSpeed {
         this.state = {
             ...this.state,
             speed,
-            message: this.state.encodedAudio ? ENCODED_AUDIO_SPEED_MESSAGE : null,
+            message: this.state.encodedAudio
+                ? encodedAudioSpeedMessage()
+                : null,
         };
         this.apply(player);
     }
 
     audioOutput(encoded: boolean, player: SpeedPlayerTarget | null): void {
         this.state = encoded
-            ? { speed: 1, encodedAudio: true, message: ENCODED_AUDIO_SPEED_MESSAGE }
+            ? {
+                  speed: 1,
+                  encodedAudio: true,
+                  message: encodedAudioSpeedMessage(),
+              }
             : { ...this.state, encodedAudio: false, message: null };
         this.apply(player);
     }
@@ -154,7 +166,7 @@ export class ViewingPlaybackSpeed {
             this.state = {
                 ...this.state,
                 speed: 1,
-                message: "This player cannot change playback speed.",
+                message: tr("This player cannot change playback speed."),
             };
             return;
         }
@@ -170,7 +182,10 @@ export class ViewingPlaybackSpeed {
             this.state = {
                 ...this.state,
                 speed: observedSpeed,
-                message: `The current audio output adjusted playback speed to ${playbackSpeedLabel(observedSpeed)}.`,
+                message: tr(
+                    "The current audio output adjusted playback speed to {speed}.",
+                    { speed: playbackSpeedLabel(observedSpeed) },
+                ),
             };
         }
     }
@@ -484,6 +499,8 @@ export type SyncHostRenderer = {
     sourceIdentity: object;
     snapshot(): SyncHostRendererState;
     apply(positionTicks: bigint | null, playing: boolean | null, rate?: number): boolean;
+    /** The player gave up on its title; true until the viewer tries again. */
+    failed?: () => boolean;
 };
 
 export type SyncExternalRouteConsent = {
@@ -645,7 +662,9 @@ export class SyncPlayHost {
             this.pauseLocal();
             this.membership = recoverSync(
                 this.membership,
-                "Connection lost. Playback is paused; rejoin to synchronize again.",
+                tr(
+                    "Connection lost. Playback is paused; rejoin to synchronize again.",
+                ),
             );
         } else if (value && this.participating) {
             const group = this.membership.groupId;
@@ -685,7 +704,8 @@ export class SyncPlayHost {
         if (!target) return;
         if (!this.connected && this.membershipSocket === null) return;
         const local = this.renderer?.snapshot() ?? null;
-        if (local !== null && (!local.seekable || local.durationTicks <= 0n)) return;
+        // One that has given up holds nobody up: its viewer is in the group, and not waited for.
+        if (local !== null && !this.renderer?.failed?.() && (!local.seekable || local.durationTicks <= 0n)) return;
         if (!this.policyKnown) return;
         const accessAllowed =
             this.policy === "JoinGroups" || this.policy === "CreateAndJoinGroups";
@@ -763,7 +783,7 @@ export class SyncPlayHost {
 
         this.membership = after;
         if (event.kind === "Left") this.following = false;
-        if (event.kind === "Joined" && !this.following && this.renderer === null) {
+        if (event.kind === "Joined" && !this.following && (this.renderer === null || this.renderer.failed?.())) {
             this.sendIfAllowed(syncIgnoreWait(true), () => {
                 this.ignoreWait = true;
             });
@@ -916,8 +936,14 @@ export class SyncPlayHost {
         });
     }
 
-    resumeViewing(): boolean {
-        if (!this.reminder?.rejoin || !syncQueueCurrent(this.membership.queue)) return false;
+    /** Along with the group again; `picked`: with a title of the viewer's own, which the queue needn't hold yet. */
+    resumeViewing(picked = false): boolean {
+        if (
+            this.following ||
+            !this.groupRequestsUsable() ||
+            (!picked && !syncQueueCurrent(this.membership.queue))
+        )
+            return false;
         this.following = true;
         const preference = this.waitPreference;
         this.sendIfAllowed(syncIgnoreWait(preference), () => {

@@ -7,7 +7,9 @@ import {
     useState,
     type CSSProperties,
 } from "react";
+import { tr, Words } from "@pictureshow/core";
 import type { Channel, Program } from "../core/src/live-guide";
+import { Icon } from "./icons";
 import {
     compactGuide,
     revealDistance,
@@ -66,21 +68,21 @@ export function LiveGuideGrid({
     useLayoutEffect(() => {
         const el = viewport.current;
         if (!el) return;
-        const resize = () =>
+        const resize = () => {
+            const tv = matchMedia(
+                // Not shown: CSS media query.
+                "(pointer:coarse) and (min-width: 1000px)",
+            ).matches;
             setSize({
                 width: el.clientWidth,
                 scale:
                     parseFloat(
                         getComputedStyle(document.documentElement).fontSize,
                     ) / 16,
-                tv: matchMedia("(pointer:coarse) and (min-width: 1000px)")
-                    .matches,
-                compact: compactGuide(
-                    innerHeight,
-                    matchMedia("(pointer:coarse) and (min-width: 1000px)")
-                        .matches,
-                ),
+                tv,
+                compact: compactGuide(innerHeight, tv),
             });
+        };
         const observer = new ResizeObserver(resize);
         observer.observe(el);
         resize();
@@ -154,7 +156,7 @@ export function LiveGuideGrid({
             {!reading &&
                 !unavailable &&
                 channels.length > 0 &&
-                !rows.length && <p>No guide listings for this time.</p>}
+                !rows.length && <p>{tr("No guide listings for this time.")}</p>}
             <button
                 aria-pressed={linear}
                 onClick={() => {
@@ -164,7 +166,7 @@ export function LiveGuideGrid({
                     if (viewport.current) viewport.current.scrollLeft = 0;
                 }}
             >
-                List view
+                {tr("List view")}
             </button>
             <div
                 className={linear ? "live-guide-list" : "live-guide-scroll"}
@@ -274,6 +276,7 @@ export function LiveGuideGrid({
             >
                 {!linear && (
                     <div
+                        // Not shown: CSS class names.
                         className="guide-grid-row guide-ruler"
                         aria-hidden="true"
                         style={{
@@ -284,7 +287,7 @@ export function LiveGuideGrid({
                             ),
                         }}
                     >
-                        <span className="guide-channel">Channel</span>
+                        <span className="guide-channel">{tr("Channel")}</span>
                         <div className="guide-track">
                             {Array.from(
                                 { length: guideDuration / slotDuration },
@@ -327,13 +330,26 @@ export function LiveGuideGrid({
                                 <button
                                     data-live-key={"c:" + c.Id}
                                     data-live-channel={c.Id}
-                                    aria-label={"Watch " + c.Name}
+                                    aria-label={tr("Watch {channel}", {
+                                        channel: c.Name,
+                                    })}
+                                    aria-description={
+                                        c.UserData?.IsFavorite
+                                            ? tr("Favorite")
+                                            : undefined
+                                    }
                                     onClick={() => tune(c)}
                                 >
                                     {c.ChannelNumber && (
                                         <small>{c.ChannelNumber} </small>
                                     )}
                                     {c.Name}
+                                    {c.UserData?.IsFavorite && (
+                                        <Icon
+                                            name="star"
+                                            className="guide-star"
+                                        />
+                                    )}
                                 </button>
                             </div>
                             <div
@@ -419,7 +435,8 @@ export function LiveGuideGrid({
                                                 " · " +
                                                 range +
                                                 (isScheduled(p.TimerId)
-                                                    ? " · Recording scheduled"
+                                                    ? " · " +
+                                                      tr("Recording scheduled")
                                                     : "")
                                             }
                                             title={p.Name + " · " + range}
@@ -494,26 +511,31 @@ export function GuideDay({
             stamp: offset === 0 ? startWindow(now) : +date,
             label:
                 offset === 0
-                    ? "Today"
+                    ? tr("Today")
                     : offset === 1
-                      ? "Tomorrow"
-                      : date.toLocaleDateString(undefined, {
-                            weekday: "short",
-                            month: "short",
-                            day: "numeric",
-                        }),
+                      ? tr("Tomorrow")
+                      : Words.given(
+                            date.toLocaleDateString(Words.locale, {
+                                weekday: "short",
+                                month: "short",
+                                day: "numeric",
+                            }),
+                        ),
         };
     });
     if (!days.some((day) => day.id === selected)) {
         days.push({
             id: selected,
             stamp: start,
-            label: new Date(start).toLocaleDateString(),
+            label: Words.given(
+                new Date(start).toLocaleDateString(Words.locale),
+            ),
         });
     }
     return (
         <label>
-            Guide day{" "}
+            <span className="sr-only">{tr("Guide day")}</span>
+
             <select
                 value={selected}
                 onChange={(e) => {

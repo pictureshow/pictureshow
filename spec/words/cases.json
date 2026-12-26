@@ -1,0 +1,747 @@
+{
+  "schemaVersion": 1,
+  "suite": "words",
+  "files": {
+    "de": "# A header without a plural rule counts as English does.\nmsgid \"\"\nmsgstr \"\"\n\"Language: de\\n\"\n\n#. Opens the list of rows on Home\n#: app\nmsgid \"Edit Home\"\nmsgstr \"Startseite bearbeiten\"\n\nmsgctxt \"speed\"\nmsgid \"Normal\"\nmsgstr \"Normale Geschwindigkeit\"\n\nmsgid \"Normal\"\nmsgstr \"Mittel\"\n\n#, fuzzy\nmsgid \"Sign out\"\nmsgstr \"Ausloggen?\"\n\nmsgid \"Clock\"\nmsgstr \"\"\n\nmsgid \"Signed in as {user} on {server}\"\nmsgstr \"Als {name} angemeldet\"\n\nmsgid \"\"\n\"Two lines \"\n\"in the file\"\nmsgstr \"\"\n\"Zwei Zeilen\\n\"\n\"und \\\"Zeichen\\\"\"\n#, fuzzy\nmsgctxt \"volume\"\nmsgid \"Normal\"\nmsgstr \"Laut\"\n#~ msgid \"Gone\"\n#~ msgstr \"Weg\"\n",
+    "pl": "msgid \"\"\nmsgstr \"\"\n\"Language: pl\\n\"\n\"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\\n\"\n\nmsgid \"{n} episode\"\nmsgid_plural \"{n} episodes\"\nmsgstr[0] \"{n} odcinek\"\nmsgstr[1] \"{n} odcinki\"\nmsgstr[2] \"{n} odcinków\"\n",
+    "ar": "msgid \"\"\nmsgstr \"\"\n\"Language: ar\\n\"\n\"Plural-Forms: nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5;\\n\"\n\nmsgid \"{n} episode\"\nmsgid_plural \"{n} episodes\"\nmsgstr[0] \"صفر {n}\"\nmsgstr[1] \"واحد {n}\"\nmsgstr[2] \"اثنان {n}\"\nmsgstr[3] \"قليل {n}\"\nmsgstr[4] \"كثير {n}\"\nmsgstr[5] \"آخر {n}\"\n\nmsgid \"Signed in as {user} on {server}\"\nmsgstr \"تم تسجيل الدخول باسم {user} على {server}\"\n",
+    "ja": "msgid \"\"\nmsgstr \"Language: ja\\nPlural-Forms: nplurals=1; plural=0;\\n\"\n\nmsgid \"{n} episode\"\nmsgid_plural \"{n} episodes\"\nmsgstr[0] \"{n}話\"\n\nmsgid \"Signed in as {user} on {server}\"\nmsgstr \"{server}に{user}としてサインイン中\"\n"
+  },
+  "cases": [
+    {
+      "id": "words.translated",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "text": "Edit Home"
+      },
+      "expected": "Startseite bearbeiten"
+    },
+    {
+      "id": "words.missing-is-english",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "text": "Not in the file"
+      },
+      "expected": "Not in the file"
+    },
+    {
+      "id": "words.empty-is-english",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "text": "Clock"
+      },
+      "expected": "Clock"
+    },
+    {
+      "id": "words.needs-another-look-is-english",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "text": "Sign out"
+      },
+      "expected": "Sign out"
+    },
+    {
+      "id": "words.removed-is-english",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "text": "Gone"
+      },
+      "expected": "Gone"
+    },
+    {
+      "id": "words.no-file-is-english",
+      "operation": "say",
+      "input": {
+        "language": "en",
+        "text": "Signed in as {user} on {server}",
+        "values": {
+          "user": "Ana",
+          "server": "Den"
+        }
+      },
+      "expected": "Signed in as Ana on Den"
+    },
+    {
+      "id": "words.same-word-first-job",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "context": "speed",
+        "text": "Normal"
+      },
+      "expected": "Normale Geschwindigkeit"
+    },
+    {
+      "id": "words.same-word-no-context",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "text": "Normal"
+      },
+      "expected": "Mittel"
+    },
+    {
+      "id": "words.unknown-job-is-english",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "context": "size",
+        "text": "Normal"
+      },
+      "expected": "Normal"
+    },
+    {
+      "id": "words.fuzzy-job-is-english",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "context": "volume",
+        "text": "Normal"
+      },
+      "expected": "Normal"
+    },
+    {
+      "id": "words.several-lines-and-escapes",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "text": "Two lines in the file"
+      },
+      "expected": "Zwei Zeilen\nund \"Zeichen\""
+    },
+    {
+      "id": "words.names-in-another-order",
+      "operation": "say",
+      "input": {
+        "language": "ja",
+        "text": "Signed in as {user} on {server}",
+        "values": {
+          "user": "Ana",
+          "server": "Den"
+        }
+      },
+      "expected": "DenにAnaとしてサインイン中"
+    },
+    {
+      "id": "words.wrong-name-is-english",
+      "operation": "say",
+      "input": {
+        "language": "de",
+        "text": "Signed in as {user} on {server}",
+        "values": {
+          "user": "Ana",
+          "server": "Den"
+        }
+      },
+      "expected": "Signed in as Ana on Den"
+    },
+    {
+      "id": "words.a-name-with-braces-stays",
+      "operation": "say",
+      "input": {
+        "language": "en",
+        "text": "Signed in as {user} on {server}",
+        "values": {
+          "user": "{server}",
+          "server": "Den"
+        }
+      },
+      "expected": "Signed in as {server} on Den"
+    },
+    {
+      "id": "words.right-to-left-isolates-names",
+      "operation": "say",
+      "input": {
+        "language": "ar",
+        "text": "Signed in as {user} on {server}",
+        "values": {
+          "user": "Ana",
+          "server": "Den"
+        }
+      },
+      "expected": "تم تسجيل الدخول باسم ⁨Ana⁩ على ⁨Den⁩"
+    },
+    {
+      "id": "words.count.en.0",
+      "operation": "count",
+      "input": {
+        "language": "en",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 0
+      },
+      "expected": "0 episodes"
+    },
+    {
+      "id": "words.count.de.0",
+      "operation": "count",
+      "input": {
+        "language": "de",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 0
+      },
+      "expected": "0 episodes"
+    },
+    {
+      "id": "words.count.en.1",
+      "operation": "count",
+      "input": {
+        "language": "en",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 1
+      },
+      "expected": "1 episode"
+    },
+    {
+      "id": "words.count.de.1",
+      "operation": "count",
+      "input": {
+        "language": "de",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 1
+      },
+      "expected": "1 episode"
+    },
+    {
+      "id": "words.count.en.2",
+      "operation": "count",
+      "input": {
+        "language": "en",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 2
+      },
+      "expected": "2 episodes"
+    },
+    {
+      "id": "words.count.de.2",
+      "operation": "count",
+      "input": {
+        "language": "de",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 2
+      },
+      "expected": "2 episodes"
+    },
+    {
+      "id": "words.count.pl.0",
+      "operation": "count",
+      "input": {
+        "language": "pl",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 0
+      },
+      "expected": "0 odcinków"
+    },
+    {
+      "id": "words.count.pl.1",
+      "operation": "count",
+      "input": {
+        "language": "pl",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 1
+      },
+      "expected": "1 odcinek"
+    },
+    {
+      "id": "words.count.pl.2",
+      "operation": "count",
+      "input": {
+        "language": "pl",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 2
+      },
+      "expected": "2 odcinki"
+    },
+    {
+      "id": "words.count.pl.4",
+      "operation": "count",
+      "input": {
+        "language": "pl",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 4
+      },
+      "expected": "4 odcinki"
+    },
+    {
+      "id": "words.count.pl.5",
+      "operation": "count",
+      "input": {
+        "language": "pl",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 5
+      },
+      "expected": "5 odcinków"
+    },
+    {
+      "id": "words.count.pl.12",
+      "operation": "count",
+      "input": {
+        "language": "pl",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 12
+      },
+      "expected": "12 odcinków"
+    },
+    {
+      "id": "words.count.pl.22",
+      "operation": "count",
+      "input": {
+        "language": "pl",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 22
+      },
+      "expected": "22 odcinki"
+    },
+    {
+      "id": "words.count.pl.112",
+      "operation": "count",
+      "input": {
+        "language": "pl",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 112
+      },
+      "expected": "112 odcinków"
+    },
+    {
+      "id": "words.count.pl.122",
+      "operation": "count",
+      "input": {
+        "language": "pl",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 122
+      },
+      "expected": "122 odcinki"
+    },
+    {
+      "id": "words.count.ar.0",
+      "operation": "count",
+      "input": {
+        "language": "ar",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 0
+      },
+      "expected": "صفر 0"
+    },
+    {
+      "id": "words.count.ar.1",
+      "operation": "count",
+      "input": {
+        "language": "ar",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 1
+      },
+      "expected": "واحد 1"
+    },
+    {
+      "id": "words.count.ar.2",
+      "operation": "count",
+      "input": {
+        "language": "ar",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 2
+      },
+      "expected": "اثنان 2"
+    },
+    {
+      "id": "words.count.ar.3",
+      "operation": "count",
+      "input": {
+        "language": "ar",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 3
+      },
+      "expected": "قليل 3"
+    },
+    {
+      "id": "words.count.ar.10",
+      "operation": "count",
+      "input": {
+        "language": "ar",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 10
+      },
+      "expected": "قليل 10"
+    },
+    {
+      "id": "words.count.ar.11",
+      "operation": "count",
+      "input": {
+        "language": "ar",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 11
+      },
+      "expected": "كثير 11"
+    },
+    {
+      "id": "words.count.ar.99",
+      "operation": "count",
+      "input": {
+        "language": "ar",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 99
+      },
+      "expected": "كثير 99"
+    },
+    {
+      "id": "words.count.ar.100",
+      "operation": "count",
+      "input": {
+        "language": "ar",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 100
+      },
+      "expected": "آخر 100"
+    },
+    {
+      "id": "words.count.ar.103",
+      "operation": "count",
+      "input": {
+        "language": "ar",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 103
+      },
+      "expected": "قليل 103"
+    },
+    {
+      "id": "words.count.ja.1",
+      "operation": "count",
+      "input": {
+        "language": "ja",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 1
+      },
+      "expected": "1話"
+    },
+    {
+      "id": "words.count.ja.7",
+      "operation": "count",
+      "input": {
+        "language": "ja",
+        "one": "{n} episode",
+        "other": "{n} episodes",
+        "count": 7
+      },
+      "expected": "7話"
+    },
+    {
+      "id": "words.pick.exact",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "de"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "de"
+    },
+    {
+      "id": "words.pick.region-falls-to-language",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "de-AT"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "de"
+    },
+    {
+      "id": "words.pick.neighbour-region",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "pt-PT"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "pt-BR"
+    },
+    {
+      "id": "words.pick.next-on-the-list",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "fr-FR",
+          "es-MX"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "es"
+    },
+    {
+      "id": "words.pick.nothing",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "fr-FR"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "words.pick.taiwan",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "zh-TW"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "zh-Hant"
+    },
+    {
+      "id": "words.pick.china",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "zh-CN"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "zh-Hans"
+    },
+    {
+      "id": "words.pick.written-out-script",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "zh-Hant-HK"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "zh-Hant"
+    },
+    {
+      "id": "words.pick.old-norwegian",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "no"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "nb"
+    },
+    {
+      "id": "words.pick.underscore",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "pt_BR"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "pt-BR"
+    },
+    {
+      "id": "words.pick.other-script-is-not-it",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "zh-TW"
+        ],
+        "spoken": [
+          "en",
+          "zh-Hans"
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "words.pick.english-region",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "en-GB"
+        ],
+        "spoken": [
+          "en",
+          "de",
+          "pt-BR",
+          "zh-Hans",
+          "zh-Hant",
+          "nb",
+          "es"
+        ]
+      },
+      "expected": "en"
+    },
+    {
+      "id": "words.pick.test-language-only-when-asked",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "ar-EG"
+        ],
+        "spoken": [
+          "en",
+          "en-XA",
+          "ar-XB"
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "words.pick.test-language",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "en-XA"
+        ],
+        "spoken": [
+          "en",
+          "en-XA",
+          "ar-XB"
+        ]
+      },
+      "expected": "en-XA"
+    },
+    {
+      "id": "words.pick.region-before-language",
+      "operation": "pick",
+      "input": {
+        "wanted": [
+          "pt-PT"
+        ],
+        "spoken": [
+          "pt-BR",
+          "pt",
+          "pt-PT"
+        ]
+      },
+      "expected": "pt-PT"
+    },
+    {
+      "id": "words.test.marks-and-lengthens",
+      "operation": "say",
+      "input": {
+        "language": "en-XA",
+        "text": "Edit Home"
+      },
+      "expected": "⟦Ééédít Hóóómé⟧"
+    },
+    {
+      "id": "words.test.leaves-names",
+      "operation": "say",
+      "input": {
+        "language": "en-XA",
+        "text": "Signed in as {user} on {server}",
+        "values": {
+          "user": "Ana",
+          "server": "Den"
+        }
+      },
+      "expected": "⟦Sííígnéd íín áás Ana óón Den⟧"
+    }
+  ]
+}

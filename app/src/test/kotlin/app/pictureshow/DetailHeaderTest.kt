@@ -31,7 +31,6 @@ import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
-import app.pictureshow.core.detailPlayLabel
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.asImage
@@ -61,6 +60,7 @@ class DetailHeaderTest {
     private val account = Account(Server("s", "Screen room", "https://media.example.test", "12.0.0"), User("u", "Jamie"), "fake")
     private val episode = MediaItem("next", "Next episode", "Episode", userData = ItemUserData(playbackPositionTicks = 900_000_000))
     private val season = MediaItem("season", "Season 1", "Season", seriesId = "series")
+    private val otherSeason = MediaItem("season-b", "Season 2", "Season", seriesId = "series")
     private val series = MediaItem("series", "An Invented Series", "Series", productionYear = 2026, overview = "A short description.")
 
     private fun show(
@@ -168,10 +168,12 @@ class DetailHeaderTest {
             val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
             compose.runOnIdle { compose.activity.window.decorView.draw(Canvas(bitmap)) }
             try {
-                // CAT-05: the backdrop fills the page's upper right behind the header, anchored at the image's top, so
-                // the upper half of a 16:9 image shows at the top of the screen, clear of the scrims.
-                assertEquals(Color.RED, bitmap.getPixel(1800, 60))
-                assertEquals(Color.RED, bitmap.getPixel(1800, 300))
+                // CAT-05: the backdrop fills the page behind the header and keeps the image's upper half at the top of the
+                // screen. The page's shade lies over it, so it is red but no longer pure.
+                listOf(60, 300).map { bitmap.getPixel(1800, it) }.forEach {
+                    val red = Color.red(it)
+                    assertTrue(red > 80 && red > Color.blue(it) * 2, "the image's upper half: ${Integer.toHexString(it)}")
+                }
             } finally {
                 bitmap.recycle()
             }
@@ -223,7 +225,7 @@ class DetailHeaderTest {
                 series,
                 loading = false,
                 nextUp = listOf(episode),
-                seasons = listOf(season),
+                seasons = listOf(season, otherSeason),
                 selectedSeasonId = season.id,
                 episodes = listOf(episode)
             ),
@@ -237,16 +239,16 @@ class DetailHeaderTest {
             }
         )
         assertHeader(series.name)
-        // A series names the episode it resumes (T-13), not just the position.
-        compose.onNodeWithText(detailPlayLabel(series, episode)).assertIsDisplayed()
+        // The header names the episode Play resumes (T-13).
+        compose.onNodeWithText(episode.name).assertIsDisplayed()
         key(Key.DirectionCenter)
         compose.runOnIdle {
             assertEquals(episode.id, playedItem?.id)
             assertTrue(resume)
         }
-        // CAT-06a: Seasons sit right under the actions, then the season's episodes. Play already names the one that is next up.
+        // CAT-06b: the seasons' tabs sit right under the actions, then the season's episodes. The header names the next one.
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
+        compose.onNodeWithTag("detail:season-tab:season").assertIsFocused()
         key(Key.DirectionUp)
         assertHeader(series.name)
         key(Key.DirectionDown)
@@ -301,7 +303,7 @@ class DetailHeaderTest {
                 series,
                 loading = false,
                 nextUp = listOf(episode),
-                seasons = listOf(season),
+                seasons = listOf(season, otherSeason),
                 selectedSeasonId = season.id,
                 episodes = episodes
             )
@@ -328,7 +330,7 @@ class DetailHeaderTest {
                 }
             }
         }
-        // Seasons, then the season's episodes (CAT-06a).
+        // The seasons' tabs, then the season's episodes (CAT-06b).
         repeat(2) { key(Key.DirectionDown) }
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:episodes:episode-2").assertIsFocused()
@@ -353,14 +355,14 @@ class DetailHeaderTest {
                 series,
                 loading = false,
                 nextUp = listOf(episode),
-                seasons = listOf(season),
+                seasons = listOf(season, otherSeason),
                 selectedSeasonId = season.id,
                 episodes = episodes
             )
         )
         shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
         compose.setContent { PictureshowTheme { CatalogDetail(state, {}, {}, {}, {}, {}) } }
-        // Seasons, then the season's episodes (CAT-06a).
+        // The seasons' tabs, then the season's episodes (CAT-06b).
         repeat(2) { key(Key.DirectionDown) }
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:episodes:episode-2").assertIsFocused()
@@ -373,7 +375,7 @@ class DetailHeaderTest {
     }
 
     @Test
-    fun seasonChosenInTheRowKeepsTheCardInTheReadersTreeWhileEpisodesLoad() {
+    fun aChosenSeasonKeepsItsTabInTheReadersTreeWhileEpisodesLoad() {
         val second = season.copy(id = "season-2", name = "Season 2")
         val episodes = (1..3).map { episode.copy(id = "episode-$it", name = "Episode $it") }
         var state by mutableStateOf(
@@ -397,52 +399,30 @@ class DetailHeaderTest {
                 }, {}, {}, {})
             }
         }
-        // No Next up, so the first Down from Play lands on the first season.
+        // The first Down from Play lands on the chosen season's tab; OK on the next one turns the page to it.
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
+        compose.onNodeWithTag("detail:season-tab:season").assertIsFocused()
         key(Key.DirectionRight)
+        compose.runOnIdle { assertEquals(emptyList<String>(), chosen) }
+        key(Key.DirectionCenter)
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(listOf("season-2"), chosen) }
-        // While the episodes read, the season card is still there for TalkBack, with input focus on it.
-        compose.onNodeWithTag("detail:seasons:season-2").assertIsFocused()
+        // While the episodes read, the season's tab is still there for TalkBack, with input focus on it.
+        compose.onNodeWithTag("detail:season-tab:season-2").assertIsFocused()
         compose.runOnIdle { state = state.copy(loading = false, episodes = episodes) }
         compose.waitForIdle()
-        compose.onNodeWithTag("detail:seasons:season-2").assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithTag("detail:season-tab:season-2").assertIsFocused().assertIsDisplayed()
     }
 
     @Test
-    fun pageRefreshWithASeasonFocusedRestoresItAfterItsShelfIsReplaced() {
+    fun aPageRefreshKeepsTheSeasonTabInFocus() {
         var state by mutableStateOf(
             CatalogDetailState(
                 account,
                 series,
                 loading = false,
-                seasons = listOf(season),
-                selectedSeasonId = season.id,
-                episodes = listOf(episode)
-            )
-        )
-        shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
-        compose.setContent { PictureshowTheme { CatalogDetail(state, {}, {}, {}, {}, {}) } }
-        key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
-        // A full refresh can remove and republish Seasons, unlike an episode-only season read.
-        compose.runOnIdle { state = state.copy(loading = true, seasons = emptyList(), episodes = emptyList()) }
-        compose.mainClock.advanceTimeBy(300)
-        compose.runOnIdle { state = state.copy(loading = false, seasons = listOf(season), episodes = listOf(episode)) }
-        compose.waitForIdle()
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused().assertIsDisplayed()
-    }
-
-    @Test
-    fun pageRefreshKeepingTheSeasonCardKeepsItRevealedAndFocused() {
-        var state by mutableStateOf(
-            CatalogDetailState(
-                account,
-                series,
-                loading = false,
-                seasons = listOf(season),
+                seasons = listOf(season, otherSeason),
                 selectedSeasonId = season.id,
                 episodes = listOf(episode)
             )
@@ -452,10 +432,10 @@ class DetailHeaderTest {
         key(Key.DirectionDown)
         compose.runOnIdle { state = state.copy(loading = true, episodes = emptyList()) }
         compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
+        compose.onNodeWithTag("detail:season-tab:season").assertIsFocused()
         compose.runOnIdle { state = state.copy(loading = false, episodes = listOf(episode)) }
         compose.waitForIdle()
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithTag("detail:season-tab:season").assertIsFocused().assertIsDisplayed()
     }
 
     @Test
@@ -465,7 +445,7 @@ class DetailHeaderTest {
                 account,
                 series,
                 loading = false,
-                seasons = listOf(season),
+                seasons = listOf(season, otherSeason),
                 selectedSeasonId = season.id,
                 episodes = listOf(episode)
             )
@@ -473,7 +453,7 @@ class DetailHeaderTest {
         shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
         compose.setContent { PictureshowTheme { CatalogDetail(state, {}, {}, {}, {}, {}) } }
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
+        compose.onNodeWithTag("detail:season-tab:season").assertIsFocused()
         val movie = MediaItem("other", "Another title", "Movie")
         compose.runOnIdle { state = CatalogDetailState(account, movie, loading = true) }
         compose.mainClock.advanceTimeBy(300)

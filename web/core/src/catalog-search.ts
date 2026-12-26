@@ -1,16 +1,72 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import type { Item } from "./index";
 import { letterFold } from "./letter-fold";
+import { tr, trIn } from "./words";
 export const searchKinds = [
-    { kind: "MOVIES", type: "Movie", title: "Movies" },
-    { kind: "SHOWS", type: "Series", title: "Shows" },
-    { kind: "EPISODES", type: "Episode", title: "Episodes" },
-    { kind: "PEOPLE", type: "Person", title: "People" },
-    { kind: "COLLECTIONS", type: "BoxSet", title: "Collections" },
-    { kind: "ALBUMS", type: "MusicAlbum", title: "Albums" },
-    { kind: "ARTISTS", type: "MusicArtist", title: "Artists" },
-    { kind: "SONGS", type: "Audio", title: "Songs" },
-    { kind: "PLAYLISTS", type: "Playlist", title: "Playlists" },
+    {
+        kind: "MOVIES",
+        type: "Movie",
+        get title() {
+            return tr("Movies");
+        },
+    },
+    {
+        kind: "SHOWS",
+        type: "Series",
+        get title() {
+            // For translators: series on television, a heading over them.
+            return tr("Shows");
+        },
+    },
+    {
+        kind: "EPISODES",
+        type: "Episode",
+        get title() {
+            return tr("Episodes");
+        },
+    },
+    {
+        kind: "PEOPLE",
+        type: "Person",
+        get title() {
+            return tr("People");
+        },
+    },
+    {
+        kind: "COLLECTIONS",
+        type: "BoxSet",
+        get title() {
+            return tr("Collections");
+        },
+    },
+    {
+        kind: "PLAYLISTS",
+        type: "Playlist",
+        get title() {
+            return tr("Playlists");
+        },
+    },
+    {
+        kind: "ALBUMS",
+        type: "MusicAlbum",
+        get title() {
+            return tr("Albums");
+        },
+    },
+    {
+        kind: "ARTISTS",
+        type: "MusicArtist",
+        get title() {
+            return tr("Artists");
+        },
+    },
+    {
+        kind: "SONGS",
+        type: "Audio",
+        get title() {
+            return tr("Songs");
+        },
+    },
 ];
 export const normalizeSearch = (value: string) =>
     value.trim().slice(0, 200).trimEnd();
@@ -26,14 +82,36 @@ export function searchRequest(kind: string, term: string) {
     if (kind === "PEOPLE") return { path: "Persons", query: q };
     q.enableTotalRecordCount = "true";
     q.fields =
-        "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount";
+        "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount";
     if (kind === "ARTISTS") return { path: "Artists", query: q };
     q.recursive = "true";
     if (type) q.includeItemTypes = type;
     if (kind === "COLLECTIONS") q.fields += ",Settings";
     if (kind === "SONGS") q.fields += ",SortName,ParentId";
-    if (kind === "PLAYLISTS") q.mediaTypes = "Audio";
     return { path: "Items", query: q };
+}
+/**
+ * Kinds a library has few of, asked for in one question: a server answers searches one after the other, and nine made a slow
+ * one take four seconds. Episodes and songs would crowd the others out. `limit` answers may not be all of them.
+ */
+export const searchTogether = {
+    kinds: ["MOVIES", "SHOWS", "COLLECTIONS", "PLAYLISTS"],
+    limit: 100,
+};
+export function searchTogetherRequest(term: string) {
+    const { path, query } = searchRequest("COLLECTIONS", term);
+    return {
+        path,
+        query: {
+            ...query,
+            limit: String(searchTogether.limit),
+            enableTotalRecordCount: "false",
+            includeItemTypes: searchKinds
+                .filter((k) => searchTogether.kinds.includes(k.kind))
+                .map((k) => k.type)
+                .join(","),
+        },
+    };
 }
 const forms = (text: string) => {
     const plain = text
@@ -62,7 +140,7 @@ export function searchGroupOrder(
         // An episode counts one tier lower: one nearly always begins with the
         // words typed, and "dragon" buried "How to Train Your Dragon" under them.
         ranks.set(group.type, [
-            fixed < 0 ? 2 : fixed < 5 ? 0 : 1,
+            fixed < 0 ? 2 : fixed < 6 ? 0 : 1,
             group.type === "Episode" ? Math.min(tier + 1, 2) : tier,
             fixed,
         ]);
@@ -78,9 +156,30 @@ const typeKinds = {
     Shows: ["SHOWS"],
     Episodes: ["EPISODES"],
     People: ["PEOPLE"],
-    Music: ["ALBUMS", "ARTISTS", "SONGS", "PLAYLISTS"],
+    Playlists: ["PLAYLISTS"],
+    Music: ["ALBUMS", "ARTISTS", "SONGS"],
 } as const;
 export type SearchType = keyof typeof typeKinds;
+export function searchTypeLabel(type: SearchType): string {
+    switch (type) {
+        case "All":
+            // For translators: search results of every kind.
+            return trIn("titles", "All");
+        case "Movies":
+            return tr("Movies");
+        case "Shows":
+            // For translators: series on television, a heading over them.
+            return tr("Shows");
+        case "Episodes":
+            return tr("Episodes");
+        case "People":
+            return tr("People");
+        case "Playlists":
+            return tr("Playlists");
+        case "Music":
+            return tr("Music");
+    }
+}
 const holds = (type: SearchType, kind: string) =>
     !typeKinds[type] || (typeKinds[type] as readonly string[]).includes(kind);
 /** The types these results hold, after All; none when there is nothing to choose between. */

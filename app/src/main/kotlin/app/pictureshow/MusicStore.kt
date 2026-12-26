@@ -107,6 +107,7 @@ internal class MusicStore(context: Context, private val io: CoroutineDispatcher 
 
     suspend fun save(account: Account, snapshot: MusicSnapshot): Boolean = withContext(io) {
         runCatching { write(queueFile(account), json.encodeToString(snapshot)) }
+            // Not shown: a log line.
             .onFailure { android.util.Log.w("MusicStore", "Couldn't save the queue", it) }
             .isSuccess
     }

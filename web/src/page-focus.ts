@@ -7,6 +7,9 @@
 const visible = (e: HTMLElement) =>
     e.getClientRects().length > 0 && !e.closest("[inert]");
 
+/** Told on `window` by whatever brings a page back to where the viewer stood. */
+export const PLACED = "pictureshow:placed";
+
 export function pageHeading(main: HTMLElement): HTMLElement {
     const heading = [...main.querySelectorAll<HTMLElement>("h1")].find(visible);
     if (!heading) return main;
@@ -45,9 +48,14 @@ export function restorePageFocus(
         // content (a late error, a loaded row) is inserted above it (WCAG 2.4.11);
         // after it, the viewer's own scrolling and focus are never overridden.
         acted = false,
-        atTop = false;
+        atTop = false,
+        placed = false;
     const act = () => {
         acted = true;
+    };
+    // After a reload the page is brought back to where the viewer stood; focus doesn't take it away again.
+    const place = () => {
+        placed = true;
     };
     const inputs = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
     const find = () => {
@@ -59,16 +67,30 @@ export function restorePageFocus(
                 .find(visible);
             if (keyed) return keyed;
         }
-        if (acceptAutofocus)
-            return [
+        if (!acceptAutofocus) return;
+        const marked = [
                 ...document.querySelectorAll<HTMLElement>("[data-autofocus]"),
-            ].find(visible);
+            ],
+            // A phone's Home has its first title at the top instead of as a card: that is the start, not the next row's.
+            top =
+                marked[0] && !visible(marked[0])
+                    ? main.querySelector<HTMLElement>(
+                          '[data-led] [data-focus^="hero:"]',
+                      )
+                    : null;
+        return top && visible(top) ? top : marked.find(visible);
     };
     const restore = () => {
         const active = document.activeElement as HTMLElement | null;
         const lost = !active || active === document.body || !active.isConnected;
         if (settled) {
-            if (settled.isConnected && active === settled && !acted && !atTop)
+            if (
+                settled.isConnected &&
+                active === settled &&
+                !acted &&
+                !placed &&
+                !atTop
+            )
                 keepInView(settled);
             if (settled.isConnected || !lost) return;
             // The focused control went away, as Detail's loading Play does when the
@@ -92,7 +114,7 @@ export function restorePageFocus(
             // lower on the page than the control it replaces.
             // A page opened for the first time starts at its top, not where the page
             // before it was scrolled to.
-            if (first) window.scrollTo(0, entry.scroll ?? 0);
+            if (first && !placed) window.scrollTo(0, entry.scroll ?? 0);
             // With a mouse or a finger that is all: a person's page opens on their
             // name, not on the first of their films. Keys need to see where they are.
             atTop =
@@ -100,7 +122,7 @@ export function restorePageFocus(
                 entry.scroll === undefined &&
                 document.documentElement.dataset.input !== "keyboard" &&
                 target.getBoundingClientRect().bottom > innerHeight;
-            if (!atTop)
+            if (!atTop && !placed)
                 target.scrollIntoView({ block: "nearest", inline: "nearest" });
             first = false;
             settled = target;
@@ -116,8 +138,10 @@ export function restorePageFocus(
     observer.observe(main, { childList: true, subtree: true });
     for (const type of inputs)
         window.addEventListener(type, act, { capture: true, passive: true });
+    window.addEventListener(PLACED, place);
     restore();
     return () => {
+        window.removeEventListener(PLACED, place);
         observer.disconnect();
         for (const type of inputs)
             window.removeEventListener(type, act, { capture: true });

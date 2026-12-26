@@ -95,13 +95,13 @@ internal class DesktopPersonalHome(
                 val resumeItems = resume.await().itemsOrEmpty()
                 val excluded = (resumeItems.map { it.id } + resumeItems.mapNotNull { it.seriesId }).toSet()
                 val picks = unwatchedGenrePicks(catalog.items(account, query).itemsOrEmpty(), excluded, limit = 16)
-                HomeRow(key, "Unwatched in $genre", picks).takeIf { picks.isNotEmpty() }
+                HomeRow(key, tr("Unwatched in {genre}", "genre" to genre), picks).takeIf { picks.isNotEmpty() }
             }
             ClientResult.Success(row)
         }
         "personal:people" -> {
             val cast = topCastFromHistory(history.await(), limit = 16)
-            ClientResult.Success(HomeRow(key, "Cast you watch", cast.people, captions = cast.captions,
+            ClientResult.Success(HomeRow(key, tr("Cast you watch"), cast.people, captions = cast.captions,
                 heroItems = cast.heroTitles).takeIf { cast.people.isNotEmpty() })
         }
         else -> ClientResult.Success(null)
@@ -147,6 +147,6 @@ internal class DesktopPersonalHome(
             candidates else ClientResult.Success(null)
         val byId = catalog.itemsWithPeople(account, ids).itemsOrEmpty().associateBy { it.id }
         val items = continueSeriesItems(ids.mapNotNull(byId::get), resumed.mapNotNull { it.seriesId }.toSet(), limit = 16)
-        ClientResult.Success(HomeRow(key, "Continue this series", items).takeIf { items.isNotEmpty() })
+        ClientResult.Success(HomeRow(key, tr("Continue this series"), items).takeIf { items.isNotEmpty() })
     }
 }

@@ -22,18 +22,26 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
+import app.pictureshow.core.tr
 import app.pictureshow.ui.PictureshowTheme
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import java.awt.Dimension
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
+
+/** For the taskbar and Alt+Tab, each size drawn for itself. Without them Windows shows Java's own mascot. macOS takes the app's. */
+private val desktopIcons: List<java.awt.Image> by lazy {
+    listOf(16, 20, 24, 32, 40, 48, 64, 128, 256).map { size -> javax.imageio.ImageIO.read(DesktopController::class.java.getResource("/icon/$size.png")) }
+}
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun desktopMain(args: Array<String>) {
     val smoke = args.firstOrNull() == "app-smoke"
+    // Not shown: smoke CLI usage.
     if(smoke) require(args.size == 5) { "Usage: app-smoke SERVER USER PASSWORD EVIDENCE" }
     val mac = com.sun.jna.Platform.isMac()
     val claim = if (smoke || mac) null else DesktopOneWindow.claim(desktopDataDirectory()) ?: return
@@ -41,11 +49,15 @@ fun desktopMain(args: Array<String>) {
     // owned loopback responder. Installed viewers retain normal LAN broadcast.
     val discoveryPort=if(smoke) System.getenv("PICTURESHOW_SMOKE_DISCOVERY_PORT")?.toInt() else null
     val discovery=if(discoveryPort!=null) app.pictureshow.core.JvmServerDiscovery(port=discoveryPort,targets={setOf(java.net.InetAddress.getByName("127.0.0.1"))}) else app.pictureshow.core.JvmServerDiscovery()
+    // Before anything says a word.
+    DesktopLanguage.load(runCatching { DesktopSettingsStore(File(desktopDataDirectory(), "settings.properties")).read().language }.getOrNull())
     val controller = DesktopController(discovery=discovery)
+    val pictures = okhttp3.OkHttpClient.Builder().addInterceptor(pictureRetry).addNetworkInterceptor(ServerHeaders.interceptor).build()
+    coil3.SingletonImageLoader.setSafe { context -> coil3.ImageLoader.Builder(context).components { addPictureLoading(pictures) { coil3.SingletonImageLoader.get(context).diskCache } }.build() }
     DesktopInputMode.keyboard = false
     // macOS puts a window's menu bar in the screen menu bar, the platform's place for it.
     if(mac) System.setProperty("apple.laf.useScreenMenuBar", "true")
-    application {
+    application { CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides remember { goingOn(smoke) }) {
         val places = remember { DesktopWindowPlaces() }
         val opened = remember { if (smoke) null else openingPlace(places.read(), desktopScreens()) }
         val state = rememberWindowState(placement = if (opened?.maximized == true) WindowPlacement.Maximized else WindowPlacement.Floating, width = (opened?.width ?: 1280).dp, height = (opened?.height ?: 800).dp,
@@ -106,9 +118,9 @@ fun desktopMain(args: Array<String>) {
                     onDispose { if(supported) desktop.setPreferencesHandler(null) }
                 }
                 MenuBar {
-                    Menu("Account") {
-                        Item("Switch Account…", enabled = signedIn, onClick = controller::accounts)
-                        Item("Sign Out", enabled = signedIn, onClick = controller::signOut)
+                    Menu(tr("Account")) {
+                        Item(tr("Switch Account…"), enabled = signedIn, onClick = controller::accounts)
+                        Item(tr("Sign Out"), enabled = signedIn, onClick = controller::signOut)
                     }
                 }
             }
@@ -180,15 +192,6 @@ fun desktopMain(args: Array<String>) {
                 controller.fullscreen(full)
             }
             DisposableEffect(Unit) {
-                // Whatever goes wrong under a key or a click ends there: the press does nothing, and the app goes on.
-                val ordinary = window.exceptionHandler
-                window.exceptionHandler = androidx.compose.ui.window.WindowExceptionHandler { e ->
-                    recordDesktopPlayerFailure("window", e)
-                    if (smoke || !underInput(e)) ordinary?.onException(e)
-                }
-                onDispose { window.exceptionHandler = ordinary }
-            }
-            DisposableEffect(Unit) {
                 claim?.held?.show = {
                     var up = false
                     // Asked on the window's own thread, so it can't begin to close in between.
@@ -201,6 +204,7 @@ fun desktopMain(args: Array<String>) {
                     } }
                     up
                 }
+                claim?.held?.quit = { SwingUtilities.invokeLater { close("installer") } }
                 onDispose { claim?.held?.show = { false } }
             }
             LaunchedEffect(Unit) {
@@ -214,11 +218,13 @@ fun desktopMain(args: Array<String>) {
                         java.io.File(args[4], "window-chrome.json").writeText("{\"nativeMacChrome\":$macChrome}\n")
                     }
                 }
+                if (!mac) window.iconImages = desktopIcons
                 controller.attachWindow(window)
                 if (smoke) {
                     System.getenv("PICTURESHOW_SMOKE_WINDOWS_STORE")?.let { expected ->
                         val productId = controller.packagedSupporterStore()?.supporterProductId
                         check(productId == if (expected == "1") WINDOWS_SUPPORTER_PRODUCT else null) {
+                            // Not shown: smoke check.
                             "Unexpected Windows Supporter provider for the installed package"
                         }
                     }
@@ -231,10 +237,17 @@ fun desktopMain(args: Array<String>) {
             }
             DisposableEffect(window) {
                 val listener=object:WindowAdapter() {
-                    override fun windowIconified(e:WindowEvent) { controller.pauseForBackground() }
+                    override fun windowIconified(e:WindowEvent) { controller.outOfSight.value = true; controller.pauseForBackground() }
+                    override fun windowDeiconified(e:WindowEvent) { controller.outOfSight.value = false }
                 }
                 window.addWindowListener(listener)
-                onDispose { macChromeWindow = null; window.removeWindowListener(listener);controller.detachWindow() }
+                val hiding = object : java.awt.desktop.AppHiddenListener {
+                    override fun appHidden(e: java.awt.desktop.AppHiddenEvent) { controller.outOfSight.value = true }
+                    override fun appUnhidden(e: java.awt.desktop.AppHiddenEvent) { controller.outOfSight.value = false }
+                }
+                val system = runCatching { java.awt.Desktop.getDesktop().takeIf { it.isSupported(java.awt.Desktop.Action.APP_EVENT_HIDDEN) } }.getOrNull()
+                system?.addAppEventListener(hiding)
+                onDispose { system?.removeAppEventListener(hiding); macChromeWindow = null; window.removeWindowListener(listener);controller.detachWindow() }
             }
             PictureshowTheme {
                 DesktopApp(controller, ::fullscreen, full, { keys.set(it) }, macChrome,
@@ -242,16 +255,22 @@ fun desktopMain(args: Array<String>) {
                     chrome = { content -> WindowTopLine(framed, ::largest) { content() } },
                     windowControls = {
                         if (!macChrome) {
-                            WindowButton("Minimize", DesktopGlyph.Minimize) { state.isMinimized = true }
+                            WindowButton(tr("Minimize"), DesktopGlyph.Minimize) { state.isMinimized = true }
                             val isLargest = state.placement == WindowPlacement.Maximized
                             DisposableEffect(Unit) { onDispose { DesktopWindowsFrame.maximizeButton = null } }
-                            WindowButton(if (isLargest) "Restore" else "Maximize", DesktopGlyph.Maximize, Modifier.onGloballyPositioned { DesktopWindowsFrame.maximizeButton = it.boundsInWindow() }, DesktopWindowsFrame.overMaximize) { largest() }
-                            WindowButton("Close", DesktopGlyph.Close) { close("window-button") }
+                            val resizeLabel = if (isLargest) {
+                                // For translators: restores a maximized window to its previous size.
+                                tr("Restore")
+                            } else {
+                                tr("Maximize")
+                            }
+                            WindowButton(resizeLabel, DesktopGlyph.Maximize, Modifier.onGloballyPositioned { DesktopWindowsFrame.maximizeButton = it.boundsInWindow() }, DesktopWindowsFrame.overMaximize) { largest() }
+                            WindowButton(tr("Close"), DesktopGlyph.Close) { close("window-button") }
                         }
                     })
             }
         }
-    }
+    } }
 }
 
 /** The window's top line: a drag moves the window and a double click makes it large, as on any other. */

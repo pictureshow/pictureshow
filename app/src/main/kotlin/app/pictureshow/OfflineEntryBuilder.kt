@@ -37,7 +37,7 @@ internal val OfflinePreset.isConvertedVideo: Boolean get() = this in converted
 
 private val OfflinePreset.isConvertedAudio: Boolean get() = this == OfflinePreset.audio128 || this == OfflinePreset.audio256
 
-private fun OfflineApiStream.label(): String = displayTitle ?: title ?: language ?: "Track $index"
+private fun OfflineApiStream.label(): String = displayTitle ?: title ?: language ?: offlineUnnamedTrack(index)
 
 /**
  * Original keeps every embedded track and saves external captions beside it. A conversion carries one muxed audio (the

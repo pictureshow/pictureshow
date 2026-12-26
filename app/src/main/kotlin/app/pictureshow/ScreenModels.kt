@@ -18,22 +18,26 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
 import app.pictureshow.core.SignInHeaders
 import app.pictureshow.core.User
+import app.pictureshow.core.cancelCredentials
 import app.pictureshow.core.mergeCustomHeader
 import app.pictureshow.core.pendingHeaderOrigins
 import app.pictureshow.core.secureHeaderProbeAddress
 import app.pictureshow.core.secureServerHeaderOrigin
 import app.pictureshow.core.serverHeaderOrigin
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val SAVE_ERROR = "Could not save accounts on this device. Please try again."
+private val SAVE_ERROR get() = tr("Could not save accounts on this device. Please try again.")
 
 class SessionViewModel(private val accounts: AccountStore, private val service: JellyfinService) : ViewModel() {
     data class State(val loading: Boolean = true, val snapshot: AccountSnapshot = AccountSnapshot(), val error: String? = null)
@@ -73,7 +77,7 @@ class SessionViewModel(private val accounts: AccountStore, private val service: 
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                mutableState.value = State(false, error = "Could not read saved accounts. Please retry.")
+                mutableState.value = State(false, error = tr("Could not read saved accounts. Please retry."))
             }
         }
     }
@@ -159,7 +163,7 @@ class ServerViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                mutableState.update { it.copy(error = "Can't search your network. Type the server's address instead.") }
+                mutableState.update { it.copy(error = tr("Can't search your network. Type the server's address instead.")) }
             } finally {
                 mutableState.update { it.copy(scanning = false) }
             }
@@ -192,7 +196,9 @@ class ServerViewModel(
             mutableState.update { it.copy(connecting = true, connected = null, error = null) }
             try {
                 headersStore?.reloadIfRetryable()
-                when (val result = service.withSignInHeaders(headersStore, origins, drafts) { it.probe(target) }) {
+                val result = service.withSignInHeaders(headersStore, origins, drafts) { it.probe(target) }
+                currentCoroutineContext().ensureActive()
+                when (result) {
                     is ClientResult.Success -> {
                         val sealed = if (drafts.isEmpty()) {
                             null
@@ -219,6 +225,13 @@ class ServerViewModel(
                 mutableState.update { it.copy(connecting = false) }
             }
         }
+    }
+
+    /** Backing out of "Connecting…" ends it, or that server's sign-in would open later all the same. */
+    fun cancelConnect() {
+        connectJob?.cancel()
+        connected = null
+        mutableState.update { it.copy(connecting = false, connected = null, error = null) }
     }
 
     internal fun consumeConnected(): ConnectedServer? = connected.also {
@@ -295,7 +308,7 @@ class LoginViewModel(
                             quickConnect = (quick as? ClientResult.Success)?.value == true,
                             retryHeaders = false,
                             notice = if (users is ClientResult.Failure || quick is ClientResult.Failure) {
-                                "Some sign-in options could not be loaded. You can still enter a username and password."
+                                tr("Some sign-in options could not be loaded. You can still enter a username and password.")
                             } else {
                                 null
                             }
@@ -325,7 +338,7 @@ class LoginViewModel(
         if (signInJob?.isActive == true || state.value.signedIn) return
         val input = state.value
         if (input.username.isBlank()) {
-            mutableState.update { it.copy(error = "Enter your username.") }
+            mutableState.update { it.copy(error = tr("Enter your username.")) }
             return
         }
         signInJob = viewModelScope.launch {
@@ -460,12 +473,16 @@ class QuickConnectViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HeaderEditException) {
-                mutableState.update { it.copy(busy = false, error = e.problem.message) }
+                failed(e.problem.message)
             } catch (_: Exception) {
-                mutableState.update { it.copy(busy = false, error = SAVE_ERROR) }
+                failed(SAVE_ERROR)
             }
         }
     }
+
+    /** A code that was approved is used up, whatever went wrong after it. */
+    private fun failed(message: String) =
+        mutableState.update { it.copy(busy = false, code = it.code.takeIf { authorized == null }, error = message) }
 
     fun stop() {
         polling?.cancel()
@@ -527,13 +544,13 @@ class AccountsViewModel(private val accounts: AccountStore, private val service:
 
     fun removeAccount(key: String) = remove(
         targets = (accounts.snapshots.value.accounts + accounts.snapshots.value.retiredDeviceAccounts).filter { it.key == key },
-        forget = { accounts.removeAccount(key) }
+        forget = { accounts.removeAccount(key, owed = service != null) }
     )
 
     fun removeServer(server: Server) = remove(
         targets = (accounts.snapshots.value.accounts + accounts.snapshots.value.retiredDeviceAccounts)
             .filter { it.server.id == server.id && it.server.url == server.url },
-        forget = { accounts.removeServer(server) }
+        forget = { accounts.removeServer(server, owed = service != null) }
     )
 
     private fun remove(targets: List<Account>, forget: suspend () -> Unit) {
@@ -548,15 +565,7 @@ class AccountsViewModel(private val accounts: AccountStore, private val service:
                     // The chooser is usable as soon as the local transaction commits. Remote
                     // revocation may take time offline and must not freeze or later overwrite UI.
                     mutableState.value = AccountsState()
-                    targets.filter { it.accessToken.isNotBlank() }.forEach { account ->
-                        try {
-                            service?.logout(account)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            // Offline remote revocation cannot undo local removal.
-                        }
-                    }
+                    service?.let { cancelCredentials(accounts, it, targets) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -617,9 +626,9 @@ class HomeViewModel(account: Account, private val service: JellyfinService, priv
                     mutableState.update {
                         it.copy(
                             error = if (result.error.kind == ErrorKind.INVALID_CREDENTIALS) {
-                                "This saved sign-in has expired. Sign in again."
+                                tr("This saved sign-in has expired. Sign in again.")
                             } else {
-                                "Could not verify the server connection. Your saved sign-in is still available."
+                                tr("Could not verify the server connection. Your saved sign-in is still available.")
                             },
                             unverified = result.error.kind == ErrorKind.NETWORK
                         )
@@ -643,25 +652,19 @@ class HomeViewModel(account: Account, private val service: JellyfinService, priv
                 withContext(NonCancellable) {
                     // AUTH-10: the card stays as "Signed out · Sign in again"; only Remove forgets it.
                     SignOutFocus.key = account.key
-                    accounts.signOutKeepingAccount(account.key)
+                    accounts.signOutKeepingAccount(account.key, owed = true)
                     // What this viewer was allowed to see is not kept past sign-out.
                     app.pictureshow.ui.CollageCache.forgetAccount(account.key)
                     LiveTvOfferCache.clear(account.key)
                     mutableState.update { it.copy(busy = false, finished = true) }
                     // Capture queued credentials before forgetting them, just as account removal does.
-                    (listOf(account) + retired).filter { it.accessToken.isNotBlank() }.forEach { credential ->
-                        try {
-                            service.logout(credential)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            // Offline remote revocation cannot undo local sign-out.
-                        }
-                    }
+                    cancelCredentials(accounts, service, listOf(account) + retired)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                // Still signed in, so nobody is on the way out.
+                SignOutFocus.key = null
                 mutableState.update { it.copy(busy = false, error = SAVE_ERROR) }
             }
         }
@@ -676,8 +679,3 @@ internal object SignOutFocus {
 }
 
 /** What a saved card says under its name: a session the viewer ended or the server refused needs signing in again. */
-internal fun accountCardStatus(account: app.pictureshow.core.Account): String? = when {
-    account.signedOut -> "Signed out · Sign in again"
-    account.expired || account.accessToken.isBlank() -> "Session ended · Sign in again"
-    else -> null
-}

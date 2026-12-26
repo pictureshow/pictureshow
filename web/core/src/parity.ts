@@ -11,7 +11,8 @@ import {
 } from "./index";
 
 /** A container id or GUID standing in for a server name. */
-const MACHINE_NAME = /^(?:[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const MACHINE_NAME =
+    /^(?:[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 /**
  * What an entry for this server is called, against the others listed with it. Jellyfin's name is free text and defaults to
@@ -54,14 +55,14 @@ export function searchDuplicateLabels(
     const norm = (s?: string | null) =>
         (s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
     const key = (i: (typeof items)[number]) =>
-        [i.type ?? "", norm(i.name), i.year ?? "", norm(i.seriesName)].join("\u0000");
+        [i.type ?? "", norm(i.name), i.year ?? "", norm(i.seriesName)].join(
+            "\u0000",
+        );
     const counts = new Map<string, number>();
     for (const i of items)
         if (i.type !== "Person" && norm(i.name))
             counts.set(key(i), (counts.get(key(i)) ?? 0) + 1);
-    return items
-        .filter((i) => (counts.get(key(i)) ?? 0) > 1)
-        .map((i) => i.id);
+    return items.filter((i) => (counts.get(key(i)) ?? 0) > 1).map((i) => i.id);
 }
 
 export const BITRATES = [null, 120, 80, 40, 20, 10, 4, 3, 2, 1] as const;
@@ -379,7 +380,9 @@ export function gridVerticalMove(
     const last = count - 1;
     if (index + columns <= last) return index + columns;
     if (loadingMore) return null;
-    return Math.floor(last / columns) > Math.floor(index / columns) ? last : null;
+    return Math.floor(last / columns) > Math.floor(index / columns)
+        ? last
+        : null;
 }
 export function nextCountdown(
     wallSeconds: number,
@@ -440,6 +443,56 @@ export function nextTrigger(
     return durationMs - lead;
 }
 /**
+ * PLAY-17: what the next card does at a moment. It comes with the credits,
+ * without a countdown, wherever the server knows them, so going on needs no
+ * waiting and a scene after them isn't lost. It is gone while the story goes on
+ * between or after credits, and once put away; either way it is back with the
+ * countdown. Two episodes in one file have credits in the middle too, and the
+ * story goes on after those: only the last ones count.
+ */
+export function nextCard(
+    positionMs: number,
+    durationMs: number,
+    segments: SegmentSpan[],
+    earlyNext = true,
+    putAway = false,
+): "none" | "quiet" | "counting" {
+    const counting = nextTrigger(durationMs, segments, earlyNext);
+    if (counting === null) return "none";
+    if (positionMs >= counting) return "counting";
+    const credits = segments
+        .filter(
+            (s) =>
+                s.Type === "Outro" &&
+                validSegment(s) &&
+                s.StartTicks / 10000 < durationMs,
+        )
+        .sort((a, b) => b.StartTicks - a.StartTicks)[0];
+    return !putAway &&
+        credits &&
+        positionMs >= credits.StartTicks / 10000 &&
+        positionMs < credits.EndTicks / 10000
+        ? "quiet"
+        : "none";
+}
+/**
+ * PLAY-18: whether going on to the next title at this moment completes this
+ * one: exactly while its card is due, put away or not, or after the physical
+ * end. A scene after the credits is an ordinary stop with its place.
+ */
+export function nextCompletes(
+    positionMs: number,
+    durationMs: number,
+    segments: SegmentSpan[],
+    earlyNext = true,
+    ended = false,
+): boolean {
+    return (
+        ended ||
+        nextCard(positionMs, durationMs, segments, earlyNext) !== "none"
+    );
+}
+/**
  * The next card's summary line, or null. Importers leave ids in overviews
  * ("vid:v0f044gc0000cuf107fog65gu7mvlelg", alone or before the real summary):
  * every id-like word is left out, and the whole line when no letter is left.
@@ -448,7 +501,10 @@ export function nextTrigger(
 export function nextCardOverview(
     overview: string | null | undefined,
 ): string | null {
-    const words = overview?.trim().split(/\s+/).filter((w) => w !== "");
+    const words = overview
+        ?.trim()
+        .split(/\s+/)
+        .filter((w) => w !== "");
     if (!words) return null;
     const text = trimChars(
         words.filter((w) => !isOverviewId(w)).join(" "),
@@ -463,7 +519,8 @@ const OVERVIEW_KEYED_ID = /^[A-Za-z][A-Za-z0-9+.-]*:\S*\d\S*$/;
 const OVERVIEW_LONG_TOKEN = /^[A-Za-z0-9_-]{16,}$/;
 
 function trimChars(text: string, chars: string, whitespace = false): string {
-    const strip = (c: string) => chars.includes(c) || (whitespace && /\s/.test(c));
+    const strip = (c: string) =>
+        chars.includes(c) || (whitespace && /\s/.test(c));
     const cs = Array.from(text);
     let a = 0,
         b = cs.length;
@@ -930,10 +987,10 @@ export function playbackRequest(
 }
 
 const CARD_FIELDS =
-        "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount",
+        "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount",
     RESUME_CARD_FIELDS = `${CARD_FIELDS},Trickplay`,
     SEARCH_FIELDS =
-        "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount";
+        "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount";
 export class ParityCatalogClient {
     constructor(
         public context: ParityContext,
@@ -993,7 +1050,10 @@ export class ParityCatalogClient {
         }
     }
     views() {
-        return this.request("UserViews", { fields: CARD_FIELDS, includeHidden: "true" });
+        return this.request("UserViews", {
+            fields: CARD_FIELDS,
+            includeHidden: "true",
+        });
     }
     displayPreferences() {
         return this.request("DisplayPreferences/usersettings", {
@@ -1012,16 +1072,15 @@ export class ParityCatalogClient {
         await this.request(`Items/${encode(parentId)}`);
         return this.request("Items/Filters", { parentId });
     }
-    async namedItems(
-        kind: string,
-        parentId = "",
-        term = "",
-        startIndex = 0,
-    ) {
+    async namedItems(kind: string, parentId = "", term = "", startIndex = 0) {
         if (parentId.trim()) {
             await this.request(`Items/${encode(parentId)}`);
         }
-        if (!["Genres", "Studios", "Persons", "BoxSet", "Playlist"].includes(kind)) {
+        if (
+            !["Genres", "Studios", "Persons", "BoxSet", "Playlist"].includes(
+                kind,
+            )
+        ) {
             throw new Error(`Unsupported namedItems kind: ${kind}`);
         }
         const path = kind === "BoxSet" || kind === "Playlist" ? "Items" : kind;
@@ -1064,9 +1123,14 @@ export class ParityCatalogClient {
         });
     }
     async latest(parentId: string) {
-        const page = await this.items({ parentId, recursive: true,
-            includeItemTypes: "Movie,Series", sortBy: "DateCreated",
-            descending: true, limit: 24 });
+        const page = await this.items({
+            parentId,
+            recursive: true,
+            includeItemTypes: "Movie,Series",
+            sortBy: "DateCreated",
+            descending: true,
+            limit: 24,
+        });
         return page.Items ?? [];
     }
     items(q: any = {}) {
@@ -1154,10 +1218,11 @@ export class ParityCatalogClient {
             fields: RESUME_CARD_FIELDS,
         });
     }
-    played(id: string, value: boolean) {
+    /** `at` is when the viewer marked it (CAT-06): without it another device can't tell which is newer, the mark or a place it holds. */
+    played(id: string, value: boolean, at?: string) {
         return this.request(
             `UserPlayedItems/${encode(id)}`,
-            {},
+            value && at ? { datePlayed: at } : {},
             value ? "POST" : "DELETE",
         );
     }
@@ -1169,9 +1234,10 @@ export class ParityCatalogClient {
         );
     }
     search(kind: string, query: string) {
-        const request=searchRequest(kind,query);
-        if(request.query.searchTerm.length<2)return Promise.resolve({Items:[]});
-        return this.request(request.path,request.query);
+        const request = searchRequest(kind, query);
+        if (request.query.searchTerm.length < 2)
+            return Promise.resolve({ Items: [] });
+        return this.request(request.path, request.query);
     }
     personItems(personId: string, startIndex = 0, limit = 60) {
         return this.request("Items", {

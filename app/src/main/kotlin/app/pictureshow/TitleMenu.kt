@@ -25,18 +25,22 @@ import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.TitleClient
+import app.pictureshow.core.Words
+import app.pictureshow.core.decimal
 import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.isResumable
 import app.pictureshow.core.isWatched
+import app.pictureshow.core.locale
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlaybackClient
 import app.pictureshow.core.playback.PlaybackProgressInfo
 import app.pictureshow.core.playback.PlaybackStopInfo
+import app.pictureshow.core.tr
+import app.pictureshow.core.trn
 import io.ktor.client.HttpClient
-import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -58,11 +62,49 @@ internal class TitleMenuPage(
     val note: String? = null,
     val facts: List<Pair<String, String>> = emptyList(),
     /** Set where a name is being typed: what it is for, and what to do with it. */
-    val naming: Pair<String, (String) -> Unit>? = null
+    val naming: Pair<String, (String) -> Unit>? = null,
+    /** Which page this is, whatever its title says: two titles can read the same in another language. */
+    val key: String = title
 )
 
 /** CAT-06b: what a Season page's More does to the whole season, as its buttons act on one episode. */
-internal class SeasonMenuActions(val onPlayed: () -> Unit, val onFavorite: () -> Unit, val onDownload: ((MediaItem) -> Unit)?)
+internal class SeasonMenuActions(
+    val onPlayed: () -> Unit,
+    val onFavorite: () -> Unit,
+    /** Marks one season (true) or keeps it as a favorite (false) from its show's page, where the first two are the show's. */
+    val onSeason: (MediaItem, Boolean) -> Unit = { _, _ -> },
+    val onDownload: ((MediaItem) -> Unit)?
+)
+
+/**
+ * CAT-09: marking a whole show asks first, whichever way: the places in its episodes, or which of them were watched, are
+ * gone afterwards. The question, then what is lost.
+ */
+internal fun wholeShowQuestion(show: MediaItem): Pair<String, String> {
+    val count = show.recursiveItemCount?.takeIf { it > 0 }
+    return if (show.isWatched) {
+        val question = count?.let { trn(it, "Mark {n} episode unwatched?", "Mark all {n} episodes unwatched?") }
+        (question ?: tr("Mark the whole show unwatched?")) to tr("The show starts again from its first episode.")
+    } else {
+        val question = count?.let { trn(it, "Mark {n} episode watched?", "Mark all {n} episodes watched?") }
+        (question ?: tr("Mark the whole show watched?")) to tr("Episodes you are partway through lose their place.")
+    }
+}
+
+/** [wholeShowQuestion] as a page of a menu. */
+internal fun wholeShowPage(show: MediaItem, cancel: () -> Unit, mark: () -> Unit): TitleMenuPage {
+    val (question, lost) = wholeShowQuestion(show)
+    return TitleMenuPage(
+        question,
+        listOf(
+            // First, so it has the focus: one press too many changes nothing.
+            TitleMenuRow("show-cancel", tr("Cancel"), onClick = cancel),
+            TitleMenuRow("show-mark", if (show.isWatched) tr("Mark unwatched") else tr("Mark watched"), onClick = mark)
+        ),
+        note = lost,
+        key = "show"
+    )
+}
 
 /** A menu of pages over a title's page or its card, drawn as a side sheet on TV and a bottom sheet on touch. */
 internal interface TitleMenuHost {
@@ -89,16 +131,21 @@ internal class TitleMenuState(
     private val onPlayAll: ((MediaItem) -> Unit)?,
     private val onOpenWith: (() -> Unit)?,
     private val onWatchTogether: (() -> Unit)?,
-    /** Set on a Season page, whose menu is these three and nothing else. */
+    /** Set on a Season page, whose menu is these three and nothing else, and on a show's, which has them after its own. */
     private val season: SeasonMenuActions? = null,
+    /** The season a show's page has open. */
+    private val shownSeason: MediaItem? = null,
     private val watching: WatchingChoice?,
     private val onShare: () -> Unit
 ) : TitleMenuHost {
-    enum class Place { Closed, Menu, Playlists, NewPlaylist, Collections, NewCollection, Rating, File }
+    enum class Place { Closed, Menu, Playlists, NewPlaylist, Collections, NewCollection, Rating, File, WholeShow }
 
     /** Outlives the page's refreshes, which make a new menu around the same open sheet. */
     class Memory {
         var place by mutableStateOf(Place.Closed)
+
+        /** The question about the whole show is all that was asked for: leaving it leaves the menu. */
+        var onlyShow by mutableStateOf(false)
         var lists by mutableStateOf<List<MediaItem>?>(null)
         var note by mutableStateOf<String?>(null)
         var busy by mutableStateOf(false)
@@ -107,21 +154,28 @@ internal class TitleMenuState(
     }
 
     override val isOpen get() = memory.place != Place.Closed
-    override val inside get() = memory.place != Place.Menu
+    override val inside get() = memory.place != Place.Menu && !memory.onlyShow
 
     fun open() = go(Place.Menu)
+
+    /** CAT-09: the page's own Watched button when it stands for the whole show. */
+    fun askWholeShow() {
+        go(Place.WholeShow)
+        memory.onlyShow = true
+    }
     override fun close() = go(Place.Closed)
     override fun back() = go(
         when (memory.place) {
             Place.NewPlaylist -> Place.Playlists
             Place.NewCollection -> Place.Collections
             Place.Menu, Place.Closed -> Place.Closed
-            else -> Place.Menu
+            else -> if (memory.onlyShow) Place.Closed else Place.Menu
         }
     )
 
     private fun go(place: Place) {
         memory.place = place
+        memory.onlyShow = false
         memory.note = null
         if (place == Place.Playlists || place == Place.Collections) load(place == Place.Collections)
     }
@@ -135,62 +189,91 @@ internal class TitleMenuState(
             Place.NewPlaylist -> naming(collections = false)
             Place.NewCollection -> naming(collections = true)
             Place.Rating -> TitleMenuPage(
-                "Rate",
-                listOf(true to "I like it", false to "Not for me", null to "No rating").map { (value, label) ->
+                // For translators: a button and the heading of its page: say whether you liked this title.
+                tr("Rate"),
+                listOf(true to tr("I like it"), false to tr("Not for me"), null to tr("No rating")).map { (value, label) ->
                     TitleMenuRow("rate:$value", label, selected = likes == value) { rate(value) }
                 },
-                memory.note
+                memory.note,
+                key = "rate"
             )
-            Place.File -> TitleMenuPage("File details", facts = source?.let(::fileFacts).orEmpty())
-            else -> TitleMenuPage(item.name, menu(), memory.note)
+            Place.WholeShow -> wholeShowPage(item, cancel = ::back) {
+                close()
+                season?.onPlayed?.invoke()
+            }
+            Place.File -> TitleMenuPage(tr("File details"), facts = source?.let(::fileFacts).orEmpty(), key = "file")
+            else -> TitleMenuPage(item.name, menu(), memory.note, key = "menu")
         }
 
-    private fun seasonMenu(actions: SeasonMenuActions): List<TitleMenuRow> {
-        fun row(key: String, label: String, run: () -> Unit) = TitleMenuRow(key, label) {
-            close()
-            run()
-        }
-        return listOfNotNull(
-            row("season-played", if (item.isWatched) "Mark season unwatched" else "Mark season watched", actions.onPlayed)
-                .takeUnless { item.isEmptyContainer },
-            row(
-                "season-favorite",
-                if (item.userData.isFavorite) "Remove season from favorites" else "Add season to favorites",
+    private fun closing(key: String, label: String, run: () -> Unit) = TitleMenuRow(key, label) {
+        close()
+        run()
+    }
+
+    private fun seasonMenu(season: MediaItem, actions: SeasonMenuActions, played: () -> Unit, favorite: () -> Unit) = listOfNotNull(
+        closing("season-played", if (season.isWatched) tr("Mark season unwatched") else tr("Mark season watched"), played)
+            .takeUnless { season.isEmptyContainer },
+        closing(
+            "season-favorite",
+            if (season.userData.isFavorite) tr("Remove season from favorites") else tr("Add season to favorites"),
+            favorite
+        ),
+        actions.onDownload?.let { download -> closing("season-download", tr("Download season")) { download(season) } }
+    )
+
+    /** A show's buttons on TV are its episode's, so the show itself is marked here; on touch they are the show's. */
+    private fun showMenu(actions: SeasonMenuActions) = if (touch) {
+        emptyList()
+    } else {
+        listOfNotNull(
+            TitleMenuRow("show-played", if (item.isWatched) tr("Mark show unwatched") else tr("Mark show watched"), opens = true) {
+                go(Place.WholeShow)
+            }.takeUnless { item.isEmptyContainer },
+            closing(
+                "show-favorite",
+                if (item.userData.isFavorite) tr("Remove show from favorites") else tr("Add show to favorites"),
                 actions.onFavorite
-            ),
-            actions.onDownload?.let { download -> row("season-download", "Download season") { download(item) } }
+            )
         )
     }
 
-    private fun menu(): List<TitleMenuRow> = season?.let(::seasonMenu) ?: titleMenu()
+    private fun menu(): List<TitleMenuRow> {
+        val actions = season ?: return titleMenu()
+        if (item.type == "Season") return seasonMenu(item, actions, actions.onPlayed, actions.onFavorite)
+        val shown = shownSeason?.let {
+            seasonMenu(it, actions, { actions.onSeason(it, true) }, { actions.onSeason(it, false) })
+        }
+        return showMenu(actions) + titleMenu() + shown.orEmpty()
+    }
 
     private fun titleMenu(): List<TitleMenuRow> = buildList {
         val playable = item.type in PLAY_CHOICE_TYPES
         onPlayAll?.let { play ->
             add(
-                TitleMenuRow("play-all", "Play all from episode 1") {
+                TitleMenuRow("play-all", tr("Play all from episode 1")) {
                     task {
                         when (val first = client.firstEpisode(account, item.id)) {
                             is ClientResult.Failure -> memory.note = first.error.message
                             is ClientResult.Success -> first.value?.let {
                                 close()
                                 play(it)
-                            } ?: run { memory.note = "There are no episodes to play." }
+                            } ?: run { memory.note = tr("There are no episodes to play.") }
                         }
                     }
                 }
             )
         }
-        add(TitleMenuRow("playlist", "Add to playlist", opens = true) { go(Place.Playlists) })
+        add(TitleMenuRow("playlist", tr("Add to playlist"), opens = true) { go(Place.Playlists) })
         if (memory.collections && item.type in setOf("Movie", "Series", "Video")) {
-            add(TitleMenuRow("collection", "Add to collection", opens = true) { go(Place.Collections) })
+            add(TitleMenuRow("collection", tr("Add to collection"), opens = true) { go(Place.Collections) })
         }
         val rated = when (likes) {
-            true -> "Liked"
-            false -> "Not for me"
+            // For translators: what the viewer said about this title, beside "Rate".
+            true -> tr("Liked")
+            false -> tr("Not for me")
             null -> null
         }
-        add(TitleMenuRow("rate", "Rate", rated, opens = true) { go(Place.Rating) })
+        add(TitleMenuRow("rate", tr("Rate"), rated, opens = true) { go(Place.Rating) })
         watching?.let { choice ->
             add(
                 TitleMenuRow("watching", if (choice.out) PUT_BACK_IN_WATCHING else REMOVE_FROM_WATCHING) {
@@ -207,7 +290,7 @@ internal class TitleMenuState(
         }
         onFindSubtitles?.let { find ->
             add(
-                TitleMenuRow("subtitles", "Find subtitles") {
+                TitleMenuRow("subtitles", tr("Find subtitles")) {
                     close()
                     find()
                 }
@@ -215,7 +298,7 @@ internal class TitleMenuState(
         }
         onOpenWith?.takeIf { playable && source != null }?.let { open ->
             add(
-                TitleMenuRow("open-with", "Open in another app") {
+                TitleMenuRow("open-with", tr("Open in another app")) {
                     close()
                     open()
                 }
@@ -223,7 +306,7 @@ internal class TitleMenuState(
         }
         onWatchTogether?.takeIf { playable }?.let { show ->
             add(
-                TitleMenuRow("watch-together", "Watch together") {
+                TitleMenuRow("watch-together", tr("Watch together")) {
                     close()
                     show()
                 }
@@ -231,18 +314,19 @@ internal class TitleMenuState(
         }
         if (touch) {
             add(
-                TitleMenuRow("share", "Share") {
+                // For translators: a button: send a link to this title to somebody.
+                TitleMenuRow("share", tr("Share")) {
                     close()
                     onShare()
                 }
             )
         }
-        if (playable && source != null) add(TitleMenuRow("file", "File details", opens = true) { go(Place.File) })
+        if (playable && source != null) add(TitleMenuRow("file", tr("File details"), opens = true) { go(Place.File) })
     }
 
     private fun lists(collections: Boolean): TitleMenuPage {
         val rows = buildList {
-            val new = if (collections) "New collection" else "New playlist"
+            val new = if (collections) tr("New collection") else tr("New playlist")
             add(TitleMenuRow("new", new, opens = true) { go(if (collections) Place.NewCollection else Place.NewPlaylist) })
             memory.lists?.forEach { list ->
                 add(
@@ -252,18 +336,21 @@ internal class TitleMenuState(
                 )
             }
         }
-        val note = memory.note ?: "Loading\u2026".takeIf { memory.lists == null }
-        return TitleMenuPage(if (collections) "Add to collection" else "Add to playlist", rows, note)
+        val note = memory.note ?: tr("Loading…").takeIf { memory.lists == null }
+        val title = if (collections) tr("Add to collection") else tr("Add to playlist")
+        return TitleMenuPage(title, rows, note, key = "lists:$collections")
     }
 
     private fun naming(collections: Boolean) = TitleMenuPage(
-        if (collections) "New collection" else "New playlist",
+        if (collections) tr("New collection") else tr("New playlist"),
         note = memory.note
-            ?: if (collections) "Everyone who can see this title sees the collection." else "Only you can see a new playlist.",
-        naming = "Name" to { typed ->
+            ?: if (collections) tr("Everyone who can see this title sees the collection.") else tr("Only you can see a new playlist."),
+        // For translators: what a new playlist or collection will be called.
+        naming = tr("Name") to { typed ->
             val name = typed.trim()
             if (name.isNotEmpty()) write(name) { client.create(account, collections, name, item.id) }
-        }
+        },
+        key = "naming:$collections"
     )
 
     private fun load(collections: Boolean) {
@@ -287,7 +374,7 @@ internal class TitleMenuState(
             is ClientResult.Failure -> memory.note = refusal(answer.error.status, answer.error.message)
             is ClientResult.Success -> {
                 go(Place.Menu)
-                memory.note = "Added to $name."
+                memory.note = tr("Added to {list}.", "list" to name)
             }
         }
     }
@@ -302,7 +389,11 @@ internal class TitleMenuState(
         }
     }
 
-    private fun refusal(status: Int?, message: String) = if (status == 403) "Your account can't change this on the server." else message
+    private fun refusal(status: Int?, message: String) = if (status == 403) {
+        tr("Your account can't change this on the server.")
+    } else {
+        message
+    }
 
     /** One change at a time: a second tap while the server answers would send it twice. */
     private fun task(run: suspend () -> Unit) {
@@ -323,19 +414,21 @@ internal class WatchingChoice(val out: Boolean, val change: suspend () -> Client
 
 /** What a person might want to know about the file, in the order they would ask. */
 internal fun fileFacts(source: MediaSourceInfo): List<Pair<String, String>> = buildList {
-    source.path?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf(String::isNotBlank)?.let { add("Name" to it) }
-    source.size?.takeIf { it > 0 }?.let { add("Size" to String.format(Locale.getDefault(), "%.2f GB", it / 1_000_000_000.0)) }
+    source.path?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf(String::isNotBlank)?.let { add(tr("Name") to it) }
+    source.size?.takeIf { it > 0 }?.let { add(tr("Size") to offlineBytes(it)) }
     source.mediaStreams.firstOrNull { it.type == MediaStreamType.Video }?.let { video ->
         val size = if (video.width != null && video.height != null) "${video.width} \u00D7 ${video.height}" else null
-        val rate = (video.realFrameRate ?: video.averageFrameRate)?.let { String.format(Locale.getDefault(), "%.3g fps", it) }
-        add("Video" to listOfNotNull(video.codec?.uppercase(), size, rate, video.videoRangeType?.name).joinToString(" \u00B7 "))
+        val rate = (video.realFrameRate ?: video.averageFrameRate)
+            ?.let { tr("{n} fps", "n" to String.format(Words.locale, "%.3g", it)) }
+        add(tr("Video") to listOfNotNull(video.codec?.uppercase(), size, rate, video.videoRangeType?.name).joinToString(" \u00B7 "))
     }
-    source.bitrate?.takeIf { it > 0 }?.let { add("Bitrate" to String.format(Locale.getDefault(), "%.1f Mbps", it / 1_000_000.0)) }
+    source.bitrate?.takeIf { it > 0 }?.let { add(tr("Bitrate") to tr("{n} Mbps", "n" to decimal(it / 1_000_000.0, 1, fixed = true))) }
     val menus = preparePlayerTrackMenus(source.mediaStreams)
-    if (menus.audio.choices.isNotEmpty()) add("Audio" to menus.audio.choices.joinToString("\n") { it.second })
+    if (menus.audio.choices.isNotEmpty()) add(tr("Audio") to menus.audio.choices.joinToString("\n") { it.second })
     menus.subtitles.choices.filter { it.first >= 0 }.takeIf { it.isNotEmpty() }
-        ?.let { rows -> add("Subtitles" to rows.joinToString("\n") { it.second }) }
-    source.container?.takeIf(String::isNotBlank)?.let { add("Container" to it.uppercase()) }
+        ?.let { rows -> add(tr("Subtitles") to rows.joinToString("\n") { it.second }) }
+    // For translators: the file format that holds the picture and sound, such as MKV.
+    source.container?.takeIf(String::isNotBlank)?.let { add(tr("Container") to it.uppercase()) }
 }
 
 /** The page's menu, or null for what isn't a title. [choice] says which file and tracks the page is about to play. */
@@ -432,7 +525,7 @@ internal fun rememberTitleMenu(
                     external.launch(
                         Intent.createChooser(
                             ExternalPlayer.intent(account.server, shown.id, source.id.orEmpty(), shown.name, start, subtitle),
-                            "Open in another app"
+                            tr("Open in another app")
                         )
                     )
                 } catch (_: ActivityNotFoundException) {
@@ -443,7 +536,8 @@ internal fun rememberTitleMenu(
             null
         },
         onWatchTogether,
-        season?.takeIf { shown.type == "Season" },
+        season?.takeIf { shown.type in setOf("Season", "Series") },
+        screen.shownSeason?.let { app.pictureshow.core.detailSeasonShownWatched(it, screen.episodes, screen.playbackPending) },
         watching
     ) { share(context, account, shown) }
 }

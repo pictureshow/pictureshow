@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 // BROWSE-06 and BROWSE-12: a video playlist's page and a collection's, and what plays from them.
+import { Waiting } from "./waiting";
 import React, { useEffect, useRef, useState } from "react";
 import {
+    ClientError,
     encode,
-    resumeStartMs,
+    tr,
     type Item,
     type Jellyfin,
 } from "@pictureshow/core";
@@ -19,6 +21,7 @@ import {
 } from "../core/src/detail-family";
 import {
     LIST_LIMIT,
+    ListReader,
     listQueue,
     playsInList,
 } from "../core/src/title-lists";
@@ -30,7 +33,11 @@ import {
     type CatalogDestination,
     type CatalogItem,
 } from "./catalog";
+import type { HomePreferences } from "../core/src/home-editor";
+import { pageInFront } from "./front";
 import { useHomePreferences } from "./home-store";
+import { resumeRoute } from "./last-stop";
+import { goOnReading, listStartFailed } from "./playing-list";
 import { Icon } from "./icons";
 import { defaultDescending } from "./library-browse";
 import { projectCompletion } from "./completion-intents";
@@ -42,15 +49,76 @@ const PAGE = 200,
     FIELDS =
         "Overview,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,ProductionYear";
 /** A playlist's orders; the first is how its owner made it. */
-const ORDERS: [sort: string, label: string][] = [
-    ["", "Playlist order"],
-    ["SortName", "Title"],
-    ["PremiereDate", "Release date"],
-    ["Runtime", "Length"],
-    ["DateCreated", "Date added"],
+const ORDERS: [sort: string, label: () => string][] = [
+    [
+        "",
+        () =>
+            // For translators: the order of a list: as whoever made the playlist put it.
+            tr("Playlist order"),
+    ],
+    [
+        "SortName",
+        () =>
+            // For translators: the order of a list: by the names of the films and shows.
+            tr("Title"),
+    ],
+    ["PremiereDate", () => tr("Release date")],
+    [
+        "Runtime",
+        () =>
+            // For translators: the order of a list: by how long each title runs.
+            tr("Length"),
+    ],
+    ["DateCreated", () => tr("Date added")],
 ];
 const read = (client: Jellyfin, values: Record<string, string>) =>
     client.catalog<Page>("Items?" + new URLSearchParams(values));
+/** The order a viewer chose for a playlist; a collection always has its own. */
+export function orderOf(
+    prefs: Required<HomePreferences>,
+    { Id, Type }: { Id: string; Type?: string },
+) {
+    const order =
+            Type === "Playlist" ? prefs.libraries[Id + ":order"] : undefined,
+        sort = order?.sortBy ?? "";
+    return { sort, descending: !!sort && !!order?.descending };
+}
+/** Every title of a list, in its own order unless `sort` says another; `part` hears of each page as it comes. */
+export async function readList(
+    client: Jellyfin,
+    id: string,
+    sort = "",
+    descending = false,
+    part?: (titles: CatalogItem[], total: number, done: boolean) => boolean,
+) {
+    const titles: CatalogItem[] = [];
+    for (;;) {
+        const page = await read(client, {
+                parentId: id,
+                // Asked for without an order, the server gives the list's own.
+                ...(sort
+                    ? {
+                          sortBy: sort,
+                          sortOrder: descending ? "Descending" : "Ascending",
+                      }
+                    : {}),
+                startIndex: String(titles.length),
+                limit: String(PAGE),
+                enableTotalRecordCount: "true",
+                fields: FIELDS,
+            }),
+            total = page.TotalRecordCount;
+        titles.push(...page.Items);
+        const done =
+            !page.Items.length ||
+            titles.length >= MOST ||
+            (total === undefined
+                ? page.Items.length < PAGE
+                : titles.length >= total);
+        const on = part?.([...titles], total ?? titles.length, done) ?? true;
+        if (done || !on) return titles;
+    }
+}
 /** What each list held when it was last on screen, so going back finds it in place. */
 const kept = new Map<string, CatalogItem[]>();
 
@@ -64,9 +132,7 @@ export function useTitleList(
 ) {
     const { prefs, ready, change } = useHomePreferences(client, onError),
         orderKey = id + ":order",
-        order = type === "Playlist" ? prefs.libraries[orderKey] : undefined,
-        sort = order?.sortBy ?? "",
-        descending = !!sort && !!order?.descending,
+        { sort, descending } = orderOf(prefs, { Id: id, Type: type }),
         key = [client.server.id, client.account!.user.Id, id, sort, descending]
             .map(String)
             .join(":");
@@ -78,7 +144,8 @@ export function useTitleList(
             error: string;
         }>(),
         [attempt, setAttempt] = useState(0),
-        whole = useRef<Promise<CatalogItem[]>>(Promise.resolve([]));
+        whole = useRef<Promise<CatalogItem[]>>(Promise.resolve([])),
+        reload = useRef(() => whole.current);
     const waits = type === "Playlist" && !ready;
     useEffect(() => {
         if (!type || waits) return;
@@ -95,48 +162,15 @@ export function useTitleList(
                       error: "",
                   },
         );
-        whole.current = (async () => {
-            const titles: CatalogItem[] = [];
-            for (;;) {
-                const page = await read(client, {
-                        parentId: id,
-                        // Asked for without an order, the server gives the list's own.
-                        ...(sort
-                            ? {
-                                  sortBy: sort,
-                                  sortOrder: descending
-                                      ? "Descending"
-                                      : "Ascending",
-                              }
-                            : {}),
-                        startIndex: String(titles.length),
-                        limit: String(PAGE),
-                        enableTotalRecordCount: "true",
-                        fields: FIELDS,
-                    }),
-                    total = page.TotalRecordCount;
-                titles.push(...page.Items);
-                const done =
-                    !page.Items.length ||
-                    titles.length >= MOST ||
-                    (total === undefined
-                        ? page.Items.length < PAGE
-                        : titles.length >= total);
+        reload.current = () => (whole.current = load());
+        const load = () =>
+            readList(client, id, sort, descending, (titles, total, done) => {
                 if (live && (done || !before))
-                    setState({
-                        key,
-                        titles: [...titles],
-                        total: total ?? titles.length,
-                        done,
-                        error: "",
-                    });
-                if (done) {
-                    kept.set(key, titles);
-                    return titles;
-                }
-                if (!live) return titles;
-            }
-        })();
+                    setState({ key, titles, total, done, error: "" });
+                if (done) kept.set(key, titles);
+                return live;
+            });
+        whole.current = load();
         whole.current.catch((e) => {
             if (!live) return;
             setState((s) => ({
@@ -147,7 +181,7 @@ export function useTitleList(
                 error:
                     e instanceof Error
                         ? e.message
-                        : "The server didn't answer. Try again.",
+                        : tr("The server didn't answer. Try again."),
             }));
         });
         return () => {
@@ -169,46 +203,57 @@ export function useTitleList(
                 return {
                     ...p,
                     libraries: sortBy
-                        ? { ...libraries, [orderKey]: { sortBy, descending: down } }
+                        ? {
+                              ...libraries,
+                              [orderKey]: { sortBy, descending: down },
+                          }
                         : libraries,
                 };
             }),
         retry: () => setAttempt((n) => n + 1),
-        whole: () => whole.current,
+        whole: () => listToPlay(() => whole.current, reload.current),
     };
 }
 
-/** The episodes of a show or season in order, its specials left out unless it has nothing else. */
-async function episodesOf(client: Jellyfin, id: string) {
-    const { Items } = await read(client, {
-            parentId: id,
-            includeItemTypes: "Episode",
-            recursive: "true",
-            isMissing: "false",
-            sortBy: "ParentIndexNumber,IndexNumber,SortName",
-            sortOrder: "Ascending",
-            limit: String(LIST_LIMIT),
-            fields: "Overview",
-        }),
-        regular = Items.filter((e) => e.ParentIndexNumber !== 0);
-    return regular.length ? regular : Items;
-}
-/** What plays from `titles`, with the row each came from. */
-async function queueOf(client: Jellyfin, titles: CatalogItem[], from: number) {
-    const rows = new Map<Item, number>(),
-        open: CatalogItem[] = [];
-    for (let i = from; i < titles.length && open.length < LIST_LIMIT; i++)
-        for (const title of ["Series", "Season"].includes(titles[i].Type)
-            ? await episodesOf(client, titles[i].Id)
-            : [titles[i]]) {
-            // A title can stand in a list twice; each stands for its own row.
-            const own = { ...title };
-            rows.set(own, i);
-            open.push(own);
+/** What can play in `titles` from one place on, with the parts of a show, season or collection among them. */
+const listReader = (client: Jellyfin, titles: CatalogItem[], from: number) =>
+    new ListReader(titles.slice(from), async (title, offset) => {
+        const shows = ["Series", "Season"].includes(title.Type);
+        try {
+            const page = await read(client, {
+                parentId: title.Id,
+                includeItemTypes: shows ? "Episode" : "Movie,Episode,Video",
+                recursive: "true",
+                isMissing: "false",
+                ...(shows && {
+                    sortBy: "ParentIndexNumber,IndexNumber,SortName",
+                    sortOrder: "Ascending",
+                }),
+                startIndex: String(offset),
+                limit: String(PAGE),
+                enableTotalRecordCount: "true",
+                fields: "Overview",
+            });
+            return {
+                items: page.Items,
+                total: page.TotalRecordCount ?? offset + page.Items.length,
+            };
+        } catch {
+            return null;
         }
-    const queue = listQueue(open);
-    return { queue, rows: queue.map((t) => rows.get(t)!) };
-}
+    });
+/** What a press says when the server can't give what plays; a sign-in that has ended says so itself. */
+const startFailed = (error?: unknown) =>
+    error instanceof ClientError && error.kind === "EXPIRED"
+        ? error
+        : new ClientError("NETWORK", listStartFailed());
+/** A whole list for its Play: the server is asked twice before it is given up. */
+export const listToPlay = (read: () => Promise<CatalogItem[]>, again = read) =>
+    read()
+        .catch(again)
+        .catch((error) => {
+            throw startFailed(error);
+        });
 function shuffled<T>(titles: T[]) {
     const mixed = [...titles];
     for (let i = mixed.length - 1; i > 0; i--) {
@@ -227,27 +272,39 @@ export async function startList(
     navigate: (route: CatalogDestination) => void,
     how: { row?: number; shuffle?: boolean } = {},
 ) {
-    const list = how.shuffle ? shuffled(titles) : titles,
-        { queue, rows } = await queueOf(client, list, how.row ?? 0);
+    const inFront = pageInFront(),
+        list = how.shuffle ? shuffled(titles) : titles,
+        from = how.row ?? 0,
+        reader = listReader(client, list, from),
+        queue = listQueue(await reader.read(LIST_LIMIT)),
+        // Started from a row, Back stands on the row of the title reached.
+        keys =
+            how.row === undefined
+                ? undefined
+                : (some: CatalogItem[]) =>
+                      some.map((title) => {
+                          const place = from + reader.places.get(title)!;
+                          return rowKey(place, titles[place]);
+                      });
+    if (!inFront()) return true;
+    // Another title never starts in place of one the server couldn't give.
+    if (reader.failed) throw startFailed();
     if (!queue.length) return false;
     navigate({
-        kind: "player",
-        item: queue[0],
+        ...resumeRoute(client, queue[0]),
         // A shuffle starts its first title afresh; an order goes on where the viewer left it.
-        start: how.shuffle
-            ? 0
-            : resumeStartMs(queue[0].UserData?.PlaybackPositionTicks ?? 0) /
-              1000,
+        ...(how.shuffle && { start: 0, resume: false }),
         queue: {
             ids: queue.map((t) => t.Id),
             titles: queue,
             index: 0,
             name: parent.Name,
-            // Started from a row, Back stands on the row of the title reached.
-            keys:
-                how.row === undefined
+            keys: keys?.(queue),
+            // The list goes on past its first titles, however long a show inside it is.
+            list:
+                how.shuffle || reader.finished
                     ? undefined
-                    : rows.map((place) => rowKey(place, titles[place])),
+                    : goOnReading(reader, queue, keys),
         },
     });
     return true;
@@ -284,14 +341,16 @@ export function ListButtons({
                           parent,
                           await list.whole(),
                           navigate,
-                          { shuffle: kind === "shuffle" },
+                          {
+                              shuffle: kind === "shuffle",
+                          },
                       );
-            if (!started) setNote("Nothing here can be played.");
+            if (!started) setNote(tr("Nothing here can be played."));
         } catch (e) {
             setNote(
                 e instanceof Error
                     ? e.message
-                    : "The server didn't answer. Try again.",
+                    : tr("The server didn't answer. Try again."),
             );
             onError(e);
         } finally {
@@ -308,7 +367,7 @@ export function ListButtons({
                 onClick={() => void run("play")}
             >
                 <Icon name="play" />
-                <span>{busy === "play" ? "Starting…" : "Play"}</span>
+                <span>{busy === "play" ? tr("Starting…") : tr("Play")}</span>
             </button>
             <button
                 className="action-tile"
@@ -323,7 +382,7 @@ export function ListButtons({
                         <Icon name="shuffle" />
                     )}
                 </span>
-                <span className="action-word">Shuffle</span>
+                <span className="action-word">{tr("Shuffle")}</span>
             </button>
             {note && (
                 <p role="alert" className="catalog-queue-error">
@@ -340,15 +399,15 @@ export function ListOrder({ list }: { list: TitleList }) {
             <span className="sort-field">
                 <Icon name="sort" />
                 <select
-                    aria-label="Sort by"
-                    title="Sort by"
+                    aria-label={tr("Sort by")}
+                    title={tr("Sort by")}
                     data-focus="list-sort"
                     value={list.sort}
                     onChange={(e) => list.setOrder(e.target.value)}
                 >
                     {ORDERS.map(([sort, label]) => (
                         <option key={sort} value={sort}>
-                            {label}
+                            {label()}
                         </option>
                     ))}
                 </select>
@@ -357,7 +416,11 @@ export function ListOrder({ list }: { list: TitleList }) {
                 <button
                     className="tool-button"
                     data-focus="list-direction"
-                    aria-label={`Sort ${list.descending ? "descending" : "ascending"}. Change direction`}
+                    aria-label={
+                        list.descending
+                            ? tr("Sort descending. Change direction")
+                            : tr("Sort ascending. Change direction")
+                    }
                     aria-pressed={list.descending}
                     onClick={() => list.setOrder(list.sort, !list.descending)}
                 >
@@ -399,29 +462,28 @@ export function ListRows({
                     parent,
                     await list.whole(),
                     navigate,
-                    { row: place },
+                    {
+                        row: place,
+                    },
                 ))
             )
-                setNote("Nothing here can be played.");
+                setNote(tr("Nothing here can be played."));
         } catch (e) {
-            setNote(e instanceof Error ? e.message : "Try again.");
+            setNote(e instanceof Error ? e.message : tr("Try again."));
             onError(e);
         } finally {
             starting.current = false;
         }
     }
     return (
-        <section className="title-list" aria-label="Titles">
+        <section className="title-list" aria-label={tr("Titles")}>
             {note && <p role="alert">{note}</p>}
             {list.error && (
                 <RetryNotice error={list.error} retry={list.retry} />
             )}
             <ol>
                 {list.titles.map((raw, place) => {
-                    const item = projectCompletion(
-                            client,
-                            own.get(raw) ?? raw,
-                        ),
+                    const item = projectCompletion(client, own.get(raw) ?? raw),
                         art = imagePath(item, 480, true),
                         length = runtimeLabel(item.RunTimeTicks),
                         about =
@@ -454,7 +516,7 @@ export function ListRows({
                                     `${place + 1}. ${episodeTitle(item)}`,
                                     line,
                                     length && spokenLength(length),
-                                    watched && "Watched",
+                                    watched && tr("Watched"),
                                 ]
                                     .filter(Boolean)
                                     .join(", ")}
@@ -510,10 +572,10 @@ export function ListRows({
                             {menu && (
                                 <button
                                     className="card-more"
-                                    aria-label="More options"
+                                    aria-label={tr("More options")}
                                     aria-description={episodeTitle(item)}
                                     aria-haspopup="dialog"
-                                    title="More options"
+                                    title={tr("More options")}
                                     tabIndex={at === place ? 0 : -1}
                                     onClick={(e) =>
                                         open(
@@ -529,7 +591,14 @@ export function ListRows({
                     );
                 })}
             </ol>
-            {!list.done && <p role="status">Loading titles…</p>}
+            {!list.done &&
+                (list.titles.length ? (
+                    <p role="status" className="sr-only">
+                        {tr("Loading titles…")}
+                    </p>
+                ) : (
+                    <Waiting as="lines">{tr("Loading titles…")}</Waiting>
+                ))}
         </section>
     );
 }

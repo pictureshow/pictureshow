@@ -137,32 +137,39 @@ export function seerrPosterUrl(
 export function normalizeSeerrUrl(value: string): string {
     const trimmed = value.trim();
     if (!trimmed || /\s/.test(trimmed)) {
+        // Not shown: caught by callers and turned into SeerrError.ADDRESS.
         throw new Error("Not an address");
     }
     const raw = trimmed.includes("://") ? trimmed : `https://${trimmed}`;
     const scheme = raw.slice(0, raw.indexOf("://")).toLowerCase();
     if (scheme !== "http" && scheme !== "https") {
+        // Not shown: caught by callers and turned into SeerrError.ADDRESS.
         throw new Error("Unsupported protocol");
     }
     if (raw.includes("?") || raw.includes("#")) {
+        // Not shown: caught by callers and turned into SeerrError.ADDRESS.
         throw new Error("Queries and fragments are not allowed");
     }
     let url: URL;
     try {
         url = new URL(raw);
     } catch {
+        // Not shown: caught by callers and turned into SeerrError.ADDRESS.
         throw new Error("Not an address");
     }
     if (url.protocol !== `${scheme}:`) {
+        // Not shown: caught by callers and turned into SeerrError.ADDRESS.
         throw new Error("Protocol mismatch");
     }
     if (!url.hostname || url.username || url.password) {
+        // Not shown: caught by callers and turned into SeerrError.ADDRESS.
         throw new Error("Invalid host or credentials");
     }
     // Reject URLs containing `@` in the authority (empty userinfo like https://@host).
     const afterScheme = raw.slice(raw.indexOf("://") + 3);
     const authority = afterScheme.split("/", 1)[0];
     if (authority.includes("@")) {
+        // Not shown: caught by callers and turned into SeerrError.ADDRESS.
         throw new Error("Credentials are not allowed");
     }
     let path = url.pathname.replace(/\/+$/, "");
@@ -341,7 +348,9 @@ export function seerrError(
     if (
         status === 409 ||
         status === 202 ||
+        // Not shown: matching Seerr's English error response.
         text.includes("already exists") ||
+        // Not shown: matching Seerr's English error response.
         text.includes("no seasons available")
     ) {
         return "ALREADY_REQUESTED";
@@ -361,6 +370,7 @@ export function seerrAuthHeaders(
 ): Array<[string, string]> {
     if (mode === "JELLYFIN") {
         const cookie = secret.cookie ?? "";
+        // Not shown: HTTP header name.
         return cookie ? [["Cookie", cookie]] : [];
     }
     const apiKey = secret.apiKey ?? "";

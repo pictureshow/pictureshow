@@ -66,13 +66,12 @@ async function recoveryGeometry(
         await page.evaluate(() => window.scrollTo(0, 0));
         if (state === "held") {
             const restart = page.locator('[data-focus="restart"]');
-            await expect(restart).toHaveAccessibleName(
-                "Play from start when ready",
-            );
-            if (width < 600)
-                expect(
-                    (await restart.boundingBox())!.height,
-                ).toBeLessThanOrEqual(56);
+            // A phone keeps it under More.
+            if (width < 600) await expect(restart).toBeHidden();
+            else
+                await expect(restart).toHaveAccessibleName(
+                    "Play from start when ready",
+                );
         } else if (state === "pending") {
             // The wait is told to screen readers only, so nothing on screen
             // can be covered by it or cover it (12-17: the pill read as
@@ -627,7 +626,7 @@ for (const selected of [-1, 4, 5]) {
             .click();
         const active = page
             .getByRole("dialog", { name: "Audio & subtitles", exact: true })
-            .getByRole("radiogroup", { name: "Subtitles tracks" })
+            .getByRole("radiogroup", { name: "Subtitle tracks" })
             .getByRole("radio", { checked: true });
         await expect(active).toHaveAccessibleName(
             selected === -1 ? "Off" : selected === 4 ? /Arabic/ : /PGS/,

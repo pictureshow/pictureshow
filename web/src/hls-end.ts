@@ -69,3 +69,10 @@ export function playsNativeHls(browser: {
 }): boolean {
     return browser.nativeHls && !(browser.chromium && browser.mediaSource);
 }
+/** The same, asked of this browser. */
+export const nativeHlsHere = (el: HTMLMediaElement) =>
+    playsNativeHls({
+        nativeHls: !!el.canPlayType("application/vnd.apple.mpegurl"),
+        mediaSource: "MediaSource" in window || "ManagedMediaSource" in window,
+        chromium: "userAgentData" in navigator,
+    });

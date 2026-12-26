@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { normalizedId, type RemoteTarget } from "./remote-targets";
+import { counted, tr } from "./words";
 
 export const REMOTE_TEXT_LIMIT = 256;
 const REMOTE_MESSAGE_LIMIT = 65_536;
@@ -87,12 +88,12 @@ export type RemoteWire = {
     capped: RemoteCap | null;
 };
 
-function groupedCount(value: number): string {
-    return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
 export function remoteCapNote(cap: RemoteCap): string {
-    return `Sending ${groupedCount(cap.sent)} of ${groupedCount(cap.total)} to the TV…`;
+    // For translators: how many titles of a long list go to the TV: "Sending 200 of 1,000 to the TV…"
+    return tr("Sending {sent} of {total} to the TV…", {
+        sent: counted(cap.sent),
+        total: counted(cap.total),
+    });
 }
 
 const PlayCommands: Record<string, string> = {

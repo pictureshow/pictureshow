@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -25,12 +26,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -53,13 +53,20 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.control.REMOTE_TEXT_LIMIT
 import app.pictureshow.core.control.RemoteNowPlaying
 import app.pictureshow.core.control.RemoteTarget
 import app.pictureshow.core.control.RemoteTrack
 import app.pictureshow.core.control.remoteTrackSelected
-import java.text.NumberFormat
+import app.pictureshow.core.counted
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.Slider
 
 internal fun remoteTargetLabel(target: RemoteTarget): String = buildString {
     append(target.name)
@@ -73,7 +80,7 @@ internal fun remoteTargetViewerName(target: RemoteTarget): String? = target.view
 internal fun RemoteTargetViewer(target: RemoteTarget) {
     remoteTargetViewerName(target)?.let {
         Text(
-            stringResource(R.string.remote_signed_in_as, it),
+            tr("Signed in as {user}", "user" to it),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -85,9 +92,10 @@ internal fun remoteTargetApp(target: RemoteTarget): String? =
     target.client.takeIf { it.isNotBlank() && !it.startsWith("Pictureshow") && !target.name.contains(it, ignoreCase = true) }
 
 internal fun remoteTargetDetail(target: RemoteTarget): String = when {
-    target.now?.title != null -> "Playing ${target.now?.title}"
-    target.now != null -> "In use"
-    else -> "Ready"
+    target.now?.title != null && target.now?.paused == true -> tr("{title}, paused", "title" to target.now?.title)
+    target.now?.title != null -> tr("Playing {title}", "title" to target.now?.title)
+    target.now != null -> tr("In use")
+    else -> tr("Ready")
 }
 
 internal fun remoteClock(ticks: Long): String {
@@ -103,13 +111,13 @@ internal fun remoteClock(ticks: Long): String {
 @Composable
 internal fun TouchRemoteBar(state: RemoteControllerUi, nowMs: Long, onOpen: () -> Unit) {
     val target = state.controller?.target ?: return
-    val line = remoteProblem(state.controller.phase)?.let { stringResource(R.string.remote_needs_attention) }
+    val line = remoteProblem(state.controller.phase)?.let { tr("Needs attention") }
         ?: remoteCommandStatus(state.controller, nowMs, state.capped)
         ?: target.now?.let { now ->
-            val title = now.title ?: stringResource(R.string.remote_playing)
-            if (now.paused) stringResource(R.string.remote_paused_title, title) else title
+            val title = now.title ?: tr("Playing")
+            if (now.paused) tr("{title}, paused", "title" to title) else title
         }
-        ?: stringResource(R.string.remote_nothing_playing)
+        ?: tr("Nothing playing")
     Surface(
         onClick = onOpen,
         tonalElevation = 3.dp,
@@ -119,7 +127,7 @@ internal fun TouchRemoteBar(state: RemoteControllerUi, nowMs: Long, onOpen: () -
     ) {
         Box {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 48.dp),
+                Modifier.fillMaxWidth().padding(horizontal = touchMargin(), vertical = 8.dp).heightIn(min = 48.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -159,7 +167,7 @@ internal fun TouchRemoteScreen(state: RemoteControllerUi, host: RemoteController
     val now = target?.now?.takeIf { attached }
     val problem = remoteProblem(controller?.phase)
     val status = remoteCommandStatus(controller, host.now(), state.capped)
-    TouchPage(target?.let(::remoteTargetLabel) ?: "Remote", onBack) {
+    TouchPage(target?.let(::remoteTargetLabel) ?: tr("Remote"), onBack) {
         Column(
             modifier = Modifier.fillMaxWidth().testTag("touch:remote"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -169,18 +177,18 @@ internal fun TouchRemoteScreen(state: RemoteControllerUi, host: RemoteController
                 val replacement = state.targets.firstOrNull { it.session == controller?.replacement && it.device == target?.device }
                 if (controller?.phase == "target-restarted" && replacement != null) {
                     Button(onClick = { host.attach(replacement) }, modifier = Modifier.heightIn(min = 48.dp).testTag("remote:reconnect")) {
-                        Text("Reconnect")
+                        Text(tr("Reconnect"))
                     }
                 }
             }
             if (target == null) {
                 // P-16: say what this screen is for before asking for a TV.
                 Text(
-                    androidx.compose.ui.res.stringResource(R.string.remote_intro),
+                    tr("Control Pictureshow on a TV from this device. The TV needs to be on and signed in to this server."),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("remote:intro")
                 )
-                Button(onClick = onChoose, modifier = Modifier.heightIn(min = 48.dp).testTag("remote:choose")) { Text("Choose a TV") }
+                Button(onClick = onChoose, modifier = Modifier.heightIn(min = 48.dp).testTag("remote:choose")) { Text(tr("Choose a TV")) }
                 return@Column
             }
             RemoteTargetViewer(target)
@@ -192,10 +200,10 @@ internal fun TouchRemoteScreen(state: RemoteControllerUi, host: RemoteController
                 OutlinedButton(
                     onClick = { host.detach() },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("remote:disconnect").semantics {
-                        contentDescription = "Disconnect this phone. Playback on the TV continues."
+                        contentDescription = tr("Disconnect this phone. Playback on the TV continues.")
                     }
-                ) { Text("Disconnect") }
-                OutlinedButton(onClick = onChoose, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choose another TV") }
+                ) { Text(tr("Disconnect")) }
+                OutlinedButton(onClick = onChoose, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Choose another TV")) }
             }
         }
     }
@@ -205,7 +213,7 @@ internal fun TouchRemoteScreen(state: RemoteControllerUi, host: RemoteController
 @Composable
 private fun RemoteStatusSlot(status: String?, attached: Boolean, ready: Boolean, idle: Boolean) {
     Box(Modifier.fillMaxWidth()) {
-        REMOTE_STATUS_WORDINGS.forEach { RemoteReservedText(it) }
+        remoteStatusWordings().forEach { RemoteReservedText(it) }
         when {
             status != null -> Text(status, modifier = Modifier.testTag("remote:status").semantics { liveRegion = LiveRegionMode.Polite })
             attached && !ready -> Text(REMOTE_CHECKING, modifier = Modifier.testTag("remote:checking"))
@@ -224,11 +232,14 @@ private val REMOTE_SEEK_HEIGHT = 48.dp
 
 @Composable
 private fun RemoteTransport(now: RemoteNowPlaying, ready: Boolean, host: RemoteControllerHost) {
-    Text(now.title ?: "Playing", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("remote:title"))
+    Text(now.title ?: tr("Playing"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("remote:title"))
     Box(Modifier.fillMaxWidth()) {
-        RemoteReservedText("${remoteClock(now.positionTicks)} of ${remoteClock(now.durationTicks)}, paused")
+        val position = remoteClock(now.positionTicks)
+        val length = remoteClock(now.durationTicks)
+        val paused = tr("{position} of {total}, paused", "position" to position, "total" to length)
+        RemoteReservedText(paused)
         Text(
-            "${remoteClock(now.positionTicks)} of ${remoteClock(now.durationTicks)}${if (now.paused) ", paused" else ""}",
+            if (now.paused) paused else tr("{position} of {total}", "position" to position, "total" to length),
             modifier = Modifier.testTag("remote:position")
         )
     }
@@ -243,7 +254,7 @@ private fun RemoteTransport(now: RemoteNowPlaying, ready: Boolean, host: RemoteC
             },
             enabled = ready,
             modifier = Modifier.fillMaxWidth().height(REMOTE_SEEK_HEIGHT).testTag("remote:seek").semantics {
-                contentDescription = "Position on the TV"
+                contentDescription = tr("Position on the TV")
                 stateDescription = remoteClock(now.positionTicks)
             }
         )
@@ -255,9 +266,9 @@ private fun RemoteTransport(now: RemoteNowPlaying, ready: Boolean, host: RemoteC
     // seek keeps the gaps. Marks and short numbers don't grow past their cells the way words do.
     Row(Modifier.fillMaxWidth().testTag("remote:transport"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val cell = Modifier.weight(1f)
-        RemoteMarkButton("previous", "Previous", ready, "remote:previous", cell) { host.previous() }
+        RemoteMarkButton("previous", tr("Previous"), ready, "remote:previous", cell) { host.previous() }
         if (now.canSeek) {
-            RemoteSeekButton("\u221210", "Back 10 seconds", ready, "remote:back", cell) { host.seekBy(-100_000_000) }
+            RemoteSeekButton("\u221210", tr("Back 10 seconds"), ready, "remote:back", cell) { host.seekBy(-100_000_000) }
         } else {
             Spacer(cell)
         }
@@ -266,25 +277,25 @@ private fun RemoteTransport(now: RemoteNowPlaying, ready: Boolean, host: RemoteC
             enabled = ready,
             contentPadding = PaddingValues(0.dp),
             modifier = cell.heightIn(min = 48.dp).testTag("remote:playpause").semantics {
-                contentDescription = if (now.paused) "Play" else "Pause"
-                stateDescription = if (now.paused) "Paused" else "Playing"
+                contentDescription = if (now.paused) tr("Play") else tr("Pause")
+                stateDescription = if (now.paused) tr("Paused") else tr("Playing")
             }
         ) { Icon(touchActionIcon(if (now.paused) "play" else "pause"), contentDescription = null) }
         if (now.canSeek) {
-            RemoteSeekButton("+30", "Forward 30 seconds", ready, "remote:forward", cell) { host.seekBy(300_000_000) }
+            RemoteSeekButton("+30", tr("Forward 30 seconds"), ready, "remote:forward", cell) { host.seekBy(300_000_000) }
         } else {
             Spacer(cell)
         }
-        RemoteMarkButton("next", "Next", ready, "remote:next", cell) { host.next() }
+        RemoteMarkButton("next", trIn("the next title", "Next"), ready, "remote:next", cell) { host.next() }
     }
     // Apart, at the far end as in the player: it ends the viewing, so a slip on the row above can't reach it.
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        RemoteButton("Stop", ready, "remote:stop") { host.stop() }
+        RemoteButton(tr("Stop"), ready, "remote:stop") { host.stop() }
     }
     val audio = now.tracks.filter { it.type == "Audio" }
     val subtitles = now.tracks.filter { it.type == "Subtitle" }
     if (audio.size > 1) {
-        RemoteTrackHeading("Audio", reported = now.audio != null)
+        RemoteTrackHeading(tr("Audio"), reported = now.audio != null)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             audio.zip(remoteTrackLabels(audio)).forEach { (track, label) ->
                 RemoteTrackButton(label, remoteTrackSelected(now.audio, track.index), ready) { host.audio(track.index) }
@@ -292,9 +303,9 @@ private fun RemoteTransport(now: RemoteNowPlaying, ready: Boolean, host: RemoteC
         }
     }
     if (subtitles.isNotEmpty()) {
-        RemoteTrackHeading("Subtitles", reported = now.subtitle != null)
+        RemoteTrackHeading(tr("Subtitles"), reported = now.subtitle != null)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RemoteTrackButton("Off", remoteTrackSelected(now.subtitle, -1), ready) { host.subtitle(-1) }
+            RemoteTrackButton(trIn("subtitles", "Off"), remoteTrackSelected(now.subtitle, -1), ready) { host.subtitle(-1) }
             subtitles.zip(remoteTrackLabels(subtitles)).forEach { (track, label) ->
                 RemoteTrackButton(label, remoteTrackSelected(now.subtitle, track.index), ready) { host.subtitle(track.index) }
             }
@@ -336,7 +347,7 @@ private fun RemoteTrackButton(label: String, selected: Boolean, enabled: Boolean
                 this.selected = true
                 text = AnnotatedString(label)
             },
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary)
         ) { Text(label) }
     } else {
         OutlinedButton(
@@ -344,9 +355,8 @@ private fun RemoteTrackButton(label: String, selected: Boolean, enabled: Boolean
             enabled = enabled,
             modifier = Modifier.heightIn(min = 48.dp).semantics {
                 this.selected = false
-                stateDescription = "Not selected"
-            },
-            border = touchOutlineBorder(enabled)
+                stateDescription = tr("Not selected")
+            }
         ) { Text(label) }
     }
 }
@@ -356,7 +366,6 @@ private fun RemoteButton(label: String, enabled: Boolean, tag: String, onClick: 
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        border = touchOutlineBorder(enabled),
         modifier = Modifier.heightIn(min = 48.dp).testTag(tag)
     ) { Text(label) }
 }
@@ -375,7 +384,6 @@ private fun RemoteCell(
         onClick = onClick,
         enabled = enabled,
         contentPadding = PaddingValues(0.dp),
-        border = touchOutlineBorder(enabled),
         modifier = modifier.heightIn(min = 48.dp).testTag(tag).semantics { contentDescription = name }
     ) { content() }
 }
@@ -396,31 +404,67 @@ private fun RemoteSeekButton(amount: String, name: String, enabled: Boolean, tag
 private fun RemoteDpad(ready: Boolean, host: RemoteControllerHost) {
     var open by rememberSaveable { mutableStateOf(false) }
     OutlinedButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = 48.dp).testTag("remote:dpad-toggle")) {
-        Text(if (open) "Hide TV navigation" else "Navigate the TV")
+        Text(if (open) tr("Hide TV navigation") else tr("Navigate the TV"))
     }
     if (!open) return
-    Text("Moves around Pictureshow on the TV. It doesn't control the TV's own menus.")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RemoteButton("Up", ready, "remote:up") { host.navigate("MoveUp") }
-        RemoteButton("Down", ready, "remote:down") { host.navigate("MoveDown") }
+    Text(tr("Moves around Pictureshow on the TV. It doesn't control the TV's own menus."))
+    // A cross, found by the thumb without reading. Left stays left in a language read from the right.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("remote:cross"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // For translators: a direction on the remote, beside Up, Down, Left and Right.
+            RemoteArrow(-90f, tr("Up"), ready, "remote:up") { host.navigate("MoveUp") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // For translators: a direction on the remote, beside Up, Down, Left and Right.
+                RemoteArrow(180f, tr("Left"), ready, "remote:left") { host.navigate("MoveLeft") }
+                Button(
+                    onClick = { host.navigate("Select") },
+                    enabled = ready,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(REMOTE_CROSS_CELL).testTag("remote:select")
+                ) { Text(tr("OK"), maxLines = 1, softWrap = false) }
+                // For translators: a direction on the remote, beside Up, Down, Left and Right.
+                RemoteArrow(0f, tr("Right"), ready, "remote:right") { host.navigate("MoveRight") }
+            }
+            // For translators: a direction on the remote, beside Up, Down, Left and Right.
+            RemoteArrow(90f, tr("Down"), ready, "remote:down") { host.navigate("MoveDown") }
+        }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RemoteButton("Left", ready, "remote:left") { host.navigate("MoveLeft") }
-        RemoteButton("OK", ready, "remote:select") { host.navigate("Select") }
-        RemoteButton("Right", ready, "remote:right") { host.navigate("MoveRight") }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        RemoteButton(tr("Go back"), ready, "remote:tv-back") { host.navigate("Back") }
+        // For translators: opens the Home page of Pictureshow on the TV.
+        RemoteButton(tr("Home"), ready, "remote:home") { host.navigate("GoHome") }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RemoteButton("Go back", ready, "remote:tv-back") { host.navigate("Back") }
-        RemoteButton("Home", ready, "remote:home") { host.navigate("GoHome") }
-    }
+}
+
+private val REMOTE_CROSS_CELL = 72.dp
+
+@Composable
+private fun RemoteArrow(turn: Float, name: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        contentPadding = PaddingValues(0.dp),
+        modifier = Modifier.size(REMOTE_CROSS_CELL).testTag(tag).semantics { contentDescription = name }
+    ) { Icon(touchActionIcon("chevron-right"), contentDescription = null, Modifier.rotate(turn)) }
 }
 
 @Composable
 private fun RemoteText(ready: Boolean, host: RemoteControllerHost) {
     var value by rememberSaveable { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
-    val helper = stringResource(R.string.remote_search_help)
-    val error = stringResource(R.string.remote_search_error, NumberFormat.getIntegerInstance().format(REMOTE_TEXT_LIMIT))
+    val helper = tr("Works when the TV has its search screen open. Passwords can't be typed from here.")
+    val error = trn(
+        REMOTE_TEXT_LIMIT,
+        "That can't be sent. Use up to {n} character on one line.",
+        "That can't be sent. Use up to {n} characters on one line.",
+        "n" to counted(REMOTE_TEXT_LIMIT)
+    )
     val submit: () -> Unit = {
         if (ready && value.isNotBlank()) {
             if (host.text(value)) value = "" else failed = true
@@ -432,7 +476,7 @@ private fun RemoteText(ready: Boolean, host: RemoteControllerHost) {
             value = it
             failed = false
         },
-        label = { Text(stringResource(R.string.remote_search_label)) },
+        label = { Text(tr("Search on the TV")) },
         singleLine = true,
         enabled = ready,
         isError = failed,
@@ -444,7 +488,7 @@ private fun RemoteText(ready: Boolean, host: RemoteControllerHost) {
                 enabled = ready && value.isNotBlank(),
                 modifier = Modifier.size(48.dp).testTag("remote:send")
             ) {
-                Icon(touchActionIcon("send"), stringResource(R.string.remote_search_send), Modifier.size(24.dp))
+                Icon(touchActionIcon("send"), tr("Send to TV"), Modifier.size(24.dp))
             }
         },
         supportingText = {

@@ -49,8 +49,8 @@ private fun OfflineEntry.localStream(track: OfflineTrack, file: (String) -> File
         index = track.serverIndex,
         codec = track.codec,
         language = track.language,
-        displayTitle = track.label,
-        title = track.label,
+        displayTitle = track.shownLabel(),
+        title = track.shownLabel(),
         // A sidecar audio track is numbered with the file's own by mpv, so only a subtitle sidecar counts as external.
         isExternal = isSubtitle && sidecar != null,
         isDefault = track.isDefault,

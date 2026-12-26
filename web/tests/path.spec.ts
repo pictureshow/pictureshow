@@ -173,8 +173,12 @@ test("Quick Connect and D-pad series → season → episode with focus return", 
         page.getByRole("region", { name: "Playing A Quiet Morning" }),
     ).toBeVisible();
     await expect(page.locator("video")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    // The first Back leaves at once while it opens, and hides the controls once it plays.
+    await expect(async () => {
+        if (await page.locator(".player").count())
+            await page.keyboard.press("Escape");
+        await expect(page.locator(".player")).toHaveCount(0, { timeout: 500 });
+    }).toPass();
     await expect(ep).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(seriesCard).toBeFocused();
@@ -252,5 +256,10 @@ test("an original file that the browser refuses recovers through HLS once", asyn
             { timeout: 20000 },
         )
         .toBeGreaterThanOrEqual(2);
-    expect(f.negotiations).toHaveLength(2);
+    // The line was cut: the original is asked for once more before it is converted.
+    expect(f.negotiations.map((n) => n.EnableDirectPlay)).toEqual([
+        true,
+        true,
+        false,
+    ]);
 });

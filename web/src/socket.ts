@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { type Jellyfin } from "@pictureshow/core";
+import { mayGo, type Jellyfin } from "@pictureshow/core";
 import { remoteSocketUrl } from "../core/src/remote-targets";
 import { parseRemoteMessage } from "../core/src/remote-wire";
 import { SyncSocketReadiness } from "../core/src/sync-host";
@@ -16,12 +16,26 @@ function start(client: Jellyfin) {
         ping = 0,
         delay = 1000;
     ready.onConnectionChange = (v) => listeners.forEach((l) => l.connection(v));
-    function connect() {
+    let stopped = false;
+    function later() {
+        retry = window.setTimeout(connect, delay);
+        delay = Math.min(delay * 2, 30000);
+    }
+    async function connect() {
         const address = remoteSocketUrl(client.server.url),
             a = client.account;
         if (!address || !a || a.server.url !== client.server.url) return;
+        try {
+            const wait = mayGo(a);
+            if (wait) await wait;
+        } catch {
+            if (!stopped) later();
+            return;
+        }
+        if (stopped) return;
         const url = new URL(address);
-        url.searchParams.set("api_key", a.accessToken);
+        // `api_key` is the old name: Jellyfin 12 turns it away unless its administrator lets it in.
+        url.searchParams.set("ApiKey", a.accessToken);
         url.searchParams.set("deviceId", a.deviceId);
         try {
             const ws = (socket = new WebSocket(url)),
@@ -51,18 +65,18 @@ function start(client: Jellyfin) {
                 if (socket !== ws) return;
                 clearInterval(ping);
                 ready.close(handle);
-                retry = window.setTimeout(connect, delay);
-                delay = Math.min(delay * 2, 30000);
+                later();
             };
         } catch {
             ready.onConnectionChange(false);
         }
     }
-    connect();
+    void connect();
     return {
         listeners,
         ready,
         stop: () => {
+            stopped = true;
             clearTimeout(retry);
             clearInterval(ping);
             const ws = socket;

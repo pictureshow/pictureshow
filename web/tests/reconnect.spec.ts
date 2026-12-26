@@ -3,7 +3,9 @@ import { cutServer } from "./cut-server";
 import { fixture, movie, signIn } from "./fixtures";
 
 // PLAY-66: a film that loses its connection comes back by itself, where it was, as what it was.
-const LOST = "Lost the connection. Reconnecting…";
+const LOST =
+        /^(Lost the connection\. Reconnecting…|Can't reach .+\. Playback continues when it's back\.)$/,
+    GONE = /^Can't reach .+\. Playback continues when it's back\.$/;
 const headers = { "access-control-allow-origin": "*" };
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -94,7 +96,7 @@ for (const converted of [false, true])
             expect(Math.abs(ring.x - picture.x)).toBeLessThan(2);
             expect(Math.abs(ring.y - picture.y)).toBeLessThan(2);
             await page.waitForTimeout(4000);
-            await expect(feedback(page)).toHaveText(LOST);
+            await expect(feedback(page)).toHaveText(GONE, { timeout: 10000 });
             await expect(page.locator(".player-error")).toHaveCount(0);
             expect(f.negotiations).toHaveLength(asked);
             server.back();
@@ -156,7 +158,7 @@ test("time the server takes to answer doesn't cost the original its ten seconds"
     // Linux WebKit says it is idle while it waits, so there the page can't tell; it doesn't convert either.
     if (browserName !== "webkit")
         await expect(feedback(page)).toHaveText(
-            "Waiting for the server to send this title. You can go back and try again.",
+            "This is taking a while. The server hasn't sent anything yet.",
             { timeout: 14000 },
         );
     await expect
@@ -208,7 +210,29 @@ test("a skip while it reconnects moves the place, and Back keeps it", async ({
     server.close();
 });
 
-test("after five minutes the error comes, and Try again opens the original where it stood", async ({
+test("a title pressed while the server is away starts when it is back", async ({
+    page,
+}) => {
+    const f = await fixture(page),
+        server = await cutServer(page);
+    await signIn(page);
+    await expect(page.locator('[data-focus="hero:play"]')).toBeVisible();
+    server.lose();
+    await page.locator('[data-focus="hero:play"]').click();
+    await expect(page.locator(".playback-feedback")).toHaveText(
+        /^Can't reach .+\. Playback starts when it's back\.$/,
+        { timeout: 15000 },
+    );
+    expect(f.negotiations).toHaveLength(0);
+    server.back();
+    await expect
+        .poll(() => clock(page), { timeout: 30000 })
+        .toBeGreaterThan(10.5);
+    expect(f.negotiations.map((n) => n.EnableDirectPlay)).toEqual([true]);
+    server.close();
+});
+
+test("after five minutes the error comes, and the original goes on where it stood once the server is back", async ({
     page,
 }) => {
     test.setTimeout(240000);
@@ -224,7 +248,7 @@ test("after five minutes the error comes, and Try again opens the original where
     const at = await clock(page),
         asked = f.negotiations.length;
     pings = 0;
-    const error = page.getByText("Couldn't reach your server.");
+    const error = page.getByRole("button", { name: "Back to details" });
     let seconds = 0;
     while (seconds < 600 && !(await error.isVisible())) {
         await page.clock.runFor(1000);
@@ -234,14 +258,20 @@ test("after five minutes the error comes, and Try again opens the original where
     expect(seconds).toBeLessThan(330);
     expect(pings).toBeGreaterThan(25);
     expect(pings).toBeLessThan(32);
-    await expect(
-        page.getByRole("button", { name: "Back to details" }),
-    ).toBeVisible();
+    const message = page.locator(".playback-feedback");
+    await expect(message).toHaveText(GONE);
+    // It says when it is this device that has no network.
+    await page.context().setOffline(true);
+    await expect(message).toHaveText(
+        "This device has no network connection. Playback continues when it's back.",
+        { timeout: 20000 },
+    );
+    await page.context().setOffline(false);
+    await expect(message).toHaveText(GONE, { timeout: 20000 });
     expect(f.negotiations).toHaveLength(asked);
     expect(watched).toEqual([]);
     expect(stops(f)).toEqual([]);
     server.back();
-    await page.getByRole("button", { name: "Try again" }).click();
     await expect
         .poll(() => clock(page), { timeout: 30000 })
         .toBeGreaterThan(at + 1);

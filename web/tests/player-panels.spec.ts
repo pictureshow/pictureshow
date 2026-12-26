@@ -3,7 +3,14 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { fixture, signIn, movie, openSettings } from "./fixtures";
+import {
+    fixture,
+    signIn,
+    movie,
+    movieCard,
+    openMovieCard,
+    openSettings,
+} from "./fixtures";
 
 const jsonHeaders = {
     "access-control-allow-origin": "*",
@@ -76,7 +83,7 @@ async function converting(page: Page, reasons: string) {
 
 async function play(page: Page) {
     await signIn(page);
-    await page.locator('[data-focus="resume:movie"]').click();
+    await openMovieCard(page);
     await page
         .getByRole("button", { name: "Resume from 0:10", exact: true })
         .click();
@@ -355,19 +362,17 @@ test("a click anywhere on a setting row's title or help text flips its switch", 
     expect(await rows.count()).toBeGreaterThanOrEqual(2);
     for (const row of await rows.all()) {
         const toggle = row.getByRole("switch");
-        // One switch per row, named by the title only, described by the help text.
+        // One switch per row, named by the title only; no sentence under it.
         await expect(row.getByRole("switch")).toHaveCount(1);
         await expect(toggle).toHaveAccessibleName(
             (await row.locator(".switch-text").textContent())!,
         );
-        await expect(toggle).toHaveAccessibleDescription(
-            (await row.locator(".switch-caption").textContent())!,
-        );
+        await expect(toggle).toHaveAccessibleDescription("");
         expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         const start = await toggle.isChecked();
         await row.locator(".switch-text").click();
         await expect(toggle).toBeChecked({ checked: !start });
-        await row.locator(".switch-caption").click();
+        await row.locator(".switch-text").click();
         await expect(toggle).toBeChecked({ checked: start });
         await toggle.click();
         await expect(toggle).toBeChecked({ checked: !start });
@@ -413,36 +418,6 @@ test("conversion notice switch: settings row defaults On, Off is stored and supp
     const onColor = await toggle.evaluate(
         (e) => getComputedStyle(e).backgroundColor,
     );
-    // The help text sits with its own switch and starts where the label text starts.
-    const caption = row.locator(".switch-caption");
-    const [toggleBox, captionBox] = [
-        (await toggle.boundingBox())!,
-        (await caption.boundingBox())!,
-    ];
-    const textStart = (selector: string) =>
-        row.evaluate((r, sel) => {
-            const host = r.querySelector(sel)!;
-            const walker = document.createTreeWalker(
-                host,
-                NodeFilter.SHOW_TEXT,
-            );
-            let node: Node | null;
-            while ((node = walker.nextNode()))
-                if (node.textContent?.trim()) break;
-            const range = document.createRange();
-            range.selectNodeContents(node!);
-            return range.getClientRects()[0].left;
-        }, selector);
-    expect(
-        Math.abs(
-            (await textStart(".switch-caption")) -
-                (await textStart(".switch-text")),
-        ),
-    ).toBeLessThanOrEqual(1);
-    expect(captionBox.y - (toggleBox.y + toggleBox.height)).toBeLessThan(16);
-    await expect(toggle).toHaveAccessibleDescription(
-        "A short note when your server has to change a video for this browser, and how to avoid it.",
-    );
     await capture(page, "settings-row-on");
     await toggle.click();
     await expect(toggle).toHaveAccessibleName("Say when a video is converted");
@@ -461,7 +436,7 @@ test("conversion notice switch: settings row defaults On, Off is stored and supp
     ).toBe(false);
     await capture(page, "settings-row-off");
     await page.goBack();
-    await page.locator('[data-focus="resume:movie"]').click();
+    await openMovieCard(page);
     await page
         .getByRole("button", { name: "Resume from 0:10", exact: true })
         .click();
@@ -1095,7 +1070,7 @@ test("the conversion notice switch applies the next time the player opens, both 
         await page.goBack();
     };
     const open = async () => {
-        await page.locator('[data-focus="resume:movie"]').click();
+        await openMovieCard(page);
         await page
             .getByRole("button", { name: /^(Resume from|Play)/ })
             .first()
@@ -1116,7 +1091,7 @@ test("the conversion notice switch applies the next time the player opens, both 
 
 test.describe("touch", () => {
     test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-    test("phone width: every setting switch sits at its row's end, clear of its label and help text", async ({
+    test("phone width: every setting switch sits at its row's end, clear of its label", async ({
         page,
     }) => {
         await fixture(page);
@@ -1126,28 +1101,26 @@ test.describe("touch", () => {
         await expect(rows.first()).toBeVisible();
         expect(await rows.count()).toBeGreaterThanOrEqual(2);
         for (const row of await rows.all()) {
-            const [r, sw, text, caption] = await Promise.all([
+            const [r, sw, text] = await Promise.all([
                 row.boundingBox(),
                 row.getByRole("switch").boundingBox(),
                 row.locator(".switch-text").boundingBox(),
-                row.locator(".switch-caption").boundingBox(),
             ]);
             expect(
                 Math.abs(r!.x + r!.width - (sw!.x + sw!.width)),
             ).toBeLessThanOrEqual(20);
             expect(text!.x + text!.width).toBeLessThanOrEqual(sw!.x);
-            expect(caption!.x + caption!.width).toBeLessThanOrEqual(
-                r!.x + r!.width,
-            );
             expect(r!.x + r!.width).toBeLessThanOrEqual(390);
         }
         await capture(page, "settings-switches-390");
         await page
-            .getByRole("switch", { name: "Lower quality when it's slow" })
+            .getByRole("switch", {
+                name: "Lower the quality when the connection is slow",
+            })
             .tap();
         await capture(page, "settings-switches-390-off");
     });
-    test("phone width: tapping a setting's title or help text flips its switch", async ({
+    test("phone width: tapping a setting's title flips its switch", async ({
         page,
     }) => {
         await fixture(page);
@@ -1161,7 +1134,7 @@ test.describe("touch", () => {
             const start = await toggle.isChecked();
             await row.locator(".switch-text").tap();
             await expect(toggle).toBeChecked({ checked: !start });
-            await row.locator(".switch-caption").tap();
+            await row.locator(".switch-text").tap();
             await expect(toggle).toBeChecked({ checked: start });
         }
         await capture(page, "settings-row-target-390");
@@ -1171,7 +1144,7 @@ test.describe("touch", () => {
     }) => {
         await converting(page, "VideoCodecNotSupported");
         await signIn(page);
-        await page.locator('[data-focus="resume:movie"]').tap();
+        await movieCard(page).tap();
         await page
             .getByRole("button", { name: "Resume from 0:10", exact: true })
             .tap();
@@ -1218,7 +1191,7 @@ test("audio delay holds the sound back by what it says, and Reset lets it go", a
     });
     await fixture(page);
     await signIn(page);
-    await page.locator('[data-focus="resume:movie"]').click();
+    await openMovieCard(page);
     await page.getByRole("button", { name: "Resume from 0:10" }).click();
     const video = page.locator("video");
     await expect

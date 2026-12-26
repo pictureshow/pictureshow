@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { nextUpParameters, nextUpRule } from "../core/src/viewer-settings";
-import { ClientError, encode, type Jellyfin } from "@pictureshow/core";
+import { ClientError, encode, tr, type Jellyfin } from "@pictureshow/core";
 import type { HomeItem, HomeRow } from "../core/src/home";
 import type { HomePreferences } from "../core/src/home-editor";
 import {
-    OPTIONAL_HOME_ROWS,
+    optionalHomeRows,
     becauseYouWatchedRow,
     continueSeriesIds,
     continueSeriesItems,
@@ -26,7 +26,7 @@ type Source = {
 };
 
 const fields =
-    "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Settings";
+    "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount,Settings";
 
 /** One set of lazy reads per refresh. Home requests nothing for disabled sources.
  * The library uses the same reads scoped to its own parent and media type. */
@@ -225,7 +225,7 @@ export function personalRows(
                 ? [
                       {
                           key: library ? key + ":" + index : key,
-                          title: "Unwatched in " + genre,
+                          title: tr("Unwatched in {genre}", { genre }),
                           items: picks,
                       },
                   ]
@@ -270,13 +270,15 @@ export function personalRows(
         "personal:continue-series": continuing,
         "personal:people": cast,
     };
-    return OPTIONAL_HOME_ROWS.filter(([key]) =>
-        library
-            ? tv || key !== "personal:continue-series"
-            : isHomeRowVisible(key, prefs),
-    ).map(([key, title]) => ({
-        key,
-        title,
-        load: () => readers[key](key, title),
-    }));
+    return optionalHomeRows()
+        .filter(([key]) =>
+            library
+                ? tv || key !== "personal:continue-series"
+                : isHomeRowVisible(key, prefs),
+        )
+        .map(([key, title]) => ({
+            key,
+            title,
+            load: () => readers[key](key, title),
+        }));
 }

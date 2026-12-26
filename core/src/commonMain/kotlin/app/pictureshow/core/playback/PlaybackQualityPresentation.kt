@@ -3,24 +3,34 @@
  */
 package app.pictureshow.core.playback
 
+import app.pictureshow.core.tr
+
 /** Viewer wording describes the requested ceiling, never a measured speed or guaranteed output bitrate. */
 object PlaybackQualityPresentation {
     val choices: List<Int?> = PlaybackPreferences.BITRATES
 
-    fun choiceLabel(mbps: Int?): String = mbps?.let { "$it Mbps" } ?: "Auto"
+    // For translators: the video quality the app picks by itself.
+    fun choiceLabel(mbps: Int?): String = if (mbps == null) tr("Auto") else bitrate(mbps * 1_000_000)
 
-    fun automaticContext(network: PlaybackNetwork, configuredBitrate: Int): String = "Up to ${bitrate(configuredBitrate)} ${when (network) {
-        PlaybackNetwork.Home -> "on your home network"
-        PlaybackNetwork.Remote -> "away from home"
-        PlaybackNetwork.Metered -> "on mobile data or a metered hotspot"
-    }}"
+    fun automaticContext(network: PlaybackNetwork, configuredBitrate: Int): String {
+        val rate = "rate" to bitrate(configuredBitrate)
+        return when (network) {
+            // For translators: {rate} is a speed: "Up to 20 Mbps on your home network".
+            PlaybackNetwork.Home -> tr("Up to {rate} on your home network", rate)
+            PlaybackNetwork.Remote -> tr("Up to {rate} away from home", rate)
+            PlaybackNetwork.Metered -> tr("Up to {rate} on mobile data or a metered hotspot", rate)
+        }
+    }
 
     fun affectsStream(activeBitrate: Int, streamBitrate: Int?): Boolean =
         streamBitrate != null && streamBitrate > 0 && activeBitrate < streamBitrate
 
     fun reductionNotice(overrideMbps: Int?, activeBitrate: Int, configuredBitrate: Int, streamBitrate: Int? = null): String? =
         if (overrideMbps == null && activeBitrate < configuredBitrate && affectsStream(activeBitrate, streamBitrate)) {
-            "Lowered to ${bitrate(activeBitrate)} because the connection slowed. Choose Quality → Auto to try again."
+            tr(
+                "Lowered to {rate} because the connection slowed. Choose Quality → Auto to try again.",
+                "rate" to bitrate(activeBitrate)
+            )
         } else {
             null
         }

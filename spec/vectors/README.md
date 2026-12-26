@@ -45,11 +45,11 @@ core suites and resources, so the same Home/browse cases run on Android's JVM ga
 | `recovery.json` | Reduced-rate server-seek eligibility/clamping/URL rewrite, copied versus encoded audio, forced video-copy recovery and burn-in subtitle refusal; [RECOVERY.md](RECOVERY.md). |
 | `application.json` | Local settings decoding/validation/effective values, server configuration preservation, server-priority track selection, caption accessibility overrides and aliases, resume/final positions, segment safety/boundaries, next-episode adjacency/timing and series track carry (PLAY-31: source episode, intent matching). |
 | `player-quality.json` | Explicit viewing quality choices, Auto/manual labels, Home/Remote/Metered automatic ceilings and truthful adaptive quality notices. |
-| `playback-settings-layout.json` | Native UI acceptance at the measured 360dp landscape/1.3x text boundary: first setting, current value and Done remain fully visible; the second setting title reveals more content, the preview stays beside the choice list with vertical overlap, preview labels align with their cue centers, and one choice window replaces the group content. A real portrait allocation also remains full-width with the preview above its choices when an injected outer window hint changes between landscape and portrait; preview height follows the actual allocation (64dp compact, 108dp portrait). The 720×360dp/font1.3 player Quality menu uses at least 480dp of scroll-content width, fully renders and shows the Auto limit/reduction explanation before scrolling, reveals lower choices with a visible scroll cue, and commits a scrolled-to lower cap once before closing. Its native runner injects the observed 320dp phone allocation only for platform-default-width dialogs; explicit full-window dialogs use their actual allocation. Android executes this through real Compose layout; ports owe their native UI runner. The Android preview integration also checks the actual subtitle renderer against system caption scaling and an explicit size override. |
+| `playback-settings-layout.json` | Native UI acceptance at the measured 360dp landscape/1.3x text boundary: first setting, current value and Done remain fully visible; the second setting title reveals more content, the preview stays beside the choice list with vertical overlap, and one choice window replaces the group content. A real portrait allocation also remains full-width with the preview above its choices when an injected outer window hint changes between landscape and portrait; preview height follows the actual allocation (64dp compact, 108dp portrait). The 720×360dp/font1.3 player Quality menu uses at least 480dp of scroll-content width, fully renders and shows the Auto limit/reduction explanation before scrolling, reveals lower choices with a visible scroll cue, and commits a scrolled-to lower cap once before closing. Its native runner injects the observed 320dp phone allocation only for platform-default-width dialogs; explicit full-window dialogs use their actual allocation. Android executes this through real Compose layout; ports owe their native UI runner. The Android preview integration also checks the actual subtitle renderer against system caption scaling and an explicit size override. |
 | `settings-presentation.json` | Viewer-facing labels, distinct HDR/Dolby Vision consequences, passthrough permission/detection/downmix truth table and stable receiver-format summary order (Dolby Digital, Dolby Digital Plus, Dolby Atmos, Dolby TrueHD, DTS, DTS-HD), independent of the platform enum or detection-set order. |
 | `playback-settings.json` | SET-13..21: network caps and IPv6 unique-local classification, adaptation guards and progressive active-read windows (excluding inter-read idle), subtitle style normalization and burn policy, audio/HDR profiles and request channels, credits/resume preferences, tolerant persistence and truthful conversion information. |
 | `frame-rate-match.json` | Same-resolution integer cadence selection, fractional timing tolerance, preserving known HDR support and refusing unknown frame rates. A selected mode is a request, not proof the display switched. |
-| `playback-start.json` | Rewind only initial saved resume, preserving exact explicit handoff positions and clamping at zero. Operation `press-start` (PLAY-62): input `action` (`resume` or `from-start`), `cardTicks` (the page's copy), `freshTicks` (the server's position read at press time, null when the read failed); expected the start in ms before rewind. Operation `press-resumes` (PLAY-62): input `playsAgain`, `played`, `cardTicks` (the page's copy); expected whether the press is resume-style (true) or starts at zero (false); a watched item with a saved position is a rewatch stopped part-way and resumes. |
+| `playback-start.json` | Rewind only initial saved resume, preserving exact explicit handoff positions and clamping at zero. Operation `press-start` (PLAY-62): input `action` (`resume` or `from-start`), `cardTicks` (the page's copy), `freshTicks` (the server's position read at press time, null when the read failed); expected the start in ms before rewind. Operation `press-resumes` (PLAY-62): input `playsAgain`, `played`, `cardTicks` (the page's copy); expected whether the press is resume-style (true) or starts at zero (false); a watched item with a saved position is a rewatch stopped part-way and resumes. Operation `start-wait` (PLAY-02): input `neededKbps` (the file's bitrate, null when unknown) and `seconds`, runs of `times` equal seconds, optionally `stuckMs` (how long data enough and no picture is borne; 10000 by default) with `answered`, `opened`, `taking` and `kbps` that arrived (null when the player can't tell); expected `next` (`Wait`, `Convert` or `Stop`) and `after` how many seconds. Operation `start-tries` (PLAY-02): input `tries`, attempts at one start that came to nothing, each with `stream` (`Original` or `Conversion`), `end` (`Silent`, also 502 to 504; `Cut`, a line that ended before any byte though the server had just answered; `Slow`; `Hung`, a decoder seen to stand still over data enough; or `Broke`, also a refusal) and `sent` (some of the film came; a playlist isn't film); expected `next` after each (`Again`, `Convert`, `Original` or `Stop`) and the `stuckMs` that then holds. |
 | `picture-band.json` | PLAY-63 zoom to a wide picture inside a tall frame. Frames are rows of hex pairs (0..255 grey, top row first); `frameAspect` is the whole frame's displayed width / height. Operation `find`: expected the band `{top, bottom}` as fractions of the frame's height (compare within 0.0001) or null. Operation `watch`: the frames are offered one by one; expected the decision after each (band or null). Operation `zoom-frame`: input `container` and `frame` [width, height], `band` (or null) and `progress` 0..1; expected the frame's [left, top, width, height] on screen (compare within 0.1). Synthetic frames only. |
 
 `ProfileEvaluator` is the existing Kotlin test model of the relevant Jellyfin direct-play conditions; it is not a
@@ -276,7 +276,7 @@ increments revision once; a rejected/duplicate operation retains the queue. All 
 Edits: play-now replaces context/starts first entry; play-next inserts its block after current; append adds
 at end. With no current, insertion is at zero and remains stopped. remove uses entry ID and selects the
 successor at the removed current index, else final previous; move removes an ID and inserts at final index,
-preserving current/clock. During shuffle move changes canonical order while retaining the audible permutation.
+preserving current/clock. The index is a place in order, the audible permutation; during shuffle entries keep their canonical order.
 clear-upcoming keeps current/history; clear-all stops. Invalid IDs/blocks/indices are rejected.
 
 Queue state also has automatic (default []): entry IDs that only continue what was asked for. play-now, play-next and
@@ -285,6 +285,10 @@ play-next inserts after current, and in canonical order never behind the first u
 removes any upcoming automatic entry with the same media. Automatic event entries go last, and only for media no
 entry in the queue holds, including media already played. An edit with only automatic entries is valid; one with neither is invalid.
 Shuffle keeps the permutation's order within non-automatic then automatic entries. Remove, clear and restore keep automatic consistent.
+
+byHand (default []) lists the entry IDs the viewer placed: the named entries of play-next and append, and the entry of a move.
+play-now empties it, or fills it with its named entries when the event says `byHand: true` (an Add to queue on an empty queue);
+clear-all and a queue that played out (`queue-order`) empty it. Removed IDs stay listed, so an Undo needs nothing more.
 
 `store` state has committed queue, pending/retry null, ticket 0, effect none, reason null, removed []. `edit` contains
 a queue event; a changed proposal becomes pending and emits persist. No second mutation is accepted while
@@ -305,7 +309,9 @@ unshuffle restores canonical upcoming order excluding visited IDs. No PRNG is in
 
 Replacing/restarting current through play-now/remove-current/previous/play/retry/clear-all also increments the completion token.
 end/next/error require the current completion token (default zero), consume it once and increment it even on
-stop/error. Natural end honors One; explicit next ignores One; only All wraps. Previous restarts current only
+stop/error. A natural end with nothing after it (outcome stopped)
+stands at the first entry of order, paused at zero: order stays, history, visited, failed and byHand are emptied. Next on the last
+entry and a queue whose rest failed (exhausted) stay where they are. Natural end honors One; explicit next ignores One; only All wraps. Previous restarts current only
 above 30,000,000 ticks; at/below it selects history/previous, first Off/One restarts and All wraps. position
 sets nonnegative ticks; play/pause express intent; retry is deliberate and clears failure traversal. Automatic
 music error marks one failed entry per traversal, skips only unfailed upcoming entries, and stops when exhausted
@@ -318,6 +324,15 @@ queue/current intent snapshot requests refresh. Missing selections require expli
 position/current/pause and supported tracks, strips unsupported selections only after confirmation. attach
 requires a valid authoritative same-server/viewer queue and replaces the phone snapshot; missing snapshot requests
 refresh, wrong partition rejects. Adapters must explain unavailable before confirmation and perform transport I/O.
+
+### hdr10-base
+
+Operation `ask` (PLAY-68): whether to ask the server once more, for this file only, with `DOVIInvalid` allowed. Input:
+`stream` (the video stream's details as the server gives them, null when it doesn't), `decoder` (the device's HEVC
+decoder) and `display` (the HDR formats the screen shows). Expected: `ask`.
+
+Operation `keep`: whether that second answer replaces the first. Input: its `supportsDirectPlay` and
+`supportsDirectStream`. Expected: `keep`. An answer that still converts is dropped and the first one plays.
 
 ### playback-engine
 
@@ -458,7 +473,9 @@ Operations: `job`, `admit`, `budget`, `default-cap`, `range-header`, `decision`,
 
 Fixed behaviour worth reading before porting: Ready is reachable only through `committed`, and `commit` checks blockers first.
 Reconcile lists only safe paths under no entry's directory, never touches a file directly in the root, and recomputes used bytes
-from what it kept. A cap below used bytes evicts nothing and answers `used-over-cap`. The outbox checks `current == desired`
+from what it kept. A cap below used bytes evicts nothing and answers `used-over-cap`. The outbox event `started` carries what the server
+says after a start from this device landed. An outbox entry's `sent` lists the
+places reported online without an answer: a server that holds one of them holds this device's own. The outbox checks `current == desired`
 before `current == base`, so a replay never writes, and a read always precedes a retry. An index placeholder is `free` then
 `sidx`, because `first_offset` counts from the end of the sidx and 0 must land on the first moof. The placeholder moves every later byte, so file positions the server wrote move with it (`shift-offsets`: tfhd
 base-data-offset in each moof, tfra moof offsets in the mfra; ffmpeg's default output uses both), and a file whose samples

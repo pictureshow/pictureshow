@@ -12,12 +12,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.pictureshow.core.tr
+
+/** The places in Live TV by their own names, which are kept, compared and tagged; [title] is what a viewer reads. */
+internal object LiveTab {
+    // Not shown: a name for the code.
+    const val CHANNELS = "Channels"
+
+    // Not shown: a name for the code.
+    const val GUIDE = "Guide"
+
+    // Not shown: a name for the code.
+    const val RECORDINGS = "Recordings"
+
+    // Not shown: a name for the code.
+    const val SCHEDULES = "Schedules"
+
+    val ALL = listOf(CHANNELS, GUIDE, RECORDINGS, SCHEDULES)
+
+    /** The two that list channels, and so can be searched and filtered. */
+    val CHANNEL_TABS = listOf(CHANNELS, GUIDE)
+
+    fun title(tab: String): String = when (tab) {
+        // For translators: the TV guide, what is on and when.
+        GUIDE -> tr("Guide")
+        RECORDINGS -> tr("Recordings")
+        SCHEDULES -> tr("Schedules")
+        else -> tr("Channels")
+    }
+}
 
 /** The same native destinations occupy the toolbar on short screens and a full row otherwise. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LiveTouchNavigation(tab: String, compact: Boolean = false, onTab: (String) -> Unit) {
-    val tabs = listOf("Channels", "Guide", "Recordings", "Schedules")
+    val tabs = LiveTab.ALL
     val content: @Composable () -> Unit = {
         tabs.forEach { next ->
             androidx.compose.material3.Tab(
@@ -27,8 +56,8 @@ internal fun LiveTouchNavigation(tab: String, compact: Boolean = false, onTab: (
                 modifier = Modifier.height(48.dp).testTag("live:tab:$next")
             ) {
                 androidx.compose.material3.Text(
-                    next,
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    LiveTab.title(next),
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -38,8 +67,8 @@ internal fun LiveTouchNavigation(tab: String, compact: Boolean = false, onTab: (
         }
     }
     if (compact || LocalDensity.current.fontScale > 1.1f) {
-        androidx.compose.material3.PrimaryScrollableTabRow(tabs.indexOf(tab), edgePadding = if (compact) 0.dp else 16.dp) { content() }
+        app.pictureshow.ui.look.PrimaryScrollableTabRow(tabs.indexOf(tab), edgePadding = if (compact) 0.dp else 16.dp) { content() }
     } else {
-        androidx.compose.material3.PrimaryTabRow(tabs.indexOf(tab)) { content() }
+        app.pictureshow.ui.look.PrimaryTabRow(tabs.indexOf(tab)) { content() }
     }
 }

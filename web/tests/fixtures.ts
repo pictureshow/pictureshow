@@ -101,7 +101,8 @@ export async function fixture(page: Page) {
         else if (p === "/QuickConnect/Enabled") body = true;
         else if (p === "/QuickConnect/Initiate")
             body = { Code: "123456", Secret: "private-quick-secret" };
-        else if (p === "/QuickConnect/Connect") body = { Authenticated: true };
+        else if (p === "/QuickConnect/Connect")
+            body = { Authenticated: approving.has(page) };
         else if (p.startsWith("/Users/Authenticate"))
             body = {
                 User: user,
@@ -141,7 +142,12 @@ export async function fixture(page: Page) {
                     },
                 ],
             };
-        else if (p === "/Shows/NextUp") body = { Items: [episode] };
+        else if (/^\/UserItems\/[^/]+\/UserData$/.test(p)) {
+            const sent = req.method() === "POST" ? req.postDataJSON() : {};
+            if (p.includes("/movie/"))
+                stoppedAt = sent.PlaybackPositionTicks ?? stoppedAt;
+            body = { PlaybackPositionTicks: stoppedAt, Played: false, ...sent };
+        } else if (p === "/Shows/NextUp") body = { Items: [episode] };
         else if (isHomeLatest(u)) body = { Items: [movie, series] };
         else if (p === "/Items/movie") body = movie;
         else if (p === "/Items/series") body = series;
@@ -288,17 +294,32 @@ export async function fixture(page: Page) {
     return { reports, negotiations, mediaRequests };
 }
 export const signedInAs = ".rail-account .rail-account-label";
-export async function signIn(page: Page, quick = false) {
+/** The film's card, wherever Home shows it: on a phone the film at the top has no card in Continue watching. */
+export const movieCard = (page: Page) =>
+    page.locator('[data-focus$=":movie"]:visible').first();
+/** Opens the film's page. The corner: under a mouse, a card's middle plays. */
+export const openMovieCard = (page: Page) =>
+    movieCard(page).click({ position: { x: 12, y: 12 } });
+/** Where somebody approves the code as soon as it is asked for. */
+const approving = new WeakSet<Page>();
+/** The code comes first; the form is one press away. */
+export const withPassword = (page: Page) =>
+    page.getByRole("button", { name: "Use a password", exact: true }).click();
+export async function signIn(
+    page: Page,
+    quick = false,
+    address = "https://jellyfin.example",
+) {
+    if (quick) approving.add(page);
     await page.goto("/");
-    await page.getByLabel("Server address").fill("https://jellyfin.example");
+    await page.getByLabel("Server address").fill(address);
     await page.keyboard.press("Enter");
-    await expect(
-        page.getByRole("heading", { name: "Welcome back." }),
-    ).toBeVisible();
-    if (quick) {
-        await page.getByRole("button", { name: "Use Quick Connect" }).focus();
-        await page.keyboard.press("Enter");
-    } else {
+    // A code approved at once can be past this page before anyone sees it.
+    if (!quick) {
+        await expect(
+            page.getByRole("heading", { name: "Sign in", exact: true }),
+        ).toBeVisible();
+        await withPassword(page);
         await page.getByLabel("Username").fill("Viewer");
         await page.keyboard.press("Tab");
         await page.keyboard.type("password");
@@ -308,7 +329,10 @@ export async function signIn(page: Page, quick = false) {
         "title",
         /^Viewer · /,
     );
-    await expect(page.locator(".home-hero")).toBeVisible();
+    // An empty library has the big picture only as a placeholder, gone before anyone need see it.
+    await expect(
+        page.locator(".home-hero, .catalog-empty").first(),
+    ).toBeVisible();
 }
 
 /** Opens Settings and, when named, one of its groups. */

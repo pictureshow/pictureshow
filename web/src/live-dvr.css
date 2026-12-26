@@ -24,7 +24,7 @@
     flex-wrap: wrap;
 }
 .dvr-options .dvr-week label {
-    min-height: 44px;
+    min-height: 2.75rem;
 }
 .dvr-options summary {
     cursor: pointer;
@@ -36,7 +36,7 @@
 }
 .dvr-actions [role="alert"],
 .dvr-dialog [role="alert"] {
-    color: var(--color-app-error, var(--danger));
+    color: var(--error, var(--error));
 }
 .dvr-dialog {
     width: min(38rem, 90vw);
@@ -45,29 +45,54 @@
 .dvr-schedule,
 .dvr-recording {
     padding: 1rem 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--raise);
+}
+/* A recording opens by its name, which reads as a heading and not as one more button. */
+.live-recordings .dvr-recording > button:first-child {
+    width: 100%;
+    justify-content: start;
+    margin: 0 0 0.5rem;
+    padding: 0;
+    border-radius: 0.25rem;
+    background: none;
+}
+.dvr-recording > button:first-child strong {
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+.dvr-recording > button:first-child > :is(span, small) {
+    color: var(--second);
+}
+.dvr-recording > [data-tone] {
+    display: block;
+}
+html:not([data-input="keyboard"])
+    .dvr-recording
+    > button:first-child:hover
+    strong {
+    text-decoration: underline;
 }
 .dvr-schedule p {
     margin: 0.3rem 0;
 }
 .dvr-schedule [data-tone="Error"],
 .dvr-recording [data-tone="Error"] {
-    color: var(--danger);
+    color: var(--error);
 }
 .dvr-schedule [data-tone="Live"],
 .dvr-recording [data-tone="Live"] {
-    color: #a7e6bc;
+    color: var(--amber);
 }
 .dvr-schedule [data-tone="Muted"],
 .dvr-recording [data-tone="Muted"] {
-    color: var(--muted);
+    color: var(--second);
 }
 .live-tv dialog:has(.dvr-actions) {
     width: min(39rem, calc(100vw - 2rem));
 }
 .dvr-options label:has(input[type="checkbox"]) {
     justify-content: flex-start;
-    min-height: 44px;
+    min-height: 2.75rem;
 }
 .dvr-options input[type="checkbox"] {
     width: 1.25rem;
@@ -76,5 +101,5 @@
     padding: 0;
     margin: 0;
     flex: 0 0 auto;
-    accent-color: var(--accent);
+    accent-color: var(--amber);
 }

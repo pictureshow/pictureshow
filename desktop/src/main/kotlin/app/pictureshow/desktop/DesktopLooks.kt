@@ -28,7 +28,7 @@ internal val LocalDesktopLook = staticCompositionLocalOf { DesktopLook() }
 internal val LocalDesktopLight = staticCompositionLocalOf { false }
 
 /** The film and the music player are dark whatever the theme: the picture is the light in the room. */
-private val DESKTOP_DARK_PAGES = setOf(DesktopRoute.Player, DesktopRoute.MusicNow, DesktopRoute.Photo)
+private val DESKTOP_DARK_PAGES = setOf(DesktopRoute.Player, DesktopRoute.Cast, DesktopRoute.MusicNow, DesktopRoute.Photo)
 
 @Composable
 internal fun desktopIsLight(look: DesktopLook, route: DesktopRoute): Boolean {
@@ -37,18 +37,16 @@ internal fun desktopIsLight(look: DesktopLook, route: DesktopRoute): Boolean {
 }
 
 /** Words and marks: white on the dark pages, near black on the light ones. A thin veil of it lifts a surface off the page. */
-internal val Ink: Color @Composable @ReadOnlyComposable get() = if (LocalDesktopLight.current) Color(0xFF1C1A24) else Color.White
+internal val Ink: Color @Composable @ReadOnlyComposable get() = app.pictureshow.ui.LocalLook.current.text
 @Composable @ReadOnlyComposable internal fun veil(alpha: Float): Color = Ink.copy(alpha = alpha)
 
 /** What lies between a picture and the words on it. */
-internal val Wash: Color @Composable @ReadOnlyComposable get() = if (LocalDesktopLight.current) Color(0xFFF7F6FB) else Color(0xFF090A0E)
+internal val Wash: Color @Composable @ReadOnlyComposable get() = app.pictureshow.ui.LocalLook.current.page
 /** The soft edge behind letters over a picture. */
 internal val LetterShade: Color @Composable @ReadOnlyComposable get() = if (LocalDesktopLight.current) Color.White else Color.Black
 /** The ground a button brings with it over a picture. */
-internal val OverArtGround: Color @Composable @ReadOnlyComposable get() = if (LocalDesktopLight.current) Color(0xC7FFFFFF) else Color(0x8C1D1B22)
-internal val OverArtHovered: Color @Composable @ReadOnlyComposable get() = if (LocalDesktopLight.current) Color(0xF2FFFFFF) else Color(0xB3383641)
-/** Under a mark in a picture's corner. */
-@Composable @ReadOnlyComposable internal fun markGround(alpha: Float): Color = if (LocalDesktopLight.current) Color.White.copy(alpha = .92f) else Color.Black.copy(alpha = alpha)
+internal val OverArtGround: Color @Composable @ReadOnlyComposable get() = app.pictureshow.ui.LocalLook.current.overPicture
+internal val OverArtHovered: Color @Composable @ReadOnlyComposable get() = app.pictureshow.ui.LocalLook.current.raised
 
 @Composable internal fun shownLogo(item: MediaItem): ImageRef? = if (LocalDesktopLook.current.logos) heroLogo(item) else null
 @Composable internal fun shownBackdrop(item: MediaItem): ImageRef? = if (LocalDesktopLook.current.backdrops) heroBackdrop(item) else null
@@ -61,25 +59,23 @@ internal val LocalLessMotion = staticCompositionLocalOf { false }
 }
 @Composable internal fun <T> moving(millis: Int): FiniteAnimationSpec<T> = if (LocalLessMotion.current) snap() else tween(millis)
 
+/** What a short command of the system's own says; null when it fails or takes too long. */
+internal fun desktopSaid(vararg command: String): String? = ProcessBuilder(*command).start().run {
+    if (!waitFor(2, TimeUnit.SECONDS)) { destroyForcibly(); null } else if (exitValue() == 0) inputStream.bufferedReader().use { it.readText().trim() } else null
+}
+
 private fun systemLessMotion(): Boolean = runCatching {
-    fun said(vararg command: String): String? = ProcessBuilder(*command).start().run {
-        if (!waitFor(2, TimeUnit.SECONDS)) { destroyForcibly(); null } else if (exitValue() == 0) inputStream.bufferedReader().use { it.readText().trim() } else null
-    }
     val os = System.getProperty("os.name")
     when {
-        os.startsWith("Mac") -> said("/usr/bin/defaults", "read", "com.apple.universalaccess", "reduceMotion") == "1"
+        os.startsWith("Mac") -> desktopSaid("/usr/bin/defaults", "read", "com.apple.universalaccess", "reduceMotion") == "1"
         // The first byte's second bit is "Animate controls and elements inside windows".
-        os.startsWith("Windows") -> said("reg", "query", "HKCU\\Control Panel\\Desktop\\WindowMetrics", "/v", "MinAnimate")?.trimEnd()?.endsWith("0") == true
-        else -> said("gsettings", "get", "org.gnome.desktop.interface", "enable-animations") == "false"
+        os.startsWith("Windows") -> desktopSaid("reg", "query", "HKCU\\Control Panel\\Desktop\\WindowMetrics", "/v", "MinAnimate")?.trimEnd()?.endsWith("0") == true
+        else -> desktopSaid("gsettings", "get", "org.gnome.desktop.interface", "enable-animations") == "false"
     }
 }.getOrDefault(false)
 
-/**
- * How much of a title's lettering is near white, as it is made for dark pictures. On a light page nearly all of it (over
- * [PALE_ALL]) is drawn in ink, and lettering with some of it (over [PALE_SOME]) keeps its colours over a dark shade.
- */
+/** How much of a title's lettering is near white, as it is made for dark pictures. On a light page nearly all of it (over [PALE_ALL]) is drawn in ink. */
 internal const val PALE_ALL = .8f
-internal const val PALE_SOME = .15f
 internal fun paleLettering(image: ImageBitmap): Float {
     val pixels = image.toPixelMap()
     val step = maxOf(1, maxOf(image.width, image.height) / 96)

@@ -39,8 +39,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -63,6 +61,10 @@ import app.pictureshow.core.seerr.seerrMovieRequestable
 import app.pictureshow.core.seerr.seerrRequestDisplay
 import app.pictureshow.core.seerr.seerrSelectableSeasons
 import app.pictureshow.core.seerr.seerrTakenSeasons
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
+import app.pictureshow.ui.TvLook
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -130,7 +132,7 @@ private fun SeerrTvHub(vm: SeerrViewModel, account: Account, onOpen: (String, In
     Box(Modifier.fillMaxSize().background(CatalogBackground).padding(horizontal = 48.dp, vertical = 32.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
-                stringResource(R.string.seerr_nav),
+                tr("Requests"),
                 style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.semantics { heading() }
             )
@@ -148,7 +150,7 @@ private fun SeerrTvHub(vm: SeerrViewModel, account: Account, onOpen: (String, In
                         colors = TabDefaults.pillIndicatorTabColors()
                     ) {
                         Box(Modifier.fillMaxHeight().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            Text(stringResource(seerrTabLabel(next)), style = MaterialTheme.typography.labelLarge)
+                            Text(seerrTabLabel(next), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -169,24 +171,24 @@ private class SeerrReturn(val key: String?, val focus: FocusRequester)
 private val LocalSeerrReturn = staticCompositionLocalOf<SeerrReturn?> { null }
 
 private fun seerrTabLabel(tab: String) = when (tab) {
-    "discover" -> R.string.seerr_tab_discover
-    "search" -> R.string.seerr_tab_search
-    else -> R.string.seerr_tab_mine
+    "discover" -> tr("Trending")
+    "search" -> tr("Search")
+    else -> tr("My requests")
 }
 
 @Composable
 private fun SeerrTvDiscover(state: SeerrState, account: Account, vm: SeerrViewModel, onOpen: (String, Int) -> Unit) {
-    if (state.trendingLoading && state.trending.isEmpty()) StatusLine(stringResource(R.string.seerr_loading))
+    if (state.trendingLoading && state.trending.isEmpty()) StatusLine(tr("Loading…"))
     state.trendingError?.let { error ->
-        Message(stringResource(seerrErrorText(error)))
-        Action(stringResource(R.string.seerr_retry)) { vm.loadTrending(force = true) }
+        Message(seerrErrorText(error))
+        Action(tr("Retry")) { vm.loadTrending(force = true) }
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(24.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        listOf("movie" to R.string.seerr_trending_movies, "tv" to R.string.seerr_trending_series).forEach { (type, label) ->
+        listOf("movie" to tr("Trending movies"), "tv" to tr("Trending series")).forEach { (type, label) ->
             val titles = state.trending.filter { it.mediaType == type }
             if (titles.isNotEmpty()) {
                 item(key = type) {
-                    SeerrTvShelf(stringResource(label), titles, account, "discover:$type", {
+                    SeerrTvShelf(label, titles, account, "discover:$type", {
                         seerrTitleLine(it)
                     }) { onOpen(it.mediaType, it.id) }
                 }
@@ -198,18 +200,18 @@ private fun SeerrTvDiscover(state: SeerrState, account: Account, vm: SeerrViewMo
 @Composable
 private fun SeerrTvSearch(state: SeerrState, account: Account, vm: SeerrViewModel, onOpen: (String, Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        RemoteField(stringResource(R.string.seerr_search_label), state.query, {
+        RemoteField(tr("Search Seerr"), state.query, {
             vm.search(it)
         }, onDone = { vm.search(state.query, immediate = true) })
         val term = app.pictureshow.core.normalizeSearch(state.query)
         when {
-            state.searching -> StatusLine(stringResource(R.string.seerr_loading))
-            state.searchError != null -> Message(stringResource(seerrErrorText(state.searchError)))
-            term.length < 2 -> StatusLine(stringResource(R.string.seerr_search_short), announce = false)
-            state.searched == term && state.results.isEmpty() -> StatusLine(stringResource(R.string.seerr_search_none, term))
+            state.searching -> StatusLine(tr("Loading…"))
+            state.searchError != null -> Message(seerrErrorText(state.searchError))
+            term.length < 2 -> StatusLine(tr("Enter at least 2 characters."), announce = false)
+            state.searched == term && state.results.isEmpty() -> StatusLine(tr("Seerr found nothing for “{words}”.", "words" to term))
         }
         if (state.results.isNotEmpty()) {
-            SeerrTvShelf(stringResource(R.string.seerr_search_label), state.results, account, "search", { seerrTitleLine(it) }) {
+            SeerrTvShelf(tr("Search Seerr"), state.results, account, "search", { seerrTitleLine(it) }) {
                 onOpen(it.mediaType, it.id)
             }
         }
@@ -218,20 +220,20 @@ private fun SeerrTvSearch(state: SeerrState, account: Account, vm: SeerrViewMode
 
 @Composable
 private fun SeerrTvMine(state: SeerrState, account: Account, vm: SeerrViewModel, onOpen: (String, Int) -> Unit) {
-    if (state.requestsLoading && state.requests.isEmpty()) StatusLine(stringResource(R.string.seerr_loading))
+    if (state.requestsLoading && state.requests.isEmpty()) StatusLine(tr("Loading…"))
     state.requestsError?.let { error ->
-        Message(stringResource(seerrErrorText(error)))
-        Action(stringResource(R.string.seerr_retry), onClick = vm::loadRequests)
+        Message(seerrErrorText(error))
+        Action(tr("Retry"), onClick = vm::loadRequests)
     }
     if (!state.requestsLoading && state.requestsError == null && state.requests.isEmpty()) {
-        StatusLine(stringResource(R.string.seerr_mine_none))
+        StatusLine(tr("You haven't requested anything yet."))
     }
     if (state.requests.isNotEmpty()) {
         val titles = state.requests.map { it.title ?: SeerrTitle(it.request.media.tmdbId, it.request.type) }
         val lines = state.requests.associate { row ->
-            (row.request.type to row.request.media.tmdbId) to stringResource(seerrStatusText(seerrRequestDisplay(row.request)))
+            (row.request.type to row.request.media.tmdbId) to seerrStatusText(seerrRequestDisplay(row.request))
         }
-        SeerrTvShelf(stringResource(R.string.seerr_tab_mine), titles, account, "mine", { title ->
+        SeerrTvShelf(tr("My requests"), titles, account, "mine", { title ->
             listOf(title.year, lines[title.mediaType to title.id].orEmpty()).filter(String::isNotBlank).joinToString(" · ")
         }) { onOpen(it.mediaType, it.id) }
     }
@@ -239,10 +241,11 @@ private fun SeerrTvMine(state: SeerrState, account: Account, vm: SeerrViewModel,
 
 @Composable
 private fun seerrTitleLine(title: SeerrTitle): String {
-    val kind = stringResource(if (title.mediaType == "tv") R.string.seerr_series else R.string.seerr_movie)
+    // For translators: what one title is: a single show, not a list of them.
+    val kind = if (title.mediaType == "tv") trIn("one title", "Series") else tr("Movie")
     val status = when (title.status) {
         SeerrStatus.UNKNOWN, SeerrStatus.DELETED -> null
-        else -> stringResource(seerrStatusText(title.status))
+        else -> seerrStatusText(title.status)
     }
     return listOfNotNull(title.year.takeIf(String::isNotBlank), kind, status).joinToString(" · ")
 }
@@ -259,7 +262,7 @@ private fun SeerrTvShelf(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-        LazyRow(contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        LazyRow(contentPadding = PaddingValues(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(TvLook.cardGap)) {
             itemsIndexed(titles, key = { _, it -> "${it.mediaType}-${it.id}" }) { index, item ->
                 val back = LocalSeerrReturn.current?.takeIf { it.key == "${item.mediaType}-${item.id}" }
                 CatalogCard(
@@ -285,10 +288,10 @@ private fun SeerrTvTitle(vm: SeerrViewModel, account: Account, onBack: () -> Uni
     val state by vm.state.collectAsStateWithLifecycle()
     val title = state.title
     if (title == null) {
-        Page(stringResource(R.string.seerr_nav)) {
-            if (state.titleLoading) StatusLine(stringResource(R.string.seerr_loading))
-            state.titleError?.let { Message(stringResource(seerrErrorText(it))) }
-            Action(stringResource(R.string.seerr_back), initial = !state.titleLoading, onClick = onBack)
+        Page(tr("Requests")) {
+            if (state.titleLoading) StatusLine(tr("Loading…"))
+            state.titleError?.let { Message(seerrErrorText(it)) }
+            Action(tr("Back"), initial = !state.titleLoading, onClick = onBack)
         }
         return
     }
@@ -311,39 +314,39 @@ private fun SeerrTvTitle(vm: SeerrViewModel, account: Account, onBack: () -> Uni
             }
         }
         when {
-            !canRequest -> StatusLine(stringResource(R.string.seerr_no_permission_type))
+            !canRequest -> StatusLine(tr("Your Seerr account can't request this kind of title."))
             title.mediaType == "movie" -> {
                 if (seerrMovieRequestable(title)) {
                     Action(
-                        stringResource(if (state.sending) R.string.seerr_requesting else R.string.seerr_request),
+                        if (state.sending) tr("Requesting…") else tr("Request"),
                         Modifier.testTag("seerr:request"),
                         initial = true,
                         enabled = !state.sending,
                         onClick = vm::request
                     )
                 } else if (!state.sent) {
-                    StatusLine(stringResource(R.string.seerr_already_have))
+                    StatusLine(tr("This is already requested or available."))
                 }
             }
             // Right after our own request the confirmation below says it; "already requested" would repeat it.
-            selectable.isEmpty() -> if (!state.sent) StatusLine(stringResource(R.string.seerr_nothing_left))
+            selectable.isEmpty() -> if (!state.sent) StatusLine(tr("Every season is already requested or available."))
             else -> {
                 val count = state.chosen.count { it in selectable }
                 Action(
                     if (state.sending) {
-                        stringResource(R.string.seerr_requesting)
+                        tr("Requesting…")
                     } else {
-                        pluralStringResource(R.plurals.seerr_request_seasons, count, count)
+                        trn(count, "Request {n} season", "Request {n} seasons")
                     },
                     Modifier.testTag("seerr:request"),
                     initial = true,
                     enabled = !state.sending && count > 0,
                     onClick = vm::request
                 )
-                StatusLine(stringResource(R.string.seerr_choose_seasons), announce = false)
+                StatusLine(tr("Choose the seasons to request."), announce = false)
                 Column(Modifier.widthIn(max = 640.dp)) {
                     TvSettingsToggleRow(
-                        stringResource(R.string.seerr_all_seasons),
+                        tr("All seasons"),
                         selectable.all { it in state.chosen },
                         Modifier.testTag("seerr:season:all"),
                         enabled = !state.sending
@@ -351,20 +354,20 @@ private fun SeerrTvTitle(vm: SeerrViewModel, account: Account, onBack: () -> Uni
                     title.seasons.filter { it.seasonNumber > 0 && it.episodeCount > 0 }.sortedBy { it.seasonNumber }.forEach { season ->
                         val reason = taken[season.seasonNumber]
                         TvSettingsToggleRow(
-                            stringResource(R.string.seerr_season, season.seasonNumber),
+                            tr("Season {number}", "number" to season.seasonNumber),
                             season.seasonNumber in state.chosen && reason == null,
                             Modifier.testTag("seerr:season:${season.seasonNumber}"),
-                            supportingText = reason?.let { stringResource(seerrStatusText(it)) }
-                                ?: pluralStringResource(R.plurals.seerr_season_episodes, season.episodeCount, season.episodeCount),
+                            supportingText = reason?.let(::seerrStatusText)
+                                ?: trn(season.episodeCount, "{n} episode", "{n} episodes"),
                             enabled = reason == null && !state.sending
                         ) { vm.toggleSeason(season.seasonNumber) }
                     }
                 }
             }
         }
-        if (state.sent) StatusLine(stringResource(R.string.seerr_requested_done))
-        state.sendError?.let { Message(stringResource(seerrErrorText(it))) }
-        Action(stringResource(R.string.seerr_back), initial = !canRequest, onClick = onBack)
+        if (state.sent) StatusLine(tr("Requested. You'll find it in My requests."))
+        state.sendError?.let { Message(seerrErrorText(it)) }
+        Action(tr("Back"), initial = !canRequest, onClick = onBack)
     }
 }
 
@@ -374,19 +377,26 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
     val state by vm.state.collectAsStateWithLifecycle()
     val config = state.config
     if (!state.ready) {
-        Page(stringResource(R.string.seerr_connect_title)) { StatusLine(stringResource(R.string.seerr_loading)) }
+        Page(tr("Connect to Seerr")) { StatusLine(tr("Loading…")) }
         return
     }
     val scroll = androidx.compose.foundation.rememberScrollState()
-    Page(stringResource(R.string.seerr_connect_title), scroll = scroll) {
+    Page(tr("Connect to Seerr"), scroll = scroll) {
         if (config != null) {
-            Text(stringResource(R.string.seerr_connected_as, config.url.substringAfter("://"), config.user.name))
+            Text(tr("Connected to {address} as {user}.", "address" to config.url.substringAfter("://"), "user" to config.user.name))
             val requester = seerrCanRequest(config.user.permissions, "movie") || seerrCanRequest(config.user.permissions, "tv")
-            if (!requester) StatusLine(stringResource(R.string.seerr_connected_cannot_request))
-            Action(stringResource(R.string.seerr_open_requests), Modifier.testTag("seerr:open"), initial = true, onClick = onRequests)
-            Action(stringResource(R.string.seerr_disconnect), Modifier.testTag("seerr:disconnect"), onClick = vm::disconnect)
-            StatusLine(stringResource(R.string.seerr_disconnect_note, account.user.name), announce = false)
-            Action(stringResource(R.string.seerr_back), onClick = onBack)
+            if (!requester) {
+                StatusLine(
+                    tr("This Seerr account can't make requests. Ask whoever runs Seerr to give it the Request permission.")
+                )
+            }
+            Action(tr("Open Requests"), Modifier.testTag("seerr:open"), initial = true, onClick = onRequests)
+            Action(tr("Disconnect"), Modifier.testTag("seerr:disconnect"), onClick = vm::disconnect)
+            StatusLine(
+                tr("Removes the Seerr sign-in from this device for {user}. Your requests stay on Seerr.", "user" to account.user.name),
+                announce = false
+            )
+            Action(tr("Back"), onClick = onBack)
             return@Page
         }
         var address by rememberSaveable { mutableStateOf("") }
@@ -396,7 +406,12 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
         var password by remember { mutableStateOf("") }
         var key by remember { mutableStateOf("") }
         fun connect() = vm.connect(address, key.takeIf { useKey }, username, password)
-        Text(stringResource(R.string.seerr_connect_intro), Modifier.widthIn(max = 720.dp))
+        Text(
+            tr(
+                "Jellyseerr and Overseerr let you ask for movies and series your server doesn't have yet. Enter the address you use to open it in a browser."
+            ),
+            Modifier.widthIn(max = 720.dp)
+        )
         // The address field is the first stop and sits near the top: when it takes focus the text field scrolls itself
         // into view by a few pixels and clipped the heading (rc38 on the projector), so the page goes back to its top.
         var addressFocused by remember { mutableStateOf(false) }
@@ -408,17 +423,17 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
         }
         Box(Modifier.onFocusChanged { addressFocused = it.hasFocus }) {
             RemoteField(
-                stringResource(R.string.seerr_connect_address),
+                tr("Seerr address"),
                 address,
                 { address = it },
                 initial = true,
                 enabled = !state.connecting
             )
         }
-        StatusLine(stringResource(R.string.seerr_connect_address_hint), announce = false)
+        StatusLine(tr("For example, requests.example.com or seerr.home.example:5055"), announce = false)
         Column(Modifier.widthIn(max = 640.dp)) {
             TvSettingsRow(
-                stringResource(R.string.seerr_connect_method_jellyfin),
+                tr("Sign in with Jellyfin"),
                 null,
                 Modifier.testTag("seerr:method:jellyfin"),
                 enabled = !state.connecting,
@@ -427,7 +442,7 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
                 leading = { TvSettingsRadioIndicator(!useKey) }
             )
             TvSettingsRow(
-                stringResource(R.string.seerr_connect_method_key),
+                tr("Use an API key"),
                 null,
                 Modifier.testTag("seerr:method:key"),
                 enabled = !state.connecting,
@@ -437,26 +452,31 @@ private fun SeerrTvConnect(vm: SeerrViewModel, account: Account, onRequests: () 
             )
         }
         if (useKey) {
-            RemoteField(stringResource(R.string.seerr_connect_key), key, {
+            RemoteField(tr("API key"), key, {
                 key = it
             }, password = true, enabled = !state.connecting) { connect() }
-            StatusLine(stringResource(R.string.seerr_connect_key_note), announce = false)
+            StatusLine(
+                tr(
+                    "In Seerr: Settings, General, API Key. Requests are still made as you: your Jellyfin account must be imported into Seerr."
+                ),
+                announce = false
+            )
         } else {
-            RemoteField(stringResource(R.string.seerr_connect_username), username, { username = it }, enabled = !state.connecting)
-            RemoteField(stringResource(R.string.seerr_connect_password), password, {
+            RemoteField(tr("Jellyfin username"), username, { username = it }, enabled = !state.connecting)
+            RemoteField(tr("Jellyfin password"), password, {
                 password = it
             }, password = true, enabled = !state.connecting) {
                 connect()
             }
-            StatusLine(stringResource(R.string.seerr_connect_password_note), announce = false)
+            StatusLine(tr("Saved encrypted on this device so Pictureshow can renew the Seerr sign-in when it lapses."), announce = false)
         }
         Action(
-            stringResource(if (state.connecting) R.string.seerr_connect_busy else R.string.seerr_connect_action),
+            if (state.connecting) tr("Connecting…") else tr("Connect"),
             Modifier.testTag("seerr:connect"),
             enabled = !state.connecting && address.isNotBlank() && (if (useKey) key.isNotBlank() else username.isNotBlank()),
             onClick = ::connect
         )
-        state.connectError?.let { Message(stringResource(seerrErrorText(it))) }
-        Action(stringResource(R.string.seerr_back), onClick = onBack)
+        state.connectError?.let { Message(seerrErrorText(it)) }
+        Action(tr("Back"), onClick = onBack)
     }
 }

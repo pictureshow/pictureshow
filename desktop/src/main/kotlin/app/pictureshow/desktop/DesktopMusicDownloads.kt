@@ -22,6 +22,10 @@ import app.pictureshow.core.offline.offlineSelect
 import app.pictureshow.core.offline.refusal
 import app.pictureshow.core.offline.roomBytes
 import app.pictureshow.core.playback.PlayDecision
+import app.pictureshow.core.sentences
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -44,36 +48,43 @@ internal fun desktopMusicDownloadKind(state: DesktopMusicDetailState): OfflineCo
 /** What an album or playlist page says about its download, in the Downloads page's words. */
 internal data class DesktopMusicDownloadStatus(val text: String, val fraction: Float?, val error: Boolean, val ready: Boolean)
 
-private fun tracks(n: Int) = if (n == 1) "1 track" else "$n tracks"
+private fun doneOf(done: Int, total: Int) = trn(total, "{done} of {n} track", "{done} of {n} tracks", "done" to done)
 
 /** Null when nothing of [collectionId] is on this computer; a removal under way counts as gone. */
 internal fun desktopMusicDownloadStatus(library: OfflineLibrary?, collectionId: String, network: OfflineNetwork): DesktopMusicDownloadStatus? {
     val manifest = library?.manifest ?: return null
     val progress = manifest.collectionProgress(collectionId) ?: return null
     val stored = progress.tracks - progress.absent
-    val counted = if (progress.absent > 0) "${progress.ready} of ${tracks(progress.tracks)}" else tracks(progress.ready)
+    val counted = if (progress.absent > 0) {
+        doneOf(progress.ready, progress.tracks)
+    } else {
+        trn(progress.ready, "{n} track", "{n} tracks")
+    }
     val own = manifest.collections.firstOrNull { it.id == collectionId }?.let { collection ->
         val ids = collection.itemIds.map { offlineEntryId(it, collection.preset) }.toSet()
         manifest.entries.filter { it.id in ids }
     }.orEmpty()
-    fun words(entry: OfflineEntry?) = entry?.let { offlineStatus(it.job, library.progress[it.id], manifest.wifiOnly, network, 0, false) }.orEmpty()
+    fun words(entry: OfflineEntry?) = entry?.let { offlineStatus(it.job, library.progress[it.id], manifest.wifiOnly, network, 0, false) }
     val fraction = (progress.ready.toFloat() / stored.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val done = "${progress.ready} of ${tracks(stored)}"
+    val done = doneOf(progress.ready, stored)
     return when (progress.phase) {
-        "ready" -> DesktopMusicDownloadStatus("Downloaded · $counted · ${offlineBytes(progress.readyBytes)}", null, false, true)
+        "ready" -> DesktopMusicDownloadStatus(tr("Downloaded") + " · $counted · " + offlineBytes(progress.readyBytes), null, false, true)
         "waiting" -> {
             val waiting = own.firstOrNull { it.job.phase == OfflinePhase.waitingNetwork || it.job.phase == OfflinePhase.waitingStorage }
-            DesktopMusicDownloadStatus("$done downloaded. ${words(waiting)}", fraction, false, false)
+            val arrived = trn(stored, "{done} of {n} track downloaded.", "{done} of {n} tracks downloaded.", "done" to progress.ready)
+            DesktopMusicDownloadStatus(sentences(listOfNotNull(arrived, words(waiting))), fraction, false, false)
         }
         "paused" -> {
             val byCap = own.any { it.job.phase == OfflinePhase.paused && it.job.pausedByCap }
-            DesktopMusicDownloadStatus("Download paused" + (if (byCap) ": over your storage limit" else "") + " · $done", fraction, false, false)
+            val paused = if (byCap) tr("Download paused: over your storage limit") else tr("Download paused")
+            DesktopMusicDownloadStatus("$paused · $done", fraction, false, false)
         }
         "failed" -> {
             val failed = own.firstOrNull { it.job.phase == OfflinePhase.failed || it.job.phase == OfflinePhase.missing }
-            DesktopMusicDownloadStatus("Download stopped · $done. ${words(failed)}", fraction, true, false)
+            val stopped = tr("Download stopped") + " · $done."
+            DesktopMusicDownloadStatus(sentences(listOfNotNull(stopped, words(failed))), fraction, true, false)
         }
-        else -> DesktopMusicDownloadStatus("Downloading · $done", fraction, false, false)
+        else -> DesktopMusicDownloadStatus(tr("Downloading") + " · $done", fraction, false, false)
     }
 }
 
@@ -83,7 +94,7 @@ internal sealed interface DesktopMusicDownloadAsk {
     data class Confirm(val text: String, val items: List<DesktopOfflineItem>) : DesktopMusicDownloadAsk
     data class Notice(val text: String) : DesktopMusicDownloadAsk
     /** Remove (ready) or cancel (still coming) the whole album or playlist. */
-    data class Remove(val text: String, val confirm: String) : DesktopMusicDownloadAsk
+    data class Remove(val title: String, val text: String, val confirm: String) : DesktopMusicDownloadAsk
 }
 
 /**
@@ -91,9 +102,9 @@ internal sealed interface DesktopMusicDownloadAsk {
  * count, size and what's left out. Original quality only: converted audio hasn't passed its checks (OFF-02), so it isn't offered.
  */
 internal fun desktopMusicDownloadQuestion(allowed: Boolean, items: List<DesktopOfflineItem>, library: OfflineLibrary?, name: String): DesktopMusicDownloadAsk {
-    if (!allowed) return DesktopMusicDownloadAsk.Notice("Your account can't download from this server.")
+    if (!allowed) return DesktopMusicDownloadAsk.Notice(tr("Your account can't download from this server."))
     val selection = offlineSelect(items.map(DesktopOfflineItem::candidate), OfflinePreset.original)
-    if (selection.itemIds.isEmpty()) return DesktopMusicDownloadAsk.Notice("None of these tracks can be downloaded.")
+    if (selection.itemIds.isEmpty()) return DesktopMusicDownloadAsk.Notice(tr("None of these tracks can be downloaded."))
     val stored = library?.manifest?.entries.orEmpty().map { it.id }.toSet()
     // What's already here costs nothing more.
     val fresh = items.filter { it.id in selection.itemIds && offlineEntryId(it.id, OfflinePreset.original) !in stored }
@@ -101,18 +112,44 @@ internal fun desktopMusicDownloadQuestion(allowed: Boolean, items: List<DesktopO
     val budget = library?.manifest?.budget
     if (budget?.refusal(needed) != null) {
         return DesktopMusicDownloadAsk.Notice(
-            "$name needs about ${offlineBytes(needed)}, and your download limit has ${offlineBytes(budget.roomBytes() ?: 0)} left. " +
-                "Remove downloads or raise the limit in Downloads, then try again."
+            tr(
+                "{name} needs about {size}, and your download limit has {left} left. " +
+                    "Remove downloads or raise the limit in Downloads, then try again.",
+                "name" to name,
+                "size" to offlineBytes(needed),
+                "left" to offlineBytes(budget.roomBytes() ?: 0)
+            )
         )
     }
     val count = selection.itemIds.size
-    val size = when {
-        selection.unknownCount == count -> "size not known"
-        selection.estimated -> "about ${offlineBytes(selection.knownBytes)}"
-        else -> offlineBytes(selection.knownBytes)
+    val size = "size" to offlineBytes(selection.knownBytes)
+    val question = when {
+        selection.unknownCount == count -> trn(
+            count,
+            "Download {n} track (size not known) in their original quality?",
+            "Download {n} tracks (size not known) in their original quality?"
+        )
+        selection.estimated -> trn(
+            count,
+            "Download {n} track (about {size}) in their original quality?",
+            "Download {n} tracks (about {size}) in their original quality?",
+            size
+        )
+        else -> trn(
+            count,
+            "Download {n} track ({size}) in their original quality?",
+            "Download {n} tracks ({size}) in their original quality?",
+            size
+        )
     }
-    val skipped = selection.skipped.size.takeIf { it > 0 }?.let { " ${tracks(it)} can't be downloaded and will stream as usual." }.orEmpty()
-    return DesktopMusicDownloadAsk.Confirm("Download ${tracks(count)} ($size) in their original quality?$skipped", items)
+    val skipped = selection.skipped.size.takeIf { it > 0 }?.let {
+        trn(
+            it,
+            "{n} track can't be downloaded and will stream as usual.",
+            "{n} tracks can't be downloaded and will stream as usual."
+        )
+    }
+    return DesktopMusicDownloadAsk.Confirm(sentences(listOfNotNull(question, skipped)), items)
 }
 
 /** One album or playlist page's download: asks, starts and removes. Owns its question as a StateFlow the page draws. */
@@ -146,7 +183,7 @@ internal class DesktopMusicDownloader(
                 val items = api.items(account, order)
                 desktopMusicDownloadQuestion(policy.enableDownloads && policy.enablePlayback, items, engine.libraries.value[account.key], name)
             } catch (e: IOException) {
-                DesktopMusicDownloadAsk.Notice("Can't reach the server. Downloads need it to start; what's already saved still plays.")
+                DesktopMusicDownloadAsk.Notice(tr("Can't reach the server. Downloads need it to start; what's already saved still plays."))
             }
         }
     }
@@ -160,7 +197,7 @@ internal class DesktopMusicDownloader(
             // Desktop has no metered detection, so a music download is never held for "cellular".
             val started = engine.enqueueCollection(account, collection, items.filter { it.id in wanted }, cellular = true)
             if (!started) mutable.value = DesktopMusicDownloadAsk.Notice(
-                "Downloads can't start until the download list on this computer can be read. Open Downloads to see why."
+                tr("Downloads can't start until the download list on this computer can be read. Open Downloads to see why.")
             )
         }
     }
@@ -168,9 +205,17 @@ internal class DesktopMusicDownloader(
     fun askRemove(state: DesktopMusicDetailState, ready: Boolean) {
         id = state.item.id
         mutable.value = if (ready) {
-            DesktopMusicDownloadAsk.Remove("Remove ${state.item.name} from this computer? You can still stream it from your server.", "Remove")
+            DesktopMusicDownloadAsk.Remove(
+                tr("Remove download?"),
+                tr("Remove {name} from this computer? You can still stream it from your server.", "name" to state.item.name),
+                trIn("downloads", "Remove")
+            )
         } else {
-            DesktopMusicDownloadAsk.Remove("Stop downloading ${state.item.name} and remove what's saved so far?", "Stop download")
+            DesktopMusicDownloadAsk.Remove(
+                tr("Stop download?"),
+                tr("Stop downloading {name} and remove what's saved so far?", "name" to state.item.name),
+                tr("Stop download")
+            )
         }
     }
 

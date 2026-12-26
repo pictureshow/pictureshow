@@ -89,6 +89,18 @@ export const stopReports = (
     live: boolean,
 ): boolean => started || failed || live;
 
+/**
+ * PLAY-20: whether the stop says playback failed. The server keeps no place from such a stop, so a title that did play
+ * stops like any other. One the server knows no length for stays failed: any other stop would mark it watched.
+ */
+export const stopFailed = (
+    started: boolean,
+    failed: boolean,
+    live: boolean,
+    runtimeTicks?: number | null,
+): boolean =>
+    failed && (!started || live || !runtimeTicks || runtimeTicks <= 0);
+
 /** PLAY-20: the stream ended before any of it played, short of the title's end: a cut-off file, not a finished viewing. */
 export const endedEarly = (
     played: boolean,
@@ -127,3 +139,80 @@ export const unanswered = (
     network: boolean,
     status?: number | null,
 ): boolean => (status == null ? network : status >= 502 && status <= 504);
+
+const SILENT_MS = 45_000,
+    LATE_MS = 45_000,
+    STUCK_MS = 10_000;
+/**
+ * PLAY-02: how long an original gets to show its first picture. A slow answer says nothing about the file, so three
+ * clocks run, one at a time: no answer (45 seconds in a row, then the start is over); data, but the file isn't open yet
+ * or less arrives than the film plays (45 seconds in all, then the server converts); data enough and still no picture
+ * (ten seconds, then the same conversion; `stuckMs` of them once a conversion has come to nothing).
+ */
+export class StartPatience {
+    private silentMs = 0;
+    private lateMs = 0;
+    private stuckMs = 0;
+    constructor(private mostStuckMs = STUCK_MS) {}
+
+    /** `ms` went by without a picture; `short`: less came than the film plays while the player wanted more. */
+    wait(
+        ms: number,
+        now: { answered: boolean; opened: boolean; short: boolean },
+    ): "Wait" | "Convert" | "Stop" {
+        this.silentMs = now.answered ? 0 : this.silentMs + ms;
+        if (now.answered) {
+            if (!now.opened || now.short) this.lateMs += ms;
+            else this.stuckMs += ms;
+        }
+        if (this.silentMs >= SILENT_MS) return "Stop";
+        return this.lateMs >= LATE_MS || this.stuckMs >= this.mostStuckMs
+            ? "Convert"
+            : "Wait";
+    }
+}
+
+/**
+ * PLAY-02: what follows when an attempt to start a title has come to nothing. `Silent`: no answer for as long as
+ * `StartPatience` waits. `Slow`: it sent, and no picture came in time. `Broke`: the player can't play it, or was refused.
+ * `Hung`: it had enough and the player was seen to stand still over it. `sent`: some of the film came; a playlist isn't
+ * film. `Cut`: the line ended before any byte, though the server had just said how the title plays.
+ *
+ * A line that was cut is asked for once more too, and then converted: something on the way may cut only the original.
+ *
+ * An original that sends nothing is asked for once more. A conversion that sends nothing after an original that did gives
+ * way to that original, once and with more patience: the server is slower at converting than the player is at starting.
+ */
+export class StartTries {
+    private again = false;
+    private slow = false;
+    private back = false;
+
+    next(
+        stream: "Original" | "Conversion",
+        end: "Silent" | "Cut" | "Slow" | "Hung" | "Broke",
+        sent: boolean,
+    ): "Again" | "Convert" | "Original" | "Stop" {
+        if (stream === "Conversion") {
+            if (sent || !this.slow || this.back) return "Stop";
+            this.back = true;
+            return "Original";
+        }
+        if (this.back) return "Stop";
+        if (end !== "Silent" && (end !== "Cut" || this.again)) {
+            this.slow = end === "Slow";
+            return "Convert";
+        }
+        if (sent || this.again) return "Stop";
+        this.again = true;
+        return "Again";
+    }
+    /** How long the original now gets with data enough and no picture. */
+    get stuckMs() {
+        return this.back ? 30_000 : STUCK_MS;
+    }
+    /** The viewer has waited before: what is said, and the ways out, stay. */
+    get waited() {
+        return this.again || this.back;
+    }
+}

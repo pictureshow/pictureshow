@@ -2,6 +2,7 @@
 export { episodeCode } from "./index";
 import { episodeCode, progress, type Item } from "./index";
 import { artworkWithheld, nextCardOverview } from "./parity";
+import { Words, tr, trn } from "./words";
 
 export type TileInfo = {
     Width: number;
@@ -39,7 +40,16 @@ export function episodeMarker(item: PresentationItem) {
     const day = new Date(date + "T00:00:00Z");
     if (!Number.isFinite(+day) || !day.toISOString().startsWith(date))
         return null;
-    return day.toLocaleDateString("en-US", {
+    if (Words.language === Words.ENGLISH || Words.isTest)
+        return Words.given(
+            day.toLocaleDateString("en-US", {
+                timeZone: "UTC",
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+            }),
+        );
+    return day.toLocaleDateString(Words.locale, {
         timeZone: "UTC",
         month: "short",
         day: "numeric",
@@ -82,8 +92,8 @@ export function cardProgress(item: PresentationItem, override?: number) {
 export function cardCaption(item: PresentationItem) {
     if (item.Type === "Episode")
         return [
-            item.SeriesName,
             episodeMarker(item),
+            item.SeriesName,
             compactRuntime(item.RunTimeTicks),
         ]
             .filter(Boolean)
@@ -93,13 +103,24 @@ export function cardCaption(item: PresentationItem) {
             item.ProductionYear ?? Number(item.PremiereDate?.slice(0, 4));
         if (!start) return null;
         const end = Number(item.EndDate?.slice(0, 4));
-        if (item.Status === "Continuing") return start + " – present";
+        if (item.Status === "Continuing")
+            // For translators: a show that has run since {year} and isn't over.
+            return tr("{year} – present", { year: start });
         if (item.Status === "Ended" && end > start) return start + " – " + end;
         return String(start);
     }
-    return ["Movie", "Video", "MusicVideo", "Trailer"].includes(item.Type) &&
-        item.ProductionYear
-        ? String(item.ProductionYear)
+    return ["Movie", "Video", "MusicVideo", "Trailer"].includes(item.Type)
+        ? [item.ProductionYear, versionsLabel(item)]
+              .filter(Boolean)
+              .join(" · ") || null
+        : null;
+}
+/** CAT-02a: "2 versions" where the server keeps a title in more than one, so the choice is known before its page opens. */
+export function versionsLabel(item: PresentationItem) {
+    const n = item.MediaSourceCount ?? 0;
+    return n > 1 && item.Type !== "Episode"
+        ? // For translators: a film kept in more than one version, in 1080p and in 4K for example. Stands after its year.
+          trn(n, "{n} version", "{n} versions")
         : null;
 }
 export type ArtRef = { itemId: string; type: string; tag: string };
@@ -263,27 +284,37 @@ export function runtimeLabel(ticks?: number | null): string {
         );
         const minutes = Math.floor(seconds / 60);
         const remainder = seconds % 60;
-        if (minutes === 0) return `${seconds} s`;
-        if (remainder === 0) return `${minutes}m`;
-        return `${minutes}m ${remainder}s`;
+        if (minutes === 0)
+            // For translators: a length in seconds, as short as it can be.
+            return tr("{s} s", { s: seconds });
+        if (remainder === 0)
+            // For translators: a length of time, h for hours, m for minutes and s for seconds, as short as it can be.
+            return tr("{m}m", { m: minutes });
+        // For translators: a length in minutes and seconds, as short as it can be.
+        return tr("{m}m {s}s", { m: minutes, s: remainder });
     }
     const minutes = Math.floor(ticks / 600_000_000);
     const hours = Math.floor(minutes / 60);
-    return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+    return hours > 0
+        ? // For translators: a length in hours and minutes, as short as it can be.
+          tr("{h}h {m}m", { h: hours, m: minutes % 60 })
+        : // For translators: a length of time, h for hours, m for minutes and s for seconds, as short as it can be.
+          tr("{m}m", { m: minutes });
 }
 
 /** "1h 41m left" for someone who hears it: "1 hour 41 minutes left". */
 export function spokenLength(text: string): string {
-    const count = (n: string, unit: string) =>
-        `${n} ${unit}${n === "1" ? "" : "s"}`;
+    const hours = (n: string) => trn(Number(n), "{n} hour", "{n} hours");
+    const minutes = (n: string) => trn(Number(n), "{n} minute", "{n} minutes");
+    const seconds = (n: string) => trn(Number(n), "{n} second", "{n} seconds");
     return text.replace(
         /(?<!\S)(?:(\d+)h(?: (\d+)m)?|(\d+)m(?: (\d+)s)?|(\d+) s)(?= left| ·|$)/g,
         (_, h, hm, m, s, only) =>
             [
-                h && count(h, "hour"),
-                hm && hm !== "0" && count(hm, "minute"),
-                m && count(m, "minute"),
-                (s ?? only) && count(s ?? only, "second"),
+                h && hours(h),
+                hm && hm !== "0" && minutes(hm),
+                m && minutes(m),
+                (s ?? only) && seconds(s ?? only),
             ]
                 .filter(Boolean)
                 .join(" "),
