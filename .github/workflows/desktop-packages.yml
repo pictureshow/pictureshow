@@ -183,12 +183,14 @@ jobs:
             edid-decode ffmpeg libgl1-mesa-dri libfontconfig1 libasound2t64 libpulse0 libgnutls30t64 xvfb xauth
       - name: Smoke the AppImage on Xvfb and the owned Wayland compositor
         run: |
-          chmod +x desktop/build/linux-package/Pictureshow-1.0-x86_64.AppImage
+          apps=(desktop/build/linux-package/Pictureshow-*-x86_64.AppImage)
+          [[ ${#apps[@]} == 1 && -f ${apps[0]} ]] || { echo "Expected one AppImage, found: ${apps[*]}" >&2; exit 1; }
+          chmod +x "${apps[0]}"
           PICTURESHOW_WESTON_ONLY=1 bash desktop/tools/hdr/linux_build.sh
           PICTURESHOW_WESTON_PREFIX="$PWD/desktop/build/hdr-linux/prefix" \
             APPIMAGE_EXTRACT_AND_RUN=1 PICTURESHOW_SMOKE_FORCE_QUALITY=1 \
             bash desktop/tools/app-smoke/linux-run.sh \
-              --launcher desktop/build/linux-package/Pictureshow-1.0-x86_64.AppImage \
+              --launcher "${apps[0]}" \
               --work desktop/build/disposable-appimage-smoke --evidence desktop-evidence/appimage-smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()

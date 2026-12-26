@@ -95,7 +95,7 @@ class TvSettingsAccessibilityTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun selectedRadioHasThreeToOnePixelContrastBothFocusedAndAfterFocusMovesAway() {
         compose.setContent {
-            MaterialTheme {
+            PictureshowTheme {
                 TvSettingsChoicePicker("Quality", 20, listOf(10, 20, 40), { "$it Mbps" }, {}, {})
             }
         }

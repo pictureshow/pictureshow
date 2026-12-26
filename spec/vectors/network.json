@@ -819,6 +819,308 @@
         "width": 320
       },
       "expected": null
+    },
+    {
+      "id": "asks-first-0",
+      "operation": "asksFirst",
+      "input": {
+        "value": "media.example.test",
+        "url": "http://media.example.test"
+      },
+      "expected": true
+    },
+    {
+      "id": "asks-first-1",
+      "operation": "asksFirst",
+      "input": {
+        "value": "media.example.test:8123",
+        "url": "http://media.example.test:8123"
+      },
+      "expected": true
+    },
+    {
+      "id": "asks-first-2",
+      "operation": "asksFirst",
+      "input": {
+        "value": "media.example.test",
+        "url": "https://media.example.test:8920"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-3",
+      "operation": "asksFirst",
+      "input": {
+        "value": "http://media.example.test",
+        "url": "http://media.example.test"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-4",
+      "operation": "asksFirst",
+      "input": {
+        "value": "mediabox",
+        "url": "http://mediabox:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-5",
+      "operation": "asksFirst",
+      "input": {
+        "value": "media.local",
+        "url": "http://media.local:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-6",
+      "operation": "asksFirst",
+      "input": {
+        "value": "media.lan",
+        "url": "http://media.lan:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-7",
+      "operation": "asksFirst",
+      "input": {
+        "value": "media.home",
+        "url": "http://media.home:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-8",
+      "operation": "asksFirst",
+      "input": {
+        "value": "media.home.arpa",
+        "url": "http://media.home.arpa:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-9",
+      "operation": "asksFirst",
+      "input": {
+        "value": "media.internal",
+        "url": "http://media.internal:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-10",
+      "operation": "asksFirst",
+      "input": {
+        "value": "10.1.2.3",
+        "url": "http://10.1.2.3:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-11",
+      "operation": "asksFirst",
+      "input": {
+        "value": "172.16.0.9",
+        "url": "http://172.16.0.9:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-12",
+      "operation": "asksFirst",
+      "input": {
+        "value": "172.32.0.9",
+        "url": "http://172.32.0.9:8096"
+      },
+      "expected": true
+    },
+    {
+      "id": "asks-first-13",
+      "operation": "asksFirst",
+      "input": {
+        "value": "100.64.0.9",
+        "url": "http://100.64.0.9:8096"
+      },
+      "expected": true
+    },
+    {
+      "id": "asks-first-14",
+      "operation": "asksFirst",
+      "input": {
+        "value": "203.0.113.7",
+        "url": "http://203.0.113.7:8096"
+      },
+      "expected": true
+    },
+    {
+      "id": "asks-first-15",
+      "operation": "asksFirst",
+      "input": {
+        "value": "[fd00::7]",
+        "url": "http://[fd00::7]:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-16",
+      "operation": "asksFirst",
+      "input": {
+        "value": "[2001:db8::1]",
+        "url": "http://[2001:db8::1]:8096"
+      },
+      "expected": true
+    },
+    {
+      "id": "asks-first-17",
+      "operation": "asksFirst",
+      "input": {
+        "value": "127.0.0.1",
+        "url": "http://127.0.0.1:8096"
+      },
+      "expected": false
+    },
+    {
+      "id": "asks-first-18",
+      "operation": "asksFirst",
+      "input": {
+        "value": "fd.example.test",
+        "url": "http://fd.example.test:8096"
+      },
+      "expected": true
+    },
+    {
+      "id": "asks-first-19",
+      "operation": "asksFirst",
+      "input": {
+        "value": "media.local.example.test",
+        "url": "http://media.local.example.test:8096"
+      },
+      "expected": true
+    },
+    {
+      "id": "suggested-0",
+      "operation": "suggestedAddress",
+      "input": {
+        "value": "http://media.example.test:8096"
+      },
+      "expected": "media.example.test:8096"
+    },
+    {
+      "id": "suggested-1",
+      "operation": "suggestedAddress",
+      "input": {
+        "value": "http://10.1.2.3:8096"
+      },
+      "expected": "http://10.1.2.3:8096"
+    },
+    {
+      "id": "suggested-2",
+      "operation": "suggestedAddress",
+      "input": {
+        "value": "http://mediabox:8096"
+      },
+      "expected": "http://mediabox:8096"
+    },
+    {
+      "id": "suggested-3",
+      "operation": "suggestedAddress",
+      "input": {
+        "value": "https://media.example.test"
+      },
+      "expected": "https://media.example.test"
+    },
+    {
+      "id": "moved-to-https-0",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "http://media.example.test",
+        "location": "https://media.example.test/System/Info/Public"
+      },
+      "expected": "https://media.example.test"
+    },
+    {
+      "id": "moved-to-https-1",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "http://media.example.test:8096/base",
+        "location": "https://media.example.test:8443/base/System/Info/Public"
+      },
+      "expected": "https://media.example.test:8443/base"
+    },
+    {
+      "id": "moved-to-https-2",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "http://10.1.2.3:8096",
+        "location": "https://10.1.2.3:8920/System/Info/Public"
+      },
+      "expected": "https://10.1.2.3:8920"
+    },
+    {
+      "id": "moved-to-https-3",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "http://media.example.test",
+        "location": "https://other.example.test/System/Info/Public"
+      },
+      "expected": null
+    },
+    {
+      "id": "moved-to-https-4",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "http://media.example.test",
+        "location": "http://media.example.test:8096/System/Info/Public"
+      },
+      "expected": null
+    },
+    {
+      "id": "moved-to-https-5",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "https://media.example.test",
+        "location": "http://media.example.test/System/Info/Public"
+      },
+      "expected": null
+    },
+    {
+      "id": "moved-to-https-6",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "https://media.example.test",
+        "location": "https://media.example.test/base/System/Info/Public"
+      },
+      "expected": null
+    },
+    {
+      "id": "moved-to-https-7",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "http://media.example.test",
+        "location": "https://media.example.test/login"
+      },
+      "expected": null
+    },
+    {
+      "id": "moved-to-https-8",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "http://media.example.test",
+        "location": "https://media.example.test@other.example.test/System/Info/Public"
+      },
+      "expected": null
+    },
+    {
+      "id": "moved-to-https-9",
+      "operation": "movedToHttps",
+      "input": {
+        "url": "http://media.example.test",
+        "location": "/System/Info/Public"
+      },
+      "expected": null
     }
   ]
 }

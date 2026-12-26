@@ -230,7 +230,7 @@ class ServerHeadersTest {
             }
             compose.onNodeWithText(HeaderProblem.RETRY.message).assertIsDisplayed()
             compose.onNodeWithText("Custom headers").performSemanticsAction(SemanticsActions.OnClick)
-            compose.onNodeWithText("Custom headers · Home").assertIsDisplayed()
+            compose.onNodeWithText("Custom headers for Home").assertIsDisplayed()
         } finally {
             stopKoin()
         }

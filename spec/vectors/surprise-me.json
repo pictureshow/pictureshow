@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "suite": "surprise-me",
+  "description": "BROWSE-13: what Surprise me asks the server for, in order, until one answers with a title. Each query is the page's own with sort Random, start 0 and limit 1, its other filters kept; watchStates is the watch filter of each.",
+  "cases": [
+    {
+      "id": "unwatched-first-then-any",
+      "operation": "surprise-queries",
+      "input": {
+        "filters": {
+          "genre": "Comedy"
+        }
+      },
+      "expected": {
+        "watchStates": [
+          "unwatched",
+          "any"
+        ]
+      }
+    },
+    {
+      "id": "watched-filter-is-kept",
+      "operation": "surprise-queries",
+      "input": {
+        "filters": {
+          "watched": true
+        }
+      },
+      "expected": {
+        "watchStates": [
+          "watched"
+        ]
+      }
+    },
+    {
+      "id": "unwatched-filter-asks-once",
+      "operation": "surprise-queries",
+      "input": {
+        "filters": {
+          "unwatched": true
+        }
+      },
+      "expected": {
+        "watchStates": [
+          "unwatched"
+        ]
+      }
+    },
+    {
+      "id": "in-progress-filter-is-kept",
+      "operation": "surprise-queries",
+      "input": {
+        "filters": {
+          "inProgress": true
+        }
+      },
+      "expected": {
+        "watchStates": [
+          "in-progress"
+        ]
+      }
+    }
+  ]
+}

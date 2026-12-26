@@ -75,7 +75,7 @@ class CatalogReportedStopTest {
         session.playbackPending(film.id, "report", stop = ReportedStop(15 * minute + 550_000_000L, ended = false))
         runCurrent()
         assertEquals(15 * minute + 550_000_000L, vm.state.value.item!!.userData.playbackPositionTicks)
-        assertEquals("Resume from 15:55", app.pictureshow.core.detailPrimaryLabel(vm.state.value.item!!, vm.state.value.item, false))
+        assertEquals("Resume · 5m left", app.pictureshow.core.detailPrimaryLabel(vm.state.value.item!!, vm.state.value.item, false))
         assertTrue(vm.state.value.item!!.userData.isFavorite, "Only the stop is presented; the rest is the server's")
         // A read that lands while the report is still on its way predates it: the reported stop stays.
         vm.resumed()

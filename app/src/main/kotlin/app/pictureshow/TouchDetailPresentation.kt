@@ -5,6 +5,10 @@ package app.pictureshow
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -17,7 +21,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +48,7 @@ import app.pictureshow.core.detailReadHasFailure
 import app.pictureshow.core.detailReadyCue
 import app.pictureshow.core.detailRequestedActionLabel
 import app.pictureshow.core.detailUnavailableActionLabel
+import app.pictureshow.core.episodeCode
 import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.isWatched
@@ -52,41 +60,80 @@ import app.pictureshow.core.presentDetailFailure
 import app.pictureshow.core.resumeLabel
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.seasonPageEpisode
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 private const val NOTICE_MILLIS = 6_000L
-private const val REQUEST_EXPIRED = "The request expired. Try again when the item loads."
-private const val COULD_NOT_SAVE = "The request could not be saved. Try again."
-private const val COULD_NOT_SAVE_RELOAD = "The request could not be saved. Reload the item and try again."
-private const val NOT_LOADED = "The server has not finished loading. Retry to reload the item."
-private const val NO_EPISODES = "No playable episodes are available."
-private const val CHANGES_LATER = "Changes will be available when loading finishes."
-private const val RELOAD_FIRST = "Reload the item before changing it."
 
-/** Said by a server-only action when the server is known to be out of reach: it explains rather than failing or looking live. */
-internal const val DETAIL_TV_NEEDS_SERVER = "Play on TV needs your server, and Pictureshow can't reach it right now."
-internal const val DETAIL_STREAM_NEEDS_SERVER =
-    "Streaming needs your server, and Pictureshow can't reach it right now. The download still plays."
-internal const val DETAIL_STREAM_NOT_LOADED = "The server hasn't answered yet. Try again in a moment, or play the download."
+/** What the page says for a few seconds. Each has a name, because the page asks which one is up. */
+internal enum class TouchDetailNotice {
+    RequestExpired,
+    WhenLoaded,
+    CouldNotSave,
+    CouldNotSaveReload,
+    NoEpisodes,
+    ChangesLater,
+    ReloadFirst,
+    AlreadyWatched,
+    AlreadyUnwatched,
+
+    /** Said by a server-only action when the server is known to be out of reach: it explains rather than failing or looking live. */
+    TvNeedsServer,
+    StreamNeedsServer,
+    StreamNotLoaded;
+
+    val text: String
+        get() = when (this) {
+            RequestExpired -> tr("The request expired. Try again when the item loads.")
+            WhenLoaded -> tr("Actions will be available when the item loads.")
+            CouldNotSave -> tr("The request could not be saved. Try again.")
+            CouldNotSaveReload -> tr("The request could not be saved. Reload the item and try again.")
+            NoEpisodes -> tr("No playable episodes are available.")
+            ChangesLater -> tr("Changes will be available when loading finishes.")
+            ReloadFirst -> tr("Reload the item before changing it.")
+            AlreadyWatched -> detailPlayedRequestNotice(wanted = true, current = true).orEmpty()
+            AlreadyUnwatched -> detailPlayedRequestNotice(wanted = false, current = false).orEmpty()
+            TvNeedsServer -> tr("Play on TV needs your server, and Pictureshow can't reach it right now.")
+            StreamNeedsServer -> tr("Streaming needs your server, and Pictureshow can't reach it right now. The download still plays.")
+            StreamNotLoaded -> tr("The server hasn't answered yet. Try again in a moment, or play the download.")
+        }
+}
+
+private val needServer = setOf(TouchDetailNotice.TvNeedsServer, TouchDetailNotice.StreamNeedsServer, TouchDetailNotice.StreamNotLoaded)
+
+private fun notLoaded() = tr("The server has not finished loading. Retry to reload the item.")
 
 /** A ready download of this title: the page's Play, Resume and Play from start use it, starting at [startTicks]. */
 internal data class TouchDetailLocal(val startTicks: Long, val play: (fromStart: Boolean) -> Unit)
 
-/** Why a Play is disabled once another was accepted: the label keeps its plain name, so a reader hears the reason here. */
-private const val TOUCH_OTHER_PLAY_REQUESTED = "Disabled, another play is already requested"
+/** What is left of a downloaded title from [startTicks], or where it stopped when its length is unknown. */
+private fun localResumeLabel(item: MediaItem?, startTicks: Long): String =
+    item?.let { app.pictureshow.core.detailPillTimeLeft(it.copy(userData = it.userData.copy(playbackPositionTicks = startTicks))) }
+        ?.let { tr("Resume") + " · " + it } ?: resumeLabel(startTicks)
 
-/** One slot of the action grid. [reserve] holds every wording it can take, so a label change never moves a neighbor. */
+/** Why a Play is disabled once another was accepted: the label keeps its plain name, so a reader hears the reason here. */
+private fun otherPlayRequested() = tr("Disabled, another play is already requested")
+
+/** A button's words, and the name drawn alone over a quiet "when ready" where they say that. */
+internal data class TouchWording(val text: String, val name: String = text)
+
+/** One slot of the action grid. [reserve] holds every wording Play can take, so a label change never moves a neighbor. */
 internal data class TouchDetailAction(
     val target: String,
     val label: String,
-    val reserve: List<String>,
+    val reserve: List<TouchWording> = emptyList(),
     val enabled: Boolean,
     val state: String?,
     val onClick: () -> Unit,
-    /** Accepted while the page waits: it shows a check beside its requested wording. */
+    /** Accepted, and still to be done: the label is its requested wording. */
     val requested: Boolean = false,
+    /** Known to be on: watched, or a favorite. */
+    val on: Boolean = false,
+    /** The name alone while [label] says "when ready"; null otherwise. */
+    val waiting: String? = null,
     val visible: Boolean = true,
     val icon: String? = null
 )
@@ -150,7 +197,7 @@ internal fun rememberTouchDetailPresentation(
     var expiryReported by remember { mutableStateOf(false) }
     var retryWorking by remember { mutableStateOf(false) }
     var retryBudget by remember { mutableIntStateOf(0) }
-    var commandNotice by remember { mutableStateOf<String?>(null) }
+    var commandNotice by remember { mutableStateOf<TouchDetailNotice?>(null) }
     var waitHadRequest by remember { mutableStateOf(false) }
     var returning by remember { mutableStateOf(state.playbackPending) }
     var frozenHeader by remember { mutableStateOf<MediaItem?>(null) }
@@ -170,7 +217,7 @@ internal fun rememberTouchDetailPresentation(
             mutationDataReady = false
         } else if (state.error == null && state.item != null) {
             mutationDataReady = true
-            if (commandNotice == CHANGES_LATER) commandNotice = null
+            if (commandNotice == TouchDetailNotice.ChangesLater) commandNotice = null
         }
         if (state.playbackPending && state.error == null) returning = true
     }
@@ -205,8 +252,9 @@ internal fun rememberTouchDetailPresentation(
     val latestItem by rememberUpdatedState(state.item)
     val latestEpisodes by rememberUpdatedState(state.episodes)
 
-    /** [episode] is the one Play named when the button was pressed, which a tap that waits its turn keeps. */
-    fun mark(episode: MediaItem?, watched: Boolean) {
+    // The episode is the one Play named when the button was pressed, which a tap that waits its turn keeps.
+    // A lambda, not a local fun: two references to one local fun count as equal, so rememberUpdatedState would keep the first.
+    val mark: (MediaItem?, Boolean) -> Unit = { episode, watched ->
         if (episode != null) {
             if (watched) heldEpisode = episode.id
             onEpisodeMark?.invoke(episode, watched)
@@ -220,7 +268,7 @@ internal fun rememberTouchDetailPresentation(
     val latestPlayItem by rememberUpdatedState(playItem)
     val latestPlaybackReady by rememberUpdatedState(fresh && !state.loading && state.error == null)
     val latestMutationReady by rememberUpdatedState(fresh && !state.readFailed && mutationDataReady && !state.loading && state.item != null)
-    val latestMark by rememberUpdatedState(::mark)
+    val latestMark by rememberUpdatedState(mark)
     val latestOnPlay by rememberUpdatedState(onPlay)
     // PLAY-17: back from this title's natural end, Play reads "Play again", starts at the beginning, and From start goes.
     val playsAgain = pendingItem?.let { detailPlaysAgain(it, state.finishedLine != null) } == true
@@ -235,7 +283,11 @@ internal fun rememberTouchDetailPresentation(
                     ((if (mutation) latestMutationReady else latestPlaybackReady) && !latestBusy && latestResumed)
             }.first { it }
             if (generation == commandGeneration) {
-                if (latestError == null || (mutation && latestMutationReady)) command() else commandNotice = COULD_NOT_SAVE_RELOAD
+                if (latestError == null || (mutation && latestMutationReady)) {
+                    command()
+                } else {
+                    commandNotice = TouchDetailNotice.CouldNotSaveReload
+                }
             }
             // Give optimistic busy/loading state a composition before taking another command.
             repeat(2) { withFrameNanos { } }
@@ -254,8 +306,8 @@ internal fun rememberTouchDetailPresentation(
         abandon()
         expiryReported = true
         pendingExpired = true
-        recoveryMessage = NOT_LOADED
-        commandNotice = if (hadRequest) REQUEST_EXPIRED else "Actions will be available when the item loads."
+        recoveryMessage = notLoaded()
+        commandNotice = if (hadRequest) TouchDetailNotice.RequestExpired else TouchDetailNotice.WhenLoaded
     }
 
     // A new playback exit starts over. A plain reload does not: a change queued behind a busy write still runs after it.
@@ -289,13 +341,15 @@ internal fun rememberTouchDetailPresentation(
     LaunchedEffect(commandNotice) {
         val notice = commandNotice
         if (notice != null) {
-            cue = notice
+            cue = notice.text
             delay(NOTICE_MILLIS)
             commandNotice = null
         }
     }
     LaunchedEffect(state.error) {
-        if (state.error == null && commandNotice in setOf(COULD_NOT_SAVE_RELOAD, RELOAD_FIRST)) commandNotice = null
+        if (state.error == null && commandNotice in setOf(TouchDetailNotice.CouldNotSaveReload, TouchDetailNotice.ReloadFirst)) {
+            commandNotice = null
+        }
     }
 
     fun capture(requested: String, command: () -> Unit): Boolean {
@@ -307,16 +361,20 @@ internal fun rememberTouchDetailPresentation(
             waitHadRequest = true
             cue = requested
         } else {
-            commandNotice = REQUEST_EXPIRED
+            commandNotice = TouchDetailNotice.RequestExpired
             pendingExpired = true
         }
         return accepted
     }
 
+    var askingWholeShow by rememberSaveable(item?.id) { mutableStateOf(false) }
+
+    fun alreadyMarked(watched: Boolean) = if (watched) TouchDetailNotice.AlreadyWatched else TouchDetailNotice.AlreadyUnwatched
+
     /** Ready controls stay live while a write is busy: a tap joins the same ordered consumer. */
     fun queueReadyMutation(watched: Boolean) {
         if (!mutationDataReady) {
-            commandNotice = if (state.error != null) RELOAD_FIRST else CHANGES_LATER
+            commandNotice = if (state.error != null) TouchDetailNotice.ReloadFirst else TouchDetailNotice.ChangesLater
             return
         }
         val episode = marked
@@ -330,15 +388,14 @@ internal fun rememberTouchDetailPresentation(
                 val current = if (episode != null) latestEpisodes.firstOrNull { it.id == episode.id } else latestItem
                 if (current != null) {
                     if (watched && !current.isEmptyContainer) {
-                        val notice = detailPlayedRequestNotice(desired, current.isWatched)
-                        if (notice == null) latestMark(episode, true) else commandNotice = notice
+                        if (desired != current.isWatched) latestMark(episode, true) else commandNotice = alreadyMarked(desired)
                     }
                     if (!watched && current.userData.isFavorite != desired) latestMark(episode, false)
                 }
             }
         )
         if (queued.isFailure) {
-            commandNotice = COULD_NOT_SAVE
+            commandNotice = TouchDetailNotice.CouldNotSave
         } else {
             readyQueued = readyQueued + target
             if (watched) onPlayedRequest()
@@ -349,7 +406,7 @@ internal fun rememberTouchDetailPresentation(
     fun runOnFresh(action: (MediaItem) -> Unit) {
         val target = latestPlayItem
         if (latestPlaybackReady) {
-            if (target != null) action(target) else commandNotice = NO_EPISODES
+            if (target != null) action(target) else commandNotice = TouchDetailNotice.NoEpisodes
         }
     }
 
@@ -367,8 +424,7 @@ internal fun rememberTouchDetailPresentation(
             val current = if (episode != null) latestEpisodes.firstOrNull { it.id == episode.id } else latestItem
             if (latestPlaybackReady && !latestBusy && current != null) {
                 if (watched && !current.isEmptyContainer) {
-                    val notice = detailPlayedRequestNotice(wanted, current.isWatched)
-                    if (notice == null) latestMark(episode, true) else commandNotice = notice
+                    if (wanted != current.isWatched) latestMark(episode, true) else commandNotice = alreadyMarked(wanted)
                 }
                 if (!watched && current.userData.isFavorite != wanted) latestMark(episode, false)
             }
@@ -402,22 +458,33 @@ internal fun rememberTouchDetailPresentation(
 
     val position = playItem?.userData?.playbackPositionTicks ?: 0L
     val primaryFresh = when {
-        playsAgain -> "Play again"
+        playsAgain -> tr("Play again")
         // A show's Play names the episode it starts, as on the TV; the page below shows that episode's title.
-        item?.type in setOf("Series", "Season") && playItem != null ->
-            keepEpisodeCodeTogether(app.pictureshow.core.detailPlayLabel(requireNotNull(item), playItem).substringBefore(" · "))
-        position > 0 -> resumeLabel(position)
+        playItem != null && (position > 0 || item?.type in setOf("Series", "Season")) ->
+            keepEpisodeCodeTogether(
+                app.pictureshow.core.detailPrimaryLabel(requireNotNull(item), playItem).let { label ->
+                    // What is left stays; the name of an episode nobody has started is too long for a phone's button.
+                    if ((playItem?.userData?.playbackPositionTicks ?: 0) > 0) label else label.substringBefore(" · ")
+                }
+            )
         else -> detailHeldActionLabel("primary")
     }
+    // Play alone, naming no episode, place or time left.
+    val plainPlay = !playsAgain &&
+        position == 0L &&
+        (playItem == null || item?.type != "Series" || playItem.type != "Episode" || episodeCode(playItem) == null)
+    // Each way to play says "when ready" while none has been accepted; a download plays now.
+    val waits = captureOpen && heldLabels && playQueued == null
+    val playWaits = local == null && waits
     val primaryPending = when {
         !captureOpen -> detailUnavailableActionLabel("primary")
         playQueued == "primary" -> detailRequestedActionLabel("primary", true)
-        playsAgain -> "Play again when ready"
-        else -> "Play when ready"
+        playsAgain -> tr("Play again when ready")
+        else -> tr("Play when ready")
     }
 
     fun played(): String {
-        val wording = if ((marked ?: state.item)?.isWatched == true) "Mark unwatched" else "Mark watched"
+        val wording = if ((marked ?: state.item)?.isWatched == true) tr("Mark unwatched") else tr("Mark watched")
         return when {
             recoveryActive -> detailUnavailableActionLabel("played")
             !pendingEnabled && waiting -> if (heldLabels) detailUnavailableActionLabel("played") else plain("played")
@@ -427,7 +494,7 @@ internal fun rememberTouchDetailPresentation(
                 when {
                     !captureOpen -> detailUnavailableActionLabel("played")
                     "played" in pendingQueued -> detailRequestedActionLabel("played", true)
-                    else -> if (watchedNow) "Mark unwatched when ready" else "Mark watched when ready"
+                    else -> if (watchedNow) tr("Mark unwatched when ready") else tr("Mark watched when ready")
                 }
             )
             "played" in readyQueued -> detailRequestedActionLabel("played", true)
@@ -436,7 +503,7 @@ internal fun rememberTouchDetailPresentation(
     }
 
     fun favorite(): String {
-        val wording = if ((marked ?: state.item)?.userData?.isFavorite == true) "Unfavorite" else "Favorite"
+        val wording = if ((marked ?: state.item)?.userData?.isFavorite == true) tr("Unfavorite") else tr("Favorite")
         return when {
             recoveryActive -> detailUnavailableActionLabel("favorite")
             !pendingEnabled && waiting -> if (heldLabels) detailUnavailableActionLabel("favorite") else plain("favorite")
@@ -446,7 +513,7 @@ internal fun rememberTouchDetailPresentation(
                 when {
                     !captureOpen -> detailUnavailableActionLabel("favorite")
                     "favorite" in pendingQueued -> detailRequestedActionLabel("favorite", true)
-                    else -> if (favoriteNow) "Unfavorite when ready" else "Favorite when ready"
+                    else -> if (favoriteNow) tr("Unfavorite when ready") else tr("Favorite when ready")
                 }
             )
             "favorite" in readyQueued -> detailRequestedActionLabel("favorite", true)
@@ -456,39 +523,44 @@ internal fun rememberTouchDetailPresentation(
 
     val serverOut = server == OfflineServerReach.unreachable
 
-    /** A remote action has no core wording: it says "when ready" and "requested" in the same form. */
-    fun held(name: String, requested: Boolean, otherPlayQueued: Boolean) = when {
-        !pendingEnabled -> name
-        requested -> "$name requested"
-        !captureOpen || otherPlayQueued || !heldLabels -> name
-        else -> "$name when ready"
+    // Opens the list of places to play; how it should start there is asked in that list.
+    fun remote(): TouchDetailAction {
+        val requested = playQueued == "on-tv"
+        return TouchDetailAction(
+            target = "on-tv",
+            label = when {
+                pendingEnabled && requested -> tr("Play on TV requested")
+                waits -> tr("Play on TV when ready")
+                else -> tr("Play on TV")
+            },
+            enabled = when {
+                // Tappable so it can say why; a dead control on a page that otherwise works reads as broken.
+                serverOut -> true
+                pendingEnabled -> captureOpen && (playQueued == null || requested)
+                else -> fresh && playItem != null
+            },
+            state = if (serverOut) {
+                tr("Needs your server")
+            } else {
+                otherPlayRequested().takeIf { pendingEnabled && playQueued != null && !requested }
+            },
+            requested = pendingEnabled && requested,
+            onClick = {
+                when {
+                    serverOut -> commandNotice = TouchDetailNotice.TvNeedsServer
+                    pendingEnabled -> capturePlay("on-tv", tr("Play on TV requested")) { latestOnPlayOnTv(it) }
+                    else -> playItem?.let(onPlayOnTv)
+                }
+            }
+        )
     }
 
-    // Opens the list of places to play; how it should start there is asked in that list.
-    fun remote(name: String = "Play on TV", requested: Boolean = playQueued == "on-tv") = TouchDetailAction(
-        target = "on-tv",
-        label = held(name, requested, playQueued != null),
-        reserve = listOf(name, "$name when ready", "$name requested"),
-        enabled = when {
-            // Tappable so it can say why; a dead control on a page that otherwise works reads as broken.
-            serverOut -> true
-            pendingEnabled -> captureOpen && (playQueued == null || requested)
-            else -> fresh && playItem != null
-        },
-        state = if (serverOut) {
-            "Needs your server"
-        } else {
-            TOUCH_OTHER_PLAY_REQUESTED.takeIf { pendingEnabled && playQueued != null && !requested }
-        },
-        requested = requested,
-        onClick = {
-            when {
-                serverOut -> commandNotice = DETAIL_TV_NEEDS_SERVER
-                pendingEnabled -> capturePlay("on-tv", "$name requested") { latestOnPlayOnTv(it) }
-                else -> playItem?.let(onPlayOnTv)
-            }
-        }
-    )
+    /** A change of [target] was accepted and hasn't been made yet, in step with [played] and [favorite]. */
+    fun changeRequested(target: String) = when {
+        recoveryActive || !pendingEnabled && waiting -> false
+        pendingEnabled -> captureOpen && target in pendingQueued
+        else -> target in readyQueued
+    }
 
     val canFreshPlay = fresh && playItem != null
 
@@ -504,45 +576,46 @@ internal fun rememberTouchDetailPresentation(
     val stateKnown = fresh && currentItem != null
     // P-15: in a Watch together group, a plain Play starts the item for everyone, so it says so.
     val syncGroup = syncGroupForPlay()
-    val groupPlay = syncGroup?.let { androidx.compose.ui.res.stringResource(R.string.sync_play_with, it) }
+    val groupPlay = syncGroup?.let { tr("Play with {group}", "group" to it) }
     val actions = buildList {
         add(
             TouchDetailAction(
                 target = "primary",
                 label = when {
                     local != null -> when {
-                        playsAgain -> "Play again"
-                        local.startTicks > 0 -> resumeLabel(local.startTicks)
-                        else -> "Play"
+                        playsAgain -> tr("Play again")
+                        local.startTicks > 0 -> localResumeLabel(item, local.startTicks)
+                        else -> tr("Play")
                     }
-                    !pendingEnabled -> if (groupPlay != null && primaryFresh == "Play") groupPlay else primaryFresh
-                    playQueued != null && playQueued != "primary" -> if (playsAgain) "Play again" else plain("primary")
+                    !pendingEnabled -> if (groupPlay != null && plainPlay) groupPlay else primaryFresh
+                    playQueued != null && playQueued != "primary" -> if (playsAgain) tr("Play again") else plain("primary")
                     playsAgain -> detailPendingPresentationLabel(
                         heldLabels,
                         playQueued == "primary",
                         captureOpen,
-                        "Play again",
+                        tr("Play again"),
                         primaryPending
                     )
                     else -> label("primary", playQueued == "primary", primaryPending)
                 },
                 // The longest resume wording stands in for any position, so fresh data arriving moves nothing.
                 reserve = listOfNotNull(
-                    "Play",
-                    "Resume from 0:00:00",
-                    primaryFresh,
-                    "Play when ready",
-                    "Play again",
-                    "Play again when ready",
-                    "Play requested",
-                    "Play unavailable",
-                    groupPlay
+                    TouchWording(tr("Play")),
+                    TouchWording(tr("Resume from {time}", "time" to "0:00:00")),
+                    TouchWording(primaryFresh),
+                    TouchWording(tr("Play when ready"), tr("Play")),
+                    TouchWording(tr("Play again")),
+                    TouchWording(tr("Play again when ready"), tr("Play again")),
+                    TouchWording(detailRequestedActionLabel("primary", true)),
+                    TouchWording(detailUnavailableActionLabel("primary")),
+                    groupPlay?.let { TouchWording(it) }
                 ),
                 enabled = local != null || if (pendingEnabled) playOpen("primary") else canFreshPlay,
-                state = TOUCH_OTHER_PLAY_REQUESTED.takeIf {
+                state = otherPlayRequested().takeIf {
                     local == null && pendingEnabled && playQueued != null && playQueued != "primary"
                 },
                 requested = local == null && pendingEnabled && playQueued == "primary",
+                waiting = (if (playsAgain) tr("Play again") else tr("Play")).takeIf { playWaits },
                 onClick = {
                     if (local != null) {
                         local.play(playsAgain)
@@ -561,27 +634,34 @@ internal fun rememberTouchDetailPresentation(
             TouchDetailAction(
                 target = "played",
                 label = played(),
-                reserve = listOf(
-                    "Mark watched",
-                    "Mark unwatched",
-                    "Mark unwatched when ready",
-                    "Mark watched when ready",
-                    "Watched change requested",
-                    "Watched unavailable"
-                ),
                 enabled = playedEnabled,
-                state = detailActionDescription(if (currentItem?.isWatched == true) "Watched" else "Unwatched", stateKnown),
+                state = detailActionDescription(if (currentItem?.isWatched == true) tr("Watched") else tr("Unwatched"), stateKnown),
+                requested = changeRequested("played"),
+                on = stateKnown && currentItem?.isWatched == true,
                 icon = "check",
-                onClick = { if (pendingEnabled) captureMutation(true) else queueReadyMutation(true) }
+                onClick = {
+                    // The page's own episode is marked at once; a whole show asks first (CAT-09).
+                    if (marked == null && currentItem?.type == "Series") {
+                        askingWholeShow = true
+                    } else if (pendingEnabled) {
+                        captureMutation(true)
+                    } else {
+                        queueReadyMutation(true)
+                    }
+                }
             )
         )
         add(
             TouchDetailAction(
                 target = "favorite",
                 label = favorite(),
-                reserve = listOf("Favorite", "Unfavorite", "Unfavorite when ready", "Favorite change requested", "Favorite unavailable"),
                 enabled = favoriteEnabled,
-                state = detailActionDescription(if (currentItem?.userData?.isFavorite == true) "Favorite" else "Not favorite", stateKnown),
+                state = detailActionDescription(
+                    if (currentItem?.userData?.isFavorite == true) trIn("title", "Favorite") else tr("Not favorite"),
+                    stateKnown
+                ),
+                requested = changeRequested("favorite"),
+                on = favoriteNow,
                 icon = if (favoriteNow) "heart" else "heart-outline",
                 onClick = { if (pendingEnabled) captureMutation(false) else queueReadyMutation(false) }
             )
@@ -590,29 +670,24 @@ internal fun rememberTouchDetailPresentation(
             TouchDetailAction(
                 target = "from-start",
                 label = when {
-                    local != null || !pendingEnabled -> "Play from start"
-                    playQueued != null && playQueued != "from-start" -> "Play from start"
+                    local != null || !pendingEnabled -> tr("Play from start")
+                    playQueued != null && playQueued != "from-start" -> tr("Play from start")
                     else -> label(
                         "from-start",
                         playQueued == "from-start",
                         when {
                             !captureOpen -> detailUnavailableActionLabel("from-start")
                             playQueued == "from-start" -> detailRequestedActionLabel("from-start", true)
-                            else -> "Play from start when ready"
+                            else -> tr("Play from start when ready")
                         }
                     )
                 },
-                reserve = listOf(
-                    "Play from start",
-                    "Play from start when ready",
-                    "Start requested",
-                    "Start unavailable"
-                ),
                 enabled = local != null || if (pendingEnabled) playOpen("from-start") else canFreshPlay,
-                state = TOUCH_OTHER_PLAY_REQUESTED.takeIf {
+                state = otherPlayRequested().takeIf {
                     local == null && pendingEnabled && playQueued != null && playQueued != "from-start"
                 },
                 requested = local == null && pendingEnabled && playQueued == "from-start",
+                waiting = tr("Play from start").takeIf { playWaits },
                 // CAT: a resume-only action; the returning layout keeps its place until the fresh position is known.
                 visible = if (playsAgain) {
                     false
@@ -635,9 +710,31 @@ internal fun rememberTouchDetailPresentation(
         add(remote())
     }
 
+    val wholeShow = item?.takeIf { it.type == "Series" }
+    if (askingWholeShow && wholeShow != null) {
+        val (question, lost) = wholeShowQuestion(wholeShow)
+        AlertDialog(
+            onDismissRequest = { askingWholeShow = false },
+            title = { Text(question) },
+            text = { Text(lost) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        askingWholeShow = false
+                        if (pendingEnabled) captureMutation(true) else queueReadyMutation(true)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("touch:confirm-show-mark")
+                ) { Text(if (wholeShow.isWatched) tr("Mark unwatched") else tr("Mark watched")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { askingWholeShow = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr("Cancel")) }
+            }
+        )
+    }
+
     // Failure text keeps one truthful reason for an episode; a transport refinement cannot contradict it.
-    val rawReason = (state.error ?: recoveryMessage ?: NOT_LOADED) +
-        if (waitHadRequest && pendingExpired) " The previous request expired and will not run." else ""
+    val rawReason = (state.error ?: recoveryMessage ?: notLoaded()) +
+        if (waitHadRequest && pendingExpired) " " + tr("The previous request expired and will not run.") else ""
     var previousFailure by remember { mutableStateOf<DetailFailurePresentation?>(null) }
     val failureKey = detailFailureKey(
         readRecovery = recoveryActive,
@@ -651,14 +748,15 @@ internal fun rememberTouchDetailPresentation(
 
     val status = when {
         // The reason a server-only action can't work is the page's state, even beside a failed read.
-        commandNotice in setOf(DETAIL_TV_NEEDS_SERVER, DETAIL_STREAM_NEEDS_SERVER, DETAIL_STREAM_NOT_LOADED) -> commandNotice
+        commandNotice in needServer -> commandNotice?.text
         recoveryActive -> null
-        commandNotice != null -> commandNotice
+        commandNotice != null -> commandNotice?.text
         !waiting || !(state.playbackPending || heldLabels || header == null) -> null
-        state.readSucceeded && !state.loading && state.playbackPending && !state.playbackReportFinished -> "Item loaded. Saving progress…"
-        state.playbackPending && !state.playbackReportFinished -> "Saving progress…"
-        header?.type in listOf("Series", "Season") -> "Loading episodes…"
-        else -> "Loading item…"
+        state.readSucceeded && !state.loading && state.playbackPending && !state.playbackReportFinished ->
+            tr("Item loaded. Saving progress…")
+        state.playbackPending && !state.playbackReportFinished -> tr("Saving progress…")
+        header?.type in listOf("Series", "Season") -> tr("Loading episodes…")
+        else -> tr("Loading item…")
     }
 
     // The cue node is one polite live region: pending, request, failure and Ready take turns on it.
@@ -715,11 +813,15 @@ internal fun rememberTouchDetailPresentation(
     }
     LaunchedEffect(recoveryActive, retryWorking, failure) {
         if (recoveryActive && failure != null) {
-            cue = if (retryWorking) "Loading item. Please wait." else "Loading failed. ${failure.trim().trimEnd('.')}. Retry is available."
+            cue = if (retryWorking) {
+                tr("Loading item. Please wait.")
+            } else {
+                tr("Loading failed. {reason}. Retry is available.", "reason" to failure.trim().trimEnd('.', '。'))
+            }
         }
     }
     LaunchedEffect(writeFailure) {
-        if (writeFailure != null) cue = "Change failed. $writeFailure Retry is available."
+        if (writeFailure != null) cue = tr("Change failed. {reason} Retry is available.", "reason" to writeFailure)
     }
 
     val additions = if (!waiting && frozenHeader != null && item != null) {
@@ -743,9 +845,9 @@ internal fun rememberTouchDetailPresentation(
         {
             when {
                 offlineDetailPlaySource(true, server, explicitStream = true) == OfflineDetailSource.unavailable ->
-                    commandNotice = DETAIL_STREAM_NEEDS_SERVER
+                    commandNotice = TouchDetailNotice.StreamNeedsServer
                 canFreshPlay -> playItem?.let { onPlay(it, resumesOnPress(it, playsAgain)) }
-                else -> commandNotice = DETAIL_STREAM_NOT_LOADED
+                else -> commandNotice = TouchDetailNotice.StreamNotLoaded
             }
         }
     }
@@ -768,10 +870,11 @@ internal fun rememberTouchDetailPresentation(
                 when (action.target) {
                     "primary" -> action.copy(
                         label = missing,
-                        reserve = listOf(missing),
+                        reserve = listOf(TouchWording(missing)),
                         enabled = false,
                         state = null,
                         requested = false,
+                        waiting = null,
                         icon = null
                     )
                     "played", "favorite" -> action

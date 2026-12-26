@@ -19,7 +19,9 @@ import app.pictureshow.core.offline.OfflineManifest
 import app.pictureshow.core.offline.OfflineMediaKind
 import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.OfflinePreset
+import app.pictureshow.core.offline.OfflineProgressRemote
 import app.pictureshow.core.offline.OfflineUserData
+import app.pictureshow.core.offline.OfflineUserDataWrite
 import app.pictureshow.core.offline.collectionPlayOrder
 import app.pictureshow.core.offline.offlineDecodeManifest
 import app.pictureshow.core.offline.offlineEncodeManifest
@@ -132,6 +134,8 @@ class DesktopOfflineEngineTest {
         File(base, "offline").deleteRecursively()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                // Who answers here is asked before each sign-in on a new network; the tests count the rest.
+                if (request.path == "/System/Info/Public" && !serverOff && !portal) return json("""{"Id":"server"}""")
                 requests += request
                 if (serverOff) return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 if (portal) return MockResponse().setHeader("Content-Type", "text/html").setBody("<html>Sign in to Wi-Fi</html>")
@@ -156,6 +160,7 @@ class DesktopOfflineEngineTest {
                         val viewer = deviceFor["secret"] ?: "viewer-a"
                         json("""{"AccessToken":"set-$viewer","User":{"Id":"$viewer"}}""")
                     }
+                    path == "/Users/AuthenticateByName" -> json("""{"AccessToken":"set-by-password","User":{"Id":"viewer-a"}}""")
                     path == "/Sessions/Logout" -> {
                         val status = logoutStatus
                         logoutResponses.trySend(status)
@@ -684,6 +689,23 @@ class DesktopOfflineEngineTest {
         assertTrue("The first failed state must include its password prompt", library.needsPassword)
     }
 
+    /** AUTH-30: the server ends every other sign-in of the viewer, the downloads' own among them. */
+    @Test
+    fun `a changed password signs the downloads in again without asking`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val engine = started()
+        assertTrue(engine.passwordChanged(viewerA, "new"))
+        assertEquals("Without downloads there is nothing to sign in", 0, requests.count { it.path == "/Users/AuthenticateByName" })
+        engine.enqueue(viewerA, item("1"), choice("1"))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        quickConnect = false
+        logoutStatus = 401
+        assertTrue(engine.passwordChanged(viewerA, "new"))
+        assertEquals("set-by-password", (engine.sessions.token(viewerA) as DesktopOfflineSetToken.Ready).token)
+        engine.enqueue(viewerA, item("2"), choice("2"))
+        engine.awaitPhase(viewerA, "2", OfflinePhase.ready)
+    }
+
     @Test
     fun `deleting the last download that needed the password stops asking for it`() = runBlocking<Unit> {
         signIn(viewerA)
@@ -1065,16 +1087,16 @@ class DesktopOfflineEngineTest {
         }
 
         override suspend fun read(account: Account, itemId: String) = OfflineUserData()
-        override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? = 200
+        override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? = 200
     }
 
     private class ServerAt(var data: OfflineUserData) : OfflineProgressRemote {
         val writes = mutableListOf<Long?>()
         override suspend fun sameViewer(account: Account) = true
         override suspend fun read(account: Account, itemId: String) = data
-        override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? {
-            writes += positionTicks
-            positionTicks?.let { data = data.copy(positionTicks = it) }
+        override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? {
+            writes += write.positionTicks
+            write.positionTicks?.let { data = data.copy(positionTicks = it) }
             return 200
         }
     }

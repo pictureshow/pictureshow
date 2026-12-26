@@ -81,12 +81,12 @@ class SignInSpeechTest {
         val code = mutableStateOf("123456")
         val announcements = mutableListOf<String>()
         compose.setContent { PictureshowTheme { QuickConnectCode(code.value, announcements::add) } }
-        compose.onNodeWithText("123456").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+        compose.onNodeWithText("123 456").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         compose.runOnIdle {
             announcements.clear()
             code.value = "654321"
         }
-        compose.onNodeWithText("654321").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+        compose.onNodeWithText("654 321").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         compose.runOnIdle { assertEquals(listOf("Quick Connect code 6 5 4 3 2 1"), announcements) }
     }
 
@@ -131,18 +131,18 @@ class SignInSpeechTest {
                 }
             }
         }
-        compose.onNodeWithText("123456").assertDoesNotExist()
+        compose.onNodeWithText("123 456").assertDoesNotExist()
         compose.mainClock.autoAdvance = false
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
         var observedCode = false
         repeat(12) {
             compose.mainClock.advanceTimeByFrame()
-            val nodes = compose.onAllNodesWithText("123456").fetchSemanticsNodes()
+            val nodes = compose.onAllNodesWithText("123 456").fetchSemanticsNodes()
             if (nodes.isNotEmpty()) observedCode = true
         }
         assertEquals(true, observedCode)
         compose.mainClock.autoAdvance = true
-        compose.onNodeWithText("123456").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+        compose.onNodeWithText("123 456").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
     }
 
     @Test fun initialCodeWaitsForThePageTransitionAndLeavesTheActionFocused() {
@@ -166,7 +166,7 @@ class SignInSpeechTest {
         compose.runOnIdle { code.value = "123456" }
         compose.onNodeWithText("Back").assertIsFocused()
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
-        compose.onNodeWithText("123456").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+        compose.onNodeWithText("123 456").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         compose.onNodeWithText("Back").assertIsFocused()
     }
 

@@ -6,7 +6,9 @@ package app.pictureshow
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLocale
+import app.pictureshow.core.Words
+import app.pictureshow.core.locale
+import app.pictureshow.core.tr
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -15,7 +17,7 @@ import java.util.Locale
 /** One device-clock formatter for guide, details, schedules and playback metadata. */
 internal class LiveTime(
     private val twentyFourHour: Boolean,
-    private val locale: Locale = Locale.getDefault(),
+    private val locale: Locale = Words.locale,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val now: Long = System.currentTimeMillis()
 ) {
@@ -24,27 +26,30 @@ internal class LiveTime(
         locale
     )
 
+    // English keeps "Mon 28"; the system would turn it around.
+    private val dayPattern = if (locale.language == Words.ENGLISH) "EEE d" else DateFormat.getBestDateTimePattern(locale, "EEEd")
+
     fun clock(value: Long): String {
         val local = Instant.ofEpochMilli(value).atZone(zone)
         val ambiguous = zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1
         return clock.format(local) + if (ambiguous) " ${local.offset}" else ""
     }
 
-    fun clock(value: String?): String = instant(value)?.let(::clock) ?: "Time unavailable"
+    fun clock(value: String?): String = instant(value)?.let(::clock) ?: tr("Time unavailable")
 
     fun day(value: Long): String {
         val date = Instant.ofEpochMilli(value).atZone(zone).toLocalDate()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         return when (date) {
-            today -> "Today"
-            today.plusDays(1) -> "Tomorrow"
-            else -> DateTimeFormatter.ofPattern("EEE d", locale).format(date)
+            today -> tr("Today")
+            today.plusDays(1) -> tr("Tomorrow")
+            else -> Words.given(DateTimeFormatter.ofPattern(dayPattern, locale).format(date))
         }
     }
 
     fun range(start: String?, end: String?): String {
-        val from = instant(start) ?: return "Time unavailable"
-        val to = instant(end) ?: return "Time unavailable"
+        val from = instant(start) ?: return tr("Time unavailable")
+        val to = instant(end) ?: return tr("Time unavailable")
         val date = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val endDate = Instant.ofEpochMilli(to).atZone(zone).toLocalDate()
@@ -69,7 +74,7 @@ internal fun liveTime(): LiveTime {
     val context = LocalContext.current
     return LiveTime(
         DateFormat.is24HourFormat(context),
-        LocalLocale.current.platformLocale
+        Words.locale
     )
 }
 

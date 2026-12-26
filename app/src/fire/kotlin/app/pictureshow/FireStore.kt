@@ -4,6 +4,7 @@
 package app.pictureshow
 
 import android.content.Context
+import app.pictureshow.core.cast.CastLink
 import java.util.concurrent.Executor
 
 @Suppress("UNUSED_PARAMETER")

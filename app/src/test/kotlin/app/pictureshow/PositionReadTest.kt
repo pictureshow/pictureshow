@@ -170,7 +170,7 @@ class PositionReadTest {
         var sought = 0L
         compose.setContent {
             PictureshowTheme {
-                PlayerPanel("Seek", {}) {
+                PlayerPanel("Seek", {}, announcePane = false) {
                     host = LocalView.current
                     SeekPanel(position.longValue, 120_000, { sought += it }, {})
                 }

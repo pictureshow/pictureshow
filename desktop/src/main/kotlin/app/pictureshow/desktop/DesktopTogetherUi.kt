@@ -3,6 +3,12 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.ui.WideLook
+import app.pictureshow.ui.look.Switch
+import app.pictureshow.ui.look.Slider
+import app.pictureshow.ui.look.OutlinedTextField
+import app.pictureshow.ui.look.FilterChip
+import app.pictureshow.ui.look.AssistChip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -30,6 +36,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.commas
+import app.pictureshow.core.counted
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
 import app.pictureshow.core.control.RemoteTarget
 import app.pictureshow.core.control.RemoteControllerState
 import app.pictureshow.core.control.remoteTrackSelected
@@ -47,67 +58,91 @@ internal fun DesktopController.watchTogether() {
 }
 
 internal fun DesktopController.remoteControl() {
-    if (together == null) return
+    val t = together ?: return
+    // What a Cast device plays is steered from here too, unless a device is being controlled already.
+    val controls = t.controller.state.value.controller?.takeIf { it.phase !in setOf("detached", "signed-out") }?.target != null
+    if (!controls && casting?.host?.state?.value?.cast != null) return castControls()
     openPage(DesktopRoute.Remote)
 }
 
 /** The words for a group notice, as Android's panel says them. */
 internal fun syncNoticeText(notice: SyncNotice): String = when (notice.kind) {
-    SyncNoticeKind.ACCESS_FAILED -> "Could not check access. Refresh to try again."
-    SyncNoticeKind.GROUPS_FAILED -> "Could not load groups. Refresh to try again."
+    SyncNoticeKind.ACCESS_FAILED -> tr("Could not check access. Refresh to try again.")
+    SyncNoticeKind.GROUPS_FAILED -> tr("Could not load groups. Refresh to try again.")
     SyncNoticeKind.REJOIN, SyncNoticeKind.CLOCK -> if (notice.tone == SyncNoticeTone.WARNING) {
-        "This device is out of sync with the group. Rejoin to catch up."
+        tr("This device is out of sync with the group. Rejoin to catch up.")
     } else {
-        "Lost sync with the group. Rejoin to catch up."
+        tr("Lost sync with the group. Rejoin to catch up.")
     }
-    SyncNoticeKind.PREPARING -> "Preparing playback…"
-    SyncNoticeKind.LIBRARY_DENIED -> "This title is unavailable to your account. Leave the group to keep watching on your own."
-    SyncNoticeKind.CONNECTION -> "Waiting for a server connection. Try again when connected."
-    SyncNoticeKind.SOURCE_UNAVAILABLE -> "Watch together needs an online movie or episode. Leave the group to play this source separately."
-    SyncNoticeKind.CHECK_ACCESS -> "Refresh to check whether your account can join groups."
-    SyncNoticeKind.ACCESS_DENIED -> "Your account cannot join groups. Ask your server admin to turn on SyncPlay for your account."
-    SyncNoticeKind.REQUEST_FAILED -> "The server has not confirmed that request. Try again after refreshing the connection."
-    SyncNoticeKind.SNAPSHOT -> "The group has not finished loading. Rejoin to try again."
-    SyncNoticeKind.LEFT, SyncNoticeKind.DEPARTURE -> "You left the group. This device is paused."
-    SyncNoticeKind.LEAVE_UNCONFIRMED -> "This device is paused. Leaving was not confirmed. Connect again and choose Leave group."
-    SyncNoticeKind.SPEED -> "Speed is fixed at 1× while watching together."
-    SyncNoticeKind.QUEUE_PENDING -> "Waiting for the group queue to update…"
-    SyncNoticeKind.GROUP_UNAVAILABLE -> "This group is no longer available. Leave it, then choose another group."
-    SyncNoticeKind.PLAYBACK_FAILED -> "Playback couldn't start on this device. Leave the group and join again to retry."
+    SyncNoticeKind.PREPARING -> tr("Preparing playback…")
+    SyncNoticeKind.LIBRARY_DENIED -> tr("This title is unavailable to your account. Leave the group to keep watching on your own.")
+    SyncNoticeKind.CONNECTION -> tr("Waiting for a server connection. Try again when connected.")
+    SyncNoticeKind.SOURCE_UNAVAILABLE -> tr("Watch together needs an online movie or episode. Leave the group to play this source separately.")
+    SyncNoticeKind.CHECK_ACCESS -> tr("Refresh to check whether your account can join groups.")
+    SyncNoticeKind.ACCESS_DENIED -> tr("Your account cannot join groups. Ask your server admin to turn on SyncPlay for your account.")
+    SyncNoticeKind.REQUEST_FAILED -> tr("The server didn't answer the group. Try again.")
+    SyncNoticeKind.REQUEST_DENIED -> tr("The server denied this group request.")
+    SyncNoticeKind.SNAPSHOT -> tr("The group has not finished loading. Rejoin to try again.")
+    SyncNoticeKind.LEFT, SyncNoticeKind.DEPARTURE -> tr("You left the group. This device is paused.")
+    SyncNoticeKind.LEAVE_UNCONFIRMED -> tr("This device is paused. Leaving was not confirmed. Connect again and choose Leave group.")
+    SyncNoticeKind.SPEED -> tr("Speed is fixed at 1× while watching together.")
+    SyncNoticeKind.QUEUE_PENDING -> tr("Waiting for the group queue to update…")
+    SyncNoticeKind.GROUP_UNAVAILABLE -> tr("This group is no longer available. Leave it, then choose another group.")
+    SyncNoticeKind.PLAYBACK_FAILED -> tr("Playback couldn't start on this device. Leave the group and join again to retry.")
 }
 
 /** Why this device is no longer in a group (SYN departure), in Android's words. */
 internal fun syncDepartureText(departure: app.pictureshow.core.sync.SyncDeparture): String {
-    val group = departure.groupName?.takeUnless { it.isBlank() } ?: "the group"
+    val group = departure.groupName?.takeUnless { it.isBlank() }
     return when (departure.cause) {
-        SyncDepartureCause.MANUAL_LEAVE -> "You left the group. This device is paused."
-        SyncDepartureCause.PLAYBACK_STOPPED -> "You left $group when you stopped playback."
-        SyncDepartureCause.PLAYBACK_ENDED -> "You left $group when playback ended."
-        SyncDepartureCause.PLAYBACK_CLOSED -> "You left $group when you closed playback."
-        SyncDepartureCause.EXTERNAL_ROUTE -> "You left $group to cast."
-        SyncDepartureCause.MEMBERSHIP_LOST -> "You're no longer in $group."
+        SyncDepartureCause.MANUAL_LEAVE -> tr("You left the group. This device is paused.")
+        SyncDepartureCause.PLAYBACK_STOPPED -> if (group == null) {
+            tr("You left the group when you stopped playback.")
+        } else {
+            tr("You left {group} when you stopped playback.", "group" to group)
+        }
+        SyncDepartureCause.PLAYBACK_ENDED -> if (group == null) {
+            tr("You left the group when playback ended.")
+        } else {
+            tr("You left {group} when playback ended.", "group" to group)
+        }
+        SyncDepartureCause.PLAYBACK_CLOSED -> if (group == null) {
+            tr("You left the group when you closed playback.")
+        } else {
+            tr("You left {group} when you closed playback.", "group" to group)
+        }
+        SyncDepartureCause.EXTERNAL_ROUTE -> if (group == null) {
+            tr("You left the group to cast.")
+        } else {
+            tr("You left {group} to cast.", "group" to group)
+        }
+        SyncDepartureCause.MEMBERSHIP_LOST -> if (group == null) {
+            tr("You’re no longer in the group.")
+        } else {
+            tr("You’re no longer in {group}.", "group" to group)
+        }
     }
 }
 
 internal fun syncPhaseText(state: SyncPlayPresentation): String = when {
-    state.busy && state.groupId == null -> "Joining the group…"
-    state.phase == "Reconnecting" -> "Reconnecting…"
+    state.busy && state.groupId == null -> tr("Joining the group…")
+    state.phase == "Reconnecting" -> tr("Reconnecting…")
     state.phase == "Waiting" -> when (state.waitReason) {
-        "Buffer" -> "Waiting for everyone to be ready"
-        "Seek" -> "Waiting after a group seek."
-        else -> "Waiting for the group…"
+        "Buffer" -> tr("Waiting for everyone to be ready")
+        "Seek" -> tr("Waiting after a group seek.")
+        else -> tr("Waiting for the group…")
     }
-    state.phase == "Playing" -> "Playing with the group"
-    state.phase == "Paused" -> "Paused by the group"
-    state.queue.isEmpty() -> "Nothing playing yet"
+    state.phase == "Playing" -> tr("Playing with the group")
+    state.phase == "Paused" -> tr("Paused by the group")
+    state.queue.isEmpty() -> tr("Nothing playing yet")
     else -> state.phase
 }
 
 internal fun syncQualityText(quality: SyncQuality): String = when (quality) {
-    SyncQuality.UNKNOWN -> "Sync estimate unavailable"
-    SyncQuality.IN_SYNC -> "Looks in sync"
-    SyncQuality.CATCHING_UP -> "Catching up"
-    SyncQuality.OUT_OF_SYNC -> "Out of sync · Rejoin"
+    SyncQuality.UNKNOWN -> tr("Sync estimate unavailable")
+    SyncQuality.IN_SYNC -> tr("Looks in sync")
+    SyncQuality.CATCHING_UP -> tr("Catching up")
+    SyncQuality.OUT_OF_SYNC -> tr("Out of sync · Rejoin")
 }
 
 private fun SyncPlayPresentation.syncQualityLabel(): String? =
@@ -131,15 +166,15 @@ internal fun DesktopWatchTogetherPage(c: DesktopController) {
     val inset = LocalPageInset.current
     val nothingYet = state.groupId == null && state.groups.isEmpty() && !state.groupsFailed && state.accessAllowed
     Column(Modifier.fillMaxSize()) {
-        PageHeader("Watch together")
+        PageHeader(tr("Watch together"))
         if (nothingYet) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = inset, vertical = 24.dp).probe("together-page"),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
             if (effectiveSyncNotice(state) != null) Box(Modifier.widthIn(max = 560.dp)) { DesktopTogetherNotice(t, state) }
             val may = state.policy == "CreateAndJoinGroups"
-            EmptyPage(app.pictureshow.playerActionIcon("syncplay"), if (may) "Watch with someone else" else "No groups yet",
-                if (may) "Start a group. Whoever joins it sees the same picture at the same moment." else "A group shows here when someone on this server starts one.", Modifier.probe("together-empty"))
+            EmptyPage(app.pictureshow.playerActionIcon("syncplay"), if (may) tr("Watch with someone else") else tr("No groups yet"),
+                if (may) tr("Start a group. Whoever joins it sees the same picture at the same moment.") else tr("A group shows here when someone on this server starts one."), Modifier.probe("together-empty"))
             if (may) DesktopTogetherStart(t, state, viewer)
-            TextButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().probe("together-refresh")) { Text("Look for groups again") }
+            TextButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().probe("together-refresh")) { Text(tr("Look for groups again")) }
         }
         else LazyColumn(Modifier.weight(1f).widthIn(max = 860.dp).fillMaxWidth().probe("together-page"), contentPadding = PaddingValues(start = inset, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (effectiveSyncNotice(state) != null) item { DesktopTogetherNotice(t, state) }
@@ -161,9 +196,9 @@ private fun DesktopTogetherNotice(t: DesktopTogether, state: SyncPlayPresentatio
             val text = if (notice.kind == SyncNoticeKind.DEPARTURE) state.departure?.let(::syncDepartureText) ?: syncNoticeText(notice) else syncNoticeText(notice)
             Text(text, Modifier.weight(1f).probe("together-notice"))
             when (notice.action) {
-                SyncNoticeAction.REJOIN -> TextButton(onClick = t.sync::rejoinPlayback, modifier = Modifier.controlFocus().probe("together-rejoin")) { Text("Rejoin") }
-                SyncNoticeAction.LEAVE -> TextButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().probe("together-notice-leave")) { Text("Leave group") }
-                SyncNoticeAction.REFRESH -> TextButton(onClick = { t.sync.action("refresh", null) }, modifier = Modifier.controlFocus().probe("together-notice-refresh")) { Text("Refresh") }
+                SyncNoticeAction.REJOIN -> TextButton(onClick = t.sync::rejoinPlayback, modifier = Modifier.controlFocus().probe("together-rejoin")) { Text(tr("Rejoin")) }
+                SyncNoticeAction.LEAVE -> TextButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().probe("together-notice-leave")) { Text(tr("Leave group")) }
+                SyncNoticeAction.REFRESH -> TextButton(onClick = { t.sync.action("refresh", null) }, modifier = Modifier.controlFocus().probe("together-notice-refresh")) { Text(tr("Refresh")) }
                 null -> Unit
             }
         }
@@ -175,10 +210,10 @@ private fun DesktopTogetherJoin(t: DesktopTogether, state: SyncPlayPresentation,
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Text(group.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(if (group.members == 1) "1 person" else "${group.members} people", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text(trn(group.members, "{n} person", "{n} people", "n" to counted(group.members)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         Button(onClick = { t.sync.action("join", group.id) }, enabled = state.accessAllowed && !state.busy,
-            modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-join:${group.id}").semantics { contentDescription = "Join ${group.name}" }) { Text("Join") }
+            modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-join:${group.id}").semantics { contentDescription = tr("Join {group}", "group" to group.name) }) { Text(tr("Join")) }
     }
 }
 
@@ -206,12 +241,12 @@ internal fun DesktopTogetherInPlayer(c: DesktopController) {
 private fun DesktopTogetherHeading(t: DesktopTogether, state: SyncPlayPresentation) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     state.accessNotice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-access")) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Groups", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
-        QuietButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-refresh")) { Text("Refresh") }
+        Text(tr("Groups"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
+        QuietButton(onClick = { t.sync.action("refresh", null) }, enabled = state.canRefresh, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-refresh")) { Text(tr("Refresh")) }
     }
     when {
-        state.groupsFailed -> Text("Couldn't reach the server, so groups can't be shown.", modifier = Modifier.probe("together-groups-failed"))
-        state.groups.isEmpty() && state.accessAllowed && !state.busy -> Text("No groups yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        state.groupsFailed -> Text(tr("Couldn't reach the server, so groups can't be shown. Refresh to try again."), modifier = Modifier.probe("together-groups-failed"))
+        state.groups.isEmpty() && state.accessAllowed && !state.busy -> Text(tr("No groups yet."), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -220,68 +255,79 @@ private fun DesktopTogetherHeading(t: DesktopTogether, state: SyncPlayPresentati
 private fun DesktopTogetherStart(t: DesktopTogether, state: SyncPlayPresentation, viewer: String) {
     if (!state.accessAllowed) return
     if (state.policy != "CreateAndJoinGroups") return
-    var name by remember(viewer) { mutableStateOf(if (viewer.isBlank()) "" else "$viewer’s group".take(64)) }
+    var name by remember(viewer) { mutableStateOf(if (viewer.isBlank()) "" else tr("{user}’s group", "user" to viewer).take(64)) }
     val canCreate = name.isNotBlank() && !state.busy
     fun create() { if (canCreate) t.sync.action("create", name.trim()) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(name, { name = it.take(64) }, label = { Text("Group name") }, singleLine = true,
+        OutlinedTextField(name, { name = it.take(64) }, label = { Text(tr("Group name")) }, singleLine = true,
             modifier = Modifier.width(280.dp).weight(1f, fill = false).onEnter(::create).probe("together-name"))
         Button(onClick = ::create, enabled = canCreate,
-            modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-create")) { Text("Start a group") }
+            modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-create")) { Text(tr("Start a group")) }
     }
 }
 
 @Composable
 private fun DesktopTogetherGroup(t: DesktopTogether, state: SyncPlayPresentation) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(state.groupName ?: "Your group", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }.probe("together-group-name"))
+        Text(state.groupName ?: tr("Your group"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }.probe("together-group-name"))
         Text(syncPhaseText(state), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("together-phase"))
         state.syncQualityLabel()?.let { label ->
             Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         if (state.participants.isNotEmpty()) {
-            Text("People watching: ${state.participants.joinToString(", ")}", modifier = Modifier.probe("together-people"))
+            Text(tr("People watching: {names}", "names" to commas(state.participants)), modifier = Modifier.probe("together-people"))
         }
-        Text("This device: " + when (state.localPlayback) {
-            SyncLocalPlayback.UNAVAILABLE -> "Playback status unavailable"
-            SyncLocalPlayback.PREPARING -> "Preparing playback…"
-            SyncLocalPlayback.BUFFERING -> "Buffering"
-            SyncLocalPlayback.READY -> "Ready"
-        }, modifier = Modifier.probe("together-local"))
-        Text("Group playback", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        val local = when (state.localPlayback) {
+            SyncLocalPlayback.UNAVAILABLE -> tr("Playback status unavailable")
+            SyncLocalPlayback.PREPARING -> tr("Preparing playback…")
+            SyncLocalPlayback.BUFFERING -> tr("Buffering")
+            SyncLocalPlayback.READY -> tr("Ready")
+        }
+        // For translators: "This device: Ready".
+        Text(tr("{device}: {status}", "device" to tr("This device"), "status" to local), modifier = Modifier.probe("together-local"))
+        Text(tr("Group playback"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        // Not shown: server phase names.
         val usable = state.queue.isNotEmpty() && state.phase !in setOf("Error", "Reconnecting")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuietButton(onClick = { t.sync.action("previous", null) }, enabled = usable, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-previous")) { Text("Previous") }
+            QuietButton(onClick = { t.sync.action("previous", null) }, enabled = usable, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-previous")) { Text(tr("Previous")) }
             val playing = state.phase == "Playing"
-            Button(onClick = { t.sync.action(if (playing) "pause" else "play", null) }, enabled = usable, modifier = Modifier.widthIn(min = 104.dp).controlFocus().heightIn(min = 48.dp).probe("together-toggle")) { Text(if (playing) "Pause" else "Play") }
-            QuietButton(onClick = { t.sync.action("next", null) }, enabled = usable, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-next")) { Text("Next") }
+            Button(onClick = { t.sync.action(if (playing) "pause" else "play", null) }, enabled = usable, modifier = Modifier.widthIn(min = 104.dp).controlFocus().heightIn(min = 48.dp).probe("together-toggle")) { Text(if (playing) tr("Pause") else tr("Play")) }
+            QuietButton(onClick = { t.sync.action("next", null) }, enabled = usable, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-next")) { Text(trIn("the next title", "Next")) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Repeat")
-            listOf("RepeatNone" to "Off", "RepeatOne" to "One", "RepeatAll" to "All").forEach { (value, label) ->
+            Text(tr("Repeat"))
+            listOf(
+                "RepeatNone" to trIn("repeat", "Off"),
+                // For translators: repeats the title that is playing.
+                "RepeatOne" to trIn("repeat", "One"),
+                // For translators: repeats everything in the queue.
+                "RepeatAll" to trIn("repeat", "All")
+            ).forEach { (value, label) ->
                 FilterChip(state.repeat == value, { t.sync.action("repeat", value) }, { Text(label) }, modifier = Modifier.controlFocus().probe("together-repeat:$value"))
             }
             Spacer(Modifier.width(16.dp))
-            FilterChip(state.shuffle == "Shuffle", { t.sync.action("shuffle", if (state.shuffle == "Shuffle") "Sorted" else "Shuffle") }, { Text("Shuffle") },
+            // Not shown: server shuffle mode names.
+            FilterChip(state.shuffle == "Shuffle", { t.sync.action("shuffle", if (state.shuffle == "Shuffle") "Sorted" else "Shuffle") }, { Text(tr("Shuffle")) },
                 modifier = Modifier.controlFocus().probe("together-shuffle"))
         }
-        Text("Group queue", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        if (state.queue.isEmpty()) Text("Play a movie or episode while you're in this group, and it starts for everyone.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-queue-empty"))
+        Text(tr("Group queue"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        if (state.queue.isEmpty()) Text(tr("Play a movie or episode while you're in this group, and it starts for everyone."), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("together-queue-empty"))
         state.queue.forEach { row ->
-            val title = row.title ?: if (row.titleUnavailable) "Title unavailable" else "Loading…"
+            val title = row.title ?: if (row.titleUnavailable) tr("Title unavailable") else tr("Loading…")
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text((if (row.current) "Now playing · " else "") + title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!row.current) TextButton(onClick = { t.sync.action("select-entry", row.id) }, modifier = Modifier.controlFocus().probe("together-select:${row.id}")) { Text("Play") }
-                TextButton(onClick = { t.sync.action("remove-entry", row.id) }, modifier = Modifier.controlFocus().probe("together-remove:${row.id}").semantics { contentDescription = "Remove $title from the group queue" }) { Text("Remove") }
+                Text(if (row.current) tr("Now playing") + " · " + title else title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!row.current) TextButton(onClick = { t.sync.action("select-entry", row.id) }, modifier = Modifier.controlFocus().probe("together-select:${row.id}")) { Text(tr("Play")) }
+                TextButton(onClick = { t.sync.action("remove-entry", row.id) }, modifier = Modifier.controlFocus().probe("together-remove:${row.id}").semantics { contentDescription = tr("Remove {title} from the group queue", "title" to title) }) { Text(tr("Remove")) }
             }
         }
-        Text("Your settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        Text(tr("Your settings"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        val waits = tr("The group waits for this device")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("The group waits for this device", Modifier.weight(1f))
+            Text(waits, Modifier.weight(1f))
             Switch(!state.ignoreWait, { wait -> t.sync.action("ignore-wait", (!wait).toString()) },
-                modifier = Modifier.controlFocus().probe("together-wait").semantics { contentDescription = "The group waits for this device" })
+                modifier = Modifier.controlFocus().probe("together-wait").semantics { contentDescription = waits })
         }
-        QuietButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-leave")) { Text("Leave group") }
+        QuietButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("together-leave")) { Text(tr("Leave group")) }
     }
 }
 
@@ -295,13 +341,15 @@ internal fun DesktopSyncChip(c: DesktopController) {
     val opener = remember { FocusRequester() }
     val first = remember { FocusRequester() }
     Box {
-        val label = listOfNotNull("Watching together", state.groupName ?: "Group", state.syncQualityLabel() ?: "Paused").joinToString(" · ")
+        // For translators: fallback name for a Watch together group when the server didn't send one.
+        val groupFallback = tr("Group")
+        val label = listOfNotNull(tr("Watching together"), state.groupName ?: groupFallback, state.syncQualityLabel() ?: tr("Paused")).joinToString(" · ")
         AssistChip(onClick = { open = true }, label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             modifier = Modifier.focusRequester(opener).controlFocus().onEnter { open = true }.probe("together-chip"))
         DesktopDropdownMenu(open, { open = false }, opener, first) {
-            DropdownMenuItem({ Text(if (state.ignoreWait) "Wait for this device" else "Don't wait for this device") }, { open = false; t.sync.action("ignore-wait", (!state.ignoreWait).toString()) },
+            DropdownMenuItem({ Text(if (state.ignoreWait) tr("Wait for this device") else tr("Don't wait for this device")) }, { open = false; t.sync.action("ignore-wait", (!state.ignoreWait).toString()) },
                 modifier = Modifier.focusRequester(first).menuItemFocus().probe("together-chip-wait"))
-            DropdownMenuItem({ Text("Leave group") }, { open = false; t.sync.action("leave", null) }, modifier = Modifier.menuItemFocus().probe("together-chip-leave"))
+            DropdownMenuItem({ Text(tr("Leave group")) }, { open = false; t.sync.action("leave", null) }, modifier = Modifier.menuItemFocus().probe("together-chip-leave"))
         }
     }
 }
@@ -319,12 +367,15 @@ internal fun DesktopTogetherBar(c: DesktopController) {
             reminder?.let { r ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val line = when {
-                        r.leaveUnconfirmed -> r.groupName?.let { "Leaving $it wasn't confirmed" } ?: "Leaving the group wasn't confirmed"
-                        else -> r.groupName?.let { "Still in $it" } ?: "Still in your Watch together group"
+                        r.leaveUnconfirmed -> r.groupName?.let { tr("Leaving {group} wasn’t confirmed", "group" to it) } ?: tr("Leaving the group wasn’t confirmed")
+                        else -> r.groupName?.let { tr("Still in {group}", "group" to it) } ?: tr("Still in your Watch together group")
                     }
                     Text(line, Modifier.weight(1f).probe("together-stay"), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!r.leaveUnconfirmed) TextButton(onClick = t.sync::rejoinPlayback, modifier = Modifier.controlFocus().probe("together-stay-watch")) { Text("Watch") }
-                    TextButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().probe("together-stay-leave")) { Text("Leave") }
+                    if (!r.leaveUnconfirmed) TextButton(onClick = t.sync::rejoinPlayback, modifier = Modifier.controlFocus().probe("together-stay-watch")) {
+                        // For translators: a button: go back to watching with the group.
+                        Text(tr("Watch"))
+                    }
+                    TextButton(onClick = { t.sync.action("leave", null) }, modifier = Modifier.controlFocus().probe("together-stay-leave")) { Text(tr("Leave")) }
                 }
             }
             attached?.let { target ->
@@ -333,7 +384,7 @@ internal fun DesktopTogetherBar(c: DesktopController) {
                         Text(remoteProblem(ui.controller?.phase) ?: remoteNowLine(target), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.probe("remote-bar-status"))
                         Text(desktopRemoteName(target), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton(onClick = c::remoteControl, modifier = Modifier.controlFocus().probe("remote-bar-open")) { Text("Remote") }
+                    TextButton(onClick = c::remoteControl, modifier = Modifier.controlFocus().probe("remote-bar-open")) { Text(tr("Remote")) }
                 }
             }
         }
@@ -342,40 +393,8 @@ internal fun DesktopTogetherBar(c: DesktopController) {
 
 internal fun remoteNowLine(target: RemoteTarget): String {
     val now = target.now ?: return REMOTE_IDLE
-    val title = now.title ?: "Playing"
-    return if (now.paused) "$title, paused" else title
-}
-
-/** REM-01/03: "Play on" another device from a title page. Opening the sheet lists devices; choosing one sends Play now. */
-@Composable
-internal fun DesktopPlayOnButton(c: DesktopController, item: MediaItem) {
-    val t = c.together ?: return
-    val ui by t.controller.state.collectAsState()
-    var open by remember { mutableStateOf(false) }
-    val opener = remember { FocusRequester() }
-    DisposableEffect(open) {
-        t.controller.setPicker(open)
-        onDispose { if (open) t.controller.setPicker(false) }
-    }
-    Box {
-        TitleAction(app.pictureshow.touchActionIcon("cast"), "Play on", "play-on", Modifier.focusRequester(opener)) { open = true }
-        DesktopSheet(open, "Play on", opener, { open = false }, width = 360.dp, tag = "play-on-sheet", page = "devices:${ui.targets.size}") {
-            when {
-                ui.listing && ui.targets.isEmpty() -> SheetNote("Looking for devices…")
-                ui.listFailed && ui.targets.isEmpty() -> SheetNote("Couldn't list devices. Close this and try again.")
-                ui.targets.isEmpty() -> SheetNote("No other devices. Open Pictureshow or another Jellyfin app on one, signed in to this server.", Modifier.probe("play-on-none"))
-                else -> ui.targets.forEachIndexed { i, target ->
-                    SheetRow(desktopRemoteName(target), note = target.viewerName?.takeIf { !target.sameViewer }?.let { "Signed in as $it" }, icon = app.pictureshow.touchActionIcon("cast"), opens = false,
-                        entry = i == 0, tag = "play-on:${target.session}") {
-                        open = false
-                        t.controller.attach(target)
-                        t.controller.playNow(listOf(item.id))
-                        c.remoteControl()
-                    }
-                }
-            }
-        }
-    }
+    val title = now.title ?: tr("Playing")
+    return if (now.paused) tr("{title}, paused", "title" to title) else title
 }
 
 /** REM-04/06: the remote for the attached device. Controls keep fixed places; status has its own line. */
@@ -394,9 +413,9 @@ internal fun DesktopRemotePage(c: DesktopController) {
     }
     val inset = LocalPageInset.current
     Column(Modifier.fillMaxSize()) {
-    PageHeader("Remote")
+    PageHeader(tr("Remote"))
     if (target == null && ui.targets.isEmpty() && !ui.listing && remoteProblem(state?.phase) == null) {
-        EmptyPage(app.pictureshow.touchActionIcon("cast"), "No other device is on", "Open Pictureshow or another Jellyfin app on your TV or phone, on the same server. It shows here by itself.", Modifier.weight(1f).fillMaxWidth().probe("remote-none"))
+        EmptyPage(app.pictureshow.touchActionIcon("cast"), tr("No other device is on"), tr("Open Pictureshow or another Jellyfin app on your TV or phone, on the same server. It shows here by itself."), Modifier.weight(1f).fillMaxWidth().probe("remote-none"))
         return@Column
     }
     Column(Modifier.weight(1f).widthIn(max = 860.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = inset, end = 24.dp, bottom = 32.dp).probe("remote-page"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -410,7 +429,7 @@ internal fun DesktopRemotePage(c: DesktopController) {
                     Column(Modifier.weight(1f)) {
                         Text(desktopRemoteName(candidate), style = MaterialTheme.typography.bodyLarge)
                         candidate.viewerName?.takeIf { !candidate.sameViewer }?.let {
-                            Text("Signed in as $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Signed in as {user}", "user" to it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -419,7 +438,7 @@ internal fun DesktopRemotePage(c: DesktopController) {
             return@Column
         }
         Text(desktopRemoteName(target), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.probe("remote-target"))
-        target.viewerName?.takeIf { !target.sameViewer }?.let { Text("Signed in as $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        target.viewerName?.takeIf { !target.sameViewer }?.let { Text(tr("Signed in as {user}", "user" to it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         // The status line keeps its height whatever it says, so no control moves when it changes (REM-04).
         val status = remoteProblem(state.phase) ?: remoteCommandStatus(state, now, ui.capped) ?: if (state.phase == "attached") remoteNowLine(target) else REMOTE_CHECKING
         Text(status, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("remote-status"))
@@ -430,28 +449,29 @@ internal fun DesktopRemotePage(c: DesktopController) {
         }
         val canSeek = usable && playing?.canSeek == true
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuietButton(onClick = t.controller::previous, enabled = usable && playing != null, modifier = Modifier.width(112.dp).controlFocus().heightIn(min = 48.dp).probe("remote-previous")) { Text("Previous") }
-            QuietButton(onClick = { t.controller.seekBy(-REMOTE_STEP_TICKS) }, enabled = canSeek, modifier = Modifier.width(96.dp).controlFocus().heightIn(min = 48.dp).probe("remote-back")) { Text("−30 s") }
+            QuietButton(onClick = t.controller::previous, enabled = usable && playing != null, modifier = Modifier.width(112.dp).controlFocus().heightIn(min = 48.dp).probe("remote-previous")) { Text(tr("Previous")) }
+            QuietButton(onClick = { t.controller.seekBy(-REMOTE_STEP_TICKS) }, enabled = canSeek, modifier = Modifier.width(96.dp).controlFocus().heightIn(min = 48.dp).probe("remote-back")) { Text(tr("{n} s", "n" to "−30")) }
             val paused = playing?.paused == true
             Button(onClick = { if (paused) t.controller.play() else t.controller.pause() }, enabled = usable && playing != null,
-                modifier = Modifier.width(104.dp).controlFocus().heightIn(min = 48.dp).probe("remote-toggle").semantics { stateDescription = if (paused) "Paused" else "Playing" }) { Text(if (paused) "Play" else "Pause") }
-            QuietButton(onClick = { t.controller.seekBy(REMOTE_STEP_TICKS) }, enabled = canSeek, modifier = Modifier.width(96.dp).controlFocus().heightIn(min = 48.dp).probe("remote-forward")) { Text("+30 s") }
-            QuietButton(onClick = t.controller::next, enabled = usable && playing != null, modifier = Modifier.width(112.dp).controlFocus().heightIn(min = 48.dp).probe("remote-next")) { Text("Next") }
+                modifier = Modifier.width(104.dp).controlFocus().heightIn(min = 48.dp).probe("remote-toggle").semantics { stateDescription = if (paused) tr("Paused") else tr("Playing") }) { Text(if (paused) tr("Play") else tr("Pause")) }
+            QuietButton(onClick = { t.controller.seekBy(REMOTE_STEP_TICKS) }, enabled = canSeek, modifier = Modifier.width(96.dp).controlFocus().heightIn(min = 48.dp).probe("remote-forward")) { Text(tr("{n} s", "n" to "+30")) }
+            QuietButton(onClick = t.controller::next, enabled = usable && playing != null, modifier = Modifier.width(112.dp).controlFocus().heightIn(min = 48.dp).probe("remote-next")) { Text(trIn("the next title", "Next")) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuietButton(onClick = t.controller::stop, enabled = usable && playing != null, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("remote-stop")) { Text("Stop") }
-            TextButton(onClick = t.controller::detach, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("remote-disconnect")) { Text("Disconnect") }
+            QuietButton(onClick = t.controller::stop, enabled = usable && playing != null, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("remote-stop")) { Text(tr("Stop")) }
+            TextButton(onClick = t.controller::detach, modifier = Modifier.controlFocus().heightIn(min = 48.dp).probe("remote-disconnect")) { Text(tr("Disconnect")) }
         }
-        Text("Disconnect leaves playback running. Stop ends it.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text(tr("Disconnect leaves playback running. Stop ends it."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         DesktopRemoteVolume(t.controller, state, target, usable)
         playing?.let { n ->
-            listOf("Audio" to "Audio", "Subtitle" to "Subtitles").forEach { (type, label) ->
+            listOf("Audio" to tr("Audio"), "Subtitle" to tr("Subtitles")).forEach { (type, label) ->
                 val tracks = n.tracks.filter { it.type == type }
                 if (tracks.isEmpty()) return@forEach
                 val reported = if (type == "Audio") n.audio else n.subtitle
                 Text(label + if (reported == null) " · $REMOTE_TRACK_UNREPORTED" else "", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val offered = if (type == "Subtitle") listOf(app.pictureshow.core.control.RemoteTrack("Subtitle", -1, "Off")) + tracks else tracks
+                    // Not shown: server track type.
+                    val offered = if (type == "Subtitle") listOf(app.pictureshow.core.control.RemoteTrack("Subtitle", -1, trIn("subtitles", "Off"))) + tracks else tracks
                     offered.forEach { track ->
                         FilterChip(remoteTrackSelected(reported, track.index), {
                             if (type == "Audio") t.controller.audio(track.index) else t.controller.subtitle(track.index)
@@ -467,13 +487,13 @@ internal fun DesktopRemotePage(c: DesktopController) {
 /** A device's report owns the value. A local draft is used only until the viewer releases the slider. */
 @Composable
 private fun DesktopRemoteVolume(host: RemoteControllerHost, state: RemoteControllerState, target: RemoteTarget, enabled: Boolean) {
-    Text("Volume", style = MaterialTheme.typography.titleSmall)
+    Text(tr("Volume"), style = MaterialTheme.typography.titleSmall)
     val reported = target.now?.volume?.takeIf { it in 0..100 }
     when {
         "SetVolume" !in target.commands ->
-            Text("Adjust volume on the device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Adjust volume on the device."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         reported == null ->
-            Text("This device hasn't reported a volume level.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("This device hasn't reported a volume level."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> {
             var draft by remember(target.session, state.generation) { mutableStateOf<Float?>(null) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -483,14 +503,14 @@ private fun DesktopRemoteVolume(host: RemoteControllerHost, state: RemoteControl
                         draft = null
                     },
                     valueRange = 0f..100f, modifier = Modifier.width(220.dp).controlFocus(RoundedCornerShape(8.dp), enabled = enabled)
-                        .probe("remote-volume").semantics { contentDescription = "Device volume" })
-                Text("${draft?.roundToInt() ?: reported}%")
+                        .probe("remote-volume").semantics { contentDescription = tr("Device volume") })
+                Text(tr("{n}%", "n" to (draft?.roundToInt() ?: reported)))
             }
         }
     }
 }
 
-private fun desktopRemoteName(target: RemoteTarget): String = buildString {
+internal fun desktopRemoteName(target: RemoteTarget): String = buildString {
     append(target.name)
     if (target.duplicateName) append(" (").append(target.device.takeLast(4)).append(')')
     if (target.client.isNotBlank() && !target.client.equals(target.name, ignoreCase = true)) append(" · ").append(target.client)
@@ -509,6 +529,6 @@ private fun formatTicks(ticks: Long): String {
 /** The sidebar's Watch together and Remote entries. */
 @Composable
 internal fun DesktopTogetherNav(root: String?, watchTogether: () -> Unit, remoteControl: () -> Unit) {
-    SidebarItem("Watch together", root == DESKTOP_ROOT_TOGETHER, "nav:together", app.pictureshow.playerActionIcon("syncplay"), watchTogether)
-    SidebarItem("Remote", root == DESKTOP_ROOT_REMOTE, "nav:remote", app.pictureshow.touchActionIcon("cast"), remoteControl)
+    SidebarItem(tr("Watch together"), root == DESKTOP_ROOT_TOGETHER, "nav:together", app.pictureshow.playerActionIcon("syncplay"), watchTogether)
+    SidebarItem(tr("Remote"), root == DESKTOP_ROOT_REMOTE, "nav:remote", app.pictureshow.touchActionIcon("cast"), remoteControl)
 }
