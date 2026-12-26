@@ -165,8 +165,10 @@ internal fun rememberOfflineDownloads(
     val places by produceState(emptyMap<String, Long>(), store, items, settled, conflicts) {
         value = withContext(Dispatchers.IO) { store.resumeTicks(items) }
     }
+    // A streamed title's stop is kept in the same place, and has no download here to speak of.
+    val shown = conflicts.filterKeys(items::contains)
     val sections = offlineSections(library, network, tv, controller.open, places, away[account.key].orEmpty())
-    return OfflineDownloadsView(controller, library, sections, conflicts, network)
+    return OfflineDownloadsView(controller, library, sections, shown, network)
 }
 
 /** One preview's choices. Held apart from its screens so TV and touch can't drift on what gets downloaded. */

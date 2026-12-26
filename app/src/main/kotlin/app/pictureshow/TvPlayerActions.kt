@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.pictureshow.ui.PlayerLook
 
 private class PlayerActionsViewport(val scroll: ScrollState) {
     var bounds by mutableStateOf<Rect?>(null)
@@ -95,7 +96,7 @@ internal fun TvPlayerActions(
                     lineTo(center.x + dx, center.y)
                     lineTo(center.x - dx, center.y + dy)
                 }
-                drawCircle(Color.Black.copy(alpha = .8f), radius = size.minDimension / 2f)
+                drawCircle(PlayerLook.shade.copy(alpha = .8f), radius = size.minDimension / 2f)
                 drawPath(path, Color.White, style = Stroke(width = 2.dp.toPx()))
             }
         }

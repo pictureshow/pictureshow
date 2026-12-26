@@ -7,9 +7,16 @@ public struct CatalogSearchResult: Sendable {
     public fileprivate(set) var rows: [SearchKind: [MediaItem]] = [:]
     public fileprivate(set) var showingFor: String?
     fileprivate var lastError: String?
-    public var failed: String? { rows.isEmpty ? lastError : nil }
+    /// Nothing was found and part of it was never answered: that isn't "No results".
+    public var failed: String? { isEmpty ? lastError : nil }
     public var isEmpty: Bool { rows.values.allSatisfy(\.isEmpty) }
     public var recentQuery: String { showingFor ?? query }
+    /// With what `old` had found of the kinds that haven't answered yet.
+    public func over(_ old: CatalogSearchResult?) -> CatalogSearchResult {
+        var both = self
+        both.rows.merge(old?.rows ?? [:]) { new, _ in new }
+        return both
+    }
     /// The kinds that found something, in the order their rows show (CAT-14b).
     public var order: [SearchKind] {
         let groups = SearchKind.allCases.compactMap { kind in rows[kind].flatMap { $0.isEmpty ? nil : (type: kind.rawValue, names: $0.map(\.name)) } }
@@ -76,10 +83,11 @@ actor SearchTitleCache {
 }
 
 extension JellyfinClient {
-    public func catalogSearch(account: Account, query: String) async throws -> CatalogSearchResult {
+    /// `soFar` hears of every kind that has answered while others are still on their way.
+    public func catalogSearch(account: Account, query: String, soFar: (@Sendable (CatalogSearchResult) async -> Void)? = nil) async throws -> CatalogSearchResult {
         let term = CatalogRules.normalizedSearch(query)
         guard term.count >= 2 else { return CatalogSearchResult(query: term) }
-        var original = await searchAll(account: account, query: term)
+        var original = await searchAll(account: account, query: term, soFar: soFar)
         try Task.checkCancellation()
         guard original.lastError == nil, original.isEmpty else { return original }
         let titles = try? await searchTitleCache.titles(for: account) {
@@ -107,20 +115,31 @@ extension JellyfinClient {
         return original
     }
 
-    private func searchAll(account: Account, query: String) async -> CatalogSearchResult {
+    /// Three at a time: a busy server answers nine at once much later than it answers the first, and a word typed on asks again.
+    private func searchAll(account: Account, query: String, soFar: (@Sendable (CatalogSearchResult) async -> Void)? = nil) async -> CatalogSearchResult {
         await withTaskGroup(of: (SearchKind, Result<[MediaItem], Error>).self) { group in
-            for kind in SearchKind.allCases {
+            var waiting = SearchKind.allCases[...]
+            func next() {
+                guard let kind = waiting.popFirst(), !Task.isCancelled else { return }
                 group.addTask {
                     do { return (kind, .success(try await self.search(account: account, query: query, kind: kind).items)) }
-                    catch { return (kind, .failure(error)) }
+                    catch where !Task.isCancelled {
+                        // A connection that broke meanwhile, as after a film: a second try opens a new one.
+                        try? await Task.sleep(for: .milliseconds(400))
+                        do { return (kind, .success(try await self.search(account: account, query: query, kind: kind).items)) }
+                        catch { return (kind, .failure(error)) }
+                    } catch { return (kind, .failure(error)) }
                 }
             }
             var found = CatalogSearchResult(query: query)
+            for _ in 0..<3 { next() }
             for await (kind, result) in group {
+                next()
                 switch result {
                 case .success(let items): found.rows[kind] = items
                 case .failure(let error): found.lastError = error.localizedDescription
                 }
+                if let soFar, !Task.isCancelled, found.rows.count < SearchKind.allCases.count { await soFar(found) }
             }
             return found
         }

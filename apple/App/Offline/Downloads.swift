@@ -43,7 +43,7 @@ struct KeptServerPlace: Identifiable, Equatable {
     var id: String { accountKey + "|" + itemID }
     let accountKey: String
     let itemID: String
-    let title: String
+    let title: String?
 }
 
 /// The quality sheet: what the server allows, what each choice costs, and what fits.
@@ -113,7 +113,7 @@ struct DownloadOptions {
     static let supported = false
     #endif
     /// OFF-PD03: what a TV says where Downloads would be.
-    static let unsupportedText = "Offline downloads aren't supported on this device"
+    static var unsupportedText: String { tr("Offline downloads aren't supported on this device") }
 
     struct Viewer {
         var account: Account
@@ -132,7 +132,11 @@ struct DownloadOptions {
     /// Viewers whose server can't issue a download token without their password (Quick Connect off).
     @Published var passwordNeeded: Set<String> = []
 
-    private let api: OfflineAPI
+    private var api: OfflineAPI
+    var deviceName: String {
+        get { api.deviceName }
+        set { api.deviceName = newValue }
+    }
     private var fileSession: URLSession!
     /// Subtitles and artwork: cross-origin redirects are refused, so the viewer's token stays on their server.
     private let sidecarSession = Downloads.sidecarSession(.default)
@@ -218,6 +222,7 @@ struct DownloadOptions {
         let present = (try? FileManager.default.contentsOfDirectory(atPath: OfflineFiles.base.path)) ?? []
         let knownDirs = Set(viewers.values.map { OfflineFiles.viewerDirectory(accountKey: $0.account.key) })
         for dir in OfflineOrphans.folders(present: present, known: knownDirs) {
+            // Not shown: log.
             log.notice("Clearing downloads that belong to no viewer: \(dir, privacy: .public)")
             try? FileManager.default.removeItem(at: OfflineFiles.base.appendingPathComponent(dir))
         }
@@ -345,7 +350,7 @@ struct DownloadOptions {
         }
         let subtitles = entry.tracks.filter { $0.type == "subtitle" }.compactMap { track -> LocalSubtitle? in
             guard let rid = track.resourceId, let resource = entry.resources.first(where: { $0.id == rid && $0.complete }) else { return nil }
-            return LocalSubtitle(serverIndex: track.serverIndex, label: track.label, language: track.language, url: v.files.resourceURL(entry.id, resource))
+            return LocalSubtitle(serverIndex: track.serverIndex, label: track.shownLabel, language: track.language, url: v.files.resourceURL(entry.id, resource))
         }
         return LocalMedia(accountKey: key, entry: entry, url: url, subtitles: subtitles)
     }
@@ -406,6 +411,7 @@ struct DownloadOptions {
         let streams = source?.mediaStreams ?? []
         for audio in streams where audio.type == "Audio" {
             let kept = !isVideo || audio.index == (source?.defaultAudioStreamIndex ?? streams.first { $0.type == "Audio" }?.index)
+            // Not shown: saved on disk; translated in OfflineTrack.shownLabel when shown.
             tracks.append(OfflineTrack(serverIndex: audio.index, type: "audio", label: audio.displayTitle ?? audio.language ?? "Audio",
                                        language: audio.language, isDefault: audio.isDefault, isForced: false, codec: audio.codec, resourceId: nil, available: kept))
         }
@@ -418,6 +424,7 @@ struct DownloadOptions {
             let save = saved.contains { $0.index == sub.index }
             let rid = save ? "sub-\(sub.index)" : nil
             if save { resources.append(OfflineResource(id: rid!, role: .subtitle, path: "sub-\(sub.index).vtt", required: false, serverStreamIndex: sub.index, mimeType: "text/vtt")) }
+            // Not shown: saved on disk; translated in OfflineTrack.shownLabel when shown.
             tracks.append(OfflineTrack(serverIndex: sub.index, type: "subtitle", label: sub.displayTitle ?? sub.language ?? "Subtitles", language: sub.language,
                                        isDefault: sub.isDefault, isForced: sub.isForced, codec: sub.codec, resourceId: rid,
                                        available: save || (!isVideo && !sub.isExternal)))
@@ -492,6 +499,7 @@ struct DownloadOptions {
             OfflineResource(id: "art", role: .artwork, path: "art.jpg", required: false, mimeType: "image/jpeg"),
         ]
         let tracks = (source?.mediaStreams ?? []).filter { $0.type == "Audio" }.map {
+            // Not shown: saved on disk; translated in OfflineTrack.shownLabel when shown.
             OfflineTrack(serverIndex: $0.index, type: "audio", label: $0.displayTitle ?? $0.language ?? "Audio", language: $0.language,
                          isDefault: $0.isDefault, isForced: false, codec: $0.codec, resourceId: nil, available: true)
         }
@@ -624,7 +632,7 @@ struct DownloadOptions {
         try? FileManager.default.removeItem(at: files.root)
         let device = downloadDevice(account)
         if let token = DownloadTokens.read(device) {
-            PendingRevocations.add(.init(server: account.server.url.absoluteString, deviceID: device))
+            PendingRevocations.add(.init(server: account.server.url.absoluteString, deviceID: device, serverID: account.server.serverId))
             Task { await revoke(server: account.server, deviceID: device, token: token) }
         }
     }
@@ -640,8 +648,10 @@ struct DownloadOptions {
         v.sequence += 1
         viewers[key] = v
         let event = OfflineOutboxEvent(op: op, server: v.account.server.url.absoluteString, viewer: v.account.userId, itemId: itemID,
-                                       positionTicks: positionTicks, sequence: v.sequence, base: v.lastKnown[itemID] ?? OfflineUserData())
+                                       positionTicks: positionTicks, sequence: v.sequence, base: v.lastKnown[itemID] ?? OfflineUserData(),
+                                       watchedAt: Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
         guard let result = try? reduceOfflineOutbox(v.outbox[itemID], event) else { log.error("outbox \(op, privacy: .public) threw"); return }
+        // Not shown: log.
         log.info("outbox local \(op, privacy: .public) phase \(result.entry?.phase ?? "gone", privacy: .public) ignored \(result.ignored ?? "-", privacy: .public)")
         setOutbox(key, itemID, result.entry)
     }
@@ -663,6 +673,26 @@ struct DownloadOptions {
         }
     }
 
+    /// A stream of a downloaded title began here and the server took it. The date that start set is this device's own (OFF-08).
+    func onlineViewingStarted(_ account: Account, itemID: String, data: ItemUserData) {
+        guard let v = viewers[account.key] else { return }
+        let current = OfflineUserData(positionTicks: data.playbackPositionTicks, played: data.played, playCount: data.playCount ?? 0, lastPlayedDate: data.lastPlayedDate)
+        if let known = v.lastKnown[itemID], known.played || !current.played {
+            viewers[account.key]?.lastKnown[itemID]?.lastPlayedDate = current.lastPlayedDate
+            saveLastKnown(account.key)
+        }
+        if let entry = v.outbox[itemID], let result = try? reduceOfflineOutbox(entry, OfflineOutboxEvent(op: "started", current: current)), result.entry != entry {
+            setOutbox(account.key, itemID, result.entry)
+        }
+    }
+
+    /// The viewer marked a title, its season or its show while online: its downloads learn it like a viewing.
+    func markedOnline(_ account: Account, _ itemID: String) {
+        for entry in entries(account) where [entry.itemId, entry.labels.seasonId, entry.labels.seriesId].contains(itemID) {
+            onlineViewingStopped(account: account, itemID: entry.itemId)
+        }
+    }
+
     /// OFF-07/08: brings each unsent place to the server, server-wins: a field the server changed since its base stays the server's.
     func sync(_ key: String) async {
         guard Self.supported, !syncing.contains(key), let v = viewers[key], v.account.isSignedIn, !v.outbox.isEmpty, networkUp else { return }
@@ -679,6 +709,7 @@ struct DownloadOptions {
             while steps < 8 {
                 steps += 1
                 guard let result = try? reduceOfflineOutbox(entry, event) else { log.error("outbox \(event.op, privacy: .public) threw"); break }
+                // Not shown: log.
                 log.info("outbox \(event.op, privacy: .public) -> \(result.effect, privacy: .public) phase \(result.entry?.phase ?? "gone", privacy: .public)")
                 setOutbox(key, itemID, result.entry)
                 guard let next = result.entry else {
@@ -695,14 +726,15 @@ struct DownloadOptions {
                 case "write":
                     guard stillOwned() else { return }
                     let write = result.write ?? OfflineUserDataWrite()
-                    guard let status = try? await api.writeUserData(account, itemID: itemID, positionTicks: write.positionTicks, played: write.played) else { return }
+                    guard let status = try? await api.writeUserData(account, itemID: itemID, positionTicks: write.positionTicks, played: write.played, date: write.lastPlayedDate) else { return }
+                    // Not shown: log.
                     log.info("outbox write status \(status, privacy: .public)")
                     event = OfflineOutboxEvent(op: "write-result", status: status)
                 case "readback":
                     guard let d = try? await api.userData(account, itemID: itemID) else { return }
                     event = OfflineOutboxEvent(op: "readback", current: Self.core(d))
                 case "conflict":
-                    let title = viewers[key]?.manifest.entries.first { $0.itemId == itemID }?.labels.title ?? "A download"
+                    let title = viewers[key]?.manifest.entries.first { $0.itemId == itemID }?.labels.title
                     let notice = KeptServerPlace(accountKey: key, itemID: itemID, title: title)
                     if !kept.contains(notice) { kept.append(notice) }
                     steps = 99
@@ -742,6 +774,7 @@ struct DownloadOptions {
         let before = v.manifest.entries[index]
         guard let result = try? reduceOfflineJob(before.job, event) else { return }
         if let ignored = result.ignored {
+            // Not shown: log.
             if event.op != "network-back" { log.debug("job \(event.op, privacy: .public) ignored: \(ignored, privacy: .public)") }
             return
         }
@@ -795,7 +828,10 @@ struct DownloadOptions {
             guard reserve(key, entryID) else { return }
             apply(key, entryID, OfflineJobEvent(op: "prepared", attempt: attempt))
             await fetchSidecars(key, entryID, account: account, device: device, token: token)
+            // The system goes on with a download by itself, in another network too; what it has been given can't be held back (AUTH-25).
+            let there = (try? await SignInGate.pass(account.server, token: token)) != nil
             guard let fresh = self.entry(key, entryID), fresh.job.attempt == attempt, fresh.job.phase == .transferring else { return }
+            guard there else { apply(key, entryID, OfflineJobEvent(op: "network-lost")); rest(key, entryID); return }
             launchMedia(key, fresh, account: account, device: device, token: token)
         }
     }
@@ -858,9 +894,16 @@ struct DownloadOptions {
             }
             guard let url else { continue }
             var request = URLRequest(url: url, timeoutInterval: 60)
+            // Not shown: HTTP header.
             request.setValue(api.authorization(deviceID: device, token: token), forHTTPHeaderField: "Authorization")
-            guard let (data, response) = try? await sidecarSession.data(for: MediaRequests.adding(request)), let http = response as? HTTPURLResponse,
-                  Self.servedBy(account.server.url, http), (200..<300).contains(http.statusCode), !(http.value(forHTTPHeaderField: "Content-Type") ?? "").contains("text/html") else { continue }
+            let asked = MediaRequests.adding(request)
+            func fetch() async throws -> Data {
+                try await SignInGate.pass(account.server, token: token)
+                guard let (data, response) = try? await sidecarSession.data(for: asked), let http = response as? HTTPURLResponse else { throw ClientError.network }
+                guard Self.servedBy(account.server.url, http), (200..<300).contains(http.statusCode), !(http.value(forHTTPHeaderField: "Content-Type") ?? "").contains("text/html") else { throw ClientError.invalidResponse }
+                return data
+            }
+            guard let data = try? await (resource.role == .artwork ? PictureData.ask(fetch) : fetch()), resource.role != .artwork || PictureData.whole(data) else { continue }
             let target = files.resourceURL(entryID, resource)
             guard (try? files.write(data, to: target)) != nil else { continue }
             let sha = try? OfflineFiles.sha256(of: target)
@@ -912,6 +955,7 @@ struct DownloadOptions {
             } else {
                 guard let url = try? requestURL(account.server, offlineOriginalRequest(itemId: entry.itemId)) else { return }
                 var request = URLRequest(url: url)
+                // Not shown: HTTP header.
                 request.setValue(api.authorization(deviceID: device, token: token), forHTTPHeaderField: "Authorization")
                 request.allowsExpensiveNetworkAccess = expensive
                 request.allowsConstrainedNetworkAccess = expensive
@@ -956,6 +1000,7 @@ struct DownloadOptions {
     private func begin(_ task: URLSessionTask, asking request: URLRequest?) {
         guard let request, let url = request.url, !HeaderStore.fields(for: url).isEmpty else { task.resume(); return }
         var question = MediaRequests.adding(request)
+        // Not shown: HTTP header.
         question.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         Task {
             if let (bytes, response) = try? await sidecarSession.bytes(for: question) {
@@ -1069,10 +1114,11 @@ struct DownloadOptions {
     }
 
     /// One attempt's transfer ended without the file. Failed means the server said so; otherwise wait for network.
-    private func transferEnded(_ tag: TaskTag, error: Error?, status: Int?) {
+    /// `asked` is what the transfer had asked with; its refusal ends that sign-in, never a newer one (AUTH-30).
+    private func transferEnded(_ tag: TaskTag, error: Error?, status: Int?, asked: String? = nil) {
         guard let entry = entry(tag.viewer, tag.entryID), entry.job.attempt == tag.attempt, entry.job.phase == .transferring,
               let account = viewers[tag.viewer]?.account else { return }
-        if let status, !(200..<300).contains(status) {
+        if let status, status != 401, !(200..<300).contains(status) {
             apply(tag.viewer, tag.entryID, OfflineJobEvent(op: "fail", attempt: tag.attempt, reason: status == 403 ? "denied" : "http-\(status)"))
             return
         }
@@ -1080,16 +1126,34 @@ struct DownloadOptions {
             let answered: Bool
             do { _ = try await api.itemFacts(account, itemID: entry.itemId); answered = true }
             catch OfflineAPI.Failure.server { answered = true }
-            catch { answered = false }
+            catch { answered = status == 401 }
+            // A converted download only says that it broke, never that it was refused.
+            let ended = answered ? await signInEnded(account, itemID: entry.itemId) : false
             guard let now = self.entry(tag.viewer, tag.entryID), now.job.attempt == tag.attempt else { return }
             if answered && networkUp {
                 // The server is there and the transfer still broke: one restart, then a failed row.
-                apply(tag.viewer, tag.entryID, OfflineJobEvent(op: "fail", attempt: tag.attempt, reason: "transfer"))
+                apply(tag.viewer, tag.entryID, OfflineJobEvent(op: "fail", attempt: tag.attempt, reason: ended || status == 401 ? "http-401" : "transfer"))
+                if signInRenewed(account, asked: asked) { retry(account, tag.entryID) }
             } else {
                 apply(tag.viewer, tag.entryID, OfflineJobEvent(op: "network-lost"))
                 rest(tag.viewer, tag.entryID)
             }
         }
+    }
+
+    /// Whether the server has ended the downloads' own sign-in, by the owner's "Remove" or a new password: then it goes, and the next
+    /// try fetches its own.
+    private func signInEnded(_ account: Account, itemID: String) async -> Bool {
+        let device = downloadDevice(account)
+        guard let token = DownloadTokens.read(device) else { return true }
+        var own = account
+        own.accessToken = token; own.deviceID = device
+        do { _ = try await api.itemFacts(own, itemID: itemID) } catch OfflineAPI.Failure.signedOut {
+            // One made meanwhile stays.
+            if DownloadTokens.read(device) == token { DownloadTokens.delete(device) }
+            return true
+        } catch {}
+        return false
     }
 
     /// Rests between attempts: 5 s doubling to 5 minutes, each download on its own timer. A real network change ends every rest.
@@ -1129,9 +1193,8 @@ struct DownloadOptions {
 
     enum TokenError: Error { case needsPassword }
 
-    private func downloadDevice(_ account: Account) -> String {
-        let serverId = account.server.serverId
-        return offlineDownloadSetDevice(installationDeviceId: account.deviceID, serverId: serverId.isEmpty ? account.server.url.absoluteString : serverId, userId: account.userId)
+    func downloadDevice(_ account: Account) -> String {
+        downloadsDevice(of: account.deviceID, user: account.userId, on: account.server)
     }
 
     private func downloadToken(_ account: Account, device: String) async throws -> String {
@@ -1147,8 +1210,9 @@ struct DownloadOptions {
     @discardableResult
     func settleIssuedToken(_ token: String, account: Account, device: String) -> Bool {
         if viewers[account.key] != nil { DownloadTokens.write(token, device); return true }
+        // Not shown: log.
         log.notice("A download token arrived after its viewer signed out; ending it")
-        PendingRevocations.add(.init(server: account.server.url.absoluteString, deviceID: device))
+        PendingRevocations.add(.init(server: account.server.url.absoluteString, deviceID: device, serverID: account.server.serverId))
         Task { await revoke(server: account.server, deviceID: device, token: token) }
         return false
     }
@@ -1159,8 +1223,29 @@ struct DownloadOptions {
         guard let token = try? await api.issueByPassword(account, deviceID: device, password: password),
               settleIssuedToken(token, account: account, device: device) else { return false }
         passwordNeeded.remove(account.key)
-        for entry in entries(account) where entry.job.phase == .failed && entry.job.failure == "needs-password" { retry(account, entry.id) }
+        for entry in entries(account) where signInMissing(entry) { retry(account, entry.id) }
         return true
+    }
+
+    /// AUTH-30: the server has just signed the downloads out with every other device; the new password signs them in again. One that
+    /// was running may have been refused already, and its sign-in ended with that.
+    func passwordChanged(_ account: Account, _ password: String) async {
+        guard viewers[account.key] != nil, DownloadTokens.read(downloadDevice(account)) != nil || entries(account).contains(where: signInMissing) else { return }
+        // What the system keeps to go on with a paused one still asks with the old sign-in.
+        if let files = viewers[account.key]?.files {
+            for entry in entries(account) { for resource in entry.resources { try? FileManager.default.removeItem(at: files.resumeDataURL(entry.id, resource.id)) } }
+        }
+        if !(await providePassword(account, password)) { passwordNeeded.insert(account.key) }
+    }
+
+    /// The downloads have been given another sign-in since `asked` was sent.
+    func signInRenewed(_ account: Account, asked: String?) -> Bool {
+        guard let asked, let now = DownloadTokens.read(downloadDevice(account)) else { return false }
+        return !asked.contains(now)
+    }
+
+    private func signInMissing(_ entry: OfflineEntry) -> Bool {
+        entry.job.phase == .failed && ["needs-password", "http-401", "token"].contains(entry.job.failure ?? "")
     }
 
     private func revoke(server: Server, deviceID: String, token: String) async {
@@ -1178,7 +1263,10 @@ struct DownloadOptions {
         for pending in PendingRevocations.all() {
             guard let url = URL(string: pending.server) else { continue }
             guard let token = DownloadTokens.read(pending.deviceID) else { PendingRevocations.remove(pending.deviceID); continue }
-            await revoke(server: Server(url: url), deviceID: pending.deviceID, token: token)
+            let id = pending.serverID ?? ""
+            // One saved before the id was: over plain http nobody can say whether its server answers there, so it waits.
+            guard !id.isEmpty || WhoAnswers.plain(pending.server) == nil else { continue }
+            await revoke(server: SignInGate.now(Server(url: url, id: id)), deviceID: pending.deviceID, token: token)
         }
     }
 
@@ -1272,6 +1360,8 @@ extension Downloads: URLSessionDownloadDelegate, AVAssetDownloadDelegate {
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let description = task.taskDescription, id = task.taskIdentifier
         let isAsset = task is AVAssetDownloadTask
+        // Not shown: HTTP header.
+        let asked = (task as? AVAssetDownloadTask)?.urlAsset.url.query ?? task.originalRequest?.value(forHTTPHeaderField: "Authorization")
         MainActor.assumeIsolated {
             defer { stopping.remove(id); finished.remove(id); failedStatus[id] = nil; hlsLocations[id] = nil }
             guard let tag = TaskTag(description) else { return }
@@ -1283,7 +1373,7 @@ extension Downloads: URLSessionDownloadDelegate, AVAssetDownloadDelegate {
                 guard error == nil, let location = hlsLocations[id], let v = viewers[tag.viewer], let entry = entry(tag.viewer, tag.entryID),
                       entry.job.attempt == tag.attempt, let media = entry.resources.first(where: { $0.id == tag.resourceID }) else {
                     if let location = hlsLocations[id] { try? FileManager.default.removeItem(at: location) }
-                    transferEnded(tag, error: error, status: nil); return
+                    transferEnded(tag, error: error, status: nil, asked: asked); return
                 }
                 let target = v.files.resourceURL(entry.id, media)
                 do {
@@ -1292,12 +1382,12 @@ extension Downloads: URLSessionDownloadDelegate, AVAssetDownloadDelegate {
                     try FileManager.default.moveItem(at: location, to: target)
                 } catch {
                     log.error("package move failed: \(error.localizedDescription, privacy: .public)")
-                    transferEnded(tag, error: error, status: nil); return
+                    transferEnded(tag, error: error, status: nil, asked: asked); return
                 }
                 apply(tag.viewer, tag.entryID, OfflineJobEvent(op: "transfer-complete", attempt: tag.attempt))
                 return
             }
-            if let status = failedStatus[id] { transferEnded(tag, error: nil, status: status == -1 ? nil : status); return }
+            if let status = failedStatus[id] { transferEnded(tag, error: nil, status: status == -1 ? nil : status, asked: asked); return }
             if error == nil, finished.contains(id) {
                 apply(tag.viewer, tag.entryID, OfflineJobEvent(op: "transfer-complete", attempt: tag.attempt))
                 return
@@ -1306,7 +1396,7 @@ extension Downloads: URLSessionDownloadDelegate, AVAssetDownloadDelegate {
             if let data = (error as NSError?)?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, let v = viewers[tag.viewer] {
                 try? v.files.write(data, to: v.files.resumeDataURL(tag.entryID, tag.resourceID))
             }
-            transferEnded(tag, error: error, status: nil)
+            transferEnded(tag, error: error, status: nil, asked: asked)
         }
     }
 }
@@ -1339,13 +1429,20 @@ struct TaskTag: CustomStringConvertible {
 
 /// Which originals this device can play as they are (OFF-02: Original requires local codec and track support).
 enum OriginalSupport {
-    static func playsHere(_ source: MediaSource?) -> Bool {
+    static func playsHere(_ source: MediaSource?, on device: AppleVideo = .device) -> Bool {
         guard let source else { return false }
         let containers = Set((source.container ?? "").lowercased().split(separator: ",").map(String.init))
         guard !containers.isDisjoint(with: ["mp4", "m4v", "mov"]) else { return false }
-        let video = source.mediaStreams.first { $0.type == "Video" }?.codec?.lowercased()
+        let picture = source.mediaStreams.first { $0.type == "Video" }, video = picture?.codec?.lowercased()
         let audio = source.mediaStreams.filter { $0.type == "Audio" }.compactMap { $0.codec?.lowercased() }
-        let videoOK = video == nil || ["h264", "hevc", "h265", "mpeg4"].contains(video!)
+        let videoOK: Bool
+        switch video {
+        case nil, "h264", "mpeg4": videoOK = true
+        // Under any other name (hev1) the player shows no picture.
+        case "hevc", "h265": videoOK = device.hevcLevel > 0 && picture?.codecTag.map { ["hvc1", "dvh1"].contains($0.lowercased()) } ?? true
+        case "av1": videoOK = device.av1Level > 0
+        default: videoOK = false
+        }
         let audioOK = audio.isEmpty || audio.contains { ["aac", "ac3", "eac3", "mp3", "alac", "flac", "opus"].contains($0) }
         return videoOK && audioOK
     }
@@ -1435,7 +1532,7 @@ enum DownloadTokens {
 
 /// Download-set tokens still owed a revocation after a sign-out with the server out of reach. No token here.
 enum PendingRevocations {
-    struct Item: Codable, Equatable { let server: String; let deviceID: String }
+    struct Item: Codable, Equatable { let server: String; let deviceID: String; var serverID: String? }
     private static let key = "offline.pendingRevocations.v1"
     static func all() -> [Item] {
         (UserDefaults.standard.data(forKey: key)).flatMap { try? JSONDecoder().decode([Item].self, from: $0) } ?? []
@@ -1448,6 +1545,7 @@ enum PendingRevocations {
 extension OfflineEntry {
     /// The title as the manifest remembers it, for screens that draw a `MediaItem` while the server is away.
     var offlineItem: MediaItem {
+        // Not shown: Jellyfin item types.
         var item = MediaItem(id: itemId, name: labels.title, type: kind == .episode ? "Episode" : "Movie", runTimeTicks: runtimeTicks)
         item.seriesName = labels.seriesName
         item.seriesId = labels.seriesId
@@ -1461,11 +1559,12 @@ extension OfflineEntry {
 
     var qualityLabel: String {
         switch preset {
-        case .original: "Original"
-        case .video720: "Compatible 720p"
-        case .video1080: "Compatible 1080p"
-        case .audio128: "Compatible audio 128 kbps"
-        case .audio256: "Compatible audio 256 kbps"
+        // For translators: a download's quality: the file as it is on the server.
+        case .original: return tr("Original")
+        case .video720: return tr("Compatible, up to 720p")
+        case .video1080: return tr("Compatible, up to 1080p")
+        case .audio128: return tr("Compatible audio, 128 kbps")
+        case .audio256: return tr("Compatible audio, 256 kbps")
         }
     }
 
@@ -1475,19 +1574,37 @@ extension OfflineEntry {
             var seen: [String] = [], unnamed = 0
             for track in undownloadedTracks(type: type) {
                 guard let code = track.language, !code.isEmpty else { unnamed += 1; continue }
-                let name = Locale.current.localizedString(forLanguageCode: code) ?? code
+                let name = Words.locale.localizedString(forLanguageCode: code).map(Words.given) ?? code
                 if !seen.contains(name) { seen.append(name) }
             }
-            if unnamed > 0 { seen.append(unnamed == 1 ? "1 other" : "\(unnamed) others") }
+            if unnamed > 0 { seen.append(trn(unnamed, "{n} other", "{n} others")) }
             return seen
-        }
-        func list(_ items: [String]) -> String {
-            items.count <= 1 ? (items.first ?? "") : items.dropLast().joined(separator: ", ") + " and " + items.last!
         }
         var parts: [String] = []
         let audio = names("audio"), subs = names("subtitle")
-        if !audio.isEmpty { parts.append(list(audio) + " audio") }
-        if !subs.isEmpty { parts.append(list(subs) + " subtitles") }
-        return parts.isEmpty ? nil : "Not downloaded: " + parts.joined(separator: "; ")
+        if !audio.isEmpty {
+            // For translators: "Spanish and French audio". {languages} may hold several.
+            parts.append(tr("{languages} audio", ["languages": listed(audio)]))
+        }
+        if !subs.isEmpty {
+            // For translators: "Spanish and French subtitles". {languages} may hold several.
+            parts.append(tr("{languages} subtitles", ["languages": listed(subs)]))
+        }
+        guard let first = parts.first else { return nil }
+        let joined = parts.dropFirst().reduce(first) { some, next in
+            // For translators: two groups after each other: "Spanish audio; French subtitles".
+            tr("{some}; {next}", ["some": some, "next": next])
+        }
+        // For translators: {tracks} is "Spanish audio; French subtitles", or one of the two.
+        return tr("Not downloaded: {tracks}", ["tracks": joined])
+    }
+}
+
+extension OfflineTrack {
+    /// Fallback labels saved on disk stay in English and are translated here when shown.
+    var shownLabel: String {
+        if label == "Audio" { return tr("Audio") }
+        if label == "Subtitles" { return tr("Subtitles") }
+        return label
     }
 }

@@ -14,6 +14,7 @@ public enum CastMedia {
             audio["VideoCodec"] = ""
             transcode.append(audio)
         }
+        // Not shown: the server's name for what the receiver plays.
         return ["Name":"Pictureshow Cast receiver","MaxStreamingBitrate":20_000_000,"MaxStaticBitrate":20_000_000,
                 "DirectPlayProfiles":direct,"TranscodingProfiles":transcode,
                 "ContainerProfiles":[Any](),
@@ -38,6 +39,7 @@ public enum CastMedia {
         try CastJSON.fields(input,allowed:keys,required:keys)
         for k in keys.subtracting(["source"]) { _ = try CastJSON.string(input[k]) }
         let method = input["method"] as! String
+        // Not shown: internal vector validation error.
         guard ["DirectPlay","DirectStream","Transcode"].contains(method) else { throw CastJSON.error("unknown play method") }
         let source = try CastJSON.object(input["source"])
         try CastJSON.fields(source,allowed:["Id","Container","Name","ETag","LiveStreamId","IsInfiniteStream","TranscodingSubProtocol","TranscodingContainer","RunTimeTicks","SupportsDirectPlay","SupportsDirectStream","SupportsTranscoding","TranscodingUrl","MediaStreams","RequiredHttpHeaders","DefaultAudioStreamIndex","DefaultSubtitleStreamIndex"])
@@ -53,7 +55,8 @@ public enum CastMedia {
             for stream in decoded.mediaStreams where stream.type == "Subtitle" && stream.isTextSubtitleStream && !stream.isExternalURL {
                 let path = "/Videos/"+ServerURLs.encode(item)+"/"+ServerURLs.encode(sourceID)+"/Subtitles/\(stream.index)/0/Stream.vtt"
                 let base = (input["serverUrl"] as! String).replacingOccurrences(of:"/+$",with:"",options:.regularExpression)+path
-                subtitles.append(["trackId":stream.index+1,"streamIndex":stream.index,"label":stream.displayTitle ?? stream.title ?? stream.language ?? "Subtitle \(stream.index)","language":stream.language as Any? ?? NSNull(),"url":mediaURL(base,token:token)])
+                // For translators: a subtitle track nobody named, with its number.
+                subtitles.append(["trackId":stream.index+1,"streamIndex":stream.index,"label":stream.displayTitle ?? stream.title ?? stream.language ?? tr("Subtitle {n}", ["n": stream.index]),"language":stream.language as Any? ?? NSNull(),"url":mediaURL(base,token:token)])
             }
         }
         return ["url":mediaURL(input["url"] as! String,token:token),"contentType":contentType,"subtitles":subtitles]

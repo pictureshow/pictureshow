@@ -128,6 +128,23 @@ final class SyncPlayAppTests: XCTestCase {
         XCTAssertEqual(controller.lastControlOrigin, .server)
     }
 
+    /// SYN-03: one member's lost line is its own; everybody else goes on watching.
+    func testALostLineNeverPausesTheGroup() throws {
+        let (app, fake) = try model()
+        join(app, fake)
+        let controller = groupViewing(app)
+        defer { controller.close(reason: .MANUAL_LEAVE) }
+        controller.syncApply(positionTicks: nil, playing: true)
+        XCTAssertNotEqual(controller.player.rate, 0, "It has to be playing for the pause to be one")
+        fake.posted.removeAll()
+        XCTAssertTrue(controller.reconnect(audio: nil, subtitle: -1, forced: false))
+        let settled = expectation(description: "rate notifications delivered")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { settled.fulfill() }
+        wait(for: [settled], timeout: 2)
+        XCTAssertEqual(controller.player.rate, 0)
+        XCTAssertFalse(fake.operations.contains("Pause"))
+    }
+
     func testClosingAGroupViewingStaysInTheGroupAndShowsTheReminder() throws {
         let (app, fake) = try model()
         join(app, fake)

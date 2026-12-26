@@ -58,7 +58,7 @@ class DetailPlayAgainTest {
         }
         compose.mainClock.advanceTimeBy(2_000)
         if (finishedLine != null) {
-            check(texts("Play from start when ready") == 0 && texts("Play from start") == 0) { "the wait offers Play from start" }
+            check(texts("From start when ready") == 0 && texts("From start") == 0) { "the wait offers Play from start" }
         }
         compose.runOnIdle { state.value = state.value.copy(loading = false, playbackPending = false, readSucceeded = true) }
         compose.mainClock.advanceTimeBy(2_000)
@@ -72,7 +72,7 @@ class DetailPlayAgainTest {
         check(texts(line) == 1) { "the Finished line is missing" }
         check(texts("Play again") > 0) { "Play doesn't read Play again" }
         check(texts("Resume from 0:30") == 0) { "Play still resumes" }
-        check(texts("Play from start") == 0) { "Play from start is offered after a finish" }
+        check(texts("From start") == 0) { "Play from start is offered after a finish" }
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf(film to false), plays) }
     }
@@ -81,7 +81,7 @@ class DetailPlayAgainTest {
         val plays = returnTo(null)
         compose.onNodeWithTag("detail:play").assertIsFocused()
         check(texts("Play again") == 0) { "Play again without a finish" }
-        check(texts("Play from start") > 0) { "Play from start is missing" }
+        check(texts("From start") > 0) { "Play from start is missing" }
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf(film to true), plays) }
     }

@@ -32,6 +32,25 @@ struct PreparedTrack {
     var local = false
 }
 
+/// A song taken out of Up next, and the edit that puts it back.
+/// What the listener just took off the list, for its Undo: one song, or all that was to come.
+struct RemovedTracks {
+    enum Kind { case song(String?), upcoming(Int) }
+    /// The song the list goes back to.
+    let entry: String
+    let kind: Kind
+    /// Where it stood in Up next.
+    let row: Int
+    let back: [String: Any]
+
+    var words: String {
+        switch kind {
+        case .song(let title): tr("Removed {title}", ["title": title ?? tr("Unknown track")])
+        case .upcoming(let count): trn(count, "Cleared {n} song", "Cleared {n} songs")
+        }
+    }
+}
+
 struct MusicPrompt: Identifiable {
     let id = UUID()
     var play: MusicPlay
@@ -51,15 +70,25 @@ struct MusicPrompt: Identifiable {
     @Published private(set) var committed: [String: Any] = [:]
     @Published private(set) var cards: [String: MusicCard] = [:]
     @Published private(set) var contextName: String?
+    /// The entries the listener put in the queue one by one.
+    /// The song last taken out of Up next, until the list is closed (QUE-03).
+    @Published private(set) var removed: RemovedTracks?
     @Published private(set) var isPlaying = false
-    @Published private(set) var buffering = false
+    @Published private(set) var buffering = false { didSet { if buffering != oldValue { showWaiting() } } }
+    /// Standing still for long enough to say so.
+    @Published private(set) var waiting = false
+    private var soon: Task<Void, Never>?
     @Published private(set) var outputActive = false
+    /// A call or another app has the sound.
+    @Published private(set) var interrupted = false
     @Published private(set) var seconds: Double = 0
     @Published private(set) var output: MusicOutput?
     @Published var message: String?
     @Published private(set) var canRetrySave = false
     @Published var prompt: MusicPrompt?
     @Published var showingNowPlaying = false
+    /// The viewer took this queue off Home (MUS-14). It stays under Music, and the next play brings it back.
+    @Published private(set) var putAway = false
     /// Tracks downloaded for this viewer, as last read; their art is the saved file.
     @Published private(set) var downloadedNow: Set<String> = []
 
@@ -83,7 +112,9 @@ struct MusicPrompt: Identifiable {
     // The queue.
     private var queueStore: [String: Any] = [:]
     private var sequence: Int64 = 0
-    private var playContext: String?
+    /// Which album, playlist or mix the queue came from.
+    private(set) var playContext: String?
+    private(set) lazy var mark = MusicMark(self)
     private var session: [String: Any] = [:]
     private var binding = 0
     private var tail: Task<Void, Never>?
@@ -92,6 +123,10 @@ struct MusicPrompt: Identifiable {
     // The output.
     private(set) var engine: MusicEngine?
     private var prepared: [String: PreparedTrack] = [:]
+    /// Songs whose file didn't open here, by id: the server converts them (`convertInstead`).
+    private var converted: Set<String> = []
+    /// The next window starts the player anew: the song it held didn't open.
+    private var reopening = false
     private var preparing: Task<Void, Never>?
     private var ceiling = 0
     private var ticker: Task<Void, Never>?
@@ -137,6 +172,8 @@ struct MusicPrompt: Identifiable {
         if let d = engine?.duration { return d }
         return currentCard?.durationTicks.map { Double($0) / 10_000_000 }.flatMap { $0 > 0 ? $0 : nil }
     }
+    /// Some of the queue has been heard, so playing goes on rather than starts.
+    var underway: Bool { sounding || positionSeconds >= 1 || current != order.first }
     var positionSeconds: Double { engine != nil ? seconds : Double(positionTicks) / 10_000_000 }
     var hasNext: Bool { !upNext.isEmpty || repeatMode != "off" }
 
@@ -191,10 +228,10 @@ struct MusicPrompt: Identifiable {
         restoring?.cancel()
         reports = [:]; viewings = [:]
         session = [:]
-        playContext = nil; contextName = nil
+        playContext = nil; contextName = nil; putAway = false
         sequence = 0
         cards = [:]
-        message = nil; prompt = nil; canRetrySave = false; showingNowPlaying = false
+        message = nil; prompt = nil; removed = nil; canRetrySave = false; showingNowPlaying = false
         downloadedNow = next.flatMap { local?.downloaded($0) } ?? []
         queueStore = ["committed": ["server": next?.server.serverId ?? "", "viewer": next?.userId ?? ""]]
         committed = (try? ControlReducers.reduce(suite: "queue-edit", operation: "store", state: queueStore, event: ["op": "retry-persist"]))?["committed"] as? [String: Any] ?? [:]
@@ -226,10 +263,11 @@ struct MusicPrompt: Identifiable {
         cards = Dictionary(saved.cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         playContext = saved.context
         contextName = saved.contextName
+        putAway = saved.putAway
         sequence = saved.sequence
         let removed = (restored["removed"] as? [String] ?? []).count
         _ = await commitPending(account)
-        if removed > 0 { message = "\(removed) saved \(removed == 1 ? "track is" : "tracks are") no longer available." }
+        if removed > 0 { message = trn(removed, "{n} saved track is no longer available.", "{n} saved tracks are no longer available.") }
     }
 
     private func renewed() async {
@@ -258,12 +296,18 @@ struct MusicPrompt: Identifiable {
     func request(_ play: MusicPlay) {
         enqueueFor(play.owner) {
             guard self.admittedNow() else { return }
-            switch MusicQueue.playDecision(context: play.context, queueEntries: self.order.count, queueContext: self.playContext) {
+            switch MusicQueue.playDecision(context: play.context, queueEntries: self.order.count, queueContext: self.playContext,
+                                             byHandWaiting: self.waitsByHand) {
             case "play": await self.start(play)
             case "jump": await self.jumpOrStart(play)
             default: self.prompt = MusicPrompt(play: play)
             }
         }
+    }
+    /// MUS-08: an album that plays gives way to the next one picked. Only what the listener put in the queue and hasn't heard
+    /// yet is worth a question.
+    private var waitsByHand: Bool {
+        MusicQueue.byHandWaiting(committed, paused: paused, ticks: positionTicks)
     }
 
     /// "Replace queue" in the confirmation.
@@ -278,7 +322,10 @@ struct MusicPrompt: Identifiable {
     private func jumpOrStart(_ play: MusicPlay) async {
         let media = play.start.flatMap { play.tracks.indices.contains($0) ? play.tracks[$0].id : nil }
         let entry = (committed["entries"] as? [[String: Any]] ?? []).first { $0["media"] as? String == media }?["id"] as? String
-        guard !play.shuffle, let entry else { return await start(play) }
+        guard !play.shuffle, let entry else {
+            if waitsByHand { prompt = MusicPrompt(play: play) } else { await start(play) }
+            return
+        }
         activate()
         applySession("viewer-play")
         await commit(["op": "jump", "entry": entry])
@@ -293,6 +340,7 @@ struct MusicPrompt: Identifiable {
         for card in limited { cards[card.id] = card }
         playContext = play.context
         contextName = play.contextName
+        removed = nil
         let ids = entries.compactMap { $0["id"] }
         let selected = play.start.flatMap { ids.indices.contains($0) ? ids[$0] : nil }
         var event: [String: Any] = ["op": "play-now", "entries": entries]
@@ -305,7 +353,7 @@ struct MusicPrompt: Identifiable {
         activate()
         applySession("viewer-play")
         await commit(event)
-        if limited.count < play.tracks.count { message = "Playing the first \(MusicCatalog.queueLimit) tracks." }
+        if limited.count < play.tracks.count { message = trn(MusicCatalog.queueLimit, "Playing the first {n} track.", "Playing the first {n} tracks.") }
     }
 
     func playNext(owner: String, _ tracks: [MusicCard]) { add(owner, tracks, op: "play-next") }
@@ -315,36 +363,79 @@ struct MusicPrompt: Identifiable {
         enqueueFor(owner) {
             let room = max(0, MusicCatalog.queueLimit - self.order.count)
             let limited = Array(tracks.prefix(room))
-            guard !limited.isEmpty else { if !tracks.isEmpty { self.message = "The queue is full." }; return }
+            guard !limited.isEmpty else { if !tracks.isEmpty { self.message = tr("The queue is full.") }; return }
             guard let entries = try? MusicQueue.entries(limited.map(\.id), firstSequence: self.sequence) else { return }
             self.sequence += Int64(entries.count)
             for card in limited { self.cards[card.id] = card }
             // The first thing added to an empty queue is ready to play, and adding never starts it by itself.
             let added: Bool
             if self.current == nil {
-                added = await self.commit(["op": "play-now", "entries": entries]) ? await self.commit(["op": "pause"]) : false
+                added = await self.commit(["op": "play-now", "entries": entries, "byHand": true]) ? await self.commit(["op": "pause"]) : false
             } else {
                 added = await self.commit(["op": op, "entries": entries])
             }
             guard added else { return }
-            self.message = limited.count == 1 ? "Added \(limited[0].title) to the queue." : "Added \(limited.count) tracks to the queue."
+            self.message = limited.count == 1
+                ? tr("Added {title} to the queue.", ["title": limited[0].title])
+                : trn(limited.count, "Added {n} track to the queue.", "Added {n} tracks to the queue.")
         }
     }
 
     func remove(_ entry: String) {
         enqueue {
-            await self.commit(["op": "remove", "entry": entry])
+            let entries = self.committed["entries"] as? [[String: Any]] ?? [], order = self.order
+            let continued = (self.committed["automatic"] as? [String] ?? []).contains(entry)
+            let row = self.upNext.firstIndex(of: entry), title = self.card(entry: entry)?.title
+            let taken = await self.commit(["op": "remove", "entry": entry])
             if self.current == nil { await self.endOutput("stop-clear") }
+            guard taken, let row, let at = entries.firstIndex(where: { $0["id"] as? String == entry }), let place = order.firstIndex(of: entry) else { return }
+            var back: [String: Any] = ["op": "put-back", "index": place]
+            back[continued ? "automatic" : "entries"] = [entries[at]]
+            if at > 0 { back["entry"] = entries[at - 1]["id"] }
+            if place > 0 { back["follows"] = order[place - 1] }
+            self.removed = RemovedTracks(entry: entry, kind: .song(title), row: row, back: back)
         }
     }
 
-    func move(_ entry: String, to index: Int) { enqueue { await self.commit(["op": "move", "entry": entry, "index": max(0, index)]) } }
+    func putBack() {
+        enqueue {
+            guard let removed = self.removed else { return }
+            self.removed = nil
+            await self.commit(removed.back)
+        }
+    }
 
-    func clearUpcoming() { enqueue { await self.commit(["op": "clear-upcoming"]) } }
+    /// The listener has closed the list, so its Undo goes.
+    func forgetRemoved() { removed = nil }
+
+    func move(_ entry: String, to index: Int) {
+        enqueue {
+            await self.commit(["op": "move", "entry": entry, "index": max(0, index)])
+        }
+    }
+
+    func clearUpcoming() {
+        enqueue {
+            self.removed = nil
+            let entries = self.committed["entries"] as? [[String: Any]] ?? [], order = self.order, coming = self.upNext, playing = self.current
+            let automatic = Set(self.committed["automatic"] as? [String] ?? [])
+            guard await self.commit(["op": "clear-upcoming"]) else { return }
+            // One heard already stays in the queue, wherever it stands.
+            let gone = Set(order).subtracting(self.order), taken = coming.filter(gone.contains)
+            guard let first = taken.first else { return }
+            func id(_ entry: [String: Any]) -> String { entry["id"] as? String ?? "" }
+            let back = entries.filter { gone.contains(id($0)) }
+            var event: [String: Any] = ["op": "put-back-upcoming", "entries": back.filter { !automatic.contains(id($0)) }, "automatic": back.filter { automatic.contains(id($0)) },
+                                        "permutation": order, "list": entries.map(id)]
+            if let playing { event["entry"] = playing }
+            self.removed = RemovedTracks(entry: first, kind: .upcoming(taken.count), row: 0, back: event)
+        }
+    }
 
     func clear() {
         enqueue {
             self.applySession("queue-clear")
+            self.removed = nil
             await self.commit(["op": "clear-all"])
             self.teardown()
             self.playContext = nil
@@ -367,6 +458,7 @@ struct MusicPrompt: Identifiable {
             // The lock screen, a headset or Control Center can't start music behind the profile lock (AUTH-18).
             guard self.admittedNow(), self.current != nil else { return }
             self.applySession("viewer-play")
+            self.interrupted = false
             self.activate()
             await self.commit(["op": "play"])
             self.engine?.setPlaying(true)
@@ -381,7 +473,18 @@ struct MusicPrompt: Identifiable {
         }
     }
 
-    func toggle() { if isPlaying || (outputActive && !paused) { pause() } else { play() } }
+    /// Playing, or about to: what Play and Pause show.
+    var sounding: Bool { isPlaying || (outputActive && !paused && !interrupted) }
+    func toggle() { if sounding { pause() } else { play() } }
+
+    private func showWaiting() {
+        soon?.cancel()
+        guard buffering else { waiting = false; return }
+        soon = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { self?.waiting = true }
+        }
+    }
 
     func next() {
         enqueue {
@@ -395,14 +498,14 @@ struct MusicPrompt: Identifiable {
             if let engine = self.engine { await self.commit(["op": "position", "ticks": String(self.ticks(engine))]) }
             let before = self.current
             await self.commit(["op": "previous"])
-            if self.current == before { self.engine?.seek(to: 0); self.seconds = 0 }
+            if self.current == before { self.engine?.seek(to: 0); self.seconds = 0; self.savePlace(0) }
         }
     }
 
     func seek(to seconds: Double) {
         enqueue {
             let target = max(0, seconds)
-            if let engine = self.engine { engine.seek(to: target); self.seconds = target }
+            if let engine = self.engine { engine.seek(to: target); self.seconds = target; self.savePlace(target) }
             else { await self.commit(["op": "position", "ticks": String(Int64(target * 10_000_000))]) }
         }
     }
@@ -419,6 +522,8 @@ struct MusicPrompt: Identifiable {
     func setShuffle(_ on: Bool) {
         enqueue {
             guard on != self.shuffled else { return }
+            // In another order a removed song has no place to go back to.
+            self.removed = nil
             if on {
                 let visited = Set(self.committed["visited"] as? [String] ?? [])
                 let upcoming = self.upNext.filter { !visited.contains($0) }
@@ -441,6 +546,16 @@ struct MusicPrompt: Identifiable {
 
     /// Stop ends the sound and the lock-screen controls; the queue stays, ready to play.
     func stop() { enqueue { await self.endOutput("stop") } }
+
+    /// Off Home: the sound ends where it is.
+    func putAwayFromHome() {
+        enqueue {
+            guard let active = self.account, self.current != nil else { return }
+            self.putAway = true
+            if self.outputActive { await self.endOutput("stop") }
+            _ = self.store.save(active.key, self.snapshot(self.committed))
+        }
+    }
 
     /// AUTH-18: the profile locked again. The sound and its controls end; the place is saved and the queue kept.
     func lockOut() { enqueue { if self.engine != nil { await self.endOutput("stop") } } }
@@ -466,13 +581,15 @@ struct MusicPrompt: Identifiable {
               next["effect"] as? String == "persist" else { return false }
         queueStore = next
         guard await commitPending(active) else { return false }
+        // Saving the queue writes the place it was opened at; where the song really is goes on top.
+        if partial["op"] as? String != "position", let engine, engine.playing == current { savePosition() }
         switch outcome {
-        // The queue ran out: Play starts its last track again rather than landing on its final second.
-        case "stopped": await endOutput("stop", ticks: 0)
+        case "stopped":
+            await endOutput("stop", ticks: 0)
         case "exhausted":
             await endOutput("stop")
-            message = "None of the tracks left in this queue could play."
-        case "skipped-unavailable": message = "Skipped a track that couldn't play."
+            message = tr("None of the tracks left in this queue could play.")
+        case "skipped-unavailable": message = tr("Skipped a track that couldn't play.")
         default: break
         }
         return true
@@ -485,7 +602,7 @@ struct MusicPrompt: Identifiable {
                                                              event: ["op": saved ? "persisted" : "persist-failed", "ticket": queueStore["ticket"] ?? "0"]) else { return false }
         queueStore = acknowledged
         guard saved else {
-            message = "Couldn't save the queue on this device, so that change didn't apply."
+            message = tr("Couldn't save the queue on this device, so that change didn't apply.")
             canRetrySave = true
             return false
         }
@@ -498,7 +615,7 @@ struct MusicPrompt: Identifiable {
     private func snapshot(_ queue: [String: Any]) -> MusicSnapshot {
         let media = Set((queue["entries"] as? [[String: Any]] ?? []).compactMap { $0["media"] as? String })
         return MusicSnapshot(queue: queue, context: playContext, contextName: contextName, sequence: sequence,
-                             cards: media.compactMap { cards[$0] }.sorted { $0.id < $1.id }, position: nil)
+                             cards: media.compactMap { cards[$0] }.sorted { $0.id < $1.id }, position: nil, putAway: putAway)
     }
 
     private static func seed() -> Int64 { Int64.random(in: 1..<Int64(Int32.max)) }
@@ -507,6 +624,8 @@ struct MusicPrompt: Identifiable {
 
     /// The output exists from the first Play until Stop.
     private func activate() {
+        interrupted = false
+        if putAway { putAway = false }
         guard engine == nil else { return }
         let created = makeEngine()
         created.events = self
@@ -522,7 +641,7 @@ struct MusicPrompt: Identifiable {
         preparing?.cancel()
         guard let engine else { publishOutput(); return }
         engine.repeatsOne = MusicQueue.outputRepeats(order: order, current: current, repeatMode: repeatMode)
-        engine.setPlaying(!paused)
+        engine.setPlaying(!paused && !interrupted)
         preparing = Task { [weak self] in await self?.prepareWindow() }
         publishOutput()
     }
@@ -543,6 +662,15 @@ struct MusicPrompt: Identifiable {
         prepared = prepared.filter { target.contains($0.key) }
         adoptDownloads(active)
         for (index, entry) in target.enumerated() {
+            // Prepared on another network, perhaps: its server says who it is before a player gets the address (AUTH-25).
+            if let ready = prepared[entry], !ready.local, engine?.held.contains(entry) != true, !SignInGate.isOpen(ready.decision.url) {
+                do { try await SignInGate.pass(ready.decision.url) } catch {
+                    guard !Task.isCancelled else { return }
+                    if index > 0 { return applyWindow(target, upTo: index - 1) }
+                    return negotiationFailed(error, entry: entry)
+                }
+                guard !Task.isCancelled else { return }
+            }
             if prepared[entry] == nil {
                 guard let id = media[entry] else { return }
                 // A downloaded track plays from this device and asks the server nothing, connected or not (MUS-10).
@@ -550,7 +678,7 @@ struct MusicPrompt: Identifiable {
                     prepared[entry] = PreparedTrack(decision: offline, media: id, local: true)
                 } else {
                     do {
-                        var decision = try await gateway.prepare(active, media: id, ceiling: ceiling)
+                        var decision = try await gateway.prepare(active, media: id, ceiling: ceiling, converting: converted.contains(id))
                         decision.url = try await MediaRequests.settled(decision.url)
                         guard !Task.isCancelled else { return }
                         // A download that finished while the server was answering wins: it's the same track, from here.
@@ -558,12 +686,12 @@ struct MusicPrompt: Identifiable {
                             ?? PreparedTrack(decision: decision, media: id)
                     } catch {
                         guard !Task.isCancelled else { return }
-                        if index > 0 { return applyWindow(target) }
+                        if index > 0 { return applyWindow(target, upTo: index - 1) }
                         return negotiationFailed(error, entry: entry)
                     }
                 }
             }
-            applyWindow(target)
+            applyWindow(target, upTo: index)
         }
     }
 
@@ -627,12 +755,24 @@ struct MusicPrompt: Identifiable {
     private func negotiationFailed(_ error: Error, entry: String) {
         switch error as? ClientError {
         case .invalidCredentials: enqueue { await self.revoked() }
-        case .server(let status) where status == 403 || status == 404: enqueue { await self.failCurrent() }
-        case .noCompatibleSource, .serverRefused, .sourceNotFound, .unsafeStreamURL, .invalidResponse: enqueue { await self.failCurrent() }
+        case .server(let status) where status == 403 || status == 404: enqueue { if entry == self.current { await self.failCurrent() } }
+        case .noCompatibleSource, .serverRefused, .sourceNotFound, .unsafeStreamURL, .invalidResponse: enqueue { if entry == self.current { await self.failCurrent() } }
         default:
             // With nothing downloaded in the queue this pauses with MUSIC_UNREACHABLE_TEXT, as before.
             enqueue { await self.unreachable(entry, always: true) }
         }
+    }
+
+    /// A streamed file that doesn't open gets one more try as the server converts it, from the same place. False when it was
+    /// converted already or lies on this device.
+    private func convertInstead(_ entry: String) async -> Bool {
+        guard let track = prepared[entry], !track.local, track.decision.method != .transcode, converted.insert(track.media).inserted else { return false }
+        if let at = engine.map(ticks), at > 0 { await commit(["op": "position", "ticks": String(at)]) }
+        // The same song may wait right behind it, asked for before this was known.
+        prepared = prepared.filter { $0.key != entry && ($0.value.media != track.media || $0.value.local) }
+        reopening = true
+        sync()
+        return true
     }
 
     private func failCurrent() async {
@@ -643,24 +783,32 @@ struct MusicPrompt: Identifiable {
         let active = account
         await endOutput("revoked")
         if let active { expire(active) }
-        message = "This account needs to sign in again. Your queue is saved for when it does."
+        message = tr("This account needs to sign in again. Your queue is saved for when it does.")
     }
 
-    private func applyWindow(_ target: [String]) {
+    /// Songs after `index` go along when their server is known on this network (AUTH-25), or has nothing to do with them.
+    private func applyWindow(_ target: [String], upTo index: Int) {
         guard let engine else { return }
-        let ready = Array(target.prefix { prepared[$0] != nil })
+        let ready = Array(target.enumerated().prefix { place, entry in
+            guard let track = prepared[entry] else { return false }
+            return place <= index || track.local || engine.held.contains(entry) || SignInGate.isOpen(track.decision.url)
+        }.map(\.element))
         guard !ready.isEmpty else { return }
         let plan = MusicQueue.plan(held: engine.held, playing: engine.playing, target: ready)
-        let items = { (ids: [String]) in ids.compactMap { id in self.prepared[id].map { MusicEngineItem(entry: id, url: $0.decision.url, seconds: $0.decision.source.runTimeTicks.map(Ticks.seconds)) } } }
-        if plan.replace {
-            engine.replace(items(plan.add), at: Double(positionTicks) / 10_000_000)
-            seconds = Double(positionTicks) / 10_000_000
+        let items = { (ids: [String]) in ids.compactMap { id in self.prepared[id].map { MusicEngineItem(entry: id, url: $0.decision.url, seconds: $0.decision.source.runTimeTicks.map(Ticks.seconds),
+                                                                                                          flac: $0.decision.method == .directPlay && $0.decision.source.container?.lowercased() == "flac") } } }
+        if plan.replace || reopening {
+            // A jump made while the server was asked is only known to the output.
+            let at = reopening && engine.playing == ready.first ? engine.seconds : Double(positionTicks) / 10_000_000
+            reopening = false
+            engine.replace(items(plan.replace ? plan.add : ready), at: at)
+            seconds = at
         } else {
             if plan.removeAfter > 0 { engine.removeLast(plan.removeAfter) }
             if plan.removeBefore > 0 { engine.removeFirst(plan.removeBefore) }
             if !plan.add.isEmpty { engine.append(items(plan.add)) }
         }
-        engine.setPlaying(!paused)
+        engine.setPlaying(!paused && !interrupted)
         updateOutputLabel()
     }
 
@@ -668,8 +816,10 @@ struct MusicPrompt: Identifiable {
         guard let entry = engine?.playing, let track = prepared[entry] else { return }
         let source = track.decision.source
         let codec = source.mediaStreams.first { $0.type == "Audio" }?.codec
-        output = MusicQuality.output(codec: codec, container: source.container, method: track.decision.method.rawValue, route: route(),
-                                     ceiling: ceiling, reasons: track.decision.transcodeReasons)
+        var said = MusicQuality.output(codec: codec, container: source.container, method: track.decision.method.rawValue, route: route(),
+                                       ceiling: ceiling, reasons: track.decision.transcodeReasons)
+        if converted.contains(track.media), said.converted { said.reason = tr("The original file didn't open, so the server converts it.") }
+        output = said
     }
 
     private func publishOutput() {
@@ -699,6 +849,12 @@ struct MusicPrompt: Identifiable {
     private func savePosition() {
         guard let active = account, let engine else { return }
         store.savePosition(active.key, entry: engine.playing, ticks: ticks(engine))
+    }
+
+    /// The player is still on its way there.
+    private func savePlace(_ seconds: Double) {
+        guard let active = account else { return }
+        store.savePosition(active.key, entry: current, ticks: Int64(seconds * 10_000_000))
     }
 
     private func report(_ event: [String: Any]) {
@@ -737,12 +893,14 @@ struct MusicPrompt: Identifiable {
 
     /// The OS paused us (a call, Siri, an alarm) or let us go on.
     func interruption(began: Bool, shouldResume: Bool) {
+        interrupted = began
         if began {
             applySession("interrupted")
             if session["effect"] as? String == "pause" { engine?.setPlaying(false) }
         } else {
             applySession("interruption-ended")
             if shouldResume, session["effect"] as? String == "play", !paused { engine?.setPlaying(true) }
+            else if engine != nil, !paused { enqueue { if !self.paused, !self.isPlaying { await self.commit(["op": "pause"]) } } }
         }
         publishOutput()
     }
@@ -787,6 +945,13 @@ extension MusicHost: MusicEngineEvents {
     func engineAdvanced(to entry: String, natural: Bool) {
         let previous = reports["viewing"] as? [String: Any]
         let leaving = (previous?["media"] as? String).flatMap { cards[$0]?.durationTicks } ?? 0
+        // The same song opened again where it was, as the server converts it or after a lost connection, is still one play.
+        if !natural, previous?["entry"] as? String == entry, previous?["started"] as? Bool == true, let serial = previous?["serial"] as? String {
+            if let track = prepared[entry] { viewings[serial] = track }
+            lastTicks = engine.map(ticks) ?? lastTicks
+            updateOutputLabel()
+            return nowPlaying.refresh(force: true)
+        }
         if let track = prepared[entry] {
             report(["op": "load", "entry": entry, "media": track.media, "ticks": String(lastTicks), "natural": natural, "durationTicks": String(leaving)])
             if let serial = (reports["viewing"] as? [String: Any])?["serial"] as? String { viewings[serial] = track }
@@ -813,15 +978,20 @@ extension MusicHost: MusicEngineEvents {
         case .network:
             enqueue {
                 self.savePosition()
+                let at = self.engine.map(self.ticks)
                 // A stream that drops in a queue with downloads in it follows the offline rule, not a bare pause.
-                if await self.unreachable(entry, always: false) { return }
-                self.engine?.setPlaying(false)
-                await self.commit(["op": "pause"])
-                self.message = "Lost the connection. Your place is saved: press Play to try again."
+                let said = await self.unreachable(entry, always: false)
+                if !said {
+                    self.engine?.setPlaying(false)
+                    await self.commit(["op": "pause"])
+                }
+                if let at, self.paused, entry == self.current { await self.commit(["op": "position", "ticks": String(at)]) }
+                if !said { self.message = tr("Lost the connection. Your place is saved: press Play to try again.") }
             }
         case .media:
             enqueue {
                 guard let entry, entry == self.current else { return }
+                if await self.convertInstead(entry) { return }
                 if let engine = self.engine { self.report(["op": "stop", "ticks": String(self.ticks(engine)), "failed": true]) }
                 await self.failCurrent()
             }
@@ -848,10 +1018,11 @@ enum MusicSettings {
     }
     static func label(_ choice: String) -> String {
         switch choice {
-        case "original": return "Original"
-        case "256": return "256 kbps"
-        case "128": return "128 kbps"
-        default: return "Auto (256 kbps on cellular)"
+        // For translators: a music quality choice: the file as it is on the server.
+        case "original": return tr("Original")
+        case "256": return tr("{n} kbps", ["n": 256])
+        case "128": return tr("{n} kbps", ["n": 128])
+        default: return tr("Auto (256 kbps on cellular)")
         }
     }
 }
@@ -870,7 +1041,9 @@ final class MusicNetwork: @unchecked Sendable {
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
-            self.lock.lock(); self.expensive = path.isExpensive || path.isConstrained; self.there = path.status == .satisfied; self.lock.unlock()
+            // Weak Wi-Fi with mobile data ready behind it (Wi-Fi Assist) is called expensive too, and it is still Wi-Fi.
+            let assisted = path.usesInterfaceType(.wifi) && path.usesInterfaceType(.cellular)
+            self.lock.lock(); self.expensive = path.isConstrained || (path.isExpensive && !assisted); self.there = path.status == .satisfied; self.lock.unlock()
         }
         monitor.start(queue: DispatchQueue(label: "app.pictureshow.music.network"))
     }

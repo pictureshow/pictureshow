@@ -5,12 +5,13 @@ import XCTest
 private final class StubProtocol: URLProtocol {
     static var handler: ((URLRequest) throws -> (Int, Data))?
     static var responseURL: URL?
+    static var location: String?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         do {
             let (status, data) = try Self.handler!(request)
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: Self.responseURL ?? request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type":"application/json"])!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: Self.responseURL ?? request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type":"application/json"].merging(status == 301 ? Self.location.map { ["Location": $0] } ?? [:] : [:]) { a, _ in a })!, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
         } catch { client?.urlProtocol(self, didFailWithError: error) }
     }
@@ -25,7 +26,7 @@ final class ClientTests: XCTestCase {
         let c = URLSessionConfiguration.ephemeral; c.protocolClasses = [StubProtocol.self]
         client = JellyfinClient(deviceID: "install-device", session: URLSession(configuration: c))
     }
-    override func tearDown() { StubProtocol.handler = nil; StubProtocol.responseURL = nil }
+    override func tearDown() { StubProtocol.handler = nil; StubProtocol.responseURL = nil; StubProtocol.location = nil }
     func json(_ text: String) -> Data { Data(text.utf8) }
     func body(_ request: URLRequest) throws -> [String:Any] {
         var data = request.httpBody ?? Data()
@@ -35,6 +36,52 @@ final class ClientTests: XCTestCase {
             while stream.hasBytesAvailable { let n = stream.read(&b, maxLength: b.count); if n <= 0 { break }; data.append(b, count: n) }
         }
         return try JSONSerialization.jsonObject(with: data) as! [String:Any]
+    }
+    /// AUTH-30: a wrong current password is said as such, a viewer stays signed in, and the picture goes out as text with its type.
+    func testOwnPasswordAndPicture() async throws {
+        var sent: [String: Any] = [:]
+        StubProtocol.handler = { request in sent = try self.body(request); return (403, Data()) }
+        do { try await client.changePassword(account, current: "wrong", new: "next"); XCTFail("a wrong password passed") }
+        catch { XCTAssertEqual(error as? PasswordProblem, .wrong) }
+        XCTAssertEqual(sent as? [String: String], ["CurrentPw": "wrong", "NewPw": "next"])
+
+        var type: String?, text = Data()
+        StubProtocol.handler = { request in
+            type = request.value(forHTTPHeaderField: "Content-Type")
+            if let stream = request.httpBodyStream {
+                stream.open(); defer { stream.close() }
+                var bytes = [UInt8](repeating: 0, count: 64)
+                while stream.hasBytesAvailable { let n = stream.read(&bytes, maxLength: 64); if n <= 0 { break }; text.append(bytes, count: n) }
+            }
+            return (204, Data())
+        }
+        try await client.setPicture(account, jpeg: Data([0xFF, 0xD8, 0xFF]))
+        XCTAssertEqual(type, "image/jpeg")
+        XCTAssertEqual(text, Data("/9j/".utf8))
+    }
+
+    /// AUTH-29: away from home an address without encryption is asked about, not used; a server that sends on to its own https
+    /// is used there, and no other way round.
+    func testWithoutEncryptionTheViewerIsAskedFirst() async throws {
+        let info = json(#"{"ProductName":"Jellyfin Server","Version":"10.11.0","Id":"one","ServerName":"Films"}"#)
+        StubProtocol.handler = { request in
+            guard request.url?.scheme == "http" else { throw URLError(.cannotConnectToHost) }
+            return (200, info)
+        }
+        do { _ = try await client.discover(address: "films.example.test"); XCTFail("used without a question") }
+        catch { XCTAssertEqual(error as? ClientError, .unencrypted(URL(string: "http://films.example.test")!)) }
+        let agreed = try await client.discover(address: "http://films.example.test"), home = try await client.discover(address: "films.lan")
+        XCTAssertEqual(agreed.url.absoluteString, "http://films.example.test")
+        XCTAssertEqual(home.url.absoluteString, "http://films.lan")
+
+        StubProtocol.location = "https://films.example.test:8443/System/Info/Public"
+        StubProtocol.handler = { $0.url?.scheme == "http" ? (301, Data()) : $0.url?.port == 8443 ? (200, info) : (502, Data()) }
+        let moved = try await client.discover(address: "http://films.example.test")
+        XCTAssertEqual(moved.url.absoluteString, "https://films.example.test:8443")
+        StubProtocol.location = "http://films.example.test/System/Info/Public"
+        StubProtocol.handler = { $0.url?.scheme == "https" ? (301, Data()) : (200, info) }
+        do { _ = try await client.discover(address: "films.example.test"); XCTFail("went on without encryption") }
+        catch { XCTAssertEqual(error as? ClientError, .unencrypted(URL(string: "http://films.example.test")!)) }
     }
     /// BROWSE-06: a long show in a collection plays past its first 200 episodes, without its specials, and one that can't be
     /// read stops the start: the title after it would play as if the show weren't there.
@@ -47,12 +94,14 @@ final class ClientTests: XCTestCase {
             return (200, self.json(#"{"Items":[\#(page.joined(separator: ","))],"TotalRecordCount":250}"#))
         }
         let show = MediaItem(id: "show", name: "Show", type: "Series"), film = MediaItem(id: "film", name: "Film", type: "Movie")
-        let all = try await client.expandedList(account: account, [show, film])
+        let read = try await client.read(ListReader([show, film]), account: account, upTo: 300), all = read.out
+        XCTAssertTrue(read.finished)
         XCTAssertEqual(asked, ["0", "200"])
         XCTAssertEqual(all.count, 241)
         XCTAssertEqual(all.first?.id, "e10"); XCTAssertEqual(all.last?.id, "film")
         StubProtocol.handler = { _ in (500, Data()) }
-        do { _ = try await client.expandedList(account: account, [show, film]); XCTFail("A show that can't be read isn't passed over") } catch {}
+        let failed = try await client.read(ListReader([show, film]), account: account, upTo: 300)
+        XCTAssertTrue(failed.failed, "A show that can't be read isn't passed over"); XCTAssertTrue(failed.out.isEmpty)
     }
     /// BROWSE-08: a viewer who has only started a film still gets Continue watching and rows that start from it. The Apple
     /// page once asked for neither, and nothing on it said a row was missing.
@@ -188,6 +237,18 @@ final class ClientTests: XCTestCase {
             XCTFail("A foreign final response must not be accepted")
         } catch { XCTAssertEqual(error as? ClientError, .unsafeStreamURL) }
         XCTAssertEqual(calls, 2)
+    }
+    /// The server is still writing a size it was asked for the first time: what comes meanwhile isn't kept, and asked for again.
+    func testAPictureThatIsStillBeingWrittenIsAskedForAgain() async throws {
+        let whole = Data([0xff, 0xd8, 0xff, 0xe0] + [UInt8](repeating: 7, count: 400) + [0xff, 0xd9]), url = URL(string: "https://example.test/base/Items/i/Images/Primary")!
+        for early in [Data(), whole.prefix(200), whole.prefix(200) + Data(count: whole.count - 200)] {
+            var calls = 0
+            StubProtocol.handler = { _ in calls += 1; return (200, calls == 1 ? early : whole) }
+            let got = try await client.imageData(account: account, url: url)
+            XCTAssertEqual(got, whole); XCTAssertEqual(calls, 2)
+        }
+        StubProtocol.handler = { _ in (200, Data()) }
+        do { _ = try await client.imageData(account: account, url: url); XCTFail("Nothing is no picture") } catch { XCTAssertEqual(error as? ClientError, .invalidResponse) }
     }
     // Ports AccountDeviceRequestsTest / DetailResumeHttpTest: account identity and list UserData survive process recreation.
     func testDetailUsesListUserDataAndAccountBoundIdentity() async throws {

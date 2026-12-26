@@ -3,12 +3,15 @@
 import Foundation
 
 extension HomePreferences {
-    public static let optionalHomeRows = [
-        ("personal:because-you-watched", "Because you watched"),
-        ("personal:top-genres", "Unwatched in your top genres"),
-        ("personal:continue-series", "Continue this series"),
-        ("personal:people", "Cast you watch")
-    ]
+    public static var optionalHomeRows: [(String, String)] {
+        [
+            ("personal:because-you-watched", tr("Because you watched")),
+            ("personal:top-genres", tr("Unwatched in your top genres")),
+            ("personal:continue-series", tr("Continue this series")),
+            // For translators: a heading over pictures of the actors in what this viewer watches.
+            ("personal:people", tr("Cast you watch"))
+        ]
+    }
 
     public func isHomeRowVisible(_ key: String) -> Bool {
         !hidden.contains(key) && (!Self.optionalHomeRows.contains { $0.0 == key } || optionalRows.contains(key))
@@ -67,12 +70,12 @@ private struct DiscoveryRanking {
 
 extension Catalog {
     public static func movieRecommendationTitle(type: String, baseline: String?) -> String {
-        guard let title = baseline?.cleaned, !title.isEmpty else { return "Recommended for you" }
+        guard let title = baseline?.cleaned, !title.isEmpty else { return tr("Recommended for you") }
         switch type {
-        case "SimilarToLikedItem": return "Because you liked " + title
-        case "HasDirectorFromRecentlyPlayed", "HasLikedDirector": return "Directed by " + title
-        case "HasActorFromRecentlyPlayed", "HasLikedActor": return "Starring " + title
-        default: return "Because you watched " + title
+        case "SimilarToLikedItem": return tr("Because you liked {title}", ["title": title])
+        case "HasDirectorFromRecentlyPlayed", "HasLikedDirector": return tr("Directed by {names}", ["names": title])
+        case "HasActorFromRecentlyPlayed", "HasLikedActor": return tr("Starring {name}", ["name": title])
+        default: return tr("Because you watched {title}", ["title": title])
         }
     }
 
@@ -164,7 +167,13 @@ extension Catalog {
             return counts[entry.hero.name]! <= max(1, perTitle)
         }
         return ranked.prefix(max(0, limit)).map {
-            let caption = $0.titles.count > 1 ? "\($0.titles.count) titles" : "In " + $0.hero.name
+            let caption: String
+            if $0.titles.count > 1 {
+                caption = trn($0.titles.count, "{n} title", "{n} titles")
+            } else {
+                // For translators: under an actor's face, the one title they are in.
+                caption = tr("In {title}", ["title": $0.hero.name])
+            }
             return WatchedCredit(person: $0.person, caption: caption, hero: $0.hero)
         }
     }

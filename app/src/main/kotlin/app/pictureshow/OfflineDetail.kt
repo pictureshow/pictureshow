@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +42,9 @@ import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.committedBytes
 import app.pictureshow.core.offline.offlineDetailStartTicks
 import app.pictureshow.core.offline.offlineReadyEntry
+import app.pictureshow.ui.look.LinearProgressIndicator
+import app.pictureshow.ui.look.OutlinedButton
+import app.pictureshow.ui.look.quietButtonColors
 import kotlinx.coroutines.launch
 
 /** This title's download as its own page shows it. [entry] is the ready copy when there is one, else the newest attempt. */
@@ -210,7 +211,7 @@ internal fun TouchDetailDownloadPanel(
                         confirming = false
                         download.remove()
                     },
-                    colors = offlineDestructiveTouchColors(),
+                    colors = quietButtonColors(MaterialTheme.colorScheme.error),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("touch:detail:offline:confirm")
                 ) { Text("Remove") }
             }

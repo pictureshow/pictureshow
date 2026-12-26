@@ -21,6 +21,13 @@ object PlaybackStops {
      */
     fun reports(started: Boolean, failed: Boolean, live: Boolean): Boolean = started || failed || live
 
+    /**
+     * Whether the stop says playback failed. The server keeps no place from such a stop, so a title that did play stops like any
+     * other. One the server knows no length for stays failed: any other stop would mark it watched.
+     */
+    fun failed(started: Boolean, failed: Boolean, live: Boolean, runtimeTicks: Long?): Boolean =
+        failed && (!started || live || runtimeTicks == null || runtimeTicks <= 0)
+
     /** The stream ended before anything of it played, short of the title's end: a cut-off file, not a finished viewing. */
     fun endedEarly(played: Boolean, requestedTicks: Long, runtimeTicks: Long?): Boolean = !played &&
         requestedTicks > 0 &&

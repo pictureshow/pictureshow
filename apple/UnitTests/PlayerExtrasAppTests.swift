@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
+import AVFoundation
 import XCTest
 import PictureshowCore
 #if os(tvOS)
@@ -51,5 +52,28 @@ final class PlayerExtrasAppTests: XCTestCase {
         item.subtitleIndex = -1
         picks.pick(.subtitle, at: 0, reopens: false, current: 3)
         XCTAssertEqual(picks.reported(item).subtitleIndex, -1)
+    }
+
+    /// PLAY-36: a trailer that can't be opened is passed over and the film starts, once; one left by closing starts nothing.
+    @MainActor func testTrailersThatFailNeverKeepTheFilm() async throws {
+        let started = expectation(description: "the film starts")
+        started.assertForOverFulfill = true
+        var asked: [String] = [], released: [String] = []
+        let prelude = Prelude([MediaItem(id: "gone"), MediaItem(id: "broken")]) { title in
+            asked.append(title.id)
+            if title.id == "gone" { throw ClientError.sourceNotFound }
+            let file = URL(fileURLWithPath: "/nowhere/trailer.mp4")
+            return (PlayDecision(itemID: title.id, url: file, method: .directPlay, source: MediaSource(id: title.id)), AVPlayerItem(url: file))
+        } ended: { released.append($0.itemID) } over: { started.fulfill() }
+        prelude.start()
+        await fulfillment(of: [started], timeout: 20)
+        prelude.skip()
+        XCTAssertEqual(asked, ["gone", "broken"])
+        XCTAssertEqual(released, ["broken"])
+
+        let closed = Prelude([MediaItem(id: "one")]) { _ in throw ClientError.network } ended: { _ in } over: { XCTFail("a film was started after closing") }
+        closed.stop()
+        closed.start()
+        try await Task.sleep(for: .milliseconds(300))
     }
 }

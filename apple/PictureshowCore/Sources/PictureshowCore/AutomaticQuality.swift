@@ -34,6 +34,14 @@ public struct BandwidthGuard: Sendable {
     private var shortSince: Int?
     public init() {}
 
+    /// Before the first picture: the line and the stream when what is ready took longer to come than it lasts, and at least ten
+    /// seconds. A server that converts slowly sends in bursts, which the estimate shows.
+    public static func slowStart(cap: Int, estimate: Int, stream: Int?, bytes: Int, readyMs: Int, tookMs: Int) -> (estimate: Int, stream: Int)? {
+        guard bytes >= leastBytes, readyMs >= 2_000, tookMs >= 10_000, tookMs > readyMs else { return nil }
+        let stream = stream ?? Int(min(Double(Int32.max), Double(bytes) * 8_000 / Double(readyMs)))
+        return PlaybackQuality.adjustment(ceiling: cap, estimate: estimate, stream: stream).reroute ? (estimate, stream) : nil
+    }
+
     /// A paused viewer or a stream that is opened again says nothing about the connection.
     public mutating func interrupt() { before = nil; samples = 0; shortSince = nil }
 

@@ -19,53 +19,53 @@ struct PlayOnSheet: View {
 
     var body: some View {
         NavigationStack {
-            SettingsPage(title: waiting == nil ? "Devices" : RemotePickerPresentation(mediaRequestPresent: true).title) {
+            SettingsPage(title: waiting == nil ? tr("Devices") : RemotePickerPresentation(mediaRequestPresent: true).title) {
                 if let place = waiting?.userData.playbackPositionTicks, place > 0 {
                     SettingsBlock {
-                        SettingsOptionRows(selection: $fromStart, options: [(false, Catalog.resumeLabel(place)), (true, "From the start")], closes: false)
+                        SettingsOptionRows(selection: $fromStart, options: [(false, Catalog.resumeLabel(place)), (true, tr("From the start"))], closes: false)
                     }
                 }
                 SettingsBlock {
-                    DeviceRow(symbol: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone", title: "This device",
-                              notes: [waiting != nil ? nil : attached == nil ? "Titles play here" : "Stop controlling the other device"]) { here() }
+                    DeviceRow(symbol: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone", title: tr("This device"),
+                              notes: [waiting != nil ? nil : attached == nil ? tr("Titles play here") : tr("Stop controlling the other device")]) { here() }
                     if let attached, waiting == nil {
-                        DeviceRow(symbol: symbol(attached), title: name(attached), notes: ["Open the remote"]) { remote.open() }
+                        DeviceRow(symbol: symbol(attached), title: name(attached), notes: [tr("Open the remote")]) { remote.open() }
                     }
                 }
-                SettingsBlock("TVs and other devices") {
+                SettingsBlock(tr("TVs and other devices")) {
                     // The one being controlled has its own row above.
                     let others = targets.filter { waiting != nil || $0.id != attached?.id }
                     if others.isEmpty {
-                        SettingsNote(loading ? "Looking for TVs…" : failed ? "Couldn't reach the server. Check your connection."
-                                     : attached == nil || waiting != nil ? "None found. Open Pictureshow on your TV and sign in." : "No others found.")
+                        SettingsNote(loading ? tr("Looking for TVs…") : failed ? tr("Couldn't reach the server. Check your connection.")
+                                     : attached == nil || waiting != nil ? tr("None found. Open Pictureshow on your TV and sign in.") : tr("No others found."))
                     }
                     ForEach(others) { target in
                         DeviceRow(symbol: symbol(target), title: name(target), notes: [
-                            target.sameViewer ? nil : target.viewerName.map { "Signed in as \($0)" }, otherApp(target),
-                            target.playingTitle.map { "Playing \($0)" } ?? (target.playing ? "In use" : "Ready"),
+                            target.sameViewer ? nil : target.viewerName.map { tr("Signed in as {user}", ["user": $0]) }, otherApp(target),
+                            target.playingTitle.map { tr("Playing {title}", ["title": $0]) } ?? (target.playing ? tr("In use") : tr("Ready")),
                         ]) { remote.attach(target, fromStart: fromStart) }
                             .accessibilityIdentifier("play-on-\(target.name)")
                         // Only a TV that is playing something has a next and a queue; its row itself plays the title there now.
                         if let waiting, target.playing {
                             HStack(spacing: 24) {
-                                Button("Play next") { remote.queue(waiting, on: target, next: true) }
-                                Button("Add to queue") { remote.queue(waiting, on: target, next: false) }
+                                Button(trIn("a title on a TV", "Play next")) { remote.queue(waiting, on: target, next: true) }
+                                Button(tr("Add to queue")) { remote.queue(waiting, on: target, next: false) }
                                 Spacer(minLength: 0)
                             }
-                            .buttonStyle(.borderless).tint(Theme.accent).padding(.leading, DeviceRow.inset)
+                            .buttonStyle(.borderless).tint(Theme.text).padding(.leading, DeviceRow.inset)
                         }
                     }
                 }
                 if waiting == nil {
                     SettingsBlock {
-                        DeviceRow(symbol: "person.2", title: "Watch together", notes: [sync.groupName.map { "In \($0)" } ?? "Play in step with people elsewhere"]) { remote.watchTogether() }
+                        DeviceRow(symbol: "person.2", title: tr("Watch together"), notes: [sync.groupName.map { tr("In {group}", ["group": $0]) } ?? tr("Play in step with people elsewhere")]) { remote.watchTogether() }
                     }
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if waiting == nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { remote.choosing = false } } }
-                else { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { remote.choosing = false } } }
+                if waiting == nil { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { remote.choosing = false } } }
+                else { ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { remote.choosing = false } } }
             }
         }
         .presentationDetents([.medium, .large])
@@ -118,7 +118,7 @@ private struct DeviceRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.title3).foregroundStyle(Theme.muted).frame(width: 30).accessibilityHidden(true)
+                Image(systemName: symbol).look(.rowHeading).foregroundStyle(Theme.muted).frame(width: 30).accessibilityHidden(true)
                 SettingsRowText(title: title, note: notes.compactMap { $0 }.joined(separator: "\n").nilIfBlank)
                 Spacer(minLength: 0)
             }
@@ -136,7 +136,7 @@ struct DevicesButton: View {
     var body: some View {
         let on = remote.link == .attached || sync.participating
         Button { remote.choose() } label: { Image(systemName: on ? "tv.fill" : "tv") }
-            .accessibilityLabel(on ? "Devices, connected" : "Devices")
+            .accessibilityLabel(on ? tr("Devices, connected") : tr("Devices"))
     }
 }
 
@@ -159,7 +159,7 @@ struct RemoteScreen: View {
             }
             .navigationTitle(remote.targetName)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } } }
         }
     }
 
@@ -167,54 +167,52 @@ struct RemoteScreen: View {
         VStack(spacing: 6) {
             Image(systemName: "tv").font(.system(size: 40)).foregroundStyle(.secondary)
             if let viewer = remote.otherViewerName {
-                Text("Signed in as \(viewer)").font(.footnote).foregroundStyle(.secondary)
+                Text(tr("Signed in as {user}", ["user": viewer])).look(.note).foregroundStyle(.secondary)
             }
             // A fixed-height line, so a status appearing or clearing never moves a control (REM-04).
-            Text(remote.status ?? " ").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            Text(remote.status ?? " ").look(.note).foregroundStyle(.secondary).lineLimit(2)
                 .frame(minHeight: 36, alignment: .top).multilineTextAlignment(.center)
         }
     }
 
     private var idle: some View {
-        Text("Nothing is playing on \(remote.targetName). Pick a title and choose Play on \(remote.targetName).")
+        Text(tr("Nothing is playing on {device}. Pick a title and choose Play on {device}.", ["device": remote.targetName]))
             .multilineTextAlignment(.center).foregroundStyle(.secondary)
     }
 
     private var lost: some View {
         VStack(spacing: 12) {
-            Text("\(remote.targetName) isn't connected any more").font(.headline)
-            Text("It may have restarted or closed Pictureshow. Choose it again to keep controlling it.")
+            Text(tr("{device} isn't connected any more", ["device": remote.targetName])).look(.button)
+            Text(tr("It may have restarted or closed Pictureshow. Choose it again to keep controlling it."))
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
-            Button("Choose a TV") { remote.choose() }.primaryAction()
+            Button(tr("Choose a TV")) { remote.choose() }.primaryAction()
         }
     }
 
     private var transport: some View {
         VStack(spacing: 16) {
-            Text(remote.now?["title"] as? String ?? "Playing").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+            Text(remote.now?["title"] as? String ?? tr("Playing")).look(.rowHeading).multilineTextAlignment(.center)
             if remote.durationSeconds > 0 {
                 VStack(spacing: 4) {
-                    Slider(value: Binding(get: { scrub ?? remote.positionSeconds }, set: { scrub = $0 }), in: 0...remote.durationSeconds) { editing in
-                        if !editing, let target = scrub { remote.seek(toSeconds: target); scrub = nil }
-                    }
+                    SeekBar(position: { remote.positionSeconds }, total: remote.durationSeconds, finger: $scrub) { remote.seek(toSeconds: $0) }
                     .disabled(!remote.canSeek)
-                    .accessibilityLabel("Position")
+                    .accessibilityLabel(tr("Position"))
                     HStack {
                         Text(Self.clock(scrub ?? remote.positionSeconds))
                         Spacer()
                         Text(Self.clock(remote.durationSeconds))
                     }
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .look(.small, digits: true).foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 0) {
-                control("backward.end.fill", "Previous") { remote.previous() }
-                control("gobackward.10", "Back 10 seconds") { remote.skip(by: -10) }.disabled(!remote.canSeek)
-                control(remote.paused ? "play.fill" : "pause.fill", remote.paused ? "Play" : "Pause", large: true) { remote.togglePause() }
-                control("goforward.30", "Forward 30 seconds") { remote.skip(by: 30) }.disabled(!remote.canSeek)
-                control("forward.end.fill", "Next") { remote.next() }
+                control("backward.end.fill", tr("Previous")) { remote.previous() }
+                control("gobackward.10", tr("Back 10 seconds")) { remote.skip(by: -10) }.disabled(!remote.canSeek)
+                control(remote.paused ? "play.fill" : "pause.fill", remote.paused ? tr("Play") : tr("Pause"), large: true) { remote.togglePause() }
+                control("goforward.30", tr("Forward 30 seconds")) { remote.skip(by: 30) }.disabled(!remote.canSeek)
+                control("forward.end.fill", trIn("the next title", "Next")) { remote.next() }
             }
-            Button(role: .destructive) { remote.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+            Button(role: .destructive) { remote.stop() } label: { Label(tr("Stop"), systemImage: "stop.fill") }
                 .secondaryAction()
         }
     }
@@ -233,13 +231,13 @@ struct RemoteScreen: View {
         if !audio.isEmpty || !subtitles.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 if remote.commands.contains("SetAudioStreamIndex"), audio.count > 1 {
-                    trackMenu("Audio", audio, selected: remote.now?["audio"] as? Int, off: false) { remote.audio($0) }
+                    trackMenu(tr("Audio"), audio, selected: remote.now?["audio"] as? Int, off: false) { remote.audio($0) }
                 }
                 if remote.commands.contains("SetSubtitleStreamIndex"), !subtitles.isEmpty {
-                    trackMenu("Subtitles", subtitles, selected: remote.now?["subtitle"] as? Int, off: true) { remote.subtitle($0) }
+                    trackMenu(tr("Subtitles"), subtitles, selected: remote.now?["subtitle"] as? Int, off: true) { remote.subtitle($0) }
                 }
                 if remote.now?["audio"] is NSNull || remote.now?["subtitle"] is NSNull {
-                    Text("The TV shows its choice here after you pick one.").font(.footnote).foregroundStyle(.secondary)
+                    Text(tr("The TV shows its choice here after you pick one.")).look(.note).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -247,19 +245,19 @@ struct RemoteScreen: View {
     }
 
     private func trackMenu(_ title: String, _ list: [[String: Any]], selected: Int?, off: Bool, pick: @escaping (Int) -> Void) -> some View {
-        let label = selected == -1 ? "Off" : list.first { $0.index == selected }?["label"] as? String
+        let label = selected == -1 ? trIn("subtitles", "Off") : list.first { $0.index == selected }?["label"] as? String
         return Menu {
-            if off { Button { pick(-1) } label: { if selected == -1 { Label("Off", systemImage: "checkmark") } else { Text("Off") } } }
+            if off { Button { pick(-1) } label: { if selected == -1 { Label(trIn("subtitles", "Off"), systemImage: "checkmark") } else { Text(trIn("subtitles", "Off")) } } }
             ForEach(list.indices, id: \.self) { i in
-                let track = list[i], name = track["label"] as? String ?? "Track \(track.index)"
+                let track = list[i], name = track["label"] as? String ?? tr("Track {n}", ["n": track.index])
                 Button { pick(track.index) } label: { if track.index == selected { Label(name, systemImage: "checkmark") } else { Text(name) } }
             }
         } label: {
             HStack {
                 Text(title)
                 Spacer()
-                Text(label ?? "Not reported").foregroundStyle(.secondary).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(.secondary)
+                Text(label ?? tr("Not reported")).foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").look(.note).foregroundStyle(.secondary)
             }
             .frame(minHeight: 44)
         }
@@ -272,23 +270,23 @@ struct RemoteScreen: View {
                 Slider(value: Binding(get: { volume ?? Double(level) }, set: { volume = $0 }), in: 0...100) { editing in
                     if !editing, let v = volume { remote.volume(Int(v.rounded())); volume = nil }
                 }
-                .accessibilityLabel("Volume")
+                .accessibilityLabel(tr("Volume"))
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
             }
         } else if remote.now != nil {
-            Text("Use the TV's own remote for volume.").font(.footnote).foregroundStyle(.secondary)
+            Text(tr("Use the TV's own remote for volume.")).look(.note).foregroundStyle(.secondary)
         }
     }
 
     private var actions: some View {
         VStack(spacing: 12) {
             if remote.link == .attached {
-                Button { remote.choose() } label: { Text("Choose another TV").frame(maxWidth: .infinity, minHeight: 48) }
+                Button { remote.choose() } label: { Text(tr("Choose another TV")).frame(maxWidth: .infinity, minHeight: 48) }
                     .secondaryAction()
             }
-            Button { remote.disconnect(); dismiss() } label: { Text("Disconnect").frame(maxWidth: .infinity, minHeight: 48) }
+            Button { remote.disconnect(); dismiss() } label: { Text(tr("Disconnect")).frame(maxWidth: .infinity, minHeight: 48) }
                 .secondaryAction()
-            Text("Disconnecting leaves the TV playing.").font(.footnote).foregroundStyle(.secondary)
+            Text(tr("Disconnecting leaves the TV playing.")).look(.note).foregroundStyle(.secondary)
         }
         .padding(.top, 8)
     }
@@ -336,10 +334,10 @@ struct RemoteBar: View {
 
     private var line: String {
         if let status = remote.status { return status }
-        if remote.link == .lost { return "Not connected" }
-        guard let now = remote.now else { return "Nothing playing" }
-        let title = now["title"] as? String ?? "Playing"
-        return remote.paused ? "Paused · \(title)" : title
+        if remote.link == .lost { return tr("Not connected") }
+        guard let now = remote.now else { return tr("Nothing playing") }
+        let title = now["title"] as? String ?? tr("Playing")
+        return remote.paused ? tr("Paused") + " · " + title : title
     }
 }
 

@@ -57,6 +57,8 @@ struct ResumeCardImage: View {
     let width: CGFloat
     @State private var frame: UIImage?
     @State private var painted: Key?
+    /// The title's own picture stands in only for a frame that takes long or never comes, so a card doesn't change under the viewer.
+    @State private var late = false
     private struct Key: Hashable { let viewer: String?; let url: URL?; let row: Int?; let column: Int? }
 
     var body: some View {
@@ -66,17 +68,22 @@ struct ResumeCardImage: View {
         } }
         let key = Key(viewer: app.account?.key, url: sheetURL, row: target?.tile.row, column: target?.tile.column)
         ZStack {
-            ArtworkImage(url: app.account.flatMap { app.client?.artworkURL(account: $0, item: item, kind: .wide, width: Int(width * 2)) }, placeholderSymbol: item.symbol)
+            if target == nil || late {
+                ArtworkImage(url: app.account.flatMap { app.client?.artworkURL(account: $0, item: item, kind: .wide, width: Int(width * 2)) }, placeholderSymbol: item.symbol)
+            } else { Theme.surface }
             if painted == key, let frame {
                 Color.clear.overlay { Image(uiImage: frame).resizable().scaledToFill().allowsHitTesting(false) }.clipped()
             }
         }
         .task(id: key) {
             guard let url = sheetURL, let target, let account = app.account, let client = app.client else { frame = nil; painted = nil; return }
+            let wait = Task { try? await Task.sleep(for: .milliseconds(900)); if !Task.isCancelled { late = true } }
+            defer { wait.cancel() }
             let image = await TrickplayFrames.shared.frame(url: url, tile: target.tile, account: account, client: client)
             guard !Task.isCancelled, app.account == account else { return }
             frame = image
             painted = key
+            if image == nil { late = true }
         }
     }
 }

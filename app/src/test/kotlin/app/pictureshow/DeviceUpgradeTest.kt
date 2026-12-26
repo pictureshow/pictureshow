@@ -19,7 +19,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -208,6 +210,25 @@ class DeviceUpgradeTest {
             models.clear()
             Dispatchers.resetMain()
         }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aSignOutTheServerMissedIsAskedForAgain() = runTest {
+        accounts.remember(first.copy(deviceId = "device-a"))
+        failLogout = true
+        accounts.signOutKeepingAccount(first.key, owed = true)
+        val watch = backgroundScope.launch { watchOwedCancellations(accounts) { service } }
+        advanceTimeBy(61_000)
+        assertEquals(listOf("fake-old-a"), revoked.map { it.accessToken })
+        assertEquals(listOf("fake-old-a"), AccountStore(persistence).load().retiredDeviceAccounts.map { it.accessToken })
+        failLogout = false
+        advanceTimeBy(121_000)
+        assertEquals(2, revoked.size)
+        assertFalse(saved.orEmpty().contains("fake-old-a"))
+        advanceTimeBy(3_600_000)
+        assertEquals(2, revoked.size)
+        watch.cancel()
     }
 
     @Test fun explicitRemovalAlsoForgetsQueuedCredentials() = runTest {

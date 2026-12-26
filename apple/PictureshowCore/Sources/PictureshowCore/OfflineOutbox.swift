@@ -12,6 +12,16 @@ private extension OfflineOutboxEntry {
         guard let server = LiveRules.instantParts(held), watched > server else { return nil }
         return watchedAt
     }
+    /// OFF-08: whether a title the server calls watched stays watched against a local place.
+    /// A date unchanged from base (including this device's own start) is no news; otherwise the newer timestamp wins.
+    func watchedStands(_ current: OfflineUserData) -> Bool {
+        let server = LiveRules.instantParts(current.lastPlayedDate)
+        let stopped = LiveRules.instantParts(watchedAt)
+        let known = LiveRules.instantParts(base.lastPlayedDate)
+        guard let server, let stopped else { return !base.played }
+        if let known, server.0 == known.0 && server.1 == known.1 { return !base.played }
+        return server > stopped
+    }
     func ignore(_ reason: String) -> OfflineOutboxResult { OfflineOutboxResult(entry: self, ignored: reason) }
     func conflictRecord(_ current: OfflineUserData, fields: [String]) -> OfflineConflict {
         OfflineConflict(serverPositionTicks: current.positionTicks, serverPlayed: current.played,
@@ -30,9 +40,9 @@ private func offlineLocalChange(_ entry: OfflineOutboxEntry?, _ event: OfflineOu
     if sequence < record.sequence { return record.ignore("old-sequence") }
     if record.phase == "conflict" {
         guard event.op == "viewing", sequence != record.sequence else { return record.ignore("conflict") }
-        record.base = event.base ?? record.base; record.phase = "dirty"; record.conflict = nil; record.positionTicks = nil; record.played = nil; record.watchedAt = nil
+        record.base = event.base ?? record.base; record.phase = "dirty"; record.conflict = nil; record.positionTicks = nil; record.played = nil; record.watchedAt = nil; record.sent = []
     } else if record.phase == "synced" {
-        record.base = event.base ?? record.base; record.phase = "dirty"; record.positionTicks = nil; record.played = nil; record.watchedAt = nil
+        record.base = event.base ?? record.base; record.phase = "dirty"; record.positionTicks = nil; record.played = nil; record.watchedAt = nil; record.sent = []
     }
     record.sequence = sequence
     try apply(&record)
@@ -42,8 +52,18 @@ private func offlineServerState(_ entry: OfflineOutboxEntry, _ current: OfflineU
     if entry.phase == "conflict" { return entry.ignore("conflict") }
     var fields: [String] = [], position: Int64?, played: Bool?
     if let desired = entry.positionTicks, current.positionTicks != desired {
-        if current.positionTicks == entry.base.positionTicks || current.positionTicks == entry.writing?.positionTicks { position = desired }
-        else { fields.append("position") }
+        if entry.played == nil && current.played && entry.watchedStands(current) {
+            fields.append("position")
+        } else if entry.played == nil && current.played && !entry.base.played {
+            // Marked before this viewing: the viewer has gone on with it since, so the place is the newer word.
+            position = desired
+        } else if current.positionTicks == entry.base.positionTicks
+            || current.positionTicks == entry.writing?.positionTicks
+            || entry.sent.contains(current.positionTicks) {
+            position = desired
+        } else {
+            fields.append("position")
+        }
     }
     if let desired = entry.played, current.played != desired {
         if current.played == entry.base.played || current.played == entry.writing?.played { played = desired }
@@ -71,6 +91,12 @@ private func offlineReadback(_ entry: OfflineOutboxEntry, _ current: OfflineUser
     if written.positionTicks != nil && written.positionTicks != current.positionTicks { failed.append("position") }
     if written.played != nil && written.played != current.played { failed.append("played") }
     var next = entry; next.writing = nil
+    let own = entry.sent.contains(current.positionTicks) || current.positionTicks == entry.positionTicks
+    if entry.conflict == nil && failed == ["position"] && own {
+        // A report of the viewing going on now landed after the write: this device's own word again, so compare afresh.
+        next.phase = "dirty"
+        return OfflineOutboxResult(entry: next, effect: "read")
+    }
     if !failed.isEmpty {
         next.phase = "conflict"; next.conflict = entry.conflictRecord(current, fields: held + failed)
         return OfflineOutboxResult(entry: next, effect: "conflict")
@@ -83,7 +109,7 @@ private func offlineReadback(_ entry: OfflineOutboxEntry, _ current: OfflineUser
         return OfflineOutboxResult(entry: nil, effect: "ack")
     }
     // A newer viewing arrived while the write was in flight. Its values need a fresh server read.
-    next.phase = "dirty"; next.base = current
+    next.phase = "dirty"; next.base = current; next.sent = []
     return OfflineOutboxResult(entry: next, effect: "read")
 }
 
@@ -123,6 +149,14 @@ public func reduceOfflineOutbox(_ entry: OfflineOutboxEntry?, _ event: OfflineOu
         guard let entry else { return OfflineOutboxResult(entry: nil, ignored: "no-entry") }
         guard entry.phase == "writing" else { return entry.ignore("wrong-phase") }
         return try offlineReadback(entry, current())
+    case "started":
+        // A playback of this title began here and moved its server date. That date is this device's own, not news.
+        let current = try current()
+        guard var record = entry else { return OfflineOutboxResult(entry: nil, ignored: "no-entry") }
+        if record.phase == "conflict" { return record.ignore("conflict") }
+        if current.played && !record.base.played { return record.ignore("watched-since") }
+        record.base.lastPlayedDate = current.lastPlayedDate
+        return OfflineOutboxResult(entry: record)
     case "process-restart": return OfflineOutboxResult(entry: entry, effect: entry?.phase == "writing" ? "read" : "none")
     case "online-viewing":
         let current = try current()
@@ -145,6 +179,7 @@ public func offlineResumeTicks(entry: OfflineOutboxEntry?, lastKnown: OfflineUse
     return lastKnown.flatMap { $0.played ? nil : $0.positionTicks } ?? 0
 }
 public func offlineSha256Hex(bytes: [UInt8]) -> String { SHA256.hash(data: Data(bytes)).map { String(format: "%02x", $0) }.joined() }
+let offlineDownloadSetPrefix = "pictureshow-dl-"
 public func offlineDownloadSetDevice(installationDeviceId: String, serverId: String, userId: String) -> String {
-    "pictureshow-dl-" + offlineSha256Hex(bytes: Array("\(installationDeviceId)\0\(serverId)\0\(userId)".utf8)).prefix(32)
+    offlineDownloadSetPrefix + offlineSha256Hex(bytes: Array("\(installationDeviceId)\0\(serverId)\0\(userId)".utf8)).prefix(32)
 }

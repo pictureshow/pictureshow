@@ -1,0 +1,4 @@
+/* The questions iOS and tvOS ask on Pictureshow's behalf. */
+"NSLocalNetworkUsageDescription" = "Assim o Pictureshow encontra seu servidor Jellyfin e seus outros aparelhos com o Pictureshow nesta rede.";
+"NSFaceIDUsageDescription" = "Assim o Pictureshow confirma que é você antes de liberar o acesso neste aparelho.";
+"NSCameraUsageDescription" = "Assim o Pictureshow lê o código de um novo aparelho para você liberar o acesso dele.";

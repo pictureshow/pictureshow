@@ -108,8 +108,9 @@ public enum TextSubtitles {
 public enum SubtitleTiming {
     public static let stepMs = 100
     public static let limitMs = 10_000
-    public static let help = "Use Later if captions appear too early."
-    public static let burnedIn = "These subtitles are encoded into the video. Timing and appearance cannot be changed."
+    // For translators: "Later" is the button beside it.
+    public static var help: String { tr("Use Later if captions appear too early.") }
+    public static var burnedIn: String { tr("These subtitles are encoded into the video. Timing and appearance cannot be changed.") }
 
     public static func normalize(_ ms: Int) -> Int {
         min(limitMs, max(-limitMs, ms)) / stepMs * stepMs
@@ -128,6 +129,7 @@ public enum SubtitleTiming {
     }
 
     public static func section(subtitleOn: Bool, burnedIn: Bool) -> String {
+        // Not shown: internal section state names.
         subtitleOn ? (burnedIn ? "BurnedIn" : "Controls") : "Hidden"
     }
 
@@ -135,12 +137,11 @@ public enum SubtitleTiming {
 
     public static func label(_ delay: Int) -> String {
         let ms = normalize(delay)
-        if ms == 0 { return "Timing: in sync" }
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.numberStyle = .decimal
-        let amount = formatter.string(from: NSNumber(value: abs(ms))) ?? String(abs(ms))
-        return ms > 0 ? "Timing: +\(amount) ms (later)" : "Timing: \u{2212}\(amount) ms (earlier)"
+        if ms == 0 { return tr("Timing: in sync") }
+        let amount = counted(abs(ms))
+        return ms > 0
+            ? tr("Timing: +{amount} ms (later)", ["amount": amount])
+            : tr("Timing: −{amount} ms (earlier)", ["amount": amount])
     }
 
     /// The authored cue time to show at `positionMs` with this delay: a later delay looks further back.

@@ -9,12 +9,15 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 
 class FrameRateMatchVectorsTest {
     @Test fun frameModesAndStartProvenanceMatchPortableRules() {
@@ -39,6 +42,27 @@ class FrameRateMatchVectorsTest {
                             PlaybackTuning(rewindSeconds = input.getValue("rewindSeconds").jsonPrimitive.int)
                         )
                     )
+                    "start-wait" -> {
+                        val patience = StartPatience(input["neededKbps"]?.jsonPrimitive?.longOrNull?.times(1_000))
+                        var next = StartPatience.Next.Wait
+                        var after = 0
+                        for (part in input.getValue("seconds").jsonArray.map { it.jsonObject }) {
+                            repeat(part.getValue("times").jsonPrimitive.int) {
+                                if (next != StartPatience.Next.Wait) return@repeat
+                                after++
+                                next = patience.second(
+                                    part.getValue("answered").jsonPrimitive.boolean,
+                                    part.getValue("opened").jsonPrimitive.boolean,
+                                    part.getValue("taking").jsonPrimitive.boolean,
+                                    part["kbps"]?.jsonPrimitive?.longOrNull?.times(125)
+                                )
+                            }
+                        }
+                        buildJsonObject {
+                            put("next", next.name)
+                            put("after", after)
+                        }
+                    }
                     "press-start" -> JsonPrimitive(
                         app.pictureshow.core.pressStartPositionMs(
                             when (val action = input.getValue("action").jsonPrimitive.content) {
@@ -64,6 +88,14 @@ class FrameRateMatchVectorsTest {
                             input.getValue("live").jsonPrimitive.boolean
                         )
                     )
+                    "stop-failed" -> JsonPrimitive(
+                        PlaybackStops.failed(
+                            input.getValue("started").jsonPrimitive.boolean,
+                            input.getValue("failed").jsonPrimitive.boolean,
+                            input.getValue("live").jsonPrimitive.boolean,
+                            input.getValue("runtimeTicks").takeUnless { it == JsonNull }?.jsonPrimitive?.long
+                        )
+                    )
                     "ended-early" -> JsonPrimitive(
                         PlaybackStops.endedEarly(
                             input.getValue("played").jsonPrimitive.boolean,
@@ -82,6 +114,26 @@ class FrameRateMatchVectorsTest {
                         input.getValue("tries").jsonPrimitive.int,
                         input.getValue("played").jsonPrimitive.boolean,
                         input.getValue("live").jsonPrimitive.boolean
+                    )?.let(::JsonPrimitive) ?: JsonNull
+                    "server-reach" -> JsonPrimitive(
+                        app.pictureshow.core.serverReach(
+                            input.getValue("connected").jsonPrimitive.boolean,
+                            input.getValue("status").takeUnless { it == JsonNull }?.jsonPrimitive?.int,
+                            input.getValue("network").jsonPrimitive.boolean
+                        ).name
+                    )
+                    "reach-text" -> app.pictureshow.core.playbackReachText(
+                        app.pictureshow.core.ServerReach.valueOf(input.getValue("reach").jsonPrimitive.content),
+                        input.getValue("failed").jsonPrimitive.boolean,
+                        input.getValue("played").jsonPrimitive.boolean,
+                        input.getValue("watching").jsonPrimitive.boolean,
+                        input.getValue("device").jsonPrimitive.content,
+                        input.getValue("serverName").jsonPrimitive.content
+                    )?.let(::JsonPrimitive) ?: JsonNull
+                    "look-wait" -> PlaybackReconnect.lookMs(
+                        input.getValue("looks").jsonPrimitive.int,
+                        input.getValue("forMs").jsonPrimitive.long,
+                        input.getValue("network").jsonPrimitive.boolean
                     )?.let(::JsonPrimitive) ?: JsonNull
                     "unanswered" -> JsonPrimitive(
                         PlaybackReconnect.unanswered(

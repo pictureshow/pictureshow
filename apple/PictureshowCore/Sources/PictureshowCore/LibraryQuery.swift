@@ -8,12 +8,15 @@ public struct LibraryQuery: Equatable, Sendable {
         case name = "SortName", dateAdded = "DateCreated", releaseDate = "PremiereDate", rating = "CommunityRating", runtime = "Runtime", random = "Random"
         public var title: String {
             switch self {
-            case .name: return "Name"
-            case .dateAdded: return "Date added"
-            case .releaseDate: return "Release date"
-            case .rating: return "Rating"
-            case .runtime: return "Runtime"
-            case .random: return "Random"
+            // For translators: a way to sort a library: by name.
+            case .name: return tr("Name")
+            case .dateAdded: return tr("Date added")
+            case .releaseDate: return tr("Release date")
+            case .rating: return tr("Rating")
+            // For translators: a way to sort a library: by length.
+            case .runtime: return tr("Runtime")
+            // For translators: a way to sort a library: in no order.
+            case .random: return tr("Random")
             }
         }
         /// The direction a viewer expects when first choosing this sort.
@@ -76,6 +79,18 @@ extension JellyfinClient {
         let data = try await request(account: account, path: "Items", query: params)
         let titles = try JSONDecoder().decode(ItemPage.self, from: data).items
         return Array(titles.filter { !$0.isMissing && ["Movie", "Episode", "Video"].contains($0.type) }.prefix(Catalog.queueLimit))
+    }
+
+    /// BROWSE-13: one title at random that fits the filters. Unless they say something about watched, one nobody here has seen, if there is any.
+    public func surprise(account: Account, query: LibraryQuery) async throws -> MediaItem? {
+        var ask = query
+        ask.sort = .random; ask.descending = false
+        if ask.facets.unwatched == nil, ask.facets.watched == nil, ask.facets.inProgress == nil {
+            var unseen = ask
+            unseen.facets.unwatched = true
+            if let item = try await libraryPage(account: account, query: unseen, limit: 1).items.first { return item }
+        }
+        return try await libraryPage(account: account, query: ask, limit: 1).items.first
     }
 
     public func people(account: Account, library: String, term: String) async throws -> [MediaItem] {

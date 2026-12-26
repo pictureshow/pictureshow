@@ -57,21 +57,29 @@ public enum SeerrHTTP {
     }
 }
 
+/// AUTH-25 for Seerr: over plain http another machine can have the address in another network, and it would get the cookie, the key or
+/// the saved password. So Seerr says who it is first.
+public enum SeerrGate {
+    public static let who = WhoAnswers(network: { NetworkNow.shared.name }) { try? await SeerrClient.serverKey(url: $0) }
+}
+
 /// One viewer's connection to Seerr. Calls go through `transport` only (see `SeerrHTTP`): the Jellyfin token never goes
 /// to Seerr, and Seerr's cookie or key never goes anywhere else.
 public actor SeerrClient {
     public nonisolated let config: SeerrConfig
     private var secret: SeerrSecret
     private let transport: SeerrTransport
+    private let who: WhoAnswers?
     /// Called with the secret a renewal replaced and the renewed one; the store saves it only while the connection exists.
     private let saveSecret: @Sendable (SeerrSecret, SeerrSecret) async -> Void
     private var renewal: Task<SeerrSecret, Error>?
 
-    public init(config: SeerrConfig, secret: SeerrSecret, transport: @escaping SeerrTransport = SeerrHTTP.live,
+    public init(config: SeerrConfig, secret: SeerrSecret, transport: @escaping SeerrTransport = SeerrHTTP.live, who: WhoAnswers? = nil,
                 saveSecret: @escaping @Sendable (SeerrSecret, SeerrSecret) async -> Void = { _, _ in }) {
         self.config = config
         self.secret = secret
         self.transport = transport
+        self.who = who
         self.saveSecret = saveSecret
     }
 
@@ -98,8 +106,37 @@ public actor SeerrClient {
         }
     }
 
+    /// Which Seerr answers at `url`: the public half of the key it signs its browser notifications with. Seerr, Jellyseerr and Overseerr
+    /// make one at the first start and keep it, and give it to anyone. Asked without a sign-in.
+    static func serverKey(url: String, transport: @escaping SeerrTransport = SeerrHTTP.live) async throws -> String {
+        struct Said: Decodable { let vapidPublic: String? }
+        let response = try await raw(transport, base: url, path: "settings/public", method: "GET", body: nil, headers: [("Connection", "close")])
+        guard (200...299).contains(response.status) else { throw seerrError(status: response.status, body: "", login: true) }
+        // A web page of something else.
+        guard let said = try? JSONDecoder().decode(Said.self, from: response.body) else { throw SeerrError.address }
+        guard let key = said.vapidPublic, !key.isEmpty else { throw SeerrError.needsHTTPS }
+        return key
+    }
+
+    /// Returns once a sign-in may go to `url`.
+    private static func pass(_ url: String, key: String?, _ who: WhoAnswers?, _ transport: @escaping SeerrTransport) async throws {
+        guard let who, WhoAnswers.plain(url) != nil else { return }
+        guard let key, !key.isEmpty else { throw SeerrError.connectAgain }
+        let verdict = await who.check(url, ids: [key])
+        try Task.checkCancellation()
+        switch verdict {
+        case .go: return
+        case .another: throw SeerrError.another
+        case .unreachable:
+            // Nobody there, or a Seerr that has stopped saying who it is? The viewer does something different.
+            do { _ = try await serverKey(url: url, transport: transport) } catch SeerrError.needsHTTPS { throw SeerrError.needsHTTPS } catch {}
+            throw SeerrError.unreachable
+        }
+    }
+
     private func raw(_ path: String, method: String = "GET", body: Data? = nil, lookup: Bool = false) async throws -> SeerrHTTPResponse {
         let headers = try seerrAuthHeaders(mode: config.mode, secret: secret, userId: config.user.id, lookup: lookup)
+        try await Self.pass(config.url, key: config.serverKey, who, transport)
         return try await Self.raw(transport, base: config.url, path: path, method: method, body: body, headers: headers)
     }
 
@@ -131,8 +168,10 @@ public actor SeerrClient {
         // Another call already renewed after this one started: just retry with the new secret.
         guard secret == used else { return }
         guard !used.password.isEmpty else { throw SeerrError.expired }
-        let transport = transport, url = config.url
-        let task = Task { try await Self.login(url: url, username: used.username, password: used.password, transport: transport).secret }
+        let transport = transport, config = config, who = who
+        let task = Task {
+            try await Self.login(url: config.url, username: used.username, password: used.password, transport: transport, who: who, serverKey: config.serverKey).secret
+        }
         renewal = task
         defer { renewal = nil }
         let renewed = try await Self.mapRenewal { try await task.value }
@@ -180,8 +219,10 @@ public actor SeerrClient {
     }
 
     /// Signs in with the viewer's Jellyfin name and password; Seerr must already have Jellyfin set up.
-    public static func login(url: String, username: String, password: String, transport: @escaping SeerrTransport = SeerrHTTP.live) async throws -> (user: SeerrUser, secret: SeerrSecret) {
+    public static func login(url: String, username: String, password: String, transport: @escaping SeerrTransport = SeerrHTTP.live,
+                             who: WhoAnswers? = nil, serverKey: String? = nil) async throws -> (user: SeerrUser, secret: SeerrSecret) {
         guard let base = normalizeSeerrURL(url) else { throw SeerrError.address }
+        try await pass(base, key: serverKey, who, transport)
         let body = try JSONSerialization.data(withJSONObject: ["username": username, "password": password], options: [.sortedKeys])
         let response = try await raw(transport, base: base, path: "auth/jellyfin", method: "POST", body: body, headers: [])
         guard (200...299).contains(response.status) else {
@@ -194,17 +235,19 @@ public actor SeerrClient {
     /// An API key acts as Seerr's admin unless X-API-User names someone, so the key is only usable once the viewer's
     /// own Seerr user is found by Jellyfin user id across every page of users. No match fails closed with `.notLinked`:
     /// requests are never made as the admin or anyone else.
-    public static func apiKey(url: String, key: String, jellyfinUserId: String, transport: @escaping SeerrTransport = SeerrHTTP.live) async throws -> SeerrConfig {
+    public static func apiKey(url: String, key: String, jellyfinUserId: String, transport: @escaping SeerrTransport = SeerrHTTP.live,
+                              who: WhoAnswers? = nil, serverKey: String? = nil) async throws -> SeerrConfig {
         guard let base = normalizeSeerrURL(url) else { throw SeerrError.address }
         let headers = try seerrAuthHeaders(mode: .apiKey, secret: SeerrSecret(apiKey: key), userId: 0, lookup: true)
         var skip = 0
         while true {
+            try await pass(base, key: serverKey, who, transport)
             let response = try await raw(transport, base: base, path: "user?take=100&skip=\(skip)", method: "GET", body: nil, headers: headers)
             guard (200...299).contains(response.status) else {
                 throw seerrError(status: response.status, body: String(decoding: response.body, as: UTF8.self), apiKey: true)
             }
             let users = try decode(SeerrUsers.self, response.body)
-            if let user = seerrLinkedUser(users.results, jellyfinUserId: jellyfinUserId) { return SeerrConfig(url: base, mode: .apiKey, user: user) }
+            if let user = seerrLinkedUser(users.results, jellyfinUserId: jellyfinUserId) { return SeerrConfig(url: base, mode: .apiKey, user: user, serverKey: serverKey) }
             skip += users.results.count
             if users.results.isEmpty || skip >= users.pageInfo.results { break }
         }
@@ -214,19 +257,21 @@ public actor SeerrClient {
     /// Signs in or links the key, then asks Seerr who the connection really acts as (X-API-User included) before
     /// anything is saved. In API-key mode a different answer than the linked user fails closed.
     public static func connect(url: String, apiKey: String?, username: String, password: String, jellyfinUserId: String,
-                               transport: @escaping SeerrTransport = SeerrHTTP.live) async throws -> (config: SeerrConfig, secret: SeerrSecret) {
+                               transport: @escaping SeerrTransport = SeerrHTTP.live, who: WhoAnswers? = nil) async throws -> (config: SeerrConfig, secret: SeerrSecret) {
         guard let base = normalizeSeerrURL(url) else { throw SeerrError.address }
+        let serverKey = WhoAnswers.plain(base) == nil || who == nil ? nil : try await Self.serverKey(url: base, transport: transport)
         let config: SeerrConfig, secret: SeerrSecret
         if let apiKey {
             let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            config = try await Self.apiKey(url: base, key: key, jellyfinUserId: jellyfinUserId, transport: transport)
+            config = try await Self.apiKey(url: base, key: key, jellyfinUserId: jellyfinUserId, transport: transport, who: who, serverKey: serverKey)
             secret = SeerrSecret(apiKey: key)
         } else {
-            let signedIn = try await login(url: base, username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, transport: transport)
-            config = SeerrConfig(url: base, mode: .jellyfin, user: signedIn.user)
+            let signedIn = try await login(url: base, username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, transport: transport,
+                                           who: who, serverKey: serverKey)
+            config = SeerrConfig(url: base, mode: .jellyfin, user: signedIn.user, serverKey: serverKey)
             secret = signedIn.secret
         }
-        let me = try await SeerrClient(config: config, secret: secret, transport: transport).me()
+        let me = try await SeerrClient(config: config, secret: secret, transport: transport, who: who).me()
         if config.mode == .apiKey && me.id != config.user.id { throw SeerrError.notLinked }
         var verified = config
         verified.user = me

@@ -203,6 +203,10 @@ public final class SyncSessionEngine {
     static let correctionGraceMillis: Int64 = 3_000
     /// A paused renderer within 1 ms of a commanded position is already there.
     static let alignedTicks: Int64 = 10_000
+    /// One already sent to that very position may have landed beside it, on a frame or a segment. It stays there: another jump lands
+    /// in the same spot, and each one reports Ready and brings the same Pause again.
+    static let landedTicks: Int64 = 5_000_000
+    private var sentTo: (entry: String, ticks: Int64)?
     private var correctionTimer: SyncScheduled?
     /// Learned per renderer: how far ahead a correction seek aims so playback resumes on the group's timeline, bounded.
     public private(set) var seekLeadTicks: Int64 = 0
@@ -282,7 +286,7 @@ public final class SyncSessionEngine {
         clockEpoch += 1; calibrating = false; anchor = nil
         if membership.groupId != nil && membership.active {
             holdOutput()
-            membership = membership.recovering(notice: "Lost connection to the server. Reconnecting…")
+            membership = membership.recovering(notice: tr("Lost connection to the server. Reconnecting…"))
             resnapshotRequested = false
         }
         host?.syncChanged()
@@ -343,7 +347,7 @@ public final class SyncSessionEngine {
     private func registrationTimedOut(_ generation: Int64) {
         guard generation == membership.generation, intent != nil else { return }
         intent = nil
-        membership = membership.recovering(notice: "The server didn't accept this device's connection in time. Try again.")
+        membership = membership.recovering(notice: tr("The server didn't accept this device's connection in time. Try again."))
         host?.syncChanged()
     }
 
@@ -452,7 +456,7 @@ public final class SyncSessionEngine {
                 holdOutput(); cancelTimeline()
                 following = false; openedEntryId = nil
                 membership = before.leaving()
-                membership.notice = reason.hasSuffix("Denied") ? "This viewer is not allowed to create or join this group." : nil
+                membership.notice = reason.hasSuffix("Denied") ? tr("This viewer is not allowed to create or join this group.") : nil
                 lastNotice = membership.notice
                 departure = reason.hasSuffix("Denied") ? nil : .MEMBERSHIP_LOST
                 _ = name
@@ -582,8 +586,12 @@ public final class SyncSessionEngine {
         // A paused player already holding the target issues no seek (syncplay.md: an aligned scheduled command that
         // issues no renderer seek). A Paused server answers each Ready with a Pause at the group position; seeking for
         // it would report Ready again and loop (OBSERVED live 2026-11-16).
-        let aligned = !playing && !facts.unpaused && !facts.buffering && scheduled.map { abs($0 - facts.positionTicks) <= Self.alignedTicks } == true
+        let aligned = !playing && !facts.unpaused && !facts.buffering && scheduled.map { wanted in
+            let sent = sentTo.map { $0.entry == pending.command.playlistItemId && abs($0.ticks - wanted) <= Self.alignedTicks } ?? false
+            return abs(wanted - facts.positionTicks) <= (sent ? Self.landedTicks : Self.alignedTicks)
+        } == true
         let position = aligned ? nil : scheduled
+        if let position { sentTo = (pending.command.playlistItemId, position) }
         // State first: the renderer reports its changes back synchronously, and those reports must see this command as
         // applied rather than still due.
         appliedCommands += 1
@@ -616,6 +624,7 @@ public final class SyncSessionEngine {
     /// A renderer opened for the group's entry binds here; binding resumes following.
     public func bind(_ next: SyncRenderer) {
         guard participating, !terminated else { return }
+        if renderer !== next { sentTo = nil }
         renderer = next
         following = true
         seekLeadTicks = 0; measureSeekLead = false
@@ -797,7 +806,7 @@ public final class SyncSessionEngine {
         lastCalibrationFinished = clock.monotonicMillis
         anchor = window.anchor(wallMillis: clock.wallMillis, monotonicMillis: clock.monotonicMillis)
         if let best = window.best { send(try? SyncRequest.ping(roundTripMs: best.networkRttMillis)) }
-        if anchor == nil { lastNotice = "Can't measure the server's clock. Playback stays paused." }
+        if anchor == nil { lastNotice = tr("Can't measure the server's clock. Playback stays paused.") }
         if pending != nil { schedule() }
         evaluateReadiness()
         host?.syncChanged()
@@ -817,7 +826,7 @@ public final class SyncSessionEngine {
                 // A definite refusal created no membership.
                 if prior != .confirmed { self.server = .none }
                 self.membership.phase = "Error"
-                self.membership.notice = outcome == .http(403) ? "This viewer is not allowed to create or join this group." : "The server refused the group request."
+                self.membership.notice = outcome == .http(403) ? tr("This viewer is not allowed to create or join this group.") : tr("The server refused the group request.")
                 self.lastNotice = self.membership.notice
                 self.host?.syncChanged()
             }

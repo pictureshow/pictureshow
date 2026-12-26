@@ -27,7 +27,7 @@ import PictureshowCore
             configuration = fresh; kept = fresh
         } catch ClientError.invalidCredentials { app.expire(account) }
         catch is CancellationError {}
-        catch { if owner == account.key { problem = "Couldn't read these from your server. \(error.localizedDescription)" } }
+        catch { if owner == account.key { problem = sentences([tr("Couldn't read these from your server."), error.localizedDescription]) } }
     }
 
     /// `redraws` is set for a choice that changes what the library shows.
@@ -45,7 +45,7 @@ import PictureshowCore
             } catch {
                 settle(nil, account)
                 if case ClientError.invalidCredentials = error { app.expire(account) }
-                else if owner == account.key { problem = "Couldn't save that. Your earlier choice is kept. \(error.localizedDescription)" }
+                else if owner == account.key { problem = sentences([tr("Couldn't save that. Your earlier choice is kept."), error.localizedDescription]) }
             }
         }
     }

@@ -109,6 +109,16 @@ public enum CatalogRules {
         return items.filter { (counts[key($0)] ?? 0) > 1 }.map(\.id)
     }
 
+    /// A length in few letters: "1h 53m", "53m", and "2h", or "2h 0m" when `whole`.
+    internal static func hoursMinutes(_ hours: Int64, _ minutes: Int64, whole: Bool = false) -> String {
+        // For translators: a length of time, h for hours, m for minutes and s for seconds, as short as it can be.
+        if hours == 0 { return tr("{m}m", ["m": minutes]) }
+        // For translators: a length in hours, as short as it can be.
+        if minutes == 0 && !whole { return tr("{h}h", ["h": hours]) }
+        // For translators: a length in hours and minutes, as short as it can be.
+        return tr("{h}h {m}m", ["h": hours, "m": minutes])
+    }
+
     /// A display safety ceiling, not a correction of the playback timeline (CAT-05): under a minute names its seconds,
     /// rounded to the nearest and never "0 s"; unknown or implausible totals (over 24 h) are omitted.
     public static func runtimeLabel(_ ticks: Int64?) -> String {
@@ -116,11 +126,14 @@ public enum CatalogRules {
         if ticks < 6_000_000_000 {
             let seconds = max(1, (ticks + 5_000_000) / 10_000_000)
             let minutes = seconds / 60, remainder = seconds % 60
-            if minutes == 0 { return "\(seconds) s" }
-            return remainder == 0 ? "\(minutes)m" : "\(minutes)m \(remainder)s"
+            // For translators: a length in seconds, as short as it can be.
+            if minutes == 0 { return tr("{s} s", ["s": seconds]) }
+            if remainder == 0 { return hoursMinutes(0, minutes) }
+            // For translators: a length in minutes and seconds, as short as it can be.
+            return tr("{m}m {s}s", ["m": minutes, "s": remainder])
         }
         let minutes = ticks / 600_000_000, hours = minutes / 60
-        return hours > 0 ? "\(hours)h \(minutes % 60)m" : "\(minutes)m"
+        return hours > 0 ? hoursMinutes(hours, minutes % 60, whole: true) : hoursMinutes(0, minutes)
     }
 
     /// One stable spoken description of a card, independent of artwork, truncation and decorative badges.
@@ -132,17 +145,17 @@ public enum CatalogRules {
             if dated {
                 if let date = item.airDateLabel { parts.append(date) }
             } else {
-                if let season = item.parentIndexNumber { parts.append("Season \(season)") }
-                if let episode = item.indexNumber { parts.append("Episode \(episode)") }
+                if let season = item.parentIndexNumber { parts.append(tr("Season {n}", ["n": season])) }
+                if let episode = item.indexNumber { parts.append(tr("Episode {n}", ["n": episode])) }
             }
         }
         if !(dated && item.airDateLabel != nil), let year = item.productionYear { parts.append(String(year)) }
-        if item.isWatched { parts.append("Watched") }
+        if item.isWatched { parts.append(tr("Watched")) }
         else if !item.isEmptyContainer && item.userData.playbackPositionTicks > 0 { parts.append(Catalog.resumeLabel(item.userData.playbackPositionTicks)) }
         if item.type == "BoxSet" {
-            if let titles = item.childCount, titles > 0 { parts.append(titles == 1 ? "1 title" : "\(titles) titles") }
-        } else if let unplayed = item.userData.unplayedItemCount, !item.isEmptyContainer { parts.append("\(unplayed) unplayed") }
-        if item.userData.isFavorite { parts.append("Favorite") }
+            if let titles = item.childCount, titles > 0 { parts.append(trn(titles, "{n} title", "{n} titles")) }
+        } else if let unplayed = item.userData.unplayedItemCount, !item.isEmptyContainer { parts.append(trn(unplayed, "{n} unplayed", "{n} unplayed")) }
+        if item.userData.isFavorite { parts.append(trIn("title", "Favorite")) }
         return parts.joined(separator: ", ")
     }
 
@@ -172,20 +185,27 @@ public enum CatalogRules {
         }
     }
 
+    private static func playVerb(resumes: Bool, code: String? = nil) -> String {
+        if let code {
+            return resumes ? tr("Resume {episode}", ["episode": code]) : tr("Play {episode}", ["episode": code])
+        }
+        // For translators: a button that goes on with a film or episode where the viewer stopped.
+        return resumes ? tr("Resume") : tr("Play")
+    }
+
     /// The primary detail action's words. A series or season names the episode Play starts ("Play S1 E1 · A Quiet
     /// Morning", "Resume S1 E2 · Arrivals"); a movie or episode keeps "Play" or "Resume from 12:34".
     public static func detailPlayLabel(item: MediaItem, playItem: MediaItem?, finished: Bool = false) -> String {
-        if item.isMissing { return "Not in your library" }
+        if item.isMissing { return tr("Not in your library") }
         // PLAY-17: the return from a natural end replays a film or episode from the start; a series or season names its episode.
-        if finished && !["Series", "Season"].contains(item.type) { return "Play again" }
+        if finished && !["Series", "Season"].contains(item.type) { return tr("Play again") }
         let position = playItem?.userData.playbackPositionTicks ?? 0
         guard let playItem, ["Series", "Season"].contains(item.type), playItem.type == "Episode" else {
-            return position > 0 ? Catalog.resumeLabel(position) : "Play"
+            return position > 0 ? Catalog.resumeLabel(position) : playVerb(resumes: false)
         }
-        let verb = position > 0 ? "Resume" : "Play"
         let title = playItem.displayEpisodeTitle
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title == "Untitled" ? nil : title
-        return [playItem.episodeCode.map { verb + " " + $0 } ?? verb, name].compactMap { $0 }.joined(separator: " · ")
+        let name = MediaItem.isUntitled(title) ? nil : title
+        return [playVerb(resumes: position > 0, code: playItem.episodeCode), name].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Format badges for an item's default version, in order: resolution, dynamic range, channel layout, spatial audio.
@@ -209,6 +229,7 @@ public enum CatalogRules {
                 // A server that reports the field has decided, "None" included.
                 if format.caseInsensitiveCompare("DolbyAtmos") == .orderedSame { badges.append("Atmos") }
                 else if format.caseInsensitiveCompare("DTSX") == .orderedSame { badges.append("DTS:X") }
+            // Not shown: how the server names it.
             } else if profile.range(of: "Dolby Atmos", options: .caseInsensitive) != nil { badges.append("Atmos") }
             else if profile.range(of: "DTS:X", options: .caseInsensitive) != nil { badges.append("DTS:X") }
         }

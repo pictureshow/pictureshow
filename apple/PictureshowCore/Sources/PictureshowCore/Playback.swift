@@ -8,11 +8,16 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
     public var profile, videoRangeType, colorTransfer, audioSpatialFormat: String?
     public var bitRate: Int?
     public var codec: String?
+    /// The name the file gives its picture, as hvc1 or hev1.
+    public var codecTag: String?
     public var language: String?
     public var displayTitle: String?
     public var title: String?
     public var width: Int?
     public var height: Int?
+    public var bitDepth: Int?
+    public var dvProfile: Int?
+    public var dvBlSignalCompatibilityId: Int?
     /// Degrees the picture is turned for display (a phone video's tag); width and height are the stored frame's.
     public var rotation: Int?
     public var channels: Int?
@@ -29,7 +34,14 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
     public var isTextSubtitleStream: Bool
     public var id: Int { index }
     public var label: String { displayTitle ?? title ?? [language, codec].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "Track \(index)" }
-    enum CodingKeys: String, CodingKey { case bitRate = "BitRate", profile = "Profile", videoRangeType = "VideoRangeType", colorTransfer = "ColorTransfer", audioSpatialFormat = "AudioSpatialFormat", index = "Index", type = "Type", codec = "Codec", language = "Language", displayTitle = "DisplayTitle", title = "Title", width = "Width", height = "Height", rotation = "Rotation", channels = "Channels", channelLayout = "ChannelLayout", isExternal = "IsExternal", isDefault = "IsDefault", isForced = "IsForced", isHearingImpaired = "IsHearingImpaired", deliveryMethod = "DeliveryMethod", realFrameRate = "RealFrameRate", averageFrameRate = "AverageFrameRate", deliveryURL = "DeliveryUrl", isExternalURL = "IsExternalUrl", isTextSubtitleStream = "IsTextSubtitleStream" }
+    public init(index: Int = 0, type: String? = nil, codec: String? = nil, videoRangeType: String? = nil, colorTransfer: String? = nil,
+                width: Int? = nil, height: Int? = nil, bitDepth: Int? = nil, dvProfile: Int? = nil, dvBlSignalCompatibilityId: Int? = nil) {
+        self.index = index; self.type = type; self.codec = codec; self.videoRangeType = videoRangeType; self.colorTransfer = colorTransfer
+        self.width = width; self.height = height; self.bitDepth = bitDepth; self.dvProfile = dvProfile
+        self.dvBlSignalCompatibilityId = dvBlSignalCompatibilityId
+        isExternal = false; isDefault = false; isHearingImpaired = false; isExternalURL = false; isForced = false; isTextSubtitleStream = false
+    }
+    enum CodingKeys: String, CodingKey { case bitRate = "BitRate", profile = "Profile", videoRangeType = "VideoRangeType", colorTransfer = "ColorTransfer", audioSpatialFormat = "AudioSpatialFormat", index = "Index", type = "Type", codec = "Codec", codecTag = "CodecTag", language = "Language", displayTitle = "DisplayTitle", title = "Title", width = "Width", height = "Height", bitDepth = "BitDepth", dvProfile = "DvProfile", dvBlSignalCompatibilityId = "DvBlSignalCompatibilityId", rotation = "Rotation", channels = "Channels", channelLayout = "ChannelLayout", isExternal = "IsExternal", isDefault = "IsDefault", isForced = "IsForced", isHearingImpaired = "IsHearingImpaired", deliveryMethod = "DeliveryMethod", realFrameRate = "RealFrameRate", averageFrameRate = "AverageFrameRate", deliveryURL = "DeliveryUrl", isExternalURL = "IsExternalUrl", isTextSubtitleStream = "IsTextSubtitleStream" }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
@@ -37,6 +49,7 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
         profile = try c.decodeIfPresent(String.self, forKey: .profile)
         bitRate = try c.decodeIfPresent(Int.self, forKey: .bitRate)
         videoRangeType = try c.decodeIfPresent(String.self, forKey: .videoRangeType)
+        codecTag = try c.decodeIfPresent(String.self, forKey: .codecTag)
         colorTransfer = try c.decodeIfPresent(String.self, forKey: .colorTransfer)
         audioSpatialFormat = try c.decodeIfPresent(String.self, forKey: .audioSpatialFormat)
         codec = try c.decodeIfPresent(String.self, forKey: .codec)
@@ -45,6 +58,9 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
         title = try c.decodeIfPresent(String.self, forKey: .title)
         width = try c.decodeIfPresent(Int.self, forKey: .width)
         height = try c.decodeIfPresent(Int.self, forKey: .height)
+        bitDepth = try c.decodeIfPresent(Int.self, forKey: .bitDepth)
+        dvProfile = try c.decodeIfPresent(Int.self, forKey: .dvProfile)
+        dvBlSignalCompatibilityId = try c.decodeIfPresent(Int.self, forKey: .dvBlSignalCompatibilityId)
         rotation = try c.decodeIfPresent(Int.self, forKey: .rotation)
         channels = try c.decodeIfPresent(Int.self, forKey: .channels)
         channelLayout = try c.decodeIfPresent(String.self, forKey: .channelLayout)
@@ -157,6 +173,12 @@ public struct PlayDecision: Sendable, CustomStringConvertible, CustomDebugString
     /// The server's live stream identity, sent back in every progress and stopped report.
     public var liveStreamId: String? { source.liveStreamId }
     public var isLive: Bool { source.isInfiniteStream || source.liveStreamId != nil }
+    /// The server repackages the film and leaves its picture as it is.
+    public var copiesPicture = false
+    /// The server only converts because this device's player turned the film down as it is.
+    public var refusedAsIs = false
+    /// The film's own picture, so there is something else to try when it doesn't play: the server can still convert it.
+    public var isOriginal: Bool { method != .transcode || copiesPicture }
     /// Jellyfin VOD HLS advertises the full source timeline, just like a static file.
     /// A server-side progressive seek would need a separate explicit timeline model.
     public var timelineOffsetTicks: Int64 { 0 }
@@ -215,10 +237,10 @@ public enum PlayDecisions {
     }
 }
 
-/// Conservative AVFoundation profile: unsupported containers/codecs negotiate server HLS.
-/// No Android decoder, passthrough or software-FFmpeg claims apply to Apple devices.
+/// What AVFoundation plays, for the server to choose by (PLAY-01). A film in a container it can't open is handed over as HLS
+/// with its picture copied wherever the device shows that picture. No Android decoder, passthrough or software claims.
 public enum AppleProfile {
-    public static func json(supportsHEVC: Bool = false, maxStreamingBitrate: Int = 200_000_000, hevcTranscodeCapabilities: DeviceCapabilities? = nil, forceAVCTranscode: Bool = false, maxAudioChannels: Int? = nil, conversion: ConversionChoices = .init()) -> [String:Any] {
+    public static func json(video: AppleVideo = .init(), maxStreamingBitrate: Int = 200_000_000, hevcTranscodeCapabilities: DeviceCapabilities? = nil, forceAVCTranscode: Bool = false, maxAudioChannels: Int? = nil, conversion: ConversionChoices = .init()) -> [String:Any] {
         let channels = String(min(6, maxAudioChannels ?? 6))
         func condition(_ name: String, _ property: String, _ value: String) -> [String:Any] {
             ["Condition": name, "Property": property, "Value": value, "IsRequired": false]
@@ -228,20 +250,34 @@ public enum AppleProfile {
             condition("EqualsAny", "VideoProfile", "high|main|baseline|constrained baseline"),
             condition("EqualsAny", "VideoRangeType", "SDR")
         ]]
-        // H.264 up to 1080p either way round: a phone video saved upright (1080x1920, 720x1280) is the same picture
-        // size as 1080p and plays directly, rather than converting for "resolution too high". The server applies each
-        // size rule only to frames of its orientation (by width), so landscape keeps exactly the 1920x1080 limit.
-        let h264Wide: [String:Any] = ["Type": "Video", "Codec": "h264",
-            "Conditions": [condition("LessThanEqual", "Width", "1920"), condition("LessThanEqual", "Height", "1080")],
-            "ApplyConditions": [condition("GreaterThanEqual", "Width", "1081")]]
-        let h264Upright: [String:Any] = ["Type": "Video", "Codec": "h264",
-            "Conditions": [condition("LessThanEqual", "Height", "1920")],
-            "ApplyConditions": [condition("LessThanEqual", "Width", "1080")]]
+        // The server applies each size rule only to frames of its orientation (by width), so a phone video saved upright
+        // counts as the same picture turned. Above 1080p the level says whether the device keeps up; below it, files often
+        // name a higher level than they need, and play.
+        func sizes(_ codec: String, largest: Int, level: Int) -> [[String:Any]] {
+            guard largest > 1920 else {
+                return [["Type": "Video", "Codec": codec,
+                         "Conditions": [condition("LessThanEqual", "Width", "1920"), condition("LessThanEqual", "Height", "1080")],
+                         "ApplyConditions": [condition("GreaterThanEqual", "Width", "1081")]],
+                        ["Type": "Video", "Codec": codec,
+                         "Conditions": [condition("LessThanEqual", "Height", "1920")],
+                         "ApplyConditions": [condition("LessThanEqual", "Width", "1080")]]]
+            }
+            let side = String(largest)
+            return [["Type": "Video", "Codec": codec, "Conditions": [condition("LessThanEqual", "Width", side), condition("LessThanEqual", "Height", side)]]]
+                + ["Width", "Height"].map { ["Type": "Video", "Codec": codec, "Conditions": [condition("LessThanEqual", "VideoLevel", String(level))],
+                                             "ApplyConditions": [condition("GreaterThanEqual", $0, "1921")]] }
+        }
         let hevc: [String:Any] = ["Type": "Video", "Codec": "hevc", "Conditions": [
-            condition("LessThanEqual", "VideoBitDepth", "10"), condition("EqualsAny", "VideoRangeType", "SDR")
+            condition("LessThanEqual", "VideoBitDepth", video.tenBit ? "10" : "8"),
+            condition("EqualsAny", "VideoProfile", (video.tenBit ? "main|main 10" : "main") + (video.cameraColor ? "|rext" : "")),
+            condition("EqualsAny", "VideoRangeType", video.ranges.joined(separator: "|"))
         ]]
+        // Apple's player opens HEVC in an MP4 only under these names; the server gives any other file one of them.
+        let hevcName: [String:Any] = ["Type": "Video", "Codec": "hevc", "Container": "mp4,m4v,mov", "Conditions": [condition("EqualsAny", "VideoCodecTag", "hvc1|dvh1")]]
         let audio: [String:Any] = ["Type": "VideoAudio", "Codec": "aac,mp3,alac,ac3,eac3", "Conditions": [condition("LessThanEqual", "AudioChannels", channels)]]
-        let direct: [String:Any] = ["Container": "mp4,m4v,mov", "Type": "Video", "VideoCodec": supportsHEVC ? "h264,hevc" : "h264", "AudioCodec": "aac,mp3,alac,ac3,eac3"]
+        let av1 = video.av1Level > 0 && !conversion.videos.skipsAv1
+        let kinds = (["h264"] + (video.hevcLevel > 0 ? ["hevc"] : []) + (av1 ? ["av1"] : [])).joined(separator: ",")
+        let direct: [String:Any] = ["Container": "mp4,m4v,mov", "Type": "Video", "VideoCodec": kinds, "AudioCodec": "aac,mp3,alac,ac3,eac3"]
         // AVFoundation plays AAC, AC-3 and E-AC-3 up to 5.1 inside HLS, so the server can copy a
         // film's surround track instead of folding it to stereo AAC.
         let transcode: [String:Any] = ["Container": "ts", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac,ac3,eac3", "Protocol": "hls", "Context": "Streaming", "MaxAudioChannels": channels, "MinSegments": 2, "SegmentLength": 6, "EnableSubtitlesInManifest": false, "BreakOnNonKeyFrames": false]
@@ -256,16 +292,30 @@ public enum AppleProfile {
             var preferred = transcode
             preferred["Container"] = "mp4"; preferred["VideoCodec"] = "hevc"
             profiles.insert(preferred, at: 0)
-            // Used only after baseline negotiation has ruled out Direct. These
-            // constraints never narrow the original Direct-play capability claim.
+            // Used only after baseline negotiation has ruled out Direct and copying. These
+            // constraints never narrow what is claimed there.
             codecs[1] = ["Type": "Video", "Codec": "hevc", "Conditions": [
                 condition("LessThanEqual", "VideoBitDepth", "8"), condition("EqualsAny", "VideoProfile", "main"),
                 condition("LessThanEqual", "VideoLevel", "120"), condition("LessThanEqual", "Width", "1920"),
                 condition("LessThanEqual", "Height", "1080"), condition("LessThanEqual", "VideoFramerate", "30"),
                 condition("EqualsAny", "VideoRangeType", "SDR")
             ]]
+        } else if video.hevcLevel > 0 {
+            // HEVC travels only in fMP4 on Apple's player. H.264 leads there too, so what must be converted still becomes that.
+            if !forceAVCTranscode {
+                var copied = transcode
+                copied["Container"] = "mp4"; copied["VideoCodec"] = kinds; copied["AudioCodec"] = "aac,ac3,eac3,alac,flac"
+                profiles.append(copied)
+            }
+            codecs += [hevcName] + sizes("hevc", largest: video.hevcLevel >= 180 ? 8192 : video.hevcLevel >= 150 ? 4096 : 1920, level: video.hevcLevel)
         }
-        codecs += [h264Wide, h264Upright]
+        if av1 {
+            codecs.append(["Type": "Video", "Codec": "av1", "Conditions": [
+                condition("LessThanEqual", "VideoBitDepth", "10"), condition("EqualsAny", "VideoProfile", "main"),
+                condition("LessThanEqual", "VideoLevel", String(video.av1Level)), condition("EqualsAny", "VideoRangeType", video.av1Ranges.joined(separator: "|"))
+            ]])
+        }
+        codecs += sizes("h264", largest: video.h264Level >= 51 ? 4096 : 1920, level: video.h264Level)
         if conversion.videos.skipsFourK { codecs.append(ReferenceDeviceProfile.belowFourK()) }
         return ["Name": "Pictureshow Apple", "MaxStreamingBitrate": maxStreamingBitrate, "MaxStaticBitrate": maxStreamingBitrate,
                 "DirectPlayProfiles": [direct], "TranscodingProfiles": profiles, "CodecProfiles": codecs, "SubtitleProfiles": subtitles]

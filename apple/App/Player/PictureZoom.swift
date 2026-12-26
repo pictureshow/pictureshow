@@ -4,6 +4,7 @@ import AVFoundation
 import Combine
 import OSLog
 import PictureshowCore
+import SwiftUI
 import UIKit
 
 private let log = Logger(subsystem: "app.pictureshow", category: "PictureZoom")
@@ -594,6 +595,25 @@ func pictureZoomSubtitleArea(container: CGSize, videoSize: CGSize, band: Picture
     let bottom = min(container.height, CGFloat(frame[1] + band.bottom * frame[3]))
     guard right > left, bottom > top else { return nil }
     return CGRect(x: left, y: top, width: right - left, height: bottom - top)
+}
+
+/// AVPlayerLayer-backed view, inside the PLAY-63 zoom box.
+struct VideoSurface: UIViewRepresentable {
+    let player: AVPlayer
+    var videoSize: CGSize = .zero
+    var band: PictureBand?
+    var zoomed = false
+    /// Hands the layer to picture-in-picture (TOUCH-15), which shrinks this same layer into the system window.
+    var attached: (AVPlayerLayer) -> Void = { _ in }
+    func makeUIView(context: Context) -> PictureZoomView {
+        let view = PictureZoomView()
+        view.playerLayer.player = player
+        attached(view.playerLayer)
+        return view
+    }
+    func updateUIView(_ view: PictureZoomView, context: Context) {
+        view.update(videoSize: videoSize, band: band, zoomed: zoomed)
+    }
 }
 
 /// The video layer inside a clipping box. Without a band it fills the box (aspect fit, as before PLAY-63); with one its

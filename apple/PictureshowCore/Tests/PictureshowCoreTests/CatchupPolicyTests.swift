@@ -60,6 +60,21 @@ final class CatchupPolicyTests: XCTestCase {
         XCTAssertEqual(notice?.reason, "Its video format won't play on this TV, so the server converts it.")
         XCTAssertNil(ConversionNotice.of(method: "Transcode", url: "https://media.example.test/video", source: source, reasons: ["ContainerBitrateExceedsLimit"]))
     }
+    /// Seen on an iPhone: with picture subtitles the server blames an HEVC format the same device had just played as it was.
+    func testANoticeDoesNotBlameAFormatTheDevicePlays() throws {
+        let source = try JSONDecoder().decode(MediaSource.self, from: Data(#"{"Id":"a","MediaStreams":[{"Type":"Video","Index":0,"Codec":"hevc"},{"Type":"Subtitle","Index":1,"Codec":"pgssub","DeliveryMethod":"Encode"}]}"#.utf8))
+        func reason(_ codes: [String], subtitles: Int? = nil, hevc: Int = 153, copied: Bool = false) -> String? {
+            var decision = PlayDecision(itemID: "a", url: URL(string: "https://media.example.test/master.m3u8?VideoCodec=h264")!, method: .transcode, source: source, subtitleIndex: subtitles, transcodeReasons: codes)
+            decision.copiesPicture = copied
+            return ConversionNotice.of(decision, subtitleIndex: subtitles ?? -1, device: "iPhone", plays: AppleVideo(hevcLevel: hevc))?.reason
+        }
+        let format = "Its video format won't play on iPhone, so the server converts it."
+        XCTAssertEqual(reason(["VideoCodecNotSupported", "SubtitleCodecNotSupported"], subtitles: 1), "The selected subtitles must be burned in for iPhone.")
+        XCTAssertEqual(reason(["VideoCodecNotSupported", "SubtitleCodecNotSupported"], subtitles: 1, hevc: 0), format)
+        XCTAssertEqual(reason(["ContainerNotSupported", "VideoCodecNotSupported"]), "It wouldn't play on iPhone as it is, so the server converts it.")
+        XCTAssertNil(reason(["VideoCodecNotSupported", "ContainerBitrateExceedsLimit"]))
+        XCTAssertNil(reason(["VideoCodecNotSupported"], copied: true))
+    }
     func testEveryVideoNoticeExplainsOngoingConversionAndRetainsItsSpecificRemedy() throws {
         let cases = [
             ("VideoCodecNotSupported", "A 1080p H.264 copy"),

@@ -70,6 +70,10 @@ final class PlaybackPolicyEdgeTests: XCTestCase {
 
     /// PLAY-26: a conversion's rate is what arrived over the film it brought. Film that was skipped never arrived.
     func testAConversionsRateStartsOverAfterASkip() {
+        // Six seconds of film in fourteen is lowered before the first picture; the same film from a line that carries it isn't.
+        XCTAssertEqual(BandwidthGuard.slowStart(cap: 20_000_000, estimate: 800_000, stream: nil, bytes: 1_300_000, readyMs: 6_000, tookMs: 14_000)?.estimate, 800_000)
+        XCTAssertNil(BandwidthGuard.slowStart(cap: 20_000_000, estimate: 9_000_000, stream: nil, bytes: 1_300_000, readyMs: 6_000, tookMs: 14_000))
+        XCTAssertNil(BandwidthGuard.slowStart(cap: 20_000_000, estimate: 800_000, stream: nil, bytes: 1_300_000, readyMs: 6_000, tookMs: 5_000))
         var rate = ConvertedStreamRate()
         func piece(_ second: Int, at position: Int, end: Int, stream: Int = 1) -> Int? {
             rate.sample(stream: stream, bytes: 10_800_000, bufferedMs: end * 1_000, positionMs: position * 1_000, nowMs: second * 1_000)
@@ -93,6 +97,15 @@ final class PlaybackPolicyEdgeTests: XCTestCase {
         XCTAssertFalse(PlaybackReconnect.unansweredStream(URLError(.resourceUnavailable)))
         XCTAssertFalse(PlaybackReconnect.unansweredStream(NSError(domain: "AVFoundationErrorDomain", code: -11_828)))
         XCTAssertFalse(PlaybackReconnect.unansweredStream(nil))
+        // What the player reports for a 500, a 502, a 503 and a playlist that never came (read from it on 2026-12-25).
+        for (cause, silent) in [(-16_847, false), (-16_848, true), (-16_849, true), (-12_884, true)] {
+            for domain in [NSOSStatusErrorDomain, "CoreMediaErrorDomain"] {
+                XCTAssertEqual(PlaybackReconnect.unansweredStream(NSError(domain: NSURLErrorDomain, code: -1008, userInfo: [NSUnderlyingErrorKey: NSError(domain: domain, code: cause)])), silent)
+            }
+        }
+        XCTAssertTrue(PlaybackReconnect.cutStream(NSError(domain: "AVFoundationErrorDomain", code: -11_800, userInfo: [NSUnderlyingErrorKey: URLError(.networkConnectionLost) as NSError])))
+        XCTAssertFalse(PlaybackReconnect.cutStream(URLError(.timedOut)))
+        XCTAssertFalse(PlaybackReconnect.cutStream(URLError(.cannotConnectToHost)))
         XCTAssertTrue(PlaybackReconnect.unanswered(ClientError.server(503)))
         XCTAssertFalse(PlaybackReconnect.unanswered(ClientError.server(500)))
     }

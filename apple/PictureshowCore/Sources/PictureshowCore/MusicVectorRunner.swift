@@ -80,8 +80,8 @@ public enum MusicVectorRunner {
             try MusicInput.fields(i, ["held", "playing", "target"], required: ["held", "playing", "target"])
             return try MusicQueue.plan(held: MusicInput.strings(i, "held"), playing: MusicInput.optionalString(i, "playing"), target: MusicInput.strings(i, "target")).json
         case "decision":
-            try MusicInput.fields(i, ["context", "queueEntries", "queueContext", "remoteAttached", "castAttached"], required: ["context", "queueEntries", "queueContext"])
-            return try MusicQueue.playDecision(context: MusicInput.optionalString(i, "context"), queueEntries: MusicInput.int(i, "queueEntries"), queueContext: MusicInput.optionalString(i, "queueContext"), remoteAttached: MusicInput.bool(i, "remoteAttached"), castAttached: MusicInput.bool(i, "castAttached"))
+            try MusicInput.fields(i, ["context", "queueEntries", "queueContext", "remoteAttached", "castAttached", "byHandWaiting"], required: ["context", "queueEntries", "queueContext"])
+            return try MusicQueue.playDecision(context: MusicInput.optionalString(i, "context"), queueEntries: MusicInput.int(i, "queueEntries"), queueContext: MusicInput.optionalString(i, "queueContext"), remoteAttached: MusicInput.bool(i, "remoteAttached"), castAttached: MusicInput.bool(i, "castAttached"), byHandWaiting: i["byHandWaiting"] == nil || MusicInput.bool(i, "byHandWaiting"))
         case "id-batches":
             try MusicInput.fields(i, ["ids"], required: ["ids"])
             let batches = MusicCatalog.idBatches(try MusicInput.strings(i, "ids"))

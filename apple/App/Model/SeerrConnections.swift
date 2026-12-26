@@ -58,7 +58,7 @@ struct SeerrSaved: Codable, Equatable {
                  stillSignedIn: () -> Bool) async throws -> SeerrConfig {
         let key = account.key, generation = generations[key, default: 0]
         let result = try await SeerrClient.connect(url: url, apiKey: apiKey, username: username, password: password,
-                                                   jellyfinUserId: account.userId, transport: transport)
+                                                   jellyfinUserId: account.userId, transport: transport, who: SeerrGate.who)
         guard stillSignedIn(), generations[key, default: 0] == generation else { throw SeerrError.expired }
         clients[key] = nil
         try store(SeerrSaved(config: result.config, secret: result.secret), key: key)
@@ -80,7 +80,7 @@ struct SeerrSaved: Codable, Equatable {
         if let client = clients[key] { return client }
         guard let entry = saved[key] else { return nil }
         let generation = generations[key, default: 0]
-        let client = SeerrClient(config: entry.config, secret: entry.secret, transport: transport) { [weak self] used, renewed in
+        let client = SeerrClient(config: entry.config, secret: entry.secret, transport: transport, who: SeerrGate.who) { [weak self] used, renewed in
             await self?.renewed(key, generation: generation, used: used, renewed: renewed)
         }
         clients[key] = client

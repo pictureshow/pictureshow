@@ -42,7 +42,7 @@ public enum CastPolicies {
         let host = (authority.hasPrefix("[") ? String(authority.dropFirst()).components(separatedBy:"]")[0] : authority.components(separatedBy:":")[0]).lowercased()
         func result(_ category:String,_ allowed:Bool = false) -> [String:Any] { ["category":category,"allowed":allowed] }
         guard ["http","https"].contains(scheme), !host.isEmpty else { return result("invalid") }
-        let v = ipv4(host), v6 = host.contains(":")
+        let v = ServerURLs.ipv4(host), v6 = host.contains(":")
         if host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || v.map({$0 >> 24 == 127}) == true { return result("loopback") }
         if v.map({$0 >> 16 == 0xA9FE}) == true || (v6 && ["fe8","fe9","fea","feb"].contains(where:host.hasPrefix)) { return result("link-local") }
         if vpn["active"] as! Bool {
@@ -50,19 +50,11 @@ public enum CastPolicies {
             if v.map({$0 >> 22 == 401}) == true { return result("sender-vpn") }
             if v == nil { return result("vpn-possible",true) }
         }
-        let isPrivate = host.hasSuffix(".local") || host.hasSuffix(".lan") || host.hasSuffix(".home.arpa") || (!host.contains(".") && !v6) || (v6 && (host.hasPrefix("fc") || host.hasPrefix("fd"))) || v.map({$0 >> 24 == 10 || $0 >> 20 == 0xAC1 || $0 >> 16 == 0xC0A8}) == true
-        return result((isPrivate ? "private-":"public-")+scheme,true)
-    }
-    private static func ipv4(_ host:String) -> UInt32? {
-        let parts = host.split(separator:".",omittingEmptySubsequences:false)
-        guard parts.count == 4 else { return nil }
-        var result:UInt32 = 0
-        for p in parts { guard let n = UInt32(p), n <= 255, String(n) == p else { return nil }; result = result << 8 | n }
-        return result
+        return result((ServerURLs.leadsHome(host) ? "private-":"public-")+scheme,true)
     }
     private static func inRange(_ address:UInt32,_ cidr:String) -> Bool {
         let p = cidr.components(separatedBy:"/")
-        guard let n = ipv4(p[0]), let prefix = Int(p.count > 1 ? p[1]:"32"), (0...32).contains(prefix) else { return false }
+        guard let n = ServerURLs.ipv4(p[0]), let prefix = Int(p.count > 1 ? p[1]:"32"), (0...32).contains(prefix) else { return false }
         return prefix == 0 || address >> (32-prefix) == n >> (32-prefix)
     }
     public static func reattach(_ input:[String:Any]) throws -> [String:Any] {

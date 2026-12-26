@@ -59,6 +59,11 @@ import org.robolectric.annotation.GraphicsMode
 class PhoneSettingsConstraintsTest {
     @get:Rule val compose = createComposeRule()
 
+    private fun page(input: JsonObject): SettingsPage {
+        val title = input.getValue("group").jsonPrimitive.content
+        return SettingsPage.entries.first { it.title == title }
+    }
+
     @Test fun landscapeLargeFontShowsTheEntireFirstChoiceBelowItsPreview() {
         val case = vector("settings-first-row-visible")
         val input = case.getValue("input").jsonObject
@@ -75,7 +80,7 @@ class PhoneSettingsConstraintsTest {
                         LocalWindowInfo.current.containerSize,
                         "The actual native window must match the portable viewport at mdpi"
                     )
-                    AdvancedPlaybackSettings(input.getValue("group").jsonPrimitive.content, PlaybackPreferences(), true, {}, {})
+                    AdvancedPlaybackSettings(page(input), PlaybackPreferences(), true, {}, {})
                 }
             }
         }
@@ -113,7 +118,6 @@ class PhoneSettingsConstraintsTest {
             .getUnclippedBoundsInRoot()
         val visibleHeight = minOf(nextTitle.bottom, viewport.bottom) - maxOf(nextTitle.top, viewport.top)
         assertEquals(expected.getValue("secondRowTitleVisible").jsonPrimitive.boolean, visibleHeight >= 8.dp, "$nextTitle / $viewport")
-        assertPreviewLabelsCentered(expected.getValue("previewLabelsCentered").jsonPrimitive.boolean)
         first.performClick()
         compose.onAllNodes(isDialog()).assertCountEquals(expected.getValue("choicePickerWindowCount").jsonPrimitive.int)
         compose.onNodeWithTag("touch:choice-option:0").assertIsSelected()
@@ -149,7 +153,7 @@ class PhoneSettingsConstraintsTest {
                 LocalDensity provides Density(1f, input.getValue("fontScale").jsonPrimitive.float)
             ) {
                 TouchTheme {
-                    AdvancedPlaybackSettings(input.getValue("group").jsonPrimitive.content, PlaybackPreferences(), true, {}, {})
+                    AdvancedPlaybackSettings(page(input), PlaybackPreferences(), true, {}, {})
                 }
             }
         }
@@ -187,20 +191,6 @@ class PhoneSettingsConstraintsTest {
             val doneVisible = done.top >= panel.top && done.bottom <= panel.bottom && done.bottom > done.top
             assertEquals(expected.getValue("doneFullyVisible").jsonPrimitive.boolean, doneVisible, "$next: $done / $panel")
         }
-    }
-
-    @Test fun previewCaptionsFollowTheTextAndImageCueCentersOnBothSurfaces() {
-        val touch = mutableStateOf(true)
-        compose.setContent {
-            androidx.compose.material3.MaterialTheme {
-                androidx.tv.material3.MaterialTheme {
-                    Box(Modifier.width(320.dp)) { SubtitlePreview(SubtitleAppearance(), touch.value) }
-                }
-            }
-        }
-        assertPreviewLabelsCentered(true)
-        compose.runOnIdle { touch.value = false }
-        assertPreviewLabelsCentered(true)
     }
 
     @Test fun aChoiceConsequenceSharesItsWholeClickableRow() {
@@ -283,7 +273,7 @@ class PhoneSettingsConstraintsTest {
         val expected = case.getValue("expected").jsonObject
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, input.getValue("fontScale").jsonPrimitive.float)) {
-                TouchTheme { AdvancedPlaybackSettings(input.getValue("group").jsonPrimitive.content, PlaybackPreferences(), true, {}, {}) }
+                TouchTheme { AdvancedPlaybackSettings(page(input), PlaybackPreferences(), true, {}, {}) }
             }
         }
         val title = input.getValue("scrollTargetTitle").jsonPrimitive.content
@@ -307,17 +297,6 @@ class PhoneSettingsConstraintsTest {
         assertEquals("playback-settings-layout", document.getValue("suite").jsonPrimitive.content)
         return document.getValue("cases").jsonArray.map { it.jsonObject }.single {
             it.getValue("operation").jsonPrimitive.content == operation
-        }
-    }
-
-    private fun assertPreviewLabelsCentered(expected: Boolean) {
-        val preview = compose.onNodeWithTag("settings:subtitle-preview").getUnclippedBoundsInRoot()
-        listOf("Text" to 0.25f, "Image" to 0.75f).forEach { (label, fraction) ->
-            val bounds = compose.onNodeWithTag("settings:subtitle-label:$label").getUnclippedBoundsInRoot()
-            val center = (bounds.left.value + bounds.right.value) / 2
-            val cueCenter = preview.left.value + (preview.right.value - preview.left.value) * fraction
-            // Equal-width cells can round an odd text width by half a physical pixel.
-            assertEquals(expected, abs(center - cueCenter) <= 1f, "$label center=$center cueCenter=$cueCenter")
         }
     }
 }

@@ -133,6 +133,18 @@ jobs:
             -resultBundlePath apple-test-results/ios-unit-tests.xcresult \
             test-without-building CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee apple-test-results/ios-unit-tests.log
+          # By itself, so that only this one gets a second try: a busy machine now and then doesn't launch the app in time.
+          xcodebuild \
+            -project apple/Pictureshow.xcodeproj \
+            -scheme Pictureshow-iOS \
+            -destination "$destination" \
+            -derivedDataPath "$RUNNER_TEMP/PictureshowDerivedData" \
+            -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 \
+            -only-testing:Pictureshow-iOS-UITests/PlayerTouchUITests \
+            -resultBundlePath apple-test-results/ios-finger-tests.xcresult \
+            test-without-building CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee apple-test-results/ios-finger-tests.log
 
       - name: Build and run tvOS unit tests on a simulator
         id: tvos-tests

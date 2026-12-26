@@ -334,6 +334,13 @@ final class SyncSessionEngineTests: XCTestCase {
         XCTAssertTrue(world.posted.isEmpty, "Readiness was already reported, so nothing repeats")
         engine.receive(SyncFakeWorld.command("Pause", whenMillis: world.wallMillis, positionTicks: 700_000_000, emittedMillis: world.wallMillis))
         XCTAssertEqual(player.applied.last?.positionTicks, 700_000_000, "A Pause elsewhere still seeks")
+        // It landed 0.2 s beside that: the same Pause again leaves it there, a new place doesn't.
+        player.syncFacts.prepared = true; player.syncFacts.positionTicks = 702_000_000
+        let before = player.applied.filter { $0.positionTicks != nil }.count
+        for _ in 0..<3 { engine.receive(SyncFakeWorld.command("Pause", whenMillis: world.wallMillis, positionTicks: 700_000_000, emittedMillis: world.wallMillis)) }
+        XCTAssertEqual(player.applied.filter { $0.positionTicks != nil }.count, before)
+        engine.receive(SyncFakeWorld.command("Pause", whenMillis: world.wallMillis, positionTicks: 703_000_000, emittedMillis: world.wallMillis))
+        XCTAssertEqual(player.applied.last?.positionTicks, 703_000_000)
     }
 
     func testAFutureUnpauseForAPreparedAlignedPlayerNeverSeeksForTimerLateness() {

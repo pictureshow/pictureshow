@@ -86,10 +86,31 @@ final class AccountBookTests: XCTestCase {
     func testForgettingAServerRemovesItsAccountsOnly() {
         var book = AccountBook.signIn(account(home, "u1"), into: AccountSnapshot())
         book = AccountBook.signIn(account(cabin, "u2"), into: book)
-        book = AccountBook.forget(server: cabin.url, from: book)
+        book = AccountBook.forget(cabin, from: book)
         XCTAssertEqual(book.accounts.map(\.userId), ["u1"])
         XCTAssertNil(book.selected)
         XCTAssertEqual(book.servers.map(\.url), [home.url])
+    }
+
+    func testTwoServersAtOneAddressAreForgottenOneByOne() {
+        let here = Server(url: home.url, id: "here"), there = Server(url: home.url, id: "there")
+        var book = AccountBook.signIn(account(here, "u1"), into: AccountSnapshot())
+        book = AccountBook.signIn(account(there, "u2"), into: book)
+        book = AccountBook.forget(there, from: book)
+        XCTAssertEqual(book.accounts.map(\.userId), ["u1"])
+        XCTAssertEqual(book.servers.map(\.serverId), ["here"])
+    }
+
+    /// AUTH-10: one that can't be saved leaves the session usable.
+    @MainActor func testASignOutThatCannotBeSavedDoesNotHappen() throws {
+        let keychain = FakeKeychain(status: errSecSuccess), viewer = account(home, "u1")
+        let (store, _, _) = store(keychain, simulator: false)
+        try store.save(AccountBook.signIn(viewer, into: AccountSnapshot()))
+        let app = AppModel(store: store)
+        app.socket.stop()
+        keychain.status = errSecInteractionNotAllowed
+        XCTAssertFalse(app.signOut(viewer))
+        XCTAssertEqual(app.account?.key, viewer.key); XCTAssertNil(app.snapshot.owed); XCTAssertTrue(app.changeFailed)
     }
 
     private final class FakeKeychain: KeychainBackend {

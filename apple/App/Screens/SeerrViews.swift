@@ -192,18 +192,21 @@ struct SeerrRequestRow: Identifiable {
 enum SeerrText {
     static func error(_ error: SeerrError) -> String {
         switch error {
-        case .unreachable: return "Can't reach Seerr. Check the address and that this device is on the same network, then try again."
-        case .password: return "Seerr didn't accept that Jellyfin username and password."
-        case .apiKey: return "Seerr didn't accept that API key."
-        case .expired: return "Your Seerr sign-in has ended. Connect again in Settings."
-        case .permission: return "Your Seerr account doesn't have permission to request. Ask whoever runs Seerr."
-        case .quota: return "You've reached your request limit on Seerr. Try again later."
-        case .alreadyRequested: return "This was already requested."
-        case .blocked: return "Seerr has blocked requests for this title."
-        case .notLinked: return "Your Jellyfin account isn't linked in Seerr, so requests can't be made as you. Ask whoever runs Seerr to import your Jellyfin user, or sign in with Jellyfin instead."
-        case .server: return "Seerr answered with an error. Try again later."
-        case .address: return "That doesn't look like a Seerr address. Use the address you open Seerr with in a browser, including http:// if it doesn't use https."
-        case .storage: return "The Seerr sign-in couldn't be saved securely on this device. Try again."
+        case .unreachable: return tr("Can't reach Seerr. Check the address and that this device is on the same network, then try again.")
+        case .password: return tr("Seerr didn't accept that Jellyfin username and password.")
+        case .apiKey: return tr("Seerr didn't accept that API key.")
+        case .expired: return tr("Your Seerr sign-in has ended. Connect again in Settings.")
+        case .permission: return tr("Your Seerr account doesn't have permission to request. Ask whoever runs Seerr.")
+        case .quota: return tr("You've reached your request limit on Seerr. Try again later.")
+        case .alreadyRequested: return tr("This was already requested.")
+        case .blocked: return tr("Seerr has blocked requests for this title.")
+        case .notLinked: return tr("Your Jellyfin account isn't linked in Seerr, so requests can't be made as you. Ask whoever runs Seerr to import your Jellyfin user, or sign in with Jellyfin instead.")
+        case .server: return tr("Seerr answered with an error. Try again later.")
+        case .address: return tr("That doesn't look like a Seerr address. Use the address you open Seerr with in a browser, including http:// if it doesn't use https.")
+        case .storage: return tr("The Seerr sign-in couldn't be saved securely on this device. Try again.")
+        case .another: return tr("Another server is using Seerr's address on this network. If you reinstalled Seerr, disconnect it in Settings and connect again.")
+        case .connectAgain: return tr("Connect to Seerr again in Settings so Pictureshow can recognize it: its address isn't encrypted.")
+        case .needsHTTPS: return tr("This Seerr doesn't say which server it is, so signing in without encryption isn't safe. Use an https:// address.")
         }
     }
 
@@ -211,18 +214,22 @@ enum SeerrText {
     static func status(_ status: SeerrStatus) -> String? {
         switch status {
         case .unknown, .deleted: return nil
-        case .pending: return "Pending approval"
-        case .approved: return "Approved"
-        case .processing: return "Downloading"
-        case .partial: return "Partly available"
-        case .available, .completed: return "Available"
-        case .declined: return "Declined"
-        case .failed: return "Failed"
-        case .blocked: return "Blocked"
+        case .pending: return tr("Pending approval")
+        case .approved: return tr("Approved")
+        case .processing: return tr("Downloading")
+        case .partial: return tr("Partly available")
+        case .available, .completed: return tr("Available")
+        case .declined: return tr("Declined")
+        case .failed: return tr("Failed")
+        case .blocked: return tr("Blocked")
         }
     }
 
-    static func kind(_ title: SeerrTitle) -> String { title.mediaType == "tv" ? "Series" : "Movie" }
+    static func kind(_ mediaType: String) -> String {
+        // For translators: what one title is: a single show, not a list of them.
+        mediaType == "tv" ? trIn("one title", "Series") : tr("Movie")
+    }
+    static func kind(_ title: SeerrTitle) -> String { kind(title.mediaType) }
     static func line(_ title: SeerrTitle) -> String { [title.year, kind(title)].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 
@@ -263,7 +270,7 @@ struct SeerrPoster: View {
                     Image(uiImage: image).resizable().aspectRatio(contentMode: .fill).transition(.opacity)
                 } else {
                     ZStack {
-                        Theme.placeholder
+                        Theme.surface
                         Image(systemName: title?.mediaType == "tv" ? "tv" : "film").font(.system(size: 28, weight: .light)).foregroundStyle(Theme.muted.opacity(0.6))
                     }
                 }
@@ -287,12 +294,11 @@ struct SeerrCard: View {
 
     var body: some View {
         #if os(tvOS)
-        VStack(alignment: .leading, spacing: 14) {
+        FocusedCard(spacing: 14) {
             NavigationLink(value: SeerrTitleRoute(type: title.mediaType, id: title.id)) { SeerrPoster(title: title, width: width) }
-                .buttonStyle(.card)
+                .buttonStyle(.lookCard)
                 .accessibilityLabel(accessibility)
-            caption
-        }
+        } below: { caption }
         #else
         NavigationLink(value: SeerrTitleRoute(type: title.mediaType, id: title.id)) {
             VStack(alignment: .leading, spacing: 8) {
@@ -303,6 +309,9 @@ struct SeerrCard: View {
             }
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Section(title.label) { NavigationLink(value: SeerrTitleRoute(type: title.mediaType, id: title.id)) { Label(tr("Open"), systemImage: "info.circle") } }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
         .accessibilityAddTraits(.isButton)
@@ -311,17 +320,17 @@ struct SeerrCard: View {
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title.label).font(platformValue(tv: Font.caption.weight(.semibold), touch: Font.subheadline.weight(.semibold))).lineLimit(1)
-            Text(SeerrText.line(title)).font(platformValue(tv: Font.caption2, touch: Font.caption)).foregroundStyle(Theme.muted).lineLimit(1)
+            CardLine(title.label, .cardTitle)
+            CardLine(SeerrText.line(title), .small).foregroundStyle(Theme.muted)
             // Always two lines tall, so a row of cards lines up whether or not Seerr knows a title.
-            Text(SeerrText.status(title.status) ?? " ").font(platformValue(tv: Font.caption2, touch: Font.caption).weight(.semibold))
-                .foregroundStyle(Theme.accent).lineLimit(1)
+            Text(SeerrText.status(title.status) ?? " ").look(.small, .semibold)
+                .foregroundStyle(Theme.muted).lineLimit(1)
         }
         .frame(width: width, alignment: .leading)
     }
 
     private var accessibility: String {
-        [title.label, SeerrText.line(title), SeerrText.status(title.status)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        commas([title.label, SeerrText.line(title), SeerrText.status(title.status)].compactMap { $0 }.filter { !$0.isEmpty })
     }
 }
 
@@ -357,8 +366,16 @@ extension SeerrTitle {
 // MARK: - Requests hub (SEERR-05)
 
 enum SeerrHubTab: String, CaseIterable, Identifiable {
-    case trending = "Trending", search = "Search", mine = "My requests"
+    case trending, search, mine
     var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .trending: return tr("Trending")
+        case .search: return tr("Search")
+        case .mine: return tr("My requests")
+        }
+    }
 }
 
 /// Trending, Search and My requests: the Requests tab while the account is connected.
@@ -373,10 +390,11 @@ struct SeerrHubView: View {
             VStack(alignment: .leading, spacing: Theme.shelfSpacing) {
                 #if os(tvOS)
                 // tvOS pins a navigation title while the page scrolls under it, so the TV title is content.
-                Text("Requests").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader).padding(.horizontal, Theme.gutter)
+                Text(tr("Requests")).look(.pageName).accessibilityAddTraits(.isHeader).padding(.horizontal, Theme.gutter)
                 #endif
-                Picker("Show", selection: $tab) {
-                    ForEach(SeerrHubTab.allCases) { Text($0.rawValue).tag($0) }
+                // For translators: verb, picks which section to show: Trending, Search or My requests.
+                Picker(tr("Show"), selection: $tab) {
+                    ForEach(SeerrHubTab.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth: platformValue(tv: 900, touch: 520))
@@ -394,7 +412,7 @@ struct SeerrHubView: View {
         }
         .pageBackground()
         #if os(iOS)
-        .navigationTitle("Requests")
+        .navigationTitle(tr("Requests"))
         #endif
         .task { await model.loadTrending(app) }
         .task(id: tab) { if tab == .mine { await model.loadRequests(app) } }
@@ -410,20 +428,20 @@ struct SeerrHubView: View {
 
     @ViewBuilder private var trending: some View {
         if let error = model.trendingError, model.trending.isEmpty {
-            MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load Trending", message: SeerrText.error(error), actionTitle: "Retry") {
+            MessageView(symbol: "wifi.exclamationmark", title: tr("Couldn't load Trending"), message: SeerrText.error(error), actionTitle: tr("Retry")) {
                 Task { await model.loadTrending(app, force: true) }
             }
         } else if model.trending.isEmpty {
-            ProgressView("Loading…").frame(maxWidth: .infinity).padding(.top, 60)
+            ProgressView(tr("Loading…")).frame(maxWidth: .infinity).padding(.top, 60)
         } else {
             let movies = model.trending.filter { $0.mediaType == "movie" }, series = model.trending.filter { $0.mediaType == "tv" }
-            if !movies.isEmpty { SeerrShelf(title: "Trending movies", titles: movies) }
-            if !series.isEmpty { SeerrShelf(title: "Trending series", titles: series) }
+            if !movies.isEmpty { SeerrShelf(title: tr("Trending movies"), titles: movies) }
+            if !series.isEmpty { SeerrShelf(title: tr("Trending series"), titles: series) }
         }
     }
 
     @ViewBuilder private var search: some View {
-        TextField("Search Seerr", text: $query, prompt: Text("Movies and series, in your library or not"))
+        TextField(tr("Search Seerr"), text: $query, prompt: Text(tr("Movies and series, in your library or not")))
             #if os(iOS)
             .textFieldStyle(.roundedBorder)
             .textInputAutocapitalization(.never)
@@ -434,13 +452,13 @@ struct SeerrHubView: View {
             .padding(.horizontal, Theme.gutter)
         let term = seerrNormalizeSearch(query)
         if term.count < 2 {
-            Text(term.isEmpty ? "" : "Enter at least 2 characters.").font(.callout).foregroundStyle(Theme.muted).padding(.horizontal, Theme.gutter)
+            Text(term.isEmpty ? "" : tr("Enter at least 2 characters.")).look(.body).foregroundStyle(Theme.muted).padding(.horizontal, Theme.gutter)
         } else if let error = model.searchError {
-            MessageView(symbol: "wifi.exclamationmark", title: "Search didn't work", message: SeerrText.error(error))
+            MessageView(symbol: "wifi.exclamationmark", title: tr("Search didn't work"), message: SeerrText.error(error))
         } else if model.searched == term && model.results.isEmpty && !model.searching {
-            MessageView(symbol: "magnifyingglass", title: "No results", message: "Seerr found nothing for “\(term)”.")
+            MessageView(symbol: "magnifyingglass", title: tr("No results"), message: tr("Seerr found nothing for “{words}”.", ["words": term]))
         } else if model.results.isEmpty {
-            ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+            LoadingShapes(page: .posters).frame(height: Theme.posterWidth * 3.4)
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.posterWidth, maximum: Theme.posterWidth), spacing: Theme.cardSpacing, alignment: .top)],
                       alignment: .leading, spacing: platformValue(tv: 40, touch: 20)) {
@@ -455,13 +473,13 @@ struct SeerrHubView: View {
 
     @ViewBuilder private var mine: some View {
         if let error = model.requestsError, model.requests.isEmpty {
-            MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your requests", message: SeerrText.error(error), actionTitle: "Retry") {
+            MessageView(symbol: "wifi.exclamationmark", title: tr("Couldn't load your requests"), message: SeerrText.error(error), actionTitle: tr("Retry")) {
                 Task { await model.loadRequests(app) }
             }
         } else if !model.requestsLoaded {
-            ProgressView("Loading…").frame(maxWidth: .infinity).padding(.top, 60)
+            ProgressView(tr("Loading…")).frame(maxWidth: .infinity).padding(.top, 60)
         } else if model.requests.isEmpty {
-            MessageView(symbol: "tray", title: "No requests yet", message: "You haven't requested anything yet.")
+            MessageView(symbol: "tray", title: tr("No requests yet"), message: tr("You haven't requested anything yet."))
         } else {
             LazyVStack(alignment: .leading, spacing: platformValue(tv: 24, touch: 12)) {
                 ForEach(model.requests) { SeerrRequestRowView(row: $0) }
@@ -485,12 +503,13 @@ struct SeerrRequestRowView: View {
                 SeerrPoster(title: row.title ?? SeerrTitle(id: row.request.media.tmdbId, mediaType: type), width: platformValue(tv: 90, touch: 56))
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title?.label ?? (type == "tv" ? "Series" : "Movie")).font(.headline).lineLimit(1)
-                    Text(detail).font(.subheadline).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(row.title?.label ?? SeerrText.kind(type)).look(.button).lineLimit(1)
+                    Text(detail).look(.facts).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 12)
-                Text(SeerrText.status(seerrRequestDisplay(row.request)) ?? "Requested")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+                // For translators: fallback status on a request row when Seerr reports no finer state.
+                Text(SeerrText.status(seerrRequestDisplay(row.request)) ?? tr("Requested"))
+                    .look(.cardTitle).foregroundStyle(Theme.muted)
             }
             .padding(platformValue(tv: 20, touch: 10))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -498,7 +517,7 @@ struct SeerrRequestRowView: View {
             .contentShape(Rectangle())
         }
         #if os(tvOS)
-        .buttonStyle(.card)
+        .buttonStyle(.lookCard)
         #else
         .buttonStyle(.plain)
         #endif
@@ -507,8 +526,15 @@ struct SeerrRequestRowView: View {
     private var detail: String {
         let seasons = row.request.seasons.map(\.seasonNumber).sorted()
         var parts: [String] = []
-        if let title = row.title { parts.append(SeerrText.line(title)) } else { parts.append(row.request.type == "tv" ? "Series" : "Movie") }
-        if !seasons.isEmpty { parts.append(seasons.count == 1 ? "Season \(seasons[0])" : "Seasons " + seasons.map(String.init).joined(separator: ", ")) }
+        if let title = row.title { parts.append(SeerrText.line(title)) } else { parts.append(SeerrText.kind(row.request.type)) }
+        if !seasons.isEmpty {
+            if seasons.count == 1 {
+                parts.append(tr("Season {number}", ["number": seasons[0]]))
+            } else {
+                // For translators: a list of requested season numbers, e.g. "Seasons 1, 2, 3".
+                parts.append(tr("Seasons {seasons}", ["seasons": commas(seasons.map(String.init))]))
+            }
+        }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
@@ -535,11 +561,11 @@ struct SeerrTitleView: View {
             if let title = model.title {
                 page(title)
             } else if let error = model.titleError {
-                MessageView(symbol: "wifi.exclamationmark", title: "Couldn't open this title", message: SeerrText.error(error), actionTitle: "Retry") {
+                MessageView(symbol: "wifi.exclamationmark", title: tr("Couldn't open this title"), message: SeerrText.error(error), actionTitle: tr("Retry")) {
                     Task { await model.openTitle(app, type: route.type, id: route.id) }
                 }
             } else {
-                ProgressView("Loading…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView(tr("Loading…")).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .pageBackground()
@@ -579,11 +605,11 @@ struct SeerrTitleView: View {
 
     private func heading(_ title: SeerrTitle) -> some View {
         VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 10)) {
-            Text(title.label).font(Font.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            Text(title.label).look(.pageName).fixedSize(horizontal: false, vertical: true)
             Text([SeerrText.line(title), SeerrText.status(title.status)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.subheadline).foregroundStyle(Theme.muted)
+                .look(.facts).foregroundStyle(Theme.muted)
             if let overview = title.overview, !overview.isEmpty {
-                Text(overview).font(platformValue(tv: Font.callout, touch: Font.body)).foregroundStyle(.secondary)
+                Text(overview).look(.body).foregroundStyle(.secondary)
                     .lineLimit(platformValue(tv: 6, touch: 8)).frame(maxWidth: 900, alignment: .leading)
             }
             action(title)
@@ -594,11 +620,12 @@ struct SeerrTitleView: View {
         let user = app.seerr.config(app.account?.key)?.user
         VStack(alignment: .leading, spacing: 10) {
             if let user, !user.canRequest(title.mediaType) {
-                note("Your Seerr account can't request this kind of title.")
+                note(tr("Your Seerr account can't request this kind of title."))
             } else if title.mediaType == "movie" {
                 if seerrMovieRequestable(title) {
                     Button { Task { await model.request(app) } } label: {
-                        Label(model.sending ? "Requesting…" : "Request", systemImage: "plus")
+                        // For translators: verb, asks Seerr to add this movie; "Requesting…" while sending.
+                        Label(model.sending ? tr("Requesting…") : tr("Request"), systemImage: "plus")
                     }
                     .primaryAction()
                     .disabled(model.sending)
@@ -606,18 +633,18 @@ struct SeerrTitleView: View {
                     .focused($requestFocused)
                     #endif
                 } else if !model.sent {
-                    note("This is already requested or available.")
+                    note(tr("This is already requested or available."))
                 }
             } else if seerrSelectableSeasons(title).isEmpty {
                 // Right after our own request the confirmation below says it; this would repeat it.
-                if !model.sent { note("Every season is already requested or available.") }
+                if !model.sent { note(tr("Every season is already requested or available.")) }
             } else {
                 let count = seerrSelectableSeasons(title).filter(model.chosen.contains).count
                 Button {
                     // On Apple TV the button stays focusable with nothing chosen and does nothing (SEERR-06).
                     if count > 0 { Task { await model.request(app) } }
                 } label: {
-                    Label(model.sending ? "Requesting…" : count == 0 ? "Choose the seasons to request." : "Request \(count) season\(count == 1 ? "" : "s")", systemImage: "plus")
+                    Label(model.sending ? tr("Requesting…") : count == 0 ? tr("Choose the seasons to request.") : trn(count, "Request {n} season", "Request {n} seasons"), systemImage: "plus")
                 }
                 .primaryAction()
                 #if os(iOS)
@@ -627,13 +654,13 @@ struct SeerrTitleView: View {
                 #endif
             }
             if model.sent {
-                Label("Requested. You'll find it in My requests.", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+                Label(tr("Requested. You'll find it in My requests."), systemImage: "checkmark.circle.fill").foregroundStyle(Theme.amber)
             }
             if let error = model.sendError { note(SeerrText.error(error), warning: true) }
             #if os(tvOS)
             // As on Android TV: with nothing left to request the page would have nothing to focus, and Menu from the
             // tab bar leaves the app instead of going back.
-            Button("Back") { dismiss() }
+            Button(tr("Back")) { dismiss() }
                 .secondaryAction()
                 .focused($backFocused)
             #endif
@@ -648,7 +675,7 @@ struct SeerrTitleView: View {
     }
 
     private func note(_ text: String, warning: Bool = false) -> some View {
-        Text(text).font(.callout).foregroundStyle(warning ? Theme.warning : Theme.muted).fixedSize(horizontal: false, vertical: true)
+        Text(text).look(.body).foregroundStyle(warning ? Theme.warning : Theme.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func seasons(_ title: SeerrTitle) -> some View {
@@ -657,14 +684,14 @@ struct SeerrTitleView: View {
         let shown = title.seasons.filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }.sorted { $0.seasonNumber < $1.seasonNumber }
         if !shown.isEmpty {
             VStack(alignment: .leading, spacing: platformValue(tv: 12, touch: 6)) {
-                SectionHeader(title: "Seasons")
+                SectionHeader(title: tr("Seasons"))
                 if !selectable.isEmpty {
-                    seasonRow(label: "All seasons", detail: nil, on: model.chosen.isSuperset(of: Set(selectable)), enabled: !model.sending) { model.toggleAll() }
+                    seasonRow(label: tr("All seasons"), detail: nil, on: model.chosen.isSuperset(of: Set(selectable)), enabled: !model.sending) { model.toggleAll() }
                 }
                 ForEach(shown, id: \.seasonNumber) { season in
                     let reason = taken[season.seasonNumber].flatMap(SeerrText.status)
-                    let episodes = "\(season.episodeCount) episode\(season.episodeCount == 1 ? "" : "s")"
-                    seasonRow(label: "Season \(season.seasonNumber)", detail: [episodes, reason].compactMap { $0 }.joined(separator: " · "),
+                    let episodes = trn(season.episodeCount, "{n} episode", "{n} episodes")
+                    seasonRow(label: tr("Season {number}", ["number": season.seasonNumber]), detail: [episodes, reason].compactMap { $0 }.joined(separator: " · "),
                               on: model.chosen.contains(season.seasonNumber) && selectable.contains(season.seasonNumber),
                               enabled: selectable.contains(season.seasonNumber) && !model.sending) { model.toggleSeason(season.seasonNumber) }
                 }
@@ -680,11 +707,11 @@ struct SeerrTitleView: View {
             HStack(spacing: 14) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
                     // On Apple TV the mark takes the row's own colour, which flips to dark on the white focused row.
-                    .foregroundStyle(platformValue(tv: AnyShapeStyle(.foreground), touch: AnyShapeStyle(on ? Theme.accent : Theme.muted)))
-                    .font(Font.title3)
+                    .foregroundStyle(platformValue(tv: AnyShapeStyle(.foreground), touch: AnyShapeStyle(on ? Theme.amber : Theme.muted)))
+                    .look(.rowHeading)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(.body.weight(.semibold))
-                    if let detail, !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                    Text(label).look(.button)
+                    if let detail, !detail.isEmpty { Text(detail).look(.small).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 0)
             }
@@ -739,136 +766,89 @@ struct SeerrConnectView: View {
     @State private var password = ""
     @State private var apiKey = ""
 
+    private var config: SeerrConfig? { app.seerr.config(app.account?.key) }
+
     var body: some View {
-        Form {
-            if let config = app.seerr.config(app.account?.key) {
-                connected(config)
-            } else {
-                form
-            }
+        SettingsPage(title: config?.connectAgain != false ? tr("Connect to Seerr") : tr("Requests (Seerr)")) {
+            if let config {
+                if config.connectAgain { SettingsBlock { SettingsNote(tr("Connect again so Pictureshow can recognize your Seerr: this address isn't encrypted.")) }; form }
+                else { connected(config) }
+            } else { form }
         }
-        #if os(iOS)
-        .navigationTitle(pageTitle)
-        .scrollContentBackground(.hidden)
-        .pageBackground()
-        #endif
-        .onAppear { if username.isEmpty { username = app.account?.username ?? "" } }
+        .onAppear {
+            if username.isEmpty { username = app.account?.username ?? "" }
+            if let config, config.connectAgain, address.isEmpty { address = config.url }
+        }
     }
 
-    private var pageTitle: String { app.seerr.config(app.account?.key) == nil ? "Connect to Seerr" : "Requests (Seerr)" }
-
-    /// A section header that, on tvOS, also carries the page title: tvOS pins a navigation title while a Form scrolls
-    /// under it, so (as in Settings, Libraries and Requests) the TV title is content and scrolls away with the page.
-    @ViewBuilder private func header(_ text: String) -> some View {
-        #if os(tvOS)
-        VStack(alignment: .leading, spacing: 28) {
-            Text(pageTitle).font(.title2.weight(.bold)).foregroundStyle(.primary).textCase(nil)
-                .accessibilityAddTraits(.isHeader)
-            Text(text)
-        }
-        #else
-        Text(text)
-        #endif
+    private var ready: Bool {
+        !address.trimmingCharacters(in: .whitespaces).isEmpty && (useKey ? !apiKey.isEmpty : !username.isEmpty && !password.isEmpty)
     }
 
     @ViewBuilder private var form: some View {
-        Section {
-            TextField("Seerr address", text: $address, prompt: Text("requests.example.com or seerr.home.example:5055"))
+        SettingsBlock {
+            SettingsField(tr("Seerr address"), text: $address)
                 #if os(iOS)
                 .textContentType(.URL)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 #endif
                 .autocorrectionDisabled()
-        } header: { header("Address") } footer: {
-            Text("Jellyseerr and Overseerr let you ask for movies and series your server doesn't have yet. Enter the address you use to open it in a browser.")
+            SettingsNote(tr("The address you open Jellyseerr or Overseerr with in a browser."))
         }
-        Section {
-            #if os(tvOS)
-            // A Form picker on tvOS pushes a separate choice page; on Apple TV that page came up blank, so the TV
-            // offers both ways in place, as two choice rows like Android TV's.
-            methodRow("Sign in with Jellyfin", key: false)
-            methodRow("Use an API key", key: true)
-            #else
-            Picker("Sign in with", selection: $useKey) {
-                Text("Sign in with Jellyfin").tag(false)
-                Text("Use an API key").tag(true)
-            }
-            #endif
+        SettingsBlock {
+            SettingsChoice(tr("Sign in with"), selection: $useKey, options: [(false, "Jellyfin"), (true, tr("API key"))])
+                .disabled(model.connecting)
             if useKey {
-                SecureField("API key", text: $apiKey)
+                secret(tr("API key"), $apiKey)
+                SettingsNote(tr("In Seerr: Settings, General, API Key. Requests are still made as you: your Jellyfin account must be imported into Seerr."))
             } else {
-                TextField("Jellyfin username", text: $username)
+                SettingsField(tr("Jellyfin username"), text: $username)
                     .textContentType(.username)
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
                     .autocorrectionDisabled()
-                SecureField("Jellyfin password", text: $password).textContentType(.password)
+                secret(tr("Jellyfin password"), $password).textContentType(.password)
             }
-        } footer: {
-            Text(useKey ? "In Seerr: Settings, General, API Key. Requests are still made as you: your Jellyfin account must be imported into Seerr."
-                 : "Saved in this device's Keychain so Pictureshow can renew the Seerr sign-in when it lapses.")
         }
-        Section {
-            Button {
+        SettingsBlock {
+            SettingsButton(model.connecting ? tr("Connecting…") : tr("Connect")) {
                 Task {
                     await model.connect(app, url: address, apiKey: useKey ? apiKey : nil, username: username, password: password)
                     #if os(tvOS)
                     // Connecting adds the Requests tab, which rebuilds the TV's top bar; with the Connect button gone,
                     // focus fell to that bar. Back on Settings, the row now says who is connected and holds focus.
-                    if app.seerr.config(app.account?.key) != nil { onConnected(); dismiss() }
+                    if let config, !config.connectAgain { onConnected(); dismiss() }
                     #endif
                 }
-            } label: {
-                HStack {
-                    Text(model.connecting ? "Connecting…" : "Connect")
-                    if model.connecting { Spacer(); ProgressView() }
-                }
             }
-            .disabled(model.connecting || address.trimmingCharacters(in: .whitespaces).isEmpty || (useKey ? apiKey.isEmpty : username.isEmpty || password.isEmpty))
-            if let error = model.connectError {
-                Text(SeerrText.error(error)).font(.footnote).foregroundStyle(Theme.warning)
-            }
+            .disabled(model.connecting || !ready)
+            if let error = model.connectError { SettingsNote(SeerrText.error(error), warning: true) }
         }
     }
 
-    #if os(tvOS)
-    private func methodRow(_ title: String, key: Bool) -> some View {
-        Button { useKey = key } label: {
-            HStack {
-                Image(systemName: useKey == key ? "largecircle.fill.circle" : "circle").accessibilityHidden(true)
-                Text(title)
-                Spacer()
-            }
-        }
-        .disabled(model.connecting)
-        .accessibilityAddTraits(useKey == key ? .isSelected : [])
+    private func secret(_ title: String, _ text: Binding<String>) -> some View {
+        SecureField(title, text: text)
+            #if os(tvOS)
+            .padding(.horizontal, TVRow.inset).padding(.vertical, 6)
+            #endif
     }
-    #endif
 
     @ViewBuilder private func connected(_ config: SeerrConfig) -> some View {
-        Section {
-            LabeledContent("Address", value: config.url)
-            LabeledContent("Seerr user", value: config.user.name)
-            LabeledContent("Signed in with", value: config.mode == .apiKey ? "API key" : "Jellyfin")
+        SettingsBlock {
+            // For translators: the web address (URL) of the connected Seerr server.
+            SettingsFact(tr("Address"), config.url)
+            SettingsFact(tr("Seerr user"), config.user.name)
+            SettingsFact(tr("Signed in with"), config.mode == .apiKey ? tr("API key") : "Jellyfin")
             if !config.user.canRequest("movie") && !config.user.canRequest("tv") {
-                Text("This Seerr account can't make requests. Ask whoever runs Seerr to give it the Request permission.")
-                    .font(.footnote).foregroundStyle(Theme.warning)
+                SettingsNote(tr("This Seerr account can't make requests. Ask whoever runs Seerr to give it the Request permission."), warning: true)
             }
-        } header: {
-            #if os(tvOS)
-            header("Connection")
-            #endif
-        } footer: {
-            Text("Requests now appears beside Home. Search also shows what Seerr can add.")
         }
-        Section {
-            Button(role: .destructive) {
+        SettingsBlock {
+            SettingsButton(tr("Disconnect"), note: tr("Your requests stay on Seerr."), role: .destructive) {
                 if let key = app.account?.key { app.seerr.remove(key) }
-            } label: { DestructiveLabel("Disconnect") }
-        } footer: {
-            Text("Removes the Seerr sign-in from this device for \(app.account?.username ?? "this account"). Your requests stay on Seerr.")
+            }
         }
     }
 }
@@ -892,8 +872,9 @@ struct SeerrSettingsRow: View {
     #endif
 
     var body: some View {
-        SettingsLink("Requests (Seerr)", value: app.seerr.config(app.account?.key).map { $0.user.name } ?? "Off",
-                     note: "Ask for movies and series that aren't in your library yet, with Jellyseerr or Overseerr.") {
+        // For translators: shown on the "Requests (Seerr)" settings row when Seerr isn't connected.
+        let value = app.seerr.config(app.account?.key).map { $0.user.name } ?? tr("Off")
+        SettingsLink(tr("Requests (Seerr)"), value: value) {
             #if os(tvOS)
             SeerrConnectView { rowFocus.wanted = true }
             #else
@@ -937,7 +918,7 @@ struct SeerrOffersShelf: View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 1)
             if app.seerr.config(app.account?.key) != nil && !offers.isEmpty {
-                SeerrShelf(title: "Not in your library", titles: offers)
+                SeerrShelf(title: tr("Not in your library"), titles: offers)
             }
         }
         .task(id: query) { await model.search(app, query: query) }

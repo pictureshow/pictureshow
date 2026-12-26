@@ -45,11 +45,14 @@ actor ArtworkLoader {
         let file = cache.directory.appendingPathComponent(Self.digest(url.absoluteString))
         let task = Task<UIImage?, Never> {
             if url.isFileURL { return (try? Data(contentsOf: url)).flatMap(Self.decode) }
-            if let data = try? Data(contentsOf: file), let image = Self.decode(data) { return image }
+            // Kept from before pictures were checked, one can be cut short.
+            if let data = try? Data(contentsOf: file), PictureData.whole(data), let image = Self.decode(data) { return image }
             guard let data = try? await client.imageData(account: account, url: url),
                   !Task.isCancelled, let image = Self.decode(data) else { return nil }
-            try? FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
-            try? data.write(to: file, options: .atomic)
+            if PictureData.whole(data) {
+                try? FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
+                try? data.write(to: file, options: .atomic)
+            }
             return image
         }
         cache.requests[url] = task
@@ -59,6 +62,26 @@ actor ArtworkLoader {
         if let image {
             cache.memory.setObject(image, forKey: url as NSURL, cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)
         }
+        return image
+    }
+
+    /// A viewer's own picture was changed here, at an address that stays the same.
+    func forget(_ urls: [URL], account: Account) {
+        guard let cache = viewers[scope(account)] else { return }
+        for url in urls {
+            cache.memory.removeObject(forKey: url as NSURL)
+            try? FileManager.default.removeItem(at: cache.directory.appendingPathComponent(Self.digest(url.absoluteString)))
+        }
+    }
+
+    private var rereadURLs = Set<String>()
+    /// Reads a picture again whose address doesn't change with it, once while the app runs.
+    func reread(_ url: URL, account: Account, client: JellyfinClient) async -> UIImage? {
+        let key = scope(account)
+        guard !url.isFileURL, rereadURLs.insert(key + url.absoluteString).inserted, let cache = viewers[key],
+              let data = try? await client.imageData(account: account, url: url), let image = Self.decode(data), viewers[key] === cache else { return nil }
+        if PictureData.whole(data) { try? data.write(to: cache.directory.appendingPathComponent(Self.digest(url.absoluteString)), options: .atomic) }
+        cache.memory.setObject(image, forKey: url as NSURL, cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)
         return image
     }
 
@@ -135,10 +158,10 @@ struct ArtworkImage: View {
                 Image(uiImage: shown).resizable().aspectRatio(contentMode: contentMode)
                     .transition(.opacity)
             } else if let fallbackText {
-                Text(fallbackText).font(platformValue(tv: .system(size: 64, weight: .bold), touch: .largeTitle.weight(.bold)))
+                Text(fallbackText).look(.title)
                     .lineLimit(2).minimumScaleFactor(0.6).frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Theme.placeholder
+                Theme.surface
                 Image(systemName: placeholderSymbol).font(.system(size: 28, weight: .light)).foregroundStyle(Theme.muted.opacity(0.6))
             }
         }
@@ -168,5 +191,32 @@ struct ArtworkImage: View {
         let result = await ArtworkLoader.shared.image(url, account: account, client: client)
         guard !Task.isCancelled, presentedKey == request, app.account == account else { return }
         withAnimation(LookSettings.motion(.easeOut(duration: 0.2))) { image = result; loaded?.wrappedValue = result != nil }
+    }
+}
+
+/// Where a picture is missing: a color of its own, the same as on Android, with the name on it where there is room.
+struct NamedTint: View {
+    let seed: String
+    var name: String?
+    var symbol: String?
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height)
+            if let name, side >= platformValue(tv: 160, touch: 72) {
+                // Printed on the picture, so it is sized to the picture and not to the viewer's text.
+                Text(name).font(.system(size: min(side * 0.115, platformValue(tv: 32, touch: 22)), weight: .semibold)).foregroundStyle(.white)
+                    .lineLimit(4).padding(side * 0.08).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            } else if let symbol {
+                Image(systemName: symbol).font(.system(size: side * 0.36)).foregroundStyle(.white.opacity(0.7))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(Self.color(seed)).accessibilityHidden(true)
+    }
+
+    /// Deep enough for white words in every hue.
+    private static func color(_ seed: String) -> Color {
+        let hash = seed.utf16.reduce(Int32(0)) { $0 &* 31 &+ Int32($1) }
+        return Color(hue: Double((hash & 0x7FFF_FFFF) % 360) / 360, saturation: 0.55, brightness: 0.41)
     }
 }
