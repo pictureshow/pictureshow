@@ -66,7 +66,7 @@ class SeasonPlayTest {
         episode("e4", 4)
     )
 
-    @Test fun okOnATvSeasonCardOpensTheSeasonPageWhoseShelfStillFollowsFocus() {
+    @Test fun aSeasonsTabOnTvShowsItsEpisodesOnTheSamePage() {
         val opened = mutableListOf<String>()
         val chosen = mutableListOf<String>()
         compose.setContent {
@@ -89,8 +89,11 @@ class SeasonPlayTest {
                 )
             }
         }
-        compose.onNodeWithTag("detail:seasons:s2").performSemanticsAction(SemanticsActions.OnClick)
-        compose.runOnIdle { assertEquals(listOf("s2"), opened) }
+        compose.onNodeWithTag("detail:season-tab:s2").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(listOf("s2"), chosen)
+            assertEquals(emptyList(), opened)
+        }
     }
 
     @Test fun theTvSeasonPageResumesItsFirstUnfinishedEpisodeAndSkipsMissingOnes() {
@@ -116,7 +119,7 @@ class SeasonPlayTest {
             }
         }
         // The header names the episode; the pill under it says only what it does (CAT-06b, judgement r6 item 2).
-        compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E3 · Episode 3")
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("3. Episode 3")
         compose.onNodeWithText("Resume").assertExists()
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf("e3" to true), played) }
@@ -144,13 +147,13 @@ class SeasonPlayTest {
                 )
             }
         }
-        compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E3 · Episode 3")
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("3. Episode 3")
         compose.onNodeWithText("Resume").assertExists()
         // Resting on E4 in the strip, then going back up to Play: the header and Play still mean E4, not the next-up E3.
         compose.onNodeWithTag("detail:episodes:e4").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNodeWithText("Play").assertExists()
-        compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E4 · Episode 4")
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("4. Episode 4")
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         // PLAY-62: Play on a not-started episode is still a saved resume, so the player reads the server's position.
         compose.runOnIdle { assertEquals(listOf("e4" to true), played) }
@@ -187,7 +190,7 @@ class SeasonPlayTest {
         on = "e4"
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
-        compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E4 · Episode 4")
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("4. Episode 4")
         compose.onNodeWithTag("detail:episodes:e4").assertIsFocused()
     }
 
@@ -222,6 +225,45 @@ class SeasonPlayTest {
         shown = state.copy(nextUp = listOf(episode("other", 9)))
         compose.onNodeWithTag("touch:detail:season-play").performClick()
         compose.runOnIdle { assertEquals(listOf("e3" to true), played) }
+    }
+
+    /** Back from the player and Play at once: the stop is still on its way, and the server's place is the one from before it. */
+    @Test fun aPressRightAfterStoppingStartsWhereItStopped() {
+        val service = CatalogModelsTest.FakeCatalog()
+        val catalog = CatalogSession(
+            service,
+            AccountStore(object : TextPersistence {
+                override suspend fun read(): String? = null
+                override suspend fun write(value: String) = Unit
+            })
+        )
+        // Watched once before, so a kept card alone would start it from zero.
+        val kept = episode("e4", 4, ItemUserData(played = true))
+        service.detail = app.pictureshow.core.ClientResult.Success(kept)
+        fun start() = kotlinx.coroutines.runBlocking {
+            freshStartPositionMs(account, catalog, kept, 0, PlaybackStartOrigin.SavedResume, localCopy = false)
+        }
+        val report = Any()
+        catalog.playbackPending("e4", report, stop = app.pictureshow.core.ReportedStop(24_000_000_000L, ended = false))
+        assertEquals(2_400_000L, start())
+        val pressed = catalog.newest(kept)
+        assertEquals(true, resumesOnPress(pressed))
+        // It has landed, but Home hasn't been read again and the server is slow to say where the title stands.
+        catalog.refresh("e4", report, acknowledged = true)
+        service.detail = app.pictureshow.core.ClientResult.Failure(
+            app.pictureshow.core.ClientError(app.pictureshow.core.ErrorKind.NETWORK, "Offline")
+        )
+        assertEquals(2_400_000L, start())
+        assertEquals(true, resumesOnPress(catalog.newest(kept)))
+        // A heart says nothing about the place; the watched mark does.
+        val replaced = mutableListOf<String>()
+        catalog.onPlaceReplaced = { replaced += it }
+        catalog.changed(kept, placeStands = true)
+        assertEquals(2_400_000L, start())
+        assertEquals(emptyList(), replaced)
+        catalog.changed(kept)
+        assertEquals(listOf("e4"), replaced)
+        assertEquals(kept, catalog.newest(kept))
     }
 
     /**
@@ -266,10 +308,14 @@ class SeasonPlayTest {
             })
         )
         service.detail = app.pictureshow.core.ClientResult.Success(
-            episode("e4", 4, ItemUserData(playbackPositionTicks = 6_000_000_000L))
+            episode("e4", 4, ItemUserData(playbackPositionTicks = 6_000_004_567L))
         )
-        val moved = kotlinx.coroutines.runBlocking { freshStartPositionMs(account, catalog, item, start, origin, localCopy = false) }
+        var onServer = 0L
+        val moved = kotlinx.coroutines.runBlocking {
+            freshStartPositionMs(account, catalog, item, start, origin, localCopy = false) { onServer = it.playbackPositionTicks }
+        }
         assertEquals(600_000L, moved, "the server's position at press time, not the page's")
+        assertEquals(6_000_004_567L, onServer, "to the tick, or it reads as another device's place later")
         service.detail = app.pictureshow.core.ClientResult.Failure(
             app.pictureshow.core.ClientError(app.pictureshow.core.ErrorKind.NETWORK, "Offline")
         )

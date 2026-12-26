@@ -263,7 +263,7 @@ class PersonalDiscoveryViewModelTest {
         val accounts = AccountStore(NoPersistence)
         val vm = SearchViewModel(account, CatalogSession(service, accounts), accounts).also { store.put("search", it) }
         advanceUntilIdle()
-        assertEquals(listOf("Up next", "Suggested for you"), vm.state.value.suggestions.map { it.title })
+        assertEquals(listOf("Next up", "Suggested for you"), vm.state.value.suggestions.map { it.title })
         assertFalse(vm.state.value.allFailed)
         assertFalse(vm.state.value.someFailed)
     }

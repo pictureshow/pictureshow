@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Desktop video kinds a remote or a group may open; music goes to [DesktopMusic]. */
+// Not shown: server item types.
 internal val DESKTOP_REMOTE_VIDEO_TYPES = setOf("Movie", "Episode", "Video", "MusicVideo", "Recording", "Trailer")
 
 /**
@@ -170,6 +171,7 @@ internal class DesktopTogether(
             combine(accounts, receiver) { a, p -> a to p }.distinctUntilChanged().collect { (a, p) -> bind(a, p) }
         }
         scope.launch { remote.opens.collect(::openFromRemote) }
+        // Not shown: event log.
         scope.launch { remote.navigation.collect { name -> log("remote navigation name=$name") } }
         scope.launch { sync.opens.collect(::openFromGroup) }
         // The player's state as the hosts see it: what a remote reads, and the bridge/renderer binding per viewing.
@@ -183,6 +185,7 @@ internal class DesktopTogether(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    // Not shown: event log.
                     log("together observe failed error=${e.javaClass.simpleName}")
                 }
                 kotlinx.coroutines.delay(OBSERVE_MS)
@@ -262,6 +265,7 @@ internal class DesktopTogether(
 
     private fun enginePlaying(playing: Boolean) {
         heldPlaying = if (runCatching { playback.enginePlaying(playing) }.isSuccess) null else playing
+        // Not shown: event log.
         if (heldPlaying != null) log("together engine not ready; holding playing=$playing")
     }
 
@@ -386,6 +390,7 @@ internal class DesktopTogether(
                 val tracks = itemsLookup(active, items).filter { it.type == "Audio" }.map(active::desktopMusicTrack)
                 if (tracks.isEmpty()) return@launch
                 if (!stillAllowed(active)) {
+                    // Not shown: event log.
                     log("together music queue refused")
                     return@launch
                 }
@@ -413,6 +418,7 @@ internal class DesktopTogether(
                 // The lookup took time: the profile may have locked or switched since the command arrived.
                 val ok = stillAllowed(target)
                 if (!remote.resolved(effect.generation, ok) || !ok) {
+                    // Not shown: event log.
                     if (!ok) log("together music open refused")
                     return
                 }

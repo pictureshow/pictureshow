@@ -8,20 +8,24 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import app.pictureshow.core.catalogArrivalUsesAnimation
+import app.pictureshow.ui.Motion
 
 /** A phone page arrives in a short fade; the library's own 700 ms made every tap feel slow. */
-internal const val TOUCH_ARRIVAL_MS = 200
+/** The one page change on every screen: the new page comes up a little as it appears, over the old one going. */
+private val pageRise = (Motion.pageRise.value * android.content.res.Resources.getSystem().displayMetrics.density).toInt()
+private val pageArrives =
+    fadeIn(tween(Motion.page, easing = Motion.curve)) + slideInVertically(tween(Motion.page, easing = Motion.curve)) { pageRise }
+private val pageLeaves = fadeOut(tween(Motion.page, easing = Motion.curve))
 
 /**
  * The phone's page changes. The starting mark gives way at once, so a cold start is one splash and then Home. Closing the
  * player is a cut: the app's bars come back with the page, and over a fading video they read as a flash.
  */
-internal fun touchEnterTransition(source: String?): EnterTransition =
-    if (touchArrivalIsCut(source)) EnterTransition.None else fadeIn(tween(TOUCH_ARRIVAL_MS))
+internal fun touchEnterTransition(source: String?): EnterTransition = if (touchArrivalIsCut(source)) EnterTransition.None else pageArrives
 
-internal fun touchExitTransition(source: String?): ExitTransition =
-    if (touchArrivalIsCut(source)) ExitTransition.None else fadeOut(tween(TOUCH_ARRIVAL_MS))
+internal fun touchExitTransition(source: String?): ExitTransition = if (touchArrivalIsCut(source)) ExitTransition.None else pageLeaves
 
 internal fun touchArrivalIsCut(source: String?): Boolean = source == "waiting" || isPlayerRoute(source)
 
@@ -34,7 +38,7 @@ internal fun catalogEnterTransition(
     source: String?,
     destination: String?,
     returning: Boolean = false
-): EnterTransition = if (animateCatalogArrival(accessible, source, destination, returning)) fadeIn(tween(700)) else EnterTransition.None
+): EnterTransition = if (animateCatalogArrival(accessible, source, destination, returning)) pageArrives else EnterTransition.None
 
 internal fun catalogExitTransition(accessible: Boolean, source: String?, destination: String?, returning: Boolean = false): ExitTransition =
-    if (animateCatalogArrival(accessible, source, destination, returning)) fadeOut(tween(700)) else ExitTransition.None
+    if (animateCatalogArrival(accessible, source, destination, returning)) pageLeaves else ExitTransition.None

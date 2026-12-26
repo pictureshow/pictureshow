@@ -94,6 +94,29 @@ class DesktopMusicTest {
         until("a start report at the position") { gateway.started.isNotEmpty() && music.state.value.positionMs >= (at * 1000).toLong() }
     }
 
+    /** AUTH-18: after a fresh start behind the PIN the bar's Play started the viewer's music. */
+    @Test
+    fun `behind the PIN nothing starts the viewer's music and its place and queue stay`() = runBlocking {
+        Host(dir()).use { h ->
+            var past = true
+            h.music.admitted = { past }
+            h.signIn()
+            h.music.request(albumPlay(start = 1))
+            h.until("the window") { h.outputs.isNotEmpty() && h.output.held.size >= 2 }
+            h.playing(at = 42.0)
+            past = false
+            h.music.lockOut()
+            h.until("silence") { !h.music.state.value.outputActive }
+            val opened = h.outputs.size
+            h.music.toggle(); h.music.play(); h.music.request(albumPlay(start = 0)); h.music.next(); h.music.idle()
+            assertEquals(opened, h.outputs.size, "no sound opens behind the PIN")
+            past = true
+            h.music.previous(); h.music.play()
+            h.until("music after the PIN") { h.outputs.size == opened + 1 }
+            assertEquals("b", h.music.state.value.current?.track?.id, "the queue is where it was")
+        }
+    }
+
     @Test
     fun `a play opens the audio output with the queue's window and reports the track once it plays`() = runBlocking {
         Host(dir()).use { h ->
@@ -232,7 +255,7 @@ class DesktopMusicTest {
     }
 
     @Test
-    fun `playing another album asks before replacing the queue, and the same album jumps inside it`() = runBlocking {
+    fun `another album replaces the queue at once unless songs added by hand wait in it, and the same album jumps inside it`() = runBlocking {
         Host(dir()).use { h ->
             h.signIn()
             h.music.request(albumPlay())
@@ -241,10 +264,14 @@ class DesktopMusicTest {
             h.music.request(albumPlay(start = 2))
             h.until("the jump") { h.music.state.value.current?.track?.id == "c" }
             assertEquals(first, h.music.state.value.queue!!.entries.map { it.id })
+            h.music.request(DesktopMusicPlay(account.key, listOf(track("p"), track("q")), null, "MusicAlbum:third", "Third"))
+            h.until("the third album") { h.music.state.value.queue!!.entries.map { it.media } == listOf("p", "q") }
+            h.music.append(account, listOf(track("z")))
+            h.until("the added song") { h.music.state.value.queue!!.entries.size == 3 }
             val other = DesktopMusicPlay(account.key, listOf(track("x"), track("y")), null, "MusicAlbum:other", "Other")
             h.music.request(other)
             h.until("the prompt") { h.music.state.value.prompt != null }
-            assertEquals(first, h.music.state.value.queue!!.entries.map { it.id })
+            assertEquals(3, h.music.state.value.queue!!.entries.size)
             h.music.confirm()
             h.until("the replacement") { h.music.state.value.queue!!.entries.map { it.media } == listOf("x", "y") }
             assertNull(h.music.state.value.prompt)

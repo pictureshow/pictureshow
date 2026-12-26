@@ -93,7 +93,9 @@ class HomeBrowseVectorsTest {
                     input["error"]?.jsonPrimitive?.contentOrNull,
                     input.getValue("hasContent").jsonPrimitive.content == "true",
                     input.getValue("hasDownloads").jsonPrimitive.content == "true",
-                    input["serverName"]?.jsonPrimitive?.contentOrNull
+                    input["serverName"]?.jsonPrimitive?.contentOrNull,
+                    input["reach"]?.jsonPrimitive?.contentOrNull?.let(ServerReach::valueOf),
+                    input["device"]?.jsonPrimitive?.contentOrNull ?: "this device"
                 ).let { notice ->
                     buildJsonObject {
                         put("kind", notice.kind.name)
@@ -185,6 +187,12 @@ class HomeBrowseVectorsTest {
                         }
                     )
                 }
+                "watched-since" -> JsonPrimitive(
+                    watchedSince(
+                        wire.decodeFromJsonElement(input.getValue("before")),
+                        wire.decodeFromJsonElement(input.getValue("now"))
+                    )
+                )
                 "watching-removal" -> wire.encodeToJsonElement(
                     watchingRemoval(
                         wire.decodeFromJsonElement<MediaItem>(input.getValue("item")),

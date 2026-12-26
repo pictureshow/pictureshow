@@ -20,6 +20,7 @@ private const val PATH = "/org/mpris/MediaPlayer2"
 private const val BUS = "org.freedesktop.DBus"
 private const val PROPERTIES = "$BUS.Properties"
 
+// Not shown: D-Bus MPRIS2 introspection XML.
 private val interfaces = """
     <node>
       <interface name="$ROOT">
@@ -131,9 +132,11 @@ internal class LinuxMpris : MusicPanel {
             return ready
         }
         if (changed || old.copy(position = info.position) != info) {
+            // Not shown: MPRIS2 property names.
             val names = listOf("Metadata", "PlaybackStatus", "Volume", "CanGoNext", "CanGoPrevious", "CanSeek")
             signal(PROPERTIES, "PropertiesChanged", string(PLAYER), dictionary(names.associateWith(::property)), strings())
         }
+        // Not shown: MPRIS2 signal name.
         if (sought) signal(PLAYER, "Seeked", micros(info.position))
         return true
     }
@@ -189,7 +192,9 @@ internal class LinuxMpris : MusicPanel {
             "Identity" -> string("Pictureshow")
             "DesktopEntry" -> string(APP)
             "SupportedUriSchemes", "SupportedMimeTypes" -> strings()
+            // Not shown: MPRIS2 PlaybackStatus values.
             "PlaybackStatus" -> string(if (s.playing) "Playing" else "Paused")
+            // Not shown: MPRIS2 property names.
             "Rate", "MinimumRate", "MaximumRate" -> gio.g_variant_new_double(1.0)
             "Volume" -> gio.g_variant_new_double(s.volume / 100.0)
             "Position" -> micros(position(s, System.nanoTime()))

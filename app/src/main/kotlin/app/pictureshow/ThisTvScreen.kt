@@ -5,11 +5,6 @@ package app.pictureshow
 
 import android.content.Context
 import android.content.Intent
-import android.hardware.display.DisplayManager
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
-import android.os.Build
-import android.view.Display
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,56 +24,22 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import app.pictureshow.core.playback.AudioCodec
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** No account, client identity, device name or server information enters this capture. */
-internal suspend fun captureThisTv(context: Context, preferences: PlaybackPreferences): ThisTvReport = withContext(Dispatchers.IO) {
-    val capabilities = DeviceCapabilityProbe(context, preferences.deviceSettings()).use { it.cachedSnapshot() }
-    val outputs = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        .map { device ->
-            when (device.type) {
-                AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI"
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth"
-                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Headphones"
-                AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB"
-                AudioDeviceInfo.TYPE_LINE_DIGITAL -> "Digital line"
-                else -> "Other output (type ${device.type})"
-            }
-        }.distinct().joinToString(", ").ifEmpty { "Not reported" }
-    val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-    val currentMode =
-        display?.mode?.let { "${it.physicalWidth} × ${it.physicalHeight} at ${displayRate(it.refreshRate.toDouble())} Hz" }
-            ?: "Not reported"
-    val ffmpeg = mapOf(
-        AudioCodec.AAC to "audio/mp4a-latm", AudioCodec.AC3 to "audio/ac3", AudioCodec.EAC3 to "audio/eac3",
-        AudioCodec.TRUEHD to "audio/true-hd", AudioCodec.DTS to "audio/vnd.dts", AudioCodec.FLAC to "audio/flac",
-        AudioCodec.ALAC to "audio/alac", AudioCodec.OPUS to "audio/opus", AudioCodec.VORBIS to "audio/vorbis",
-        AudioCodec.MP3 to "audio/mpeg", AudioCodec.MP2 to "audio/mpeg-L2"
-    ).filterValues(DeviceCapabilityProbe::ffmpegSupports).keys.map { it.name }
-    thisTvReport(
-        capabilities,
-        "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-        "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-        "Media3 default route; connected outputs: $outputs. Active AudioTrack route unavailable outside playback.\nCurrent display: $currentMode",
-        ffmpeg
-    )
-}
-
-internal fun thisTvShareIntent(report: ThisTvReport, deviceName: String = "This TV"): Intent = Intent(Intent.ACTION_SEND).apply {
+internal fun thisTvShareIntent(report: ThisTvReport, deviceName: String): Intent = Intent(Intent.ACTION_SEND).apply {
     type = "text/plain"
     putExtra(Intent.EXTRA_SUBJECT, "Pictureshow · $deviceName")
     putExtra(Intent.EXTRA_TEXT, report.sharedText)
@@ -155,23 +116,25 @@ internal fun ThisTvScreen(
     }
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().background(Color(0xFF10131C)),
+        modifier = Modifier.fillMaxSize().background(DarkLook.page),
         contentPadding = PaddingValues(48.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "title") {
-            Text("This TV", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
+            Text(tr("This TV"), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
         }
         item(key = "description") {
-            Text("Reported capabilities, not a playback benchmark. Shared diagnostics contain no account or server information.")
+            Text(tr("Reported capabilities, not a playback benchmark. Shared diagnostics contain no account or server information."))
         }
         item(key = "refresh") {
-            Button(onClick = { generation++ }, modifier = Modifier.focusRequester(first)) { Text("Refresh capabilities") }
+            Button(onClick = { generation++ }, modifier = Modifier.focusRequester(first)) { Text(tr("Refresh capabilities")) }
         }
         if (captured != null) {
             item(key = "share") {
-                Button(onClick = { context.startActivity(Intent.createChooser(thisTvShareIntent(captured), "Share This TV")) }) {
-                    Text("Share diagnostics and profile JSON")
+                Button(onClick = {
+                    context.startActivity(Intent.createChooser(thisTvShareIntent(captured, tr("This TV")), tr("Share diagnostics")))
+                }) {
+                    Text(tr("Share diagnostics and profile JSON"))
                 }
             }
             item(key = "json-toggle") {
@@ -185,13 +148,13 @@ internal fun ThisTvScreen(
                         }
                     }
                 }, modifier = Modifier.focusRequester(toggle)) {
-                    Text(if (showJson) "Hide device profile JSON" else "View device profile JSON")
+                    Text(if (showJson) tr("Hide device profile JSON") else tr("View device profile JSON"))
                 }
             }
             if (showJson) {
                 item(key = "json-heading") {
                     Text(
-                        "Full device profile JSON",
+                        tr("Full device profile JSON"),
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -201,10 +164,10 @@ internal fun ThisTvScreen(
                 Text(chunk, modifier = Modifier.readableFocus())
             }
         } else {
-            item(key = "reading") { Text(if (error) "Capabilities unavailable" else "Reading device capabilities…") }
+            item(key = "reading") { Text(if (error) tr("Capabilities unavailable") else tr("Reading device capabilities…")) }
         }
-        if (error) item(key = "error") { Text("Could not read capabilities. Select Refresh to try again.") }
-        item(key = "back") { Button(onClick = onBack) { Text("Back") } }
+        if (error) item(key = "error") { Text(tr("Could not read capabilities. Select Refresh to try again.")) }
+        item(key = "back") { Button(onClick = onBack) { Text(tr("Back")) } }
     }
     LaunchedEffect(Unit) {
         // Lazy items attach during measurement, after the screen's initial composition effect.

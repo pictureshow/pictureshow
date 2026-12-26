@@ -4,6 +4,7 @@
 package app.pictureshow.core.seerr
 
 import app.pictureshow.core.normalizeSearch
+import app.pictureshow.core.tr
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import kotlinx.serialization.Serializable
@@ -123,12 +124,22 @@ data class SeerrRequest(
 @Serializable
 data class SeerrRequests(val results: List<SeerrRequest> = emptyList(), val pageInfo: SeerrPageInfo = SeerrPageInfo())
 
+/** From `settings/public`, which needs no sign-in. */
+@Serializable
+internal data class SeerrPublic(val vapidPublic: String = "")
+
 @Serializable
 enum class SeerrMode { JELLYFIN, API_KEY }
 
-/** The non-secret half of a connection. In API-key mode [user] is always the viewer's own linked Seerr user. */
+/**
+ * The non-secret half of a connection. In API-key mode [user] is always the viewer's own linked Seerr user. [serverKey] is what Seerr
+ * said about itself when the viewer connected ([SeerrClient.serverKey]); over https it isn't needed.
+ */
 @Serializable
-data class SeerrConfig(val url: String, val mode: SeerrMode, val user: SeerrUser)
+data class SeerrConfig(val url: String, val mode: SeerrMode, val user: SeerrUser, val serverKey: String = "") {
+    /** Connected before Seerr was asked who it is: nothing to compare with, so no sign-in goes there until the viewer connects again. */
+    val connectAgain: Boolean get() = serverKey.isEmpty() && url.startsWith("http://")
+}
 
 /** Never include credentials in data-class generated toString or diagnostics. */
 @Serializable
@@ -269,7 +280,30 @@ enum class SeerrError {
     NOT_LINKED,
     SERVER,
     ADDRESS,
-    STORAGE
+    STORAGE,
+
+    /** Not sent: without encryption, and somebody else answers at the address. */
+    ANOTHER,
+
+    /** Not sent: [SeerrConfig.connectAgain]. */
+    CONNECT_AGAIN,
+
+    /** Not sent: without encryption, and this Seerr doesn't say who it is. */
+    NEEDS_HTTPS
+}
+
+/** The words for the three that were never sent; every platform says the same. */
+fun seerrNotSentText(error: SeerrError): String? = when (error) {
+    SeerrError.ANOTHER -> tr(
+        "Another server is using Seerr's address on this network. If you reinstalled Seerr, disconnect it in Settings and connect again."
+    )
+    SeerrError.CONNECT_AGAIN -> tr(
+        "Connect to Seerr again in Settings so Pictureshow can recognize it: its address isn't encrypted."
+    )
+    SeerrError.NEEDS_HTTPS -> tr(
+        "This Seerr doesn't say which server it is, so signing in without encryption isn't safe. Use an https:// address."
+    )
+    else -> null
 }
 
 class SeerrFailure(val reason: SeerrError) : Exception(reason.name)

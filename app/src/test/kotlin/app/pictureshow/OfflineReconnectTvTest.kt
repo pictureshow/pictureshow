@@ -44,6 +44,7 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
 import app.pictureshow.core.offline.OfflineReconnectFacts
+import app.pictureshow.core.offline.OfflineSettleResult
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -126,7 +127,7 @@ class OfflineReconnectTvTest {
                 )
             }
             CompositionLocalProvider(LocalOfflinePlayback provides binding) {
-                PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, { exits++ }, providedOutput = output) }
+                PictureshowTheme { PlayerItemScreen(account, item, 0, catalog, {}, { exits++ }, providedOutput = output, opened = true) }
             }
         }
         idle { output.player.value != null }

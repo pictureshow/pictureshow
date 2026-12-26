@@ -13,6 +13,7 @@ import app.pictureshow.core.playback.MediaStreamProtocol
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.TranscodingProfile
+import app.pictureshow.core.tr
 import kotlinx.serialization.Serializable
 
 /** "auto", "original", "256", "128". Anything else is treated as Auto. */
@@ -49,11 +50,14 @@ private val MUSIC_CONTAINERS: List<Pair<String, Set<AudioCodec>>> = listOf(
     "mka,mkv" to setOf(AudioCodec.AAC, AudioCodec.ALAC, AudioCodec.FLAC, AudioCodec.MP3, AudioCodec.OPUS, AudioCodec.VORBIS, AudioCodec.PCM)
 )
 
+// Not shown: for the server.
+private const val MUSIC_PROFILE = "Pictureshow music"
+
 /**
  * The server converts only what this device can't decode, or what's above [ceiling]. Conversion is one audio stream in
  * HLS, so it seeks, and no profile here names a video codec, so it can't encode video (MUS-06).
  */
-fun musicDeviceProfile(decoders: Set<AudioCodec>, ceiling: Int, name: String = "Pictureshow music"): DeviceProfile {
+fun musicDeviceProfile(decoders: Set<AudioCodec>, ceiling: Int, name: String = MUSIC_PROFILE): DeviceProfile {
     val direct = MUSIC_CONTAINERS.mapNotNull { (containers, supported) ->
         val codecs = AudioCodec.entries.filter { it in supported && it in decoders }
         if (codecs.isEmpty()) {
@@ -94,7 +98,9 @@ data class MusicOutput(
     val lossless: Boolean,
     val converted: Boolean,
     /** Why the server converted, for the notice owed by the conversion rule; null when it didn't. */
-    val reason: String? = null
+    val reason: String? = null,
+    /** [label] without the word lossless, for a screen that shows [lossless] its own way. */
+    val name: String = label
 )
 
 private fun audioStream(source: MediaSourceInfo): MediaStream? = source.mediaStreams.firstOrNull { it.type == MediaStreamType.Audio }
@@ -118,38 +124,53 @@ fun musicOutputFacts(
     val sourceLossless = audioCodecIsLossless(stream?.codec)
     val lossless = !converted && sourceLossless && !lossyRoute
     val rate = ceiling.coerceAtMost(256_000) / 1000
-    val label = buildString {
-        if (converted) {
-            append("Converted to AAC, up to $rate kbps (lossy)")
-        } else {
-            append(codec.ifBlank { "Original file" })
-            if (lossless) {
-                append(" (lossless)")
-            } else if (sourceLossless) {
-                append(if (route == "bluetooth") " sent over Bluetooth (lossy)" else " sent to another device")
-            } else {
-                append(" (original)")
-            }
-        }
+    // For translators: stands where a format's name would (FLAC, AAC) when nobody knows it.
+    val format = codec.ifBlank { tr("Original file") }
+    val label = when {
+        converted -> tr("Converted to AAC, up to {n} kbps (lossy)", "n" to rate)
+        lossless -> tr("{format} (lossless)", "format" to format)
+        sourceLossless && route == "bluetooth" -> tr("{format} sent over Bluetooth (lossy)", "format" to format)
+        sourceLossless -> tr("{format} sent to another device", "format" to format)
+        // For translators: {format} is the file as it is, not converted: "AAC (original)".
+        else -> tr("{format} (original)", "format" to format)
     }
     val reason = if (!converted) {
         null
     } else if (reasons.any { "Bitrate" in it }) {
-        "It's above the Music quality you picked. Change Music quality in Settings to hear the original."
+        tr("It's above the Music quality you picked. Change Music quality in Settings to hear the original.")
     } else {
         // The next step is a copy the device plays as it is. A shape it can't take (channels, rate, depth) names the
         // shape; otherwise nothing here decodes the format, and FLAC keeps a lossless source lossless while AAC, the
         // format the server converts to, always plays.
-        val name = codec.ifBlank { "this file" }
-        val shape = listOf(
-            "AudioChannelsNotSupported" to ("channel count" to "a stereo copy"),
-            "AudioSampleRateNotSupported" to ("sample rate" to "a 48 kHz copy"),
-            "AudioBitDepthNotSupported" to ("bit depth" to "a 16-bit copy")
-        ).firstOrNull { (code) -> code in reasons }?.second
-        val format = if (sourceLossless && stream?.codec?.lowercase() != "flac") "a FLAC copy" else "an AAC copy"
-        val (why, copy) = shape?.let { (what, copy) -> "This device can't play $name at its $what" to copy }
-            ?: ("This device can't decode $name" to format)
-        "$why, so the server converts it. It still plays, and $copy on the server plays directly."
+        // For translators: stands where a format's name would: "This device can't decode this file".
+        val name = "format" to codec.ifBlank { tr("this file") }
+        when {
+            "AudioChannelsNotSupported" in reasons -> tr(
+                "This device can't play {format} at its channel count, so the server converts it. " +
+                    "It still plays, and a stereo copy on the server plays directly.",
+                name
+            )
+            "AudioSampleRateNotSupported" in reasons -> tr(
+                "This device can't play {format} at its sample rate, so the server converts it. " +
+                    "It still plays, and a 48 kHz copy on the server plays directly.",
+                name
+            )
+            "AudioBitDepthNotSupported" in reasons -> tr(
+                "This device can't play {format} at its bit depth, so the server converts it. " +
+                    "It still plays, and a 16-bit copy on the server plays directly.",
+                name
+            )
+            sourceLossless && stream?.codec?.lowercase() != "flac" -> tr(
+                "This device can't decode {format}, so the server converts it. " +
+                    "It still plays, and a FLAC copy on the server plays directly.",
+                name
+            )
+            else -> tr(
+                "This device can't decode {format}, so the server converts it. " +
+                    "It still plays, and an AAC copy on the server plays directly.",
+                name
+            )
+        }
     }
-    return MusicOutput(label, lossless, converted, reason)
+    return MusicOutput(label, lossless, converted, reason, if (lossless) format else label)
 }

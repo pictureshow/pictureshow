@@ -23,13 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -48,6 +43,11 @@ import androidx.tv.material3.Text
 import app.pictureshow.core.Chapter
 import app.pictureshow.core.displayRuntimeMillis
 import app.pictureshow.core.playback.ObservedLiveWindow
+import app.pictureshow.core.tr
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.look.PanelShape
+import app.pictureshow.ui.look.drawSeekBar
 
 /** Only deliberate interactions update the spoken position, so a focused timeline never chatters on every tick. */
 @Composable
@@ -72,6 +72,8 @@ internal fun PlayerTimeline(
     onGoLive: () -> Unit = {},
     /** The clocks under the bar; music sets them larger, for a player read from across the room. */
     timeStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium,
+    /** What stands over the bar's right end, with the position over its left; null keeps the clocks under it. */
+    over: String? = null,
     onOpenSeek: () -> Unit = {}
 ) {
     if (live) {
@@ -93,7 +95,7 @@ internal fun PlayerTimeline(
                     )
                 }
             }
-            LivePlayerTrack(liveWindow, positionMs, Color(0xFFB8C4FF), expired = liveExpired)
+            LivePlayerTrack(liveWindow, positionMs, DarkLook.amber, expired = liveExpired)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     liveTimelineVisualStatus(readout, liveWindow?.behindLiveMs(positionMs)),
@@ -101,9 +103,13 @@ internal fun PlayerTimeline(
                 )
                 Box(
                     modifier = Modifier.widthIn(min = 48.dp).testTag("player:position")
-                        .clickable(enabled = liveCanTimeShift && !liveExpired, onClickLabel = "Seek in live buffer", onClick = onOpenSeek)
+                        .clickable(
+                            enabled = liveCanTimeShift && !liveExpired,
+                            onClickLabel = tr("Seek in live buffer"),
+                            onClick = onOpenSeek
+                        )
                         .semantics {
-                            contentDescription = "Live playback position"
+                            contentDescription = tr("Live playback position")
                             stateDescription = spoken
                         },
                     contentAlignment = Alignment.CenterEnd
@@ -125,116 +131,84 @@ internal fun PlayerTimeline(
     Column(modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // A screen reader uses the position control below instead, so only a plain remote lands on the bar.
         val track = if (bar != null && !accessibleControls) {
-            Modifier.semantics { contentDescription = "Seek bar" }.testTag("player:seek-bar").then(bar).focusable()
+            Modifier.semantics { contentDescription = tr("Seek bar") }.testTag("player:seek-bar").then(bar).focusable()
         } else {
             Modifier.clearAndSetSemantics {}
         }
-        Canvas(Modifier.fillMaxWidth().height(20.dp).then(track)) {
-            val trackHeight = (
-                if (barFocused) {
-                    11.dp
-                } else if (seeking) {
-                    9.dp
-                } else {
-                    7.dp
-                }
-                ).toPx()
-            val top = (size.height - trackHeight) / 2f
-            val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.24f),
-                topLeft = Offset(0f, top),
-                size = Size(size.width, trackHeight),
-                cornerRadius = corner
-            )
-            val fillWidth = (size.width * fraction).coerceIn(0f, size.width)
-            if (fillWidth > 0f) {
-                val fillLeft = if (rtl) size.width - fillWidth else 0f
-                drawRoundRect(
-                    color = Color(0xFFB8C4FF),
-                    topLeft = Offset(fillLeft, top),
-                    size = Size(fillWidth, trackHeight),
-                    cornerRadius = corner
-                )
-            }
-            if (total != null && total > 0L) {
-                val tickWidth = 2.dp.toPx()
-                for (chapter in chapters) {
-                    if (chapter.startMs in 1L until total) {
-                        val chapterFraction = chapter.startMs.toFloat() / total.toFloat()
-                        val x = if (rtl) size.width * (1f - chapterFraction) else size.width * chapterFraction
-                        drawRect(
-                            color = Color(0xB30A0D14),
-                            topLeft = Offset((x - tickWidth / 2f).coerceIn(0f, size.width - tickWidth), top),
-                            size = Size(tickWidth, trackHeight)
-                        )
-                    }
-                }
-                val thumbRadius = (
-                    if (barFocused) {
-                        10.dp
-                    } else if (seeking) {
-                        8.5.dp
-                    } else {
-                        7.dp
-                    }
-                    ).toPx()
-                val maxThumbX = (size.width - thumbRadius).coerceAtLeast(thumbRadius)
-                val thumbX = (if (rtl) size.width - fillWidth else fillWidth).coerceIn(thumbRadius, maxThumbX)
-                val centerY = size.height / 2f
-                if (barFocused) {
-                    drawCircle(
-                        Color.White.copy(alpha = 0.35f),
-                        radius = thumbRadius + 5.dp.toPx(),
-                        center = Offset(thumbX, centerY)
+        val times: @Composable () -> Unit = {
+            TimelineClocks(timelinePosition, total, ended, timeStyle, over) {
+                Box(
+                    Modifier.testTag("player:position").focusProperties { canFocus = accessibleControls }
+                        .onFocusChanged { if (it.isFocused) spokenPosition = timelinePosition }
+                        .clickable(onClickLabel = tr("Seek"), onClick = onOpenSeek).semantics {
+                            role = Role.Button
+                            // Late screen-reader recovery after Done encounters the position before the title.
+                            traversalIndex = -1f
+                            contentDescription = tr("Playback position")
+                            onClick(label = tr("Seek")) {
+                                onOpenSeek()
+                                true
+                            }
+                            stateDescription =
+                                if (total !=
+                                    null
+                                ) {
+                                    positionOf(playerTime(spokenTimelinePosition), playerTime(total))
+                                } else {
+                                    playerTime(spokenTimelinePosition)
+                                }
+                        }
+                ) {
+                    Text(
+                        playerTime(timelinePosition),
+                        style = timeStyle,
+                        color = if (over == null) DarkLook.second else DarkLook.text,
+                        modifier = Modifier.clearAndSetSemantics {}
                     )
                 }
-                drawCircle(Color(0x990A0D14), radius = thumbRadius + 1.5.dp.toPx(), center = Offset(thumbX, centerY))
-                drawCircle(Color.White, radius = thumbRadius, center = Offset(thumbX, centerY))
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // The clock's compact bounds align with the controls below; a full-width bar target is
-            // skipped by TV TalkBack's directional distance scoring.
-            Box(
-                Modifier.testTag("player:position").focusProperties { canFocus = accessibleControls }
-                    .onFocusChanged { if (it.isFocused) spokenPosition = timelinePosition }
-                    .clickable(onClickLabel = "Seek", onClick = onOpenSeek).semantics {
-                        role = Role.Button
-                        // Late screen-reader recovery after Done encounters the position before the title.
-                        traversalIndex = -1f
-                        contentDescription = "Playback position"
-                        onClick(label = "Seek") {
-                            onOpenSeek()
-                            true
-                        }
-                        stateDescription =
-                            if (total !=
-                                null
-                            ) {
-                                "${playerTime(spokenTimelinePosition)} of ${playerTime(total)}"
-                            } else {
-                                playerTime(spokenTimelinePosition)
-                            }
-                    }
-            ) {
-                Text(
-                    playerTime(timelinePosition),
-                    style = timeStyle,
-                    color = Color(0xFFD0D5E2),
-                    modifier = Modifier.clearAndSetSemantics {}
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            if (total != null && !ended) {
-                val remaining = (total - timelinePosition).coerceAtLeast(0L)
-                Text(
-                    "-${playerTime(remaining)}",
-                    style = timeStyle,
-                    color = Color(0xFFD0D5E2),
-                    modifier = Modifier.clearAndSetSemantics {}
-                )
-            }
+        if (over != null) times()
+        Canvas(Modifier.fillMaxWidth().height(20.dp).then(track)) {
+            drawSeekBar(
+                played = fraction,
+                marks = if (total == null || total <= 0L) emptyList() else chapters.map { it.startMs.toFloat() / total },
+                thickness = if (barFocused || seeking) TvLook.seekBarActive else TvLook.seekBar,
+                knob = TvLook.seekKnob,
+                gap = TvLook.chapterGap,
+                least = TvLook.chapterMinimum,
+                lit = barFocused,
+                rtl = rtl,
+                knobShown = total != null && total > 0L
+            )
+        }
+        if (over == null) times()
+    }
+}
+
+/** The position, its button for a screen reader included ([position]), and at the other end [over] or what is left. */
+@Composable
+private fun TimelineClocks(
+    at: Long,
+    total: Long?,
+    ended: Boolean,
+    style: androidx.compose.ui.text.TextStyle,
+    over: String?,
+    position: @Composable () -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // The clock's compact bounds align with the controls below; a full-width bar target is
+        // skipped by TV TalkBack's directional distance scoring.
+        position()
+        Spacer(Modifier.weight(1f))
+        val end = over ?: total?.takeUnless { ended }?.let { "-${playerTime((it - at).coerceAtLeast(0L))}" }
+        if (end != null) {
+            Text(
+                end,
+                style = style,
+                color = if (over == null) DarkLook.second else DarkLook.text,
+                modifier = Modifier.testTag("player:ends-at").clearAndSetSemantics {}
+            )
         }
     }
 }
@@ -266,17 +240,17 @@ private class SeekCount {
 /** Status labels may appear over the last decoded frame while an output is replaced. */
 @Composable
 internal fun PlaybackStatus(label: String, modifier: Modifier = Modifier) {
-    Text(label, modifier = modifier.background(Color(0xEE10131C)).padding(16.dp))
+    Text(label, modifier = modifier.background(DarkLook.panel, PanelShape).padding(16.dp))
 }
 
 internal fun liveTimelineLabel(paused: Boolean, canTimeShift: Boolean, expired: Boolean, behindMs: Long? = null): String = when {
-    expired -> "Paused · Buffer expired. Go live to resume."
-    !canTimeShift -> "Live · Time shift unavailable"
-    behindMs == null -> "Live position unavailable"
-    paused && behindMs != null && behindMs > 2_000 -> "Paused · ${liveBehindDescription(behindMs)}"
-    paused -> "Paused · At live edge"
+    expired -> tr("Paused · Buffer expired. Go live to resume.")
+    !canTimeShift -> tr("Live · Time shift unavailable")
+    behindMs == null -> tr("Live position unavailable")
+    paused && behindMs != null && behindMs > 2_000 -> tr("Paused") + " · " + liveBehindDescription(behindMs)
+    paused -> tr("Paused · At live edge")
     behindMs != null && behindMs > 2_000 -> liveBehindDescription(behindMs)
-    else -> "Live"
+    else -> tr("Live")
 }
 
 /** Keep the compact negative clock, with explicit units nearby to distinguish seconds from programme minutes. */
@@ -289,8 +263,8 @@ internal fun liveTimelineVisualStatus(readout: LiveTimelineReadout, behindMs: Lo
 
 /** Endpoint words never claim an available live target when the decoder cannot establish it. */
 internal fun liveBufferEndpointLabels(window: ObservedLiveWindow?, positionMs: Long, expired: Boolean): Pair<String, String> = when {
-    expired -> "Buffer expired" to ""
-    window?.canTimeShift != true -> "Time shift unavailable" to ""
-    liveTrackPositionFraction(window, positionMs, expired) != null -> "Available buffer · start" to "Live edge"
-    else -> "Measured buffer" to "Live edge unavailable"
+    expired -> tr("Buffer expired") to ""
+    window?.canTimeShift != true -> tr("Time shift unavailable") to ""
+    liveTrackPositionFraction(window, positionMs, expired) != null -> tr("Available buffer · start") to tr("Live edge")
+    else -> tr("Measured buffer") to tr("Live edge unavailable")
 }
