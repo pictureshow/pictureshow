@@ -22,6 +22,7 @@ import app.pictureshow.core.playback.Redaction
 import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import app.pictureshow.core.playback.SubtitleProfile
 import app.pictureshow.core.playback.TranscodingProfile
+import app.pictureshow.core.tr
 
 /**
  * What the receiver is asked to decode. It can't be queried on the Default Media Receiver, so this starts from the
@@ -45,6 +46,7 @@ object CastReceiverFormats {
 
 fun castDeviceProfile(music: Boolean = false): DeviceProfile = with(CastReceiverFormats) {
     DeviceProfile(
+        // Not shown: the server's name for what the receiver plays.
         name = "Pictureshow Cast receiver",
         maxStreamingBitrate = MAX_BITRATE,
         maxStaticBitrate = MAX_BITRATE,
@@ -150,7 +152,7 @@ fun castSubtitles(server: Server, decision: PlayDecision, token: String): List<C
             CastSubtitle(
                 trackId = castTrackId(stream.index),
                 streamIndex = stream.index,
-                label = stream.displayTitle ?: stream.title ?: stream.language ?: "Subtitle ${stream.index}",
+                label = stream.displayTitle ?: stream.title ?: stream.language ?: tr("Subtitle {n}", "n" to stream.index),
                 language = stream.language,
                 url = withToken(PlayDecisions.resolve(server, path), token)
             )

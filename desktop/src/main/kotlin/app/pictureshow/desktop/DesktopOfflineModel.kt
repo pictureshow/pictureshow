@@ -18,8 +18,15 @@ import app.pictureshow.core.offline.OfflinePresetChoice
 import app.pictureshow.core.offline.OfflineTrack
 import app.pictureshow.core.offline.collectionProgress
 import app.pictureshow.core.offline.committedBytes
+import app.pictureshow.core.commas
+import app.pictureshow.core.decimal
+import app.pictureshow.core.listed
 import app.pictureshow.core.offline.offlinePresets
 import app.pictureshow.core.offline.offlineSelect
+import app.pictureshow.core.remark
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
 import kotlin.math.roundToInt
 
 /**
@@ -66,17 +73,29 @@ internal data class OfflineSections(
 
     /** Top to bottom on both form factors: what needs the viewer comes first. */
     val ordered: List<Pair<String, List<OfflineRow>>>
-        get() = listOf("Needs attention" to failed, "In progress" to active, "Ready to play" to ready).filter { it.second.isNotEmpty() }
+        get() = listOf(
+            tr("Needs attention") to failed,
+            // For translators: the heading over the downloads that are running or waiting.
+            trIn("downloads", "In progress") to active,
+            tr("Ready to play") to ready
+        ).filter { it.second.isNotEmpty() }
 }
 
 internal const val OFFLINE_NEEDS_PASSWORD = "needs-password"
-internal const val OFFLINE_PASSWORD_STATUS = "Waiting for your password"
-internal const val OFFLINE_PASSWORD_REASON =
-    "This server has Quick Connect off. Downloads need your password once, to get their own sign-in. It isn't saved."
-internal const val OFFLINE_PASSWORD_FAILED = "Could not confirm your password. Check it and your connection, then try again."
-internal const val OFFLINE_RECOVERABLE_TEXT =
-    "This list couldn't be read. Nothing was deleted. If a newer version of Pictureshow saved it, updating the app brings it back."
-internal const val OFFLINE_UNREACHABLE_TEXT = app.pictureshow.core.HOME_UNREACHABLE_DOWNLOADS_TEXT
+internal val OFFLINE_PASSWORD_STATUS get() = tr("Waiting for your password")
+internal val OFFLINE_PASSWORD_REASON
+    get() = tr("This server has Quick Connect off. Downloads need your password once, to get their own sign-in. It isn't saved.")
+internal val OFFLINE_PASSWORD_FAILED get() = tr("Could not confirm your password. Check it and your connection, then try again.")
+internal val OFFLINE_RECOVERABLE_TEXT
+    get() = tr("This list couldn't be read. Nothing was deleted. If a newer version of Pictureshow saved it, updating the app brings it back.")
+internal val OFFLINE_UNREACHABLE_TEXT get() = app.pictureshow.core.homeUnreachableDownloadsText
+
+/** A track the server doesn't describe is saved under a numbered English name; it is said here. */
+internal fun OfflineTrack.shownLabel(): String =
+    if (label == offlineUnnamedTrack(serverIndex)) tr("Track {number}", "number" to serverIndex) else label
+
+// Not shown: what is saved; shownLabel says it.
+internal fun offlineUnnamedTrack(index: Int): String = "Track $index"
 
 private fun OfflineJob.waitingForPassword() = phase == OfflinePhase.failed && failure == OFFLINE_NEEDS_PASSWORD
 
@@ -141,77 +160,92 @@ internal fun offlineOffersStorage(job: OfflineJob): Boolean = job.phase == Offli
 /** The current limit is always a choice, even one no step offers, so what's set is visible and there's a way back to it. */
 internal fun offlineCapChoices(steps: List<Long>, current: Long?): List<Long> = (steps + listOfNotNull(current)).distinct().sorted()
 
-private fun joinLanguages(names: List<String>): String = when (names.size) {
-    0 -> ""
-    1 -> names.first()
-    else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
-}
-
 private fun OfflineTrack.languageName(): String? = language?.let(::trackLanguage)?.takeIf { !it.equals(language, ignoreCase = true) }
 
-private fun trackGroup(tracks: List<OfflineTrack>, words: String, oneTrack: String): String? {
-    if (tracks.isEmpty()) return null
-    val names = tracks.mapNotNull { it.languageName() }.distinct()
-    val unnamed = tracks.count { it.languageName() == null }
+/** The languages of [tracks], each once, and how many tracks have none that is known. */
+private fun languagesOf(tracks: List<OfflineTrack>): Pair<List<String>, Int> =
+    tracks.mapNotNull { it.languageName() }.distinct() to tracks.count { it.languageName() == null }
+
+private fun audioNotDownloaded(tracks: List<OfflineTrack>): String? {
+    val (languages, unnamed) = languagesOf(tracks)
     return when {
-        names.isEmpty() -> "$unnamed $oneTrack track" + if (unnamed == 1) "" else "s"
-        unnamed > 0 -> joinLanguages(names + "other") + " $words"
-        else -> joinLanguages(names) + " $words"
+        tracks.isEmpty() -> null
+        languages.isEmpty() -> trn(unnamed, "{n} audio track", "{n} audio tracks")
+        // For translators: "Spanish, French and other audio". {languages} may hold several.
+        unnamed > 0 -> tr("{languages} and other audio", "languages" to commas(languages))
+        // For translators: "Spanish and French audio". {languages} may hold several.
+        else -> tr("{languages} audio", "languages" to listed(languages))
     }
 }
 
+private fun subtitlesNotDownloaded(tracks: List<OfflineTrack>): String? {
+    val (languages, unnamed) = languagesOf(tracks)
+    return when {
+        tracks.isEmpty() -> null
+        languages.isEmpty() -> trn(unnamed, "{n} subtitle track", "{n} subtitle tracks")
+        // For translators: "Spanish, French and other subtitles". {languages} may hold several.
+        unnamed > 0 -> tr("{languages} and other subtitles", "languages" to commas(languages))
+        // For translators: "Spanish and French subtitles". {languages} may hold several.
+        else -> tr("{languages} subtitles", "languages" to listed(languages))
+    }
+}
+
+private fun semicolons(some: String, next: String): String =
+    // For translators: two groups after each other: "Spanish audio; French subtitles".
+    tr("{some}; {next}", "some" to some, "next" to next)
+
 /** "Not downloaded: Spanish audio; English, Spanish and French subtitles". Each language once, in words a viewer knows. */
 internal fun offlineNotDownloadedSummary(tracks: List<OfflineTrack>): String? {
-    val missing = tracks.filter { !it.available }
-    val groups = listOfNotNull(
-        trackGroup(missing.filter { it.type == "audio" }, "audio", "audio"),
-        trackGroup(missing.filter { it.type != "audio" }, "subtitles", "subtitle")
-    )
-    return groups.takeIf { it.isNotEmpty() }?.joinToString("; ", prefix = "Not downloaded: ")
+    val (audio, subtitles) = tracks.filter { !it.available }.partition { it.type == "audio" }
+    val groups = listOfNotNull(audioNotDownloaded(audio), subtitlesNotDownloaded(subtitles))
+    // For translators: {tracks} is "Spanish audio; French subtitles", or one of the two.
+    return groups.takeIf { it.isNotEmpty() }?.let { tr("Not downloaded: {tracks}", "tracks" to it.reduce(::semicolons)) }
 }
 
 internal fun offlineBytes(bytes: Long): String {
     val kib = 1024.0
     return when {
-        bytes >= kib * kib * kib -> "%.1f GB".format(bytes / (kib * kib * kib))
-        bytes >= kib * kib -> "${(bytes / (kib * kib)).roundToInt()} MB"
-        bytes >= kib -> "${(bytes / kib).roundToInt()} KB"
-        else -> "$bytes bytes"
+        bytes >= kib * kib * kib -> tr("{size} GB", "size" to decimal(bytes / (kib * kib * kib), 1, fixed = true))
+        bytes >= kib * kib -> tr("{size} MB", "size" to (bytes / (kib * kib)).roundToInt())
+        bytes >= kib -> tr("{size} KB", "size" to (bytes / kib).roundToInt())
+        else -> tr("{size} bytes", "size" to bytes)
     }
 }
 
 internal fun offlinePresetLabel(preset: OfflinePreset): String = when (preset) {
-    OfflinePreset.original -> "Original"
-    OfflinePreset.video720 -> "Compatible, up to 720p"
-    OfflinePreset.video1080 -> "Compatible, up to 1080p"
-    OfflinePreset.audio128 -> "Compatible audio, 128 kbps"
-    OfflinePreset.audio256 -> "Compatible audio, 256 kbps"
+    // For translators: a download's quality: the file as it is on the server.
+    OfflinePreset.original -> tr("Original")
+    OfflinePreset.video720 -> tr("Compatible, up to 720p")
+    OfflinePreset.video1080 -> tr("Compatible, up to 1080p")
+    OfflinePreset.audio128 -> tr("Compatible audio, 128 kbps")
+    OfflinePreset.audio256 -> tr("Compatible audio, 256 kbps")
 }
 
 internal fun offlinePresetUnavailable(reason: String?): String = when (reason) {
-    "denied" -> "Your account can't download this."
-    "no-conversion-right" -> "Your account isn't allowed to use conversion."
-    "not-qualified" -> "Conversion hasn't passed its checks on this server version."
-    "live" -> "Live streams have no end to download."
-    "recording-incomplete" -> "Only finished recordings can be downloaded."
-    "wrong-media" -> "Not available for this kind of media."
-    else -> "Not available."
+    "denied" -> tr("Your account can't download this.")
+    "no-conversion-right" -> tr("Your account isn't allowed to use conversion.")
+    "not-qualified" -> tr("Conversion hasn't passed its checks on this server version.")
+    "live" -> tr("Live streams have no end to download.")
+    "recording-incomplete" -> tr("Only finished recordings can be downloaded.")
+    "wrong-media" -> tr("Not available for this kind of media.")
+    else -> tr("Not available.")
 }
 
 private fun failureText(reason: String?): String = when (reason) {
     OFFLINE_NEEDS_PASSWORD -> OFFLINE_PASSWORD_STATUS
-    "denied", "unauthorized" -> "The server no longer lets this account download it."
-    "not-indexable", "no-body" -> "The server's copy couldn't be saved in a playable form."
-    "length", "hash", "truncated", "overrun" -> "The file arrived damaged and couldn't be verified."
-    "source-changed" -> "The file changed on the server during the download."
-    "wrong-viewer" -> "The server answered for a different account."
-    "revocation-pending" -> "Still cleaning up an old sign-in. Try again when the server is reachable."
-    "network" -> "The connection kept dropping."
-    "internal" -> "Something went wrong with this download. Try again."
-    "gone" -> "The server no longer has this file."
-    "recording-incomplete" -> "This recording is not finished. Download it after recording completes."
-    "short" -> "The server's conversion ended early. Try again, or choose another quality."
-    else -> "The download stopped."
+    "denied", "unauthorized" -> tr("The server no longer lets this account download it.")
+    "not-indexable", "no-body" -> tr("The server's copy couldn't be saved in a playable form.")
+    "length", "hash", "truncated", "overrun" -> tr("The file arrived damaged and couldn't be verified.")
+    "source-changed" -> tr("The file changed on the server during the download.")
+    "wrong-viewer" -> tr("The server answered for a different account.")
+    "revocation-pending" -> tr("Still cleaning up an old sign-in. Try again when the server is reachable.")
+    "key-out-of-reach" -> tr("This computer keeps the download's sign-in locked right now. Try again in a moment.")
+    "network" -> tr("The connection kept dropping.")
+    "internal" -> tr("Something went wrong with this download. Try again.")
+    "gone" -> tr("The server no longer has this file.")
+    "recording-incomplete" -> tr("This recording is not finished. Download it after recording completes.")
+    "short" -> tr("The server's conversion ended early. Try again, or choose another quality.")
+    else -> tr("The download stopped.")
 }
 
 internal fun offlineStatus(
@@ -222,28 +256,32 @@ internal fun offlineStatus(
     committed: Long,
     tv: Boolean = false
 ): String = when (job.phase) {
-    OfflinePhase.queued -> "Queued"
+    OfflinePhase.queued -> tr("Queued")
     OfflinePhase.waitingNetwork -> when {
         network == OfflineNetwork.metered && wifiOnly && !job.cellularAllowed ->
-            if (tv) "Waiting for Wi-Fi or Ethernet" else "Waiting for Wi-Fi"
+            if (tv) tr("Waiting for Wi-Fi or Ethernet") else tr("Waiting for Wi-Fi")
         // Only what's true: a booked restart is best effort, so this promises nothing about a closed app.
-        else -> "Waiting for a connection. It resumes once you're connected and Pictureshow is open."
+        else -> tr("Waiting for a connection. It resumes once you're connected and Pictureshow is open.")
     }
-    OfflinePhase.waitingStorage -> "Waiting for storage. Free up space or raise your limit."
-    OfflinePhase.preparing -> "Preparing"
+    OfflinePhase.waitingStorage -> tr("Waiting for storage. Free up space or raise your limit.")
+    OfflinePhase.preparing -> tr("Preparing")
     OfflinePhase.transferring -> when {
-        progress == null -> "Starting"
+        progress == null -> tr("Starting")
         progress.total != null && progress.total > 0 ->
-            "${(progress.received * 100 / progress.total).coerceIn(0, 100)}% of ${offlineBytes(progress.total)}"
+            tr(
+                "{percent}% of {size}",
+                "percent" to (progress.received * 100 / progress.total).coerceIn(0, 100),
+                "size" to offlineBytes(progress.total)
+            )
         // No total: only what's true (OFF-03b).
-        else -> "${offlineBytes(progress.received)} received. The server is converting; final size isn't known."
+        else -> tr("{size} received. The server is converting; final size isn't known.", "size" to offlineBytes(progress.received))
     }
-    OfflinePhase.verifying -> "Checking the download"
+    OfflinePhase.verifying -> tr("Checking the download")
     OfflinePhase.ready -> offlineBytes(committed)
-    OfflinePhase.paused -> if (job.pausedByCap) "Paused: over your storage limit" else "Paused"
+    OfflinePhase.paused -> if (job.pausedByCap) tr("Paused: over your storage limit") else tr("Paused")
     OfflinePhase.failed -> failureText(job.failure)
-    OfflinePhase.missing -> "The file is gone from this device."
-    OfflinePhase.deleting -> "Removing"
+    OfflinePhase.missing -> tr("The file is gone from this device.")
+    OfflinePhase.deleting -> tr("Removing")
 }
 
 internal fun offlineActions(job: OfflineJob, wifiOnly: Boolean, network: OfflineNetwork): List<OfflineAction> = when (job.phase) {
@@ -279,10 +317,16 @@ internal fun offlineSubtitle(entry: OfflineEntry): String? {
         return listOfNotNull(labels.artist, labels.album, offlinePresetLabel(entry.preset)).joinToString(" · ").ifEmpty { null }
     }
     val place = when {
-        labels.seasonNumber != null && labels.episodeNumber != null -> "S${labels.seasonNumber} E${labels.episodeNumber}"
+        // For translators: season and episode on a card, as short as it can be.
+        labels.seasonNumber != null && labels.episodeNumber != null -> tr("S{season} E{episode}", "season" to labels.seasonNumber, "episode" to labels.episodeNumber)
         else -> labels.year?.toString()
     }
     return listOfNotNull(labels.seriesName, place, offlinePresetLabel(entry.preset)).joinToString(" · ").ifEmpty { null }
+}
+
+private fun savedTracks(ready: Int, all: Int): String {
+    // For translators: {n} is all the tracks, {ready} those that are downloaded.
+    return trn(all, "{ready} of {n} track", "{ready} of {n} tracks", "ready" to ready)
 }
 
 internal fun offlineSections(
@@ -339,16 +383,20 @@ internal fun offlineSections(
         val status = offlineCollectionStatus(library, collectionId, network, tv)
         val ready = progress.phase == "ready"
         val isOpen = collectionId in open
-        val kind = if (collection.kind == OfflineCollectionKind.album) "Album" else "Playlist"
+        val kind = if (collection.kind == OfflineCollectionKind.album) tr("Album") else tr("Playlist")
         val head = OfflineRow(
             first,
             collection.title,
             listOfNotNull(collection.artist, kind).joinToString(" · "),
             if (ready) {
-                val count = if (progress.absent > 0) "${progress.ready} of ${progress.tracks}" else "${progress.ready}"
-                "$count track${if (progress.tracks == 1) "" else "s"} · ${offlineBytes(progress.readyBytes)}"
+                val count = if (progress.absent > 0) {
+                    savedTracks(progress.ready, progress.tracks)
+                } else {
+                    trn(progress.ready, "{n} track", "{n} tracks")
+                }
+                count + " · " + offlineBytes(progress.readyBytes)
             } else {
-                status?.text ?: "${progress.ready} of ${progress.tracks} tracks"
+                status?.text ?: savedTracks(progress.ready, progress.tracks)
             },
             status?.fraction,
             listOfNotNull(OfflineAction.Play.takeIf { progress.ready > 0 }, OfflineAction.Tracks, OfflineAction.Delete),
@@ -404,25 +452,33 @@ internal sealed interface OfflinePreviewState {
 
 /** One quality's size for its row: exact when the server knows every file's size, an estimate otherwise. */
 internal fun offlineChoiceSize(choice: OfflinePresetChoice): String? = choice.estimateBytes?.takeIf { it > 0 }?.let {
-    if (choice.exactSize) offlineBytes(it) else "About ${offlineBytes(it)}"
+    if (choice.exactSize) offlineBytes(it) else tr("About {size}", "size" to offlineBytes(it))
 }
 
 /** Size text: exact only when every item's size is exact. */
 internal fun offlineSizeText(items: List<DesktopOfflineItem>, preset: OfflinePreset, estimate: (DesktopOfflineItem) -> Long?): String {
     val selection = offlineSelect(items.map(DesktopOfflineItem::candidate), preset)
     val count = selection.itemIds.size
-    val countText = if (count == 1) "1 item" else "$count items"
+    val countText = trn(count, "{n} item", "{n} items")
     if (preset == OfflinePreset.original) {
         return when {
-            selection.unknownCount == count -> "$countText. Size not known."
-            selection.unknownCount > 0 -> "$countText. At least ${offlineBytes(
-                selection.knownBytes
-            )}, ${selection.unknownCount} of unknown size."
-            else -> "$countText, ${offlineBytes(selection.knownBytes)}"
+            selection.unknownCount == count -> remark(countText, tr("Size not known."))
+            selection.unknownCount > 0 -> remark(
+                countText,
+                trn(
+                    selection.unknownCount,
+                    "At least {size}, {n} of unknown size.",
+                    "At least {size}, {n} of unknown size.",
+                    "size" to offlineBytes(selection.knownBytes)
+                )
+            )
+            else -> commas(listOf(countText, offlineBytes(selection.knownBytes)))
         }
     }
     val known = items.mapNotNull(estimate)
-    return if (known.isEmpty()) "$countText. Size not known." else "$countText, about ${offlineBytes(known.sum())} (estimate)"
+    if (known.isEmpty()) return remark(countText, tr("Size not known."))
+    // For translators: follows "3 items, ".
+    return commas(listOf(countText, tr("about {size} (estimate)", "size" to offlineBytes(known.sum()))))
 }
 
 internal fun offlinePreviewChoices(policy: OfflinePolicy, items: List<DesktopOfflineItem>): List<OfflinePresetChoice> {
@@ -451,7 +507,7 @@ internal data class OfflineCollectionStatus(val text: String, val fraction: Floa
 internal fun offlineCollectionStatus(library: OfflineLibrary, collectionId: String, network: OfflineNetwork, tv: Boolean): OfflineCollectionStatus? =
     desktopMusicDownloadStatus(library, collectionId, network)?.let { OfflineCollectionStatus(it.text, it.fraction) }
 
-internal const val OFFLINE_PREVIEW_UNREACHABLE = "Can't reach the server. Downloads need it to start; you can still watch what's already saved."
+internal val OFFLINE_PREVIEW_UNREACHABLE get() = tr("Can't reach the server. Downloads need it to start; you can still watch what's already saved.")
 
 /**
  * Loads what a preview needs; the failure text is what the viewer sees. A season expands to its episodes and a series to every
@@ -472,14 +528,16 @@ internal suspend fun offlineLoadPreview(
         else -> listOf(api.item(account, itemId))
     }
     if (items.isEmpty()) {
-        OfflinePreviewState.Unavailable("Nothing here to download.")
+        OfflinePreviewState.Unavailable(tr("Nothing here to download."))
     } else {
         OfflinePreviewState.Ready(OfflinePreview(title, items, offlinePreviewChoices(policy, items), policy))
     }
 } catch (e: kotlinx.coroutines.CancellationException) {
     throw e
 } catch (e: DesktopOfflineHttpException) {
-    OfflinePreviewState.Unavailable(if (e.status in 401..403) "Your account can't download this." else "The server couldn't prepare this download.")
+    OfflinePreviewState.Unavailable(
+        if (e.status in 401..403) tr("Your account can't download this.") else tr("The server couldn't prepare this download.")
+    )
 } catch (e: java.io.IOException) {
     OfflinePreviewState.Unavailable(OFFLINE_PREVIEW_UNREACHABLE)
 } catch (e: kotlinx.serialization.SerializationException) {

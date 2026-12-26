@@ -111,12 +111,13 @@ class LiveTvReviewNavigationTest {
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag("live:editor:confirm").assertIsFocused()
         val reviewRows = listOf(
-            "Start early", "End late", "Record", "Channel", "Time", "Episodes in library", "Keep", "Delete", "Days", "Priority"
+            "PrePaddingSeconds", "PostPaddingSeconds", "RecordNewOnly", "RecordAnyChannel", "RecordAnyTime", "SkipEpisodesInLibrary",
+            "KeepUpTo", "KeepUntil", "Days", "Priority"
         )
-        reviewRows.forEach { title ->
+        reviewRows.forEach { field ->
             compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
             compose.mainClock.advanceTimeBy(300)
-            compose.onNodeWithTag("live:summary:$title").assertIsDisplayed().assertIsFocused()
+            compose.onNodeWithTag("live:summary:$field").assertIsDisplayed().assertIsFocused()
         }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         compose.mainClock.advanceTimeBy(300)
@@ -125,10 +126,10 @@ class LiveTvReviewNavigationTest {
         compose.onNodeWithTag("live:review:footer").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.runOnIdle { assertEquals(0, writes, "Reading and activating a read-only stop never submits") }
-        reviewRows.asReversed().forEach { title ->
+        reviewRows.asReversed().forEach { field ->
             compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
             compose.mainClock.advanceTimeBy(300)
-            compose.onNodeWithTag("live:summary:$title").assertIsDisplayed().assertIsFocused()
+            compose.onNodeWithTag("live:summary:$field").assertIsDisplayed().assertIsFocused()
         }
         // Native spatial navigation chooses the nearer action; Left returns to Confirm.
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }

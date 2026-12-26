@@ -65,7 +65,7 @@ class AdvancedPlaybackSettingsTest {
         var prefs by mutableStateOf(PlaybackPreferences())
         compose.setContent {
             androidx.tv.material3.MaterialTheme {
-                AdvancedPlaybackSettings("Subtitle appearance", prefs, false, { prefs = it(prefs) }, {})
+                AdvancedPlaybackSettings(SettingsPage.SubtitleLook, prefs, false, { prefs = it(prefs) }, {})
             }
         }
         compose.onNodeWithText("Text color").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { check(it()) }

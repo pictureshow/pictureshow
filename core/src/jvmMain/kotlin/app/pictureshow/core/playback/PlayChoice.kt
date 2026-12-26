@@ -4,6 +4,7 @@
 package app.pictureshow.core.playback
 
 import app.pictureshow.core.ItemUserData
+import app.pictureshow.core.tr
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -164,12 +165,21 @@ object PlayChoices {
             spoken?.let { track ->
                 val name = languageName(track.language)
                 val commentary = listOfNotNull(track.title, track.displayTitle).any { it.contains("commentary", ignoreCase = true) }
-                if (commentary) listOfNotNull(name, "commentary").joinToString(" ").replaceFirstChar(Char::uppercase) else name
+                when {
+                    !commentary -> name
+                    // For translators: the makers talking over the film.
+                    name == null -> tr("Commentary")
+                    // For translators: {language} is a language's name with a capital: "English commentary", "Commentary: English".
+                    else -> tr("{language} commentary", "language" to name).replaceFirstChar(Char::uppercase)
+                }
             },
             when {
                 subtitles.isEmpty() -> null
-                shown == null -> "Subtitles off"
-                else -> languageName(shown.language)?.let { "$it subtitles" } ?: "Subtitles on"
+                shown == null -> tr("Subtitles off")
+                else -> languageName(shown.language)?.let {
+                    // For translators: {language} is a language's name with a capital: "English subtitles", "Subtitles: English".
+                    tr("{language} subtitles", "language" to it)
+                } ?: tr("Subtitles on")
             }
         ).joinToString(" · ")
     }

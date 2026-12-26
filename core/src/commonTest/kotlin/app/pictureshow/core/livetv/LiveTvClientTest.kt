@@ -380,4 +380,42 @@ class LiveTvClientTest {
         assertEquals("unknown", client().deleteRecording(account, "recording").outcome)
         assertFalse(deletedFile)
     }
+
+    /** The fields are those the server fills for a running recording; its channel is only in the timer. */
+    @Test
+    fun `a running recording finds its channel through its timer, and Play never waits for it long`() = runTest {
+        fun recording(rest: String = "") = Json { ignoreUnknownKeys = true }.decodeFromString(
+            app.pictureshow.core.MediaItem.serializer(),
+            """{"Id":"r","Name":"News","Type":"Video","TimerId":"t1","SeriesTimerId":"s1","StartDate":"2030-01-01T00:00:00Z","EndDate":"2030-01-01T01:00:00Z","Status":"InProgress","CompletionPercentage":40,"ChannelName":"One"$rest}"""
+        )
+        val asked = mutableListOf<String>()
+        fun client(channel: HttpStatusCode = HttpStatusCode.OK, waits: Long = 0) = LiveTvClient(
+            HttpClient(
+                MockEngine(
+                    MockEngineConfig().apply {
+                        dispatcher = StandardTestDispatcher(testScheduler)
+                        addHandler { request ->
+                            asked += request.url.encodedPath
+                            kotlinx.coroutines.delay(waits)
+                            val timer = request.url.encodedPath == "/LiveTv/Timers/t1"
+                            respond(
+                                if (timer) """{"Id":"t1","ChannelId":"c1","Status":"InProgress"}""" else """{"Id":"c1","Name":"One"}""",
+                                if (timer) HttpStatusCode.OK else channel,
+                                headersOf(HttpHeaders.ContentType, "application/json")
+                            )
+                        }
+                    }
+                )
+            ),
+            ClientIdentity("Fixture", "device")
+        )
+        assertEquals("c1", client().recordingChannel(account, recording())?.id)
+        assertEquals(listOf("/LiveTv/Timers/t1", "/LiveTv/Channels/c1"), asked)
+        assertEquals(null, client(HttpStatusCode.NotFound).recordingChannel(account, recording()))
+        assertEquals(null, client(waits = 5_000).recordingChannel(account, recording()))
+        asked.clear()
+        assertEquals(null, client().recordingChannel(account, recording(""","UserData":{"PlaybackPositionTicks":600000000}""")))
+        assertEquals(null, client().recordingChannel(account, recording().copy(recordingStatus = "Completed")))
+        assertEquals(emptyList<String>(), asked)
+    }
 }

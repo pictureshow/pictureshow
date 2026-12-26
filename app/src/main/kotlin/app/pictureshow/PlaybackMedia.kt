@@ -33,6 +33,11 @@ internal object PlaybackMedia {
     @Volatile
     internal var headersLookup: ServerHeadersLookup = EmptyServerHeadersLookup
 
+    /** How long a read may stay silent, in milliseconds, and how long one HLS segment may take altogether. Only tests shorten them. */
+    internal data class Waits(val read: Long = 20_000, val segmentRead: Long = 8_000, val segment: Long = 15_000)
+
+    @Volatile internal var waits = Waits()
+
     // Reopens can happen faster than OkHttp's idle eviction. A pool/dispatcher per source keeps
     // sockets and workers from many retired players alive. Child clients share these bounded
     // process-owned resources, but keep their own origin-scoped request interceptor.
@@ -56,6 +61,8 @@ internal object PlaybackMedia {
     /** The scoped client behind [httpFactory]; the mpv loopback proxy uses it directly (PLAY-60). */
     fun httpClient(server: Server, decision: PlayDecision, nativeHlsMedia: Boolean = true): OkHttpClient = transport.newBuilder()
         .apply {
+            val waits = waits
+            readTimeout(waits.read, TimeUnit.MILLISECONDS)
             if (nativeHlsMedia &&
                 decision.method == PlayMethod.Transcode &&
                 decision.mediaSource.transcodingSubProtocol == app.pictureshow.core.playback.MediaStreamProtocol.Hls &&
@@ -65,8 +72,8 @@ internal object PlaybackMedia {
                 // the session's 45-second buffering budget before Media3 gets a useful retry.
                 // Bound silent reads AND bodies that dribble forever. OkHttp retires a failed
                 // exchange; Media3 owns retry/backoff and resuming the partially read chunk.
-                readTimeout(8, TimeUnit.SECONDS)
-                callTimeout(15, TimeUnit.SECONDS)
+                readTimeout(waits.segmentRead, TimeUnit.MILLISECONDS)
+                callTimeout(waits.segment, TimeUnit.MILLISECONDS)
             }
         }
         .addNetworkInterceptor { chain ->

@@ -85,6 +85,10 @@ data class PlaybackTuning(
     /** SET-26: seconds the controls stay without a press; null keeps the player's own timing. */
     val controlsSeconds: Int? = null,
     val arrows: ArrowKeys = ArrowKeys.Skip,
+    /** TOUCH-18: up and down on the player's left half is brightness, on its right half volume. */
+    val swipeLevels: Boolean = true,
+    /** PLAY-36: what the server shows before a film. */
+    val trailersBeforeFilms: Boolean = true,
     /** SET-27: the speed every new viewing starts at. */
     val defaultSpeed: Float = 1f,
     /** SET-33: how much louder sound mixed down to stereo plays; the peaks are held below clipping. */

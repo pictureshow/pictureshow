@@ -8,13 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,7 +32,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -44,8 +42,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.tv.material3.Button
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
@@ -57,6 +53,10 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.heroLogo
 import app.pictureshow.core.homeHeroShowsFacts
 import app.pictureshow.core.homeHeroSummary
+import app.pictureshow.core.tr
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -124,16 +124,16 @@ class FavoritesViewModel(val account: Account, private val session: CatalogSessi
                 val p = people.await()
                 val built = buildList {
                     (m as? ClientResult.Success)?.value?.items?.takeIf { it.isNotEmpty() }?.let {
-                        add(HomeRow("fav:movies", "Movies", it))
+                        add(HomeRow("fav:movies", tr("Movies"), it))
                     }
                     (s as? ClientResult.Success)?.value?.items?.takeIf { it.isNotEmpty() }?.let {
-                        add(HomeRow("fav:shows", "Shows", it))
+                        add(HomeRow("fav:shows", tr("Shows"), it))
                     }
                     (e as? ClientResult.Success)?.value?.items?.takeIf { it.isNotEmpty() }?.let {
-                        add(HomeRow("fav:episodes", "Episodes", it, wide = true))
+                        add(HomeRow("fav:episodes", tr("Episodes"), it, wide = true))
                     }
                     (p as? ClientResult.Success)?.value?.items?.takeIf { it.isNotEmpty() }?.let {
-                        add(HomeRow("fav:people", "People", it))
+                        add(HomeRow("fav:people", tr("People"), it))
                     }
                 }
                 val failures = listOf(m, s, e, p).filterIsInstance<ClientResult.Failure>()
@@ -216,7 +216,7 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                 heroShown,
                 account,
                 CatalogBackground,
-                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f),
+                Modifier.fillMaxSize(),
                 settleMillis = 0,
                 readyMillis = HERO_SWITCH_READY_MILLIS,
                 fadeMillis = HERO_SWITCH_FADE_MILLIS,
@@ -226,36 +226,30 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
         BrowseClockOverlay()
         Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
             Text(
-                "Favorites",
+                tr("Favorites"),
                 style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.padding(horizontal = 48.dp).semantics { heading() }.testTag("favorites:heading")
             )
             when {
                 state.loading && state.rows.isEmpty() -> Box(Modifier.padding(horizontal = 48.dp, vertical = 24.dp)) {
-                    Text("Loading favorites…", color = CatalogMuted)
+                    ArrivingShapes(Arriving.Shelves, tr("Loading favorites…"), tv = true)
                 }
                 state.error != null && state.rows.isEmpty() -> Column(
                     Modifier.padding(horizontal = 48.dp, vertical = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(state.error, color = Color(0xFFFFCCB8))
+                    Text(state.error, color = DarkLook.error)
                     Button(onClick = onRetry, modifier = Modifier.focusRequester(firstFocus).testTag("favorites:retry")) {
-                        Text("Retry")
+                        Text(tr("Retry"))
                     }
                 }
-                state.rows.isEmpty() -> Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 48.dp).testTag("favorites:empty"),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(tvIcon("heart-outline"), contentDescription = null, tint = CatalogMuted, modifier = Modifier.size(36.dp))
-                    Text("No favorites yet", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        "Mark movies, shows, episodes or people as favorites from their detail page to find them here.",
-                        color = CatalogMuted,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.widthIn(max = 560.dp)
-                    )
-                }
+                state.rows.isEmpty() -> EmptyPage(
+                    tvIcon("heart-outline"),
+                    tr("No favorites yet"),
+                    tv = true,
+                    Modifier.testTag("favorites:empty"),
+                    more = tr("Mark movies, shows, episodes or people as favorites from their detail page to find them here.")
+                )
                 else -> {
                     if (heroShown != null) {
                         Box(
@@ -278,7 +272,7 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                                 showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
                                 logoReady = heroLogo(heroShown)?.let { hero.image(it) } != null,
                                 switch = hero,
-                                modifier = Modifier.fillMaxWidth(.56f)
+                                modifier = Modifier.width(TvLook.textWidth)
                             )
                         }
                     }

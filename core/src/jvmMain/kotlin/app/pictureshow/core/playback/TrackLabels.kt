@@ -3,25 +3,60 @@
  */
 package app.pictureshow.core.playback
 
+import app.pictureshow.core.Words
+import app.pictureshow.core.locale
 import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
 import java.util.Locale
 import java.util.regex.Pattern
 
+/**
+ * The name of a track's language as a label shows it: in the viewer's language, with a capital, since French and Spanish
+ * write "allemand". A tag the platform has no name for stays as the server wrote it.
+ */
 fun trackLanguage(language: String?): String? {
     val trimmed = language?.trim()
     if (trimmed.isNullOrEmpty() || trimmed.equals("und", ignoreCase = true)) return null
+    val shownIn = Words.locale
+    val name = languageName(trimmed, shownIn) ?: return trimmed
+    return Words.given(name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(shownIn) else it.toString() })
+}
+
+/** The name of a track's language in [shownIn], as that language writes it inside a sentence. */
+fun trackLanguage(language: String?, shownIn: Locale): String? {
+    val trimmed = language?.trim()
+    if (trimmed.isNullOrEmpty() || trimmed.equals("und", ignoreCase = true)) return null
+    return languageName(trimmed, shownIn) ?: trimmed
+}
+
+internal actual fun englishTrackLanguage(language: String?): String? = trackLanguage(language, Locale.ENGLISH)
+
+private val twoLetterCodes: Map<String, String> by lazy {
+    Locale.getISOLanguages().mapNotNull { code ->
+        runCatching { Locale.forLanguageTag(code).isO3Language }.getOrNull()?.takeIf(String::isNotEmpty)?.let { it to code }
+    }.toMap()
+}
+
+/** The platform knows every language's name in every other; null for a tag it has none for. */
+private fun languageName(trimmed: String, shownIn: Locale): String? {
+    // Files say "eng"; some platforms know that code's name in English only, and "en" in every language.
+    if (shownIn.language != Locale.ENGLISH.language) {
+        twoLetterCodes[canonicalIso6392Primary(trimmed)]?.let { code ->
+            val name = Locale.forLanguageTag(code).getDisplayLanguage(shownIn)
+            if (name.isNotBlank() && !name.equals(code, ignoreCase = true)) return name
+        }
+    }
     // Try the server's tag first: map ISO 639-2 B and T codes to ISO 639-1 so JDK/ICU never echoes them.
     val tag = iso6392ToPart1(trimmed)
-    val display = Locale.forLanguageTag(tag).getDisplayLanguage(Locale.ENGLISH)
+    val display = Locale.forLanguageTag(tag).getDisplayLanguage(shownIn)
     if (display.isNotBlank() && !display.equals(tag.substringBefore('-'), ignoreCase = true)) return display
     val normalized = StreamDefaults.language(trimmed) ?: trimmed
     val normalizedTag = iso6392ToPart1(normalized)
-    val normalizedDisplay = Locale.forLanguageTag(normalizedTag).getDisplayLanguage(Locale.ENGLISH)
+    val normalizedDisplay = Locale.forLanguageTag(normalizedTag).getDisplayLanguage(shownIn)
     if (normalizedDisplay.isNotBlank() && !normalizedDisplay.equals(normalizedTag.substringBefore('-'), ignoreCase = true)) {
         return normalizedDisplay
     }
-    return trimmed
+    return null
 }
 
 // Keep native assertions: ICU case folding expands category sets (for example U+0345), and word
@@ -106,6 +141,16 @@ fun detailMediaFacts(
     ::trackLanguage,
     ::trackMetadataNames
 )
+
+/** CAT-05a for tracks already chosen: the audio and subtitle of [choice], named with their codecs. */
+fun detailMediaFacts(source: MediaSourceInfo?, choice: PlayChoice): app.pictureshow.core.DetailMediaFacts =
+    app.pictureshow.core.detailMediaFactsPolicy(
+        source,
+        choice.audioIndex ?: -1,
+        choice.subtitleIndex ?: -1,
+        ::trackLanguage,
+        ::trackMetadataNames
+    )
 
 /**
  * The audio track Play opens. A remembered Audio Off (-1) is pinned before any media opens ([PlaybackClient]) to

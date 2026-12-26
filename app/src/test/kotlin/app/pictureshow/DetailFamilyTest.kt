@@ -5,7 +5,12 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -13,6 +18,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelStore
 import androidx.tv.material3.MaterialTheme
@@ -112,13 +118,14 @@ class DetailFamilyTest {
     @Test fun theSeasonHeaderDescribesThePlayTargetThenTheFocusedEpisode() {
         showSeason()
         compose.onNodeWithTag("detail:play").assertIsFocused()
-        compose.onNodeWithText("S1 E2 · Episode 2").assertIsDisplayed()
+        compose.onNodeWithText("2. Episode 2").assertIsDisplayed()
         compose.onNodeWithText("What happens in episode 2.").assertIsDisplayed()
+        key(Key.DirectionDown)
         key(Key.DirectionDown)
         compose.onNodeWithTag("detail:episodes:e2").assertIsFocused().assertIsDisplayed()
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
-        compose.onNodeWithText("S1 E3 · Episode 3").assertIsDisplayed()
+        compose.onNodeWithText("3. Episode 3").assertIsDisplayed()
         compose.onNodeWithText("What happens in episode 3.").assertIsDisplayed()
         // The page stays at its top: the header describing the focused episode is whole on screen above it.
         val title = compose.onNodeWithTag("detail:episode-title").getUnclippedBoundsInRoot()
@@ -129,6 +136,7 @@ class DetailFamilyTest {
         val played = mutableListOf<Pair<String, Boolean>>()
         val opened = mutableListOf<String>()
         showSeason(onPlay = { item, resume -> played += item.id to resume }, onOpen = { opened += it.id })
+        key(Key.DirectionDown)
         key(Key.DirectionDown)
         compose.onNodeWithTag("detail:episodes:e2").assertIsFocused()
         key(Key.DirectionCenter)
@@ -145,11 +153,93 @@ class DetailFamilyTest {
         val chosen = mutableListOf<String>()
         showSeason(onSeason = { chosen += it.id })
         compose.onNodeWithTag("detail:season-tabs").assertIsDisplayed()
-        key(Key.DirectionUp)
+        key(Key.DirectionDown)
         compose.onNodeWithTag("detail:season-tab:s1").assertIsFocused()
         key(Key.DirectionRight)
         key(Key.DirectionCenter)
         compose.runOnIdle { assertEquals(listOf("s2"), chosen) }
+    }
+
+    // The strip used to give the focus to a card the header didn't name, so Mark watched marked another episode.
+    @Test fun afterAnotherSeasonIsChosenTheHeaderAndMarkWatchedAreAboutTheEpisodeInFocus() {
+        val other = listOf(1, 2, 3, 4).map { episode("o$it", it, ItemUserData(played = it < 4)).copy(parentIndexNumber = 2) }
+        val marked = mutableListOf<String>()
+        var state by mutableStateOf(
+            CatalogDetailState(
+                account,
+                season1,
+                loading = false,
+                seasons = listOf(season1, season2),
+                selectedSeasonId = "s1",
+                episodes = episodes,
+                readSucceeded = true
+            )
+        )
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CatalogDetail(
+                    state,
+                    {},
+                    { state = state.copy(item = season2, selectedSeasonId = "s2", episodes = other) },
+                    {},
+                    {},
+                    {},
+                    onEpisodeMark = { episode, _ -> marked += episode.id }
+                )
+            }
+        }
+        key(Key.DirectionDown)
+        key(Key.DirectionDown)
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
+        key(Key.DirectionUp)
+        key(Key.DirectionRight)
+        key(Key.DirectionCenter)
+        compose.onNodeWithTag("detail:season-tab:s2").assertIsFocused()
+        key(Key.DirectionDown)
+        val focused = other.single { runCatching { compose.onNodeWithTag("detail:episodes:${it.id}").assertIsFocused() }.isSuccess }
+        compose.onNodeWithText("${focused.indexNumber}. ${focused.name}").assertExists()
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(listOf(focused.id), marked) }
+    }
+
+    // The player went on into the next season, whose episode has no card here: the first card gets the focus instead.
+    @Test fun backFromAnEpisodeOfAnotherSeasonMarkWatchedIsAboutTheCardInFocus() {
+        val marked = mutableListOf<String>()
+        var leftOn by mutableStateOf<String?>(null)
+        var state by mutableStateOf(
+            CatalogDetailState(
+                account,
+                season1,
+                loading = false,
+                seasons = listOf(season1, season2),
+                selectedSeasonId = "s1",
+                episodes = episodes,
+                readSucceeded = true
+            )
+        )
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CompositionLocalProvider(LocalLeftOn provides leftOn) {
+                    CatalogDetail(state, {}, {}, {}, {}, {}, onEpisodeMark = { episode, _ -> marked += episode.id })
+                }
+            }
+        }
+        key(Key.DirectionDown)
+        key(Key.DirectionDown)
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
+        compose.runOnIdle {
+            leftOn = "next-season-1"
+            state = state.copy(loading = true)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { state = state.copy(loading = false) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("detail:episodes:e1").assertIsFocused()
+        compose.onNodeWithText("1. Episode 1").assertExists()
+        compose.onNodeWithTag("detail:played").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(listOf("e1"), marked) }
     }
 
     @Test fun aSeasonWithNoSiblingsHasNoTabs() {
@@ -164,7 +254,7 @@ class DetailFamilyTest {
         assertTrue(card.bottom <= root.bottom, "The strip's cards end at ${card.bottom}, below the screen's ${root.bottom}")
     }
 
-    @Test fun aSeriesShowsSeasonsRightUnderItsActionsAndItsRun() {
+    @Test fun aShowOpensOnItsNextEpisodeWithItsSeasonsUnderTheActions() {
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CatalogDetail(
@@ -191,9 +281,15 @@ class DetailFamilyTest {
                 )
             }
         }
-        compose.onNodeWithText("2010 – 2018 · Invented Network", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("2. Episode 2").assertIsDisplayed()
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:seasons:s1").assertIsFocused()
+        compose.onNodeWithTag("detail:season-tab:s1").assertIsFocused()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("detail:episodes:e2").assertIsFocused().assertIsDisplayed()
+        key(Key.DirectionUp)
+        compose.onNodeWithTag("detail:season-tab:s1").assertIsFocused()
+        key(Key.DirectionUp)
+        compose.onNodeWithTag("detail:play").assertIsFocused()
     }
 
     @Test fun thePlayPillGrowsFromItsLeftEdgeSoItStaysOnTheTextColumn() {
@@ -238,7 +334,7 @@ class DetailFamilyTest {
         assertEquals("Director", personKindLabel("Director"))
     }
 
-    @Test fun anOnlineTrailerShowsItsOwnThumbnailNotTheTitlesBackdrop() {
+    @Test fun anOnlineTrailersPictureComesOnlyFromTheViewersServer() {
         val film = MediaItem(
             "film",
             "Invented film",
@@ -249,9 +345,14 @@ class DetailFamilyTest {
                 RemoteTrailer("https://vimeo.com/12345", "Teaser")
             )
         )
-        val entries = discoveryRows(film, DetailDiscoveryState()).single { it.key == "trailers" }.entries
-        assertEquals("https://i.ytimg.com/vi/Cbnm1AYpY8o/hqdefault.jpg", entries[0].artworkUrl)
-        assertEquals("", entries[1].artworkUrl)
+        val server = Server("s", "Server", "http://server.invalid", "12")
+        fun trailers(title: MediaItem) = discoveryRows(title, DetailDiscoveryState(), server).single { it.key == "trailers" }.entries
+        val entries = trailers(film)
+        // Its only backdrop is the page's own: the named tint.
+        assertEquals(listOf("", ""), entries.map { it.artworkUrl })
+        val second = "http://server.invalid/Items/film/Images/Backdrop/1?tag=second&maxWidth=640&quality=85"
+        val more = trailers(film.copy(backdropImageTags = listOf("backdrop", "second")))
+        assertEquals(listOf(second, second), more.map { it.artworkUrl })
         assertTrue(entries.all { it.card.parentBackdropImageTags.isEmpty() && it.card.backdropImageTags.isEmpty() })
     }
 

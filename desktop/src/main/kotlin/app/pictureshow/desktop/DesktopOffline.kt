@@ -11,12 +11,15 @@ import app.pictureshow.core.offline.OfflineDetailSource
 import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.OfflinePreset
+import app.pictureshow.core.offline.OfflineProgressStore
 import app.pictureshow.core.offline.OfflineResourceRole
 import app.pictureshow.core.offline.OfflineServerReach
+import app.pictureshow.core.offline.OfflineSettleResult
 import app.pictureshow.core.offline.offlineDetailPlaySource
 import app.pictureshow.core.offline.offlineDetailStartTicks
 import app.pictureshow.core.offline.offlineNextEpisode
 import app.pictureshow.core.playback.PlayDecision
+import app.pictureshow.core.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -218,7 +221,7 @@ internal class DesktopOffline(
             OfflineAction.Play -> if (row.entry.kind == app.pictureshow.core.offline.OfflineMediaKind.audio) {
                 val music = desktopOfflineMusicPlay(account, mutable.value.library, row.entry, row.collection?.id ?: row.parent) { engine.artFile(key, it) }
                 if (music != null) musicPlayer?.invoke(music)
-                else mutable.update { it.copy(notice = "Some of these tracks aren't downloaded yet. Play them once they are, or stream them from your server.") }
+                else mutable.update { it.copy(notice = tr("Some of these tracks aren't downloaded yet. Play them once they are, or stream them from your server.")) }
             } else play(row.entry)
             OfflineAction.Delete -> mutable.update { it.copy(confirm = OfflineConfirm.One(row)) }
             OfflineAction.Pause -> scope.launch { engine.pause(key, id) }
@@ -263,6 +266,9 @@ internal class DesktopOffline(
         }
     }
 
+    /** The password isn't kept: the downloads' own sign-in is made from it right here. */
+    suspend fun passwordChanged(account: Account, password: String) { engine.passwordChanged(account, password) }
+
     fun capChoices(): List<Long> = offlineCapChoices(offlineCapSteps(engine.quota(currentAccount()?.key)), mutable.value.library.manifest.budget.capBytes)
 
     // A local viewing (OFF-05/07/11)
@@ -281,9 +287,10 @@ internal class DesktopOffline(
         }
         val store = engine.progressStore(account)
         val (outbox, lastKnown) = store.place(current.itemId)
-        val serverData = server?.let { app.pictureshow.core.offline.OfflineUserData(it.playbackPositionTicks, it.played) }
+        val serverData = server?.let { app.pictureshow.core.offline.OfflineUserData(it.playbackPositionTicks, it.played, it.playCount, it.lastPlayedDate) }
         val ticks = offlineDetailStartTicks(fromStart, outbox, lastKnown, serverData)
         val decision = desktopLocalDecision(current, media) { engine.files.resource(account.key, current.id, it) }
+        if (serverData != null) store.startsFrom(current.itemId, serverData)
         val item = current.playerItem(ItemUserData(playbackPositionTicks = ticks))
         return DesktopLocalPlay(account, current, decision, ticks / 10_000_000.0, item, store, store.newSequence())
     }

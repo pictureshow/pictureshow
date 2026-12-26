@@ -9,13 +9,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
 import app.pictureshow.core.Account
+import app.pictureshow.core.JvmProfilePinHasher
+import app.pictureshow.core.ProfileLockStore
 import app.pictureshow.core.QuickConnectApprovalResult
 import app.pictureshow.core.Server
+import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +42,19 @@ class TouchQuickConnectApprovalTest {
 
     private val account = Account(Server("s", "Home", "https://jf.invalid", "10.10.0"), User("u", "Viewer"), "token")
 
+    private val locks = ProfileLockStore(
+        object : TextPersistence {
+            private var text: String? = null
+            override suspend fun read() = text
+            override suspend fun write(value: String) {
+                text = value
+            }
+        },
+        JvmProfilePinHasher(rounds = 1_000)
+    )
+
+    private val proof = PinProof()
+
     private fun show(answer: QuickConnectApprovalResult): MutableList<String> {
         val sent = mutableListOf<String>()
         compose.setContent {
@@ -43,7 +62,7 @@ class TouchQuickConnectApprovalTest {
                 TouchQuickConnectApproval(account, "Home", { _, code ->
                     sent += code
                     answer
-                }) {}
+                }, locks, proof) {}
             }
         }
         return sent
@@ -71,6 +90,27 @@ class TouchQuickConnectApprovalTest {
         compose.onNodeWithTag("qc-approve:code").performTextInput("ABC123")
         compose.onNodeWithTag("qc-approve:submit").performClick()
         compose.onNodeWithTag("qc-approve:result").assertTextContains("Quick Connect is turned off on this server", substring = true)
+    }
+
+    /** Whoever holds an unlocked phone could otherwise sign their own device in as the viewer, for good. */
+    @Test fun aViewersPinComesBeforeTheCode() {
+        runBlocking { locks.set(account.key, "2468", askOnStart = false) }
+        show(QuickConnectApprovalResult.APPROVED)
+        compose.onNodeWithTag("qc-approve:code").assertDoesNotExist()
+        "2468".forEach { compose.onNodeWithTag("pin:key:$it").performClick() }
+        compose.onNodeWithTag("pin:ok").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qc-approve:code").fetchSemanticsNodes().isNotEmpty() }
+
+        // A system dialog only pauses the app.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithTag("qc-approve:code").assertExists()
+
+        // Opened again from the recent apps, perhaps by somebody else.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithTag("qc-approve:code").assertDoesNotExist()
+        compose.onNodeWithTag("pin:ok").assertExists()
     }
 
     @Test fun anEmptyFieldCannotSubmit() {

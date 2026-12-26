@@ -26,9 +26,11 @@ import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.PlaybackExtrasClient
 import app.pictureshow.core.UserConfigurationClient
+import app.pictureshow.core.decimal
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.mediaBadges
 import app.pictureshow.core.playback.MediaSourceInfo
+import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayChoice
 import app.pictureshow.core.playback.PlayChoices
 import app.pictureshow.core.playback.PlayOutcome
@@ -36,7 +38,9 @@ import app.pictureshow.core.playback.PlaybackClient
 import app.pictureshow.core.playback.PlaybackEngineContext
 import app.pictureshow.core.playback.PlaybackEngineRule
 import app.pictureshow.core.playback.PlaybackRequest
+import app.pictureshow.core.playback.detailMediaFacts
 import app.pictureshow.core.playback.trackLanguage
+import app.pictureshow.core.tr
 import io.ktor.client.HttpClient
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -71,18 +75,29 @@ internal class PlayChoiceState(
     private val source = sources.first { it.id == current.sourceId }
     val line = PlayChoices.line(current, sources, ::trackLanguage)
 
+    /** The same as the page draws it, each part apart: the version when there is a choice of one, the audio, the subtitles. */
+    val parts: List<String> = detailMediaFacts(source, current).let { facts ->
+        listOfNotNull(
+            if (sources.size > 1) PlayChoices.versionName(source, sources) else null,
+            facts.audio?.label,
+            facts.subtitle?.label?.let { if (subtitlesOff()) tr("Subtitles off") else it }
+        )
+    }
+
+    private fun subtitlesOff() = source.mediaStreams.none { it.type == MediaStreamType.Subtitle && it.index == current.subtitleIndex }
+
     /** The sheet opens once its lists are there, so that it opens whole and at the chosen row. */
     val ready = menus != null
     val groups: List<PlayChoiceGroup> = if (menus == null) emptyList() else groups(menus)
 
     private fun groups(menus: PlayerTrackMenus) = buildList {
         if (sources.size > 1) {
-            add(PlayChoiceGroup("Version", "version", sources.map { it.id.orEmpty() to versionLabel(it) }, current.sourceId))
+            add(PlayChoiceGroup(tr("Version"), "version", sources.map { it.id.orEmpty() to versionLabel(it) }, current.sourceId))
         }
         fun rows(menu: PlayerTrackMenu) = menu.choices.map { (index, label) -> index.toString() to label }
-        if (menus.audio.choices.size > 1) add(PlayChoiceGroup("Audio", "audio", rows(menus.audio), current.audioIndex?.toString()))
+        if (menus.audio.choices.size > 1) add(PlayChoiceGroup(tr("Audio"), "audio", rows(menus.audio), current.audioIndex?.toString()))
         if (menus.subtitles.choices.isNotEmpty()) {
-            add(PlayChoiceGroup("Subtitles", "subtitles", rows(menus.subtitles), (current.subtitleIndex ?: -1).toString()))
+            add(PlayChoiceGroup(tr("Subtitles"), "subtitles", rows(menus.subtitles), (current.subtitleIndex ?: -1).toString()))
         }
     }
 
@@ -125,8 +140,8 @@ internal class PlayChoiceState(
     }
 
     private fun versionLabel(source: MediaSourceInfo): String {
-        val name = PlayChoices.versionName(source, sources) ?: "Version ${sources.indexOf(source) + 1}"
-        val size = source.size?.takeIf { it > 0 }?.let { String.format(locale, "%.1f GB", it / 1_000_000_000.0) }
+        val name = PlayChoices.versionName(source, sources) ?: tr("Version {n}", "n" to sources.indexOf(source) + 1)
+        val size = source.size?.takeIf { it > 0 }?.let { tr("{size} GB", "size" to decimal(it / 1_000_000_000.0, 1, fixed = true)) }
         return (listOf(name) + (mediaBadges(source) - name) + listOfNotNull(size)).joinToString(" · ")
     }
 }
@@ -295,7 +310,7 @@ internal suspend fun opensWith(
     val settings = store.read()
     val capabilities = DeviceCapabilityProbe(context, settings.deviceSettings(network)).use { it.capture().capabilities }
     val engine = PlaybackEngineRule.first(PlaybackEngineContext(settings.tuning.engine, MpvAvailability.available))
-    val answer = PlaybackClient(http, identity).prepare(account, item.id, capabilities, PlaybackRequest(engine = engine))
+    val answer = PlaybackClient(http, identity).prepare(account, item.id, capabilities, PlaybackRequest(engine = engine, hdr10Base = true))
     val opened = ((answer as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision?.mediaSourceId
     item.mediaSources.firstOrNull { it.id == opened }
 } catch (cancelled: CancellationException) {

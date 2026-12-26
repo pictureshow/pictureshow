@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.pictureshow.core.tr
 import kotlinx.coroutines.launch
 
 /**
@@ -121,7 +122,7 @@ internal fun ShelfWithEnds(
                     val gutter = with(density) { it.toDp() }
                     Box(
                         Modifier.matchParentSize().padding(vertical = StopInset).wrapContentWidth(Alignment.Start, unbounded = true)
-                            .offset(x = -gutter).width(gutter).semantics { contentDescription = "Start of $title" }
+                            .offset(x = -gutter).width(gutter).semantics { contentDescription = tr("Start of {row}", "row" to title) }
                     )
                 }
             }
@@ -133,7 +134,7 @@ internal fun ShelfWithEnds(
                     val gutter = with(density) { it.toDp() }
                     Box(
                         Modifier.matchParentSize().padding(vertical = StopInset).wrapContentWidth(Alignment.End, unbounded = true)
-                            .offset(x = gutter).width(gutter).semantics { contentDescription = "End of $title" }
+                            .offset(x = gutter).width(gutter).semantics { contentDescription = tr("End of {row}", "row" to title) }
                     )
                 }
             }

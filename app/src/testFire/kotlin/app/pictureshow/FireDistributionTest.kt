@@ -11,6 +11,7 @@ import android.content.pm.ProviderInfo
 import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
 import androidx.tvprovider.media.tv.TvContractCompat
+import app.pictureshow.core.cast.CastSenderHost
 import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
