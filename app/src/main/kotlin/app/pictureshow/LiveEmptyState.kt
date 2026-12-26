@@ -17,14 +17,24 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.pictureshow.core.tr
 
-internal enum class LiveEmptyAction(val label: String) {
-    Back("Back"),
-    Retry("Retry"),
-    AllChannels("Show all channels"),
-    Channels("Go to channels"),
-    Guide("Browse guide"),
-    ClearFilters("Clear filters")
+internal enum class LiveEmptyAction {
+    Back,
+    Retry,
+    AllChannels,
+    Channels,
+    Guide,
+    ClearFilters;
+
+    val label: String get() = when (this) {
+        Back -> tr("Back")
+        Retry -> tr("Retry")
+        AllChannels -> tr("Show all channels")
+        Channels -> tr("Go to channels")
+        Guide -> tr("Browse guide")
+        ClearFilters -> tr("Clear filters")
+    }
 }
 
 internal data class LiveEmptyPresentation(
@@ -46,40 +56,40 @@ internal fun liveEmptyPresentation(
     if (state.policy?.access == false) {
         return LiveEmptyPresentation(
             "warning",
-            "Live TV isn't available on this account",
-            "Ask your server administrator to allow Live TV access.",
+            tr("Live TV isn't available on this account"),
+            tr("Ask your server administrator to allow Live TV access."),
             LiveEmptyAction.Back
         )
     }
     if (state.loading) return null
-    if (tab == "Schedules" && state.policy?.manage == false) {
+    if (tab == LiveTab.SCHEDULES && state.policy?.manage == false) {
         return LiveEmptyPresentation(
             "warning",
-            "Recording schedules aren't available",
-            "Ask your server administrator to allow recording management.",
+            tr("Recording schedules aren't available"),
+            tr("Ask your server administrator to allow recording management."),
             LiveEmptyAction.Channels
         )
     }
     val hasContent = when (tab) {
-        "Recordings" -> state.recordings.isNotEmpty()
-        "Schedules" -> state.timers.isNotEmpty() || state.series.isNotEmpty()
-        "Guide" -> state.programs.isNotEmpty()
+        LiveTab.RECORDINGS -> state.recordings.isNotEmpty()
+        LiveTab.SCHEDULES -> state.timers.isNotEmpty() || state.series.isNotEmpty()
+        LiveTab.GUIDE -> state.programs.isNotEmpty()
         else -> state.channels.isNotEmpty()
     }
     if (state.offline && !hasContent) {
         return LiveEmptyPresentation(
             "warning",
-            "Couldn't load Live TV",
-            "Couldn't reach the server. Check your connection and try again.",
+            tr("Couldn't load Live TV"),
+            tr("Couldn't reach the server. Check your connection and try again."),
             LiveEmptyAction.Retry
         )
     }
-    if (tab in listOf("Channels", "Guide")) {
+    if (tab in LiveTab.CHANNEL_TABS) {
         if (state.channels.isEmpty()) {
             return LiveEmptyPresentation(
                 "tv",
-                if (state.tunerEnabled == false) "No tuner configured" else "No channels available",
-                "Ask your server administrator to add a tuner in Jellyfin's Live TV settings.",
+                if (state.tunerEnabled == false) tr("No tuner configured") else tr("No channels available"),
+                tr("Ask your server administrator to add a tuner in Jellyfin's Live TV settings."),
                 LiveEmptyAction.Retry
             )
         }
@@ -87,51 +97,51 @@ internal fun liveEmptyPresentation(
             return if (favorites && search.isBlank()) {
                 LiveEmptyPresentation(
                     "star-outline",
-                    "No favorite channels yet",
-                    "Star a channel to pin it here.",
+                    tr("No favorite channels yet"),
+                    tr("Star a channel to pin it here."),
                     LiveEmptyAction.AllChannels
                 )
             } else {
                 LiveEmptyPresentation(
                     "search",
-                    "No matching channels",
-                    "Try another channel name or clear your search and filters.",
+                    tr("No matching channels"),
+                    tr("Try another channel name or clear your search and filters."),
                     LiveEmptyAction.ClearFilters
                 )
             }
         }
-        if (tab == "Guide" && state.programs.isEmpty()) {
+        if (tab == LiveTab.GUIDE && state.programs.isEmpty()) {
             return LiveEmptyPresentation(
                 "tv",
                 liveGuideEmptyMessage(false),
-                "Try another time, or ask your server administrator to set up a TV guide.",
+                tr("Try another time, or ask your server administrator to set up a TV guide."),
                 LiveEmptyAction.Channels,
                 showGuideNavigation = true
             )
         }
     }
-    if (tab == "Recordings" && state.recordings.isEmpty() && state.policy?.manage == false) {
+    if (tab == LiveTab.RECORDINGS && state.recordings.isEmpty() && state.policy?.manage == false) {
         // P-12: "record a program from the guide" is a dead end for an account that can't record.
         return LiveEmptyPresentation(
             "tv",
-            "No recordings yet",
-            "Recording isn't turned on for your account. Ask your server administrator.",
+            tr("No recordings yet"),
+            tr("Recording isn't turned on for your account. Ask your server administrator."),
             LiveEmptyAction.Channels
         )
     }
-    if (tab == "Recordings" && state.recordings.isEmpty()) {
+    if (tab == LiveTab.RECORDINGS && state.recordings.isEmpty()) {
         return LiveEmptyPresentation(
             "tv",
-            "No recordings yet",
-            "Record a program from the guide to watch it here later.",
+            tr("No recordings yet"),
+            tr("Record a program from the guide to watch it here later."),
             LiveEmptyAction.Guide
         )
     }
-    if (tab == "Schedules" && state.timers.isEmpty() && state.series.isEmpty()) {
+    if (tab == LiveTab.SCHEDULES && state.timers.isEmpty() && state.series.isEmpty()) {
         return LiveEmptyPresentation(
             "tv",
-            "No scheduled recordings",
-            "Choose a program in the guide to record once or as a series.",
+            tr("No scheduled recordings"),
+            tr("Choose a program in the guide to record once or as a series."),
             LiveEmptyAction.Guide
         )
     }
@@ -184,7 +194,7 @@ internal fun LiveEmptyState(presentation: LiveEmptyPresentation, tv: Boolean, on
 
 /** Raw transport status is diagnostic information, not an instruction for viewers. */
 internal fun liveVisibleError(message: String): String = if (Regex("(?i)\\bhttp\\b|\\b[45][0-9]{2}\\b").containsMatchIn(message)) {
-    "Couldn't complete this change. Check your connection and try again."
+    tr("Couldn't complete this change. Check your connection and try again.")
 } else {
     message
 }

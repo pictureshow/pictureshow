@@ -35,6 +35,7 @@ import app.pictureshow.core.playback.PictureInPictureState
 import app.pictureshow.core.playback.pictureInPictureActions
 import app.pictureshow.core.playback.pictureInPictureAllowed
 import app.pictureshow.core.playback.pictureInPictureAspect
+import app.pictureshow.core.tr
 
 /** What the touch player hands the picture-in-picture window (TOUCH-15). */
 internal class TouchPictureInPictureRequest(
@@ -158,21 +159,20 @@ private fun pictureInPictureParams(context: Context, request: TouchPictureInPict
         builder.setSeamlessResizeEnabled(false)
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        builder.setTitle(context.getString(R.string.pip_title))
+        builder.setTitle("Pictureshow")
     }
     return builder.build()
 }
 
 @RequiresApi(Build.VERSION_CODES.O)
 private fun remoteAction(context: Context, action: PictureInPictureAction, slot: Int): RemoteAction {
-    val (icon, label) = when (action.action) {
-        "back10" -> R.drawable.pip_back10 to R.string.pip_back10
-        "forward10" -> R.drawable.pip_forward10 to R.string.pip_forward10
-        "pause" -> R.drawable.pip_pause to R.string.pip_pause
-        else -> R.drawable.pip_play to R.string.pip_play
+    val (icon, text) = when (action.action) {
+        "back10" -> R.drawable.pip_back10 to tr("Skip back")
+        "forward10" -> R.drawable.pip_forward10 to tr("Skip forward")
+        "pause" -> R.drawable.pip_pause to tr("Pause")
+        else -> R.drawable.pip_play to tr("Play")
     }
     val intent = Intent(PIP_ACTION).setPackage(context.packageName).putExtra(PIP_EXTRA, action.action)
     val pending = PendingIntent.getBroadcast(context, slot, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    val text = context.getString(label)
     return RemoteAction(Icon.createWithResource(context, icon), text, text, pending).apply { isEnabled = action.enabled }
 }

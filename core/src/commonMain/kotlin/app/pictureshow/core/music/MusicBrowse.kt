@@ -4,15 +4,30 @@
 package app.pictureshow.core.music
 
 import app.pictureshow.core.JUMP_LETTERS
+import app.pictureshow.core.tr
 
 /** MUS-01: the orders a music list offers. [by] is the server's own sort, always ending in one that can't tie for long. */
-enum class MusicSort(val title: String, val by: String, val descending: Boolean) {
-    TITLE("A to Z", "SortName", false),
-    ARTIST("Artist", "AlbumArtist,SortName", false),
-    RELEASED("Newest release", "PremiereDate,ProductionYear,SortName", true),
-    ADDED("Recently added", "DateCreated,SortName", true),
-    PLAYED("Recently played", "DatePlayed,SortName", true),
-    MOST_PLAYED("Most played", "PlayCount,SortName", true)
+enum class MusicSort(val by: String, val descending: Boolean) {
+    TITLE("SortName", false),
+    ARTIST("AlbumArtist,SortName", false),
+    RELEASED("PremiereDate,ProductionYear,SortName", true),
+    ADDED("DateCreated,SortName", true),
+    PLAYED("DatePlayed,SortName", true),
+    MOST_PLAYED("PlayCount,SortName", true);
+
+    /** What the viewer picks it by. */
+    val title: String
+        get() = when (this) {
+            // For translators: an order for a list, by name.
+            TITLE -> tr("A to Z")
+            // For translators: an order for a list, by the artist's name.
+            ARTIST -> tr("Artist")
+            // For translators: an order for a list of albums, newest first.
+            RELEASED -> tr("Newest release")
+            ADDED -> tr("Recently added")
+            PLAYED -> tr("Recently played")
+            MOST_PLAYED -> tr("Most played")
+        }
 }
 
 /** An album is never marked played by the server, so only songs offer the two orders that need it. */

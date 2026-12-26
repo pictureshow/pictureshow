@@ -29,6 +29,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -574,10 +576,10 @@ class CatalogCustomizationTest {
             }
         }
         compose.onNodeWithTag("catalog:editor").performScrollToNode(hasTestTag("home:nextup:series"))
-        compose.onNodeWithText("Removed from Next up").assertIsDisplayed()
+        compose.onNodeWithTag("home:nextup:series").assertIsOff()
         compose.onNodeWithText("Restore all removed series").assertDoesNotExist()
         compose.onNodeWithTag("home:nextup:series").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Shown in Next up").assertIsDisplayed()
+        compose.onNodeWithTag("home:nextup:series").assertIsOn()
         compose.runOnIdle { assertTrue(preferences.hiddenSeries.isEmpty()) }
     }
 
@@ -814,6 +816,6 @@ private class EditorCatalog : CatalogService {
     override suspend fun item(account: Account, id: String) = detail(id)
     override suspend fun seasons(account: Account, seriesId: String) = ClientResult.Success(ItemPage())
     override suspend fun episodes(account: Account, seriesId: String, seasonId: String) = ClientResult.Success(ItemPage())
-    override suspend fun played(account: Account, id: String, value: Boolean) = ClientResult.Success(ItemUserData())
+    override suspend fun played(account: Account, id: String, value: Boolean, at: String?) = ClientResult.Success(ItemUserData())
     override suspend fun favorite(account: Account, id: String, value: Boolean) = ClientResult.Success(ItemUserData())
 }

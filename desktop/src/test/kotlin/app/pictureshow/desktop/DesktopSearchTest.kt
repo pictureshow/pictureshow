@@ -55,6 +55,7 @@ class DesktopSearchTest {
                 val term = q["searchTerm"]
                 var status = 200
                 val body = when {
+                    path == "/System/Info/Public" -> """{"Id":"demo"}"""
                     term != null -> {
                         searches += term
                         if (term == "slow") Thread.sleep(600)

@@ -32,6 +32,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -52,7 +53,12 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 class IndependentSubtitlePlaybackTest {
     @get:Rule
-    val timeLimit = PerTestTimeLimit(600)
+    val timeLimit = PerTestTimeLimit(180)
+
+    @AfterTest
+    fun realWaits() {
+        PlaybackMedia.waits = PlaybackMedia.Waits()
+    }
 
     @Test
     fun releaseDiagnosticsReportAutomaticSelectionRetriesAndViewReceiptsAcrossChoices() {
@@ -135,26 +141,21 @@ class IndependentSubtitlePlaybackTest {
         }
     }
 
+    /** Extracting a big film's subtitles took a server 242 s: twelve reads of 20 s that brought nothing. */
     @Test
-    fun selectedSubtitleSurvivesAReal242SecondExtractionAndItsReadTimeouts() {
+    fun selectedSubtitleSurvivesAnExtractionOfTwelveReadTimeouts() {
+        PlaybackMedia.waits = PlaybackMedia.Waits(read = 250)
         Fixture().use { f ->
             f.open()
             f.until { f.player.playbackState == Player.STATE_READY }
-            val ready = System.nanoTime()
-            val deadline = ready + TimeUnit.SECONDS.toNanos(242)
-            while (System.nanoTime() < deadline) {
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
-                Thread.sleep(10)
-                assertNull(f.player.playerError)
+            f.until(60) {
+                // The pause between two attempts runs on the player's clock, which goes faster here.
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
                 assertEquals(Player.STATE_READY, f.player.playbackState)
+                f.requests.size > 12
             }
-            assertTrue(f.requests.size >= 4, "Must cross actual production HTTP read timeouts")
             f.release.countDown()
             f.until(35) { f.texts.any { it.contains("Caption 1") } }
-            println(
-                "242-second extraction: READY held; subtitle attempts=${f.requests.size}; cueMs=" +
-                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - ready)
-            )
         }
     }
 

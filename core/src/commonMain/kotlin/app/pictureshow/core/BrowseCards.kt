@@ -49,23 +49,39 @@ fun cardProgress(item: MediaItem, override: Float? = null): Float? {
 
 /**
  * CAT-02a: the quiet line under a card's title when the caller has none of its own: an episode's series, number (a dated
- * episode's air date) and length; a movie's, show's or video's year; nothing for anything else, a collection included.
+ * episode's air date) and length; a movie's or video's year and how many versions there are; a show's years; nothing for anything else, a collection included.
  */
 fun cardCaption(item: MediaItem): String? = when (item.type) {
-    "Episode" -> listOfNotNull(item.seriesName, episodeMarker(item), runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank))
+    "Episode" -> listOfNotNull(episodeMarker(item), item.seriesName, runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank))
         .joinToString(" · ")
     "Series" -> seriesYears(item)
     // A collection's year is its oldest film's, which says nothing about the collection (design review, Round 4).
-    "Movie", "Video", "MusicVideo", "Trailer" -> item.productionYear?.toString()
+    "Movie", "Video", "MusicVideo", "Trailer" ->
+        listOfNotNull(item.productionYear?.toString(), versionsLabel(item)).joinToString(" · ").ifEmpty { null }
     else -> null
 }
 
+/** CAT-02a: "2 versions" where the server keeps a title in more than one, so the choice is known before its page opens. */
+fun versionsLabel(item: MediaItem): String? = item.mediaSourceCount?.takeIf { it > 1 && item.type != "Episode" }?.let {
+    // For translators: a film kept in more than one version, in 1080p and in 4K for example. Stands after its year.
+    trn(it, "{n} version", "{n} versions")
+}
+
 /** BROWSE-08: the tabs across the top of a library's page. */
-enum class LibraryTab(val label: String) {
-    RECOMMENDED("Recommended"),
-    LIBRARY("Library"),
-    COLLECTIONS("Collections"),
-    GENRES("Genres")
+enum class LibraryTab {
+    RECOMMENDED,
+    LIBRARY,
+    COLLECTIONS,
+    GENRES;
+
+    val label: String
+        get() = when (this) {
+            RECOMMENDED -> tr("Recommended")
+            // For translators: a library's tab that holds everything in it.
+            LIBRARY -> tr("Library")
+            COLLECTIONS -> tr("Collections")
+            GENRES -> tr("Genres")
+        }
 }
 
 /**

@@ -145,7 +145,7 @@ class RecreationTest {
             )
         }
         if (activityRecreation) compose.setContent(screenContent) else restoration.setContent(screenContent)
-        waitFor(if (signedIn) "Viewer" else "Find your Jellyfin server")
+        waitFor(if (signedIn) "Viewer" else "Choose your server")
     }
 
     private fun waitFor(text: String) {
@@ -248,23 +248,23 @@ class RecreationTest {
         discovered = listOf(app.pictureshow.core.DiscoveredServer("https://other.example.test", "other", "Other server"))
         launch(signedIn = true, activityRecreation = true)
         compose.runOnIdle { runBlocking { accounts.removeAccount(account.key) } }
-        waitFor("Find your Jellyfin server")
+        waitFor("Choose your server")
         recreateActivity()
-        compose.onNodeWithText("Other server · https://other.example.test").assertExists()
-        compose.onNodeWithText("Sign in to Screen room").assertIsFocused()
+        compose.onNodeWithText("Other server").assertExists()
+        compose.onNodeWithText("Screen room").assertIsFocused()
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         waitFor("Sign in to Screen room")
         compose.onNodeWithContentDescription("Username").assertExists()
     }
 
     @Test
-    fun addingAServerStillStartsAtTheAddressWhenNoServerWasSignedOut() {
+    fun addingAServerStartsAtTheServerInUse() {
         launch(signedIn = true)
         compose.switchUser()
-        waitFor("Who’s watching?")
+        waitFor("Who's watching?")
         click("Switch server")
-        waitFor("Find your Jellyfin server")
-        compose.onNodeWithText("Sign in to Screen room").assertIsFocused()
+        waitFor("Choose your server")
+        compose.onNodeWithText("Screen room").assertIsFocused()
     }
 
     @Test
@@ -273,7 +273,7 @@ class RecreationTest {
         runBlocking { accounts.remember(other) }
         launch(signedIn = true, activityRecreation = true)
         compose.runOnIdle { runBlocking { accounts.removeAccount(account.key) } }
-        waitFor("Who’s watching?")
+        waitFor("Who's watching?")
         compose.onNodeWithContentDescription("Viewer on Other server").assertExists()
         // AUTH-20: Add user signs in again on the server just signed out of.
         compose.onNodeWithContentDescription("Add user").assertIsFocused()
@@ -285,6 +285,7 @@ class RecreationTest {
     @Test
     fun activityRecreationKeepsLoginPasswordAndBackStack() {
         launch(activityRecreation = true)
+        click("Type an address")
         type("Server address", server.url)
         click("Connect")
         waitFor("Sign in to Screen room")
@@ -296,8 +297,8 @@ class RecreationTest {
         compose.onNodeWithContentDescription("Password").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.InputText, AnnotatedString("typed-password"))
         )
-        click("Back")
-        waitFor("Find your Jellyfin server")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Type an address")
         compose.onNodeWithContentDescription("Server address").assertTextEquals(server.url)
     }
 
@@ -305,6 +306,7 @@ class RecreationTest {
     fun inFlightSignInCompletesThroughActivityRecreation() {
         authentication = CompletableDeferred()
         launch(activityRecreation = true)
+        click("Type an address")
         type("Server address", server.url)
         click("Connect")
         waitFor("Sign in to Screen room")
@@ -322,16 +324,17 @@ class RecreationTest {
     fun activityRecreationKeepsSignedInScreenAndSignOutStillResets() {
         launch(signedIn = true, activityRecreation = true)
         compose.switchUser()
-        waitFor("Who’s watching?")
+        waitFor("Who's watching?")
         recreateActivity()
-        waitFor("Who’s watching?")
+        waitFor("Who's watching?")
         compose.runOnIdle { runBlocking { accounts.removeAccount(account.key) } }
-        waitFor("Find your Jellyfin server")
+        waitFor("Choose your server")
     }
 
     @Test
     fun loginRouteAndUsernameSurviveSavedStateRestorationAndBackKeepsServerAddress() {
         launch()
+        click("Type an address")
         type("Server address", server.url)
         click("Connect")
         waitFor("Sign in to Screen room")
@@ -339,8 +342,8 @@ class RecreationTest {
         restoration.emulateSavedInstanceStateRestore()
         waitFor("Sign in to Screen room")
         compose.onNodeWithContentDescription("Username").assertTextEquals("typed-viewer")
-        click("Back")
-        waitFor("Find your Jellyfin server")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Type an address")
         compose.onNodeWithContentDescription("Server address").assertTextEquals(server.url)
     }
 
@@ -348,9 +351,9 @@ class RecreationTest {
     fun signedInAccountChooserSurvivesRestorationAndRealExpiryStillResetsIt() {
         launch(signedIn = true)
         compose.switchUser()
-        waitFor("Who’s watching?")
+        waitFor("Who's watching?")
         restoration.emulateSavedInstanceStateRestore()
-        waitFor("Who’s watching?")
+        waitFor("Who's watching?")
         compose.runOnIdle { runBlocking { accounts.expire(account.key, account.accessToken) } }
         waitFor("Sign in to Screen room")
     }

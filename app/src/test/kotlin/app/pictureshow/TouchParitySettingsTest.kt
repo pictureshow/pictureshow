@@ -26,6 +26,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.Server
 import app.pictureshow.core.SettingsGroup
 import app.pictureshow.core.User
+import app.pictureshow.core.cast.castSwitchState
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.Rule
@@ -189,7 +190,8 @@ class TouchParitySettingsTest {
     @Test fun sharedDiagnosticsAreNamedForTheDevice() {
         val intent = thisTvShareIntent(ThisTvReport("Summary", "{}"), "This phone")
         assertEquals("Pictureshow · This phone", intent.getStringExtra(Intent.EXTRA_SUBJECT))
-        assertEquals("Pictureshow · This TV", thisTvShareIntent(ThisTvReport("Summary", "{}")).getStringExtra(Intent.EXTRA_SUBJECT))
+        val shared = thisTvShareIntent(ThisTvReport("Summary", "{}"), "This TV")
+        assertEquals("Pictureshow · This TV", shared.getStringExtra(Intent.EXTRA_SUBJECT))
     }
 
     @Test fun aRecentSearchPutsTheCaretAtTheEndOfItsText() {

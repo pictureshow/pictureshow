@@ -3,6 +3,10 @@
  */
 package app.pictureshow.core.playback
 
+import app.pictureshow.core.tr
+import app.pictureshow.core.trIn
+import app.pictureshow.core.trn
+
 /** PLAY-34: the sleep timer's choices, in menu order. */
 enum class SleepTimerChoice(val minutes: Int) {
     Off(0),
@@ -50,11 +54,12 @@ data class SleepTimer(
 
     /** The quiet "time left" beside the clock: "Sleep 42 min", "Sleep after this episode", or null when Off. */
     fun caption(nowMs: Long, movie: Boolean = false): String? = when {
-        choice == SleepTimerChoice.EndOfEpisode -> if (movie) "Sleep after this movie" else "Sleep after this episode"
+        choice == SleepTimerChoice.EndOfEpisode -> if (movie) tr("Sleep after this movie") else tr("Sleep after this episode")
 
         choice.timed -> {
             val left = remainingMs(nowMs) ?: 0
-            "Sleep ${((left + 59_999) / 60_000).coerceAtLeast(1)} min"
+            // For translators: the sleep timer pauses playback in {n} minutes. A short note beside the clock.
+            tr("Sleep {n} min", "n" to ((left + 59_999) / 60_000).coerceAtLeast(1))
         }
 
         else -> null
@@ -62,7 +67,7 @@ data class SleepTimer(
 }
 
 fun sleepTimerLabel(choice: SleepTimerChoice, movie: Boolean = false): String = when (choice) {
-    SleepTimerChoice.Off -> "Off"
-    SleepTimerChoice.EndOfEpisode -> if (movie) "End of movie" else "End of episode"
-    else -> "${choice.minutes} minutes"
+    SleepTimerChoice.Off -> trIn("sleep timer", "Off")
+    SleepTimerChoice.EndOfEpisode -> if (movie) tr("End of movie") else tr("End of episode")
+    else -> trn(choice.minutes, "{n} minute", "{n} minutes")
 }

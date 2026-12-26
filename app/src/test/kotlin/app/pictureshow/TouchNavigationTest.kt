@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,6 +49,7 @@ import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
 import app.pictureshow.core.UserConfiguration
 import app.pictureshow.core.UserConfigurationService
+import app.pictureshow.core.cast.inertCastSender
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -224,11 +226,11 @@ class TouchNavigationTest {
             if (signedIn && landing == "libraries") {
                 "No libraries are available for this account."
             } else if (signedIn) {
-                "What would you like to watch?"
+                "There is nothing in your library yet."
             } else if (expired) {
-                "Sign in to Test server"
+                "Sign in as Viewer"
             } else {
-                "Welcome to Pictureshow"
+                "Type an address"
             }
         )
     }
@@ -275,9 +277,14 @@ class TouchNavigationTest {
     }
 
     private fun openLogin() {
+        compose.onNodeWithText("Type an address").performClick()
         compose.onNodeWithTag("touch:server-address").performTextReplacement(server.url)
         compose.onNodeWithText("Connect").performClick()
-        waitFor("Sign in to Test server")
+        // The code comes first; the password is one tap below it (AUTH-04).
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("touch:quick-code").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Use a password").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("touch:username").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
     }
 
     /** Music asks whether to send a list to the Cast device, and a TV must not load the sender, so the touch app supplies it. */
@@ -297,7 +304,7 @@ class TouchNavigationTest {
         waitFor("Sign in to Test server")
         assertInput("touch:username", "typed-viewer")
         back()
-        waitFor("Welcome to Pictureshow")
+        waitFor("Type an address")
         assertInput("touch:server-address", server.url)
     }
 
@@ -319,9 +326,8 @@ class TouchNavigationTest {
         launch()
         openLogin()
         compose.onNodeWithTag("touch:username").performTextReplacement("typed-viewer")
-        compose.onNodeWithText("Use Quick Connect").performScrollTo().performClick()
-        waitFor("Quick Connect")
-        compose.onNodeWithTag("touch:quick-code").assertExists()
+        compose.onNodeWithText("Use a code").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("touch:quick-code").fetchSemanticsNodes().isNotEmpty() }
         back()
         waitFor("Sign in to Test server")
         assertInput("touch:username", "typed-viewer")
@@ -367,7 +373,7 @@ class TouchNavigationTest {
         compose.onNodeWithText("Account").performClick()
         waitFor("Switch user")
         compose.onNodeWithTag("touch:settings:switch-user", useUnmergedTree = true).performClick()
-        waitFor("Accounts")
+        waitFor("Who's watching?")
         compose.onNodeWithText("Settings").performClick()
         waitFor("Help & about")
         compose.onNodeWithText("Account").performClick()
@@ -385,7 +391,7 @@ class TouchNavigationTest {
         compose.onNodeWithContentDescription("edited result").performClick()
         waitFor("edited result")
         compose.onNodeWithText("Home").performClick()
-        waitFor("What would you like to watch?")
+        waitFor("There is nothing in your library yet.")
         compose.onNodeWithText("Search").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("touch:search:query").assertDoesNotExist()
@@ -418,7 +424,7 @@ class TouchNavigationTest {
         compose.onNodeWithTag("touch:username").performTextReplacement("Viewer")
         compose.onNodeWithTag("touch:password").performTextReplacement("fixture-password")
         compose.onNodeWithText("Sign in", substring = false).performScrollTo().performClick()
-        waitFor("What would you like to watch?")
+        waitFor("There is nothing in your library yet.")
         compose.onNodeWithTag("touch:username").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(listOf("Viewer" to "fixture-password"), authenticatedInput)
@@ -427,16 +433,18 @@ class TouchNavigationTest {
         }
         compose.onNodeWithText("Search").performClick()
         back()
-        waitFor("What would you like to watch?")
+        waitFor("There is nothing in your library yet.")
     }
 
     @Test
     fun approvedQuickConnectInstallsAccountAndLeavesCodeForHome() {
         approveQuickConnect = true
         launch()
-        openLogin()
-        compose.onNodeWithText("Use Quick Connect").performScrollTo().performClick()
-        waitFor("What would you like to watch?")
+        // The code opens by itself, and is approved at once here.
+        compose.onNodeWithText("Type an address").performClick()
+        compose.onNodeWithTag("touch:server-address").performTextReplacement(server.url)
+        compose.onNodeWithText("Connect").performClick()
+        waitFor("There is nothing in your library yet.")
         compose.onNodeWithTag("touch:quick-code").assertDoesNotExist()
         compose.onNodeWithTag("touch:username").assertDoesNotExist()
         compose.runOnIdle {
@@ -459,8 +467,8 @@ class TouchNavigationTest {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Account").performClick()
         compose.onNodeWithText("Switch user").performClick()
-        compose.onNodeWithText("Switch to Other viewer").performScrollTo().performClick()
-        waitFor("What would you like to watch?")
+        compose.onNodeWithTag("touch:account:Other viewer").performScrollTo().performClick()
+        waitFor("There is nothing in your library yet.")
         compose.runOnIdle {
             assertEquals(otherAccount.key, accounts.snapshots.value.currentKey)
             assertEquals(otherAccount.key, homeAccounts.last())
@@ -470,7 +478,7 @@ class TouchNavigationTest {
         compose.onNodeWithContentDescription("private-query result").assertDoesNotExist()
         compose.onNodeWithText("private-query result").assertDoesNotExist()
         back()
-        waitFor("What would you like to watch?")
+        waitFor("There is nothing in your library yet.")
     }
 
     // The arrival read owns the page's budget; a second read at RESUMED would cancel it, and later returns would restart it.
@@ -490,7 +498,7 @@ class TouchNavigationTest {
     @Test
     fun homeReadsOnceOnArrivalAndAgainWhenTheViewerComesBack() {
         launch(signedIn = true)
-        waitFor("What would you like to watch?")
+        waitFor("There is nothing in your library yet.")
         compose.runOnIdle { assertEquals(1, homeAccounts.size) }
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.waitForIdle()
@@ -513,12 +521,14 @@ class TouchNavigationTest {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Account").performClick()
         compose.onNodeWithText("Switch user").performClick()
-        compose.onNodeWithText("Sign in another user on Test server").performScrollTo().performClick()
-        waitFor("Sign in to Test server")
+        compose.onNodeWithTag("touch:sign-in-another").performScrollTo().performClick()
+        waitFor("Use a password")
+        compose.onNodeWithText("Use a password").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("touch:username").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("touch:username").performTextReplacement("Viewer")
         compose.onNodeWithTag("touch:password").performTextReplacement("replacement-fixture-password")
         compose.onNodeWithText("Sign in", substring = false).performScrollTo().performClick()
-        waitFor("What would you like to watch?")
+        waitFor("There is nothing in your library yet.")
         compose.runOnIdle {
             assertEquals(listOf("Viewer" to "replacement-fixture-password"), authenticatedInput)
             assertEquals(account.key, accounts.snapshots.value.currentKey)
@@ -537,28 +547,28 @@ class TouchNavigationTest {
             assertTrue(searchSessions.all { it == replacement }, "Every new search must use the replacement token and device")
         }
         back()
-        waitFor("What would you like to watch?")
+        waitFor("There is nothing in your library yet.")
     }
 
     @Test
     fun expiredLoginAtGraphRootBackOffersAccountManagement() {
         launch(expired = true)
         back()
-        waitFor("Accounts")
-        compose.onNodeWithText("Sign in again as Viewer").assertExists()
+        waitFor("Who's watching?")
+        compose.onNodeWithTag("touch:account:Viewer").assertExists()
     }
 
     @Test
     fun explicitHomeTabNeverReappliesSavedLibrariesLandingAfterRestoration() {
         launch(signedIn = true, landing = "libraries")
         compose.onNodeWithText("Home").performClick()
-        waitFor("What would you like to watch?")
-        compose.onNodeWithContentDescription("Home options").assertExists()
+        waitFor("There is nothing in your library yet.")
+        compose.onNodeWithTag("touch:account").assertExists()
         compose.onNodeWithText("Libraries").performClick()
         waitFor("No libraries are available for this account.")
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Home").performClick()
-        waitFor("What would you like to watch?")
+        waitFor("There is nothing in your library yet.")
     }
 
     @Test
@@ -569,6 +579,6 @@ class TouchNavigationTest {
         restoration.emulateSavedInstanceStateRestore()
         waitFor("No libraries are available for this account.")
         back()
-        waitFor("What would you like to watch?")
+        waitFor("There is nothing in your library yet.")
     }
 }

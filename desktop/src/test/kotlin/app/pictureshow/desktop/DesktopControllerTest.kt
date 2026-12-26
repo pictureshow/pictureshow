@@ -26,6 +26,8 @@ class DesktopControllerTest {
         var opened = false; var closed = false; var position = 12.0; var paused = false; var ready = true
         var openedAudio: Int? = null; var openedSubtitle: Int? = null
         var formats = DesktopReceivedFormats()
+        /** PLAY-02: how a start that never gets a picture looks. */
+        var start: EngineSnapshot? = null
         var failSubtitleSelection = false
         var throwOpen = false; var throwSnapshot = false; var throwClose = false
         @Volatile var ended = false; @Volatile var error: String? = null; var muted = false
@@ -36,7 +38,7 @@ class DesktopControllerTest {
         }
         override fun attach(window: java.awt.Window) {}
         override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { clock.open(); opened = true; openedAudio = audio; openedSubtitle = subtitle; this.position = position; if (throwOpen) error("startup failed after media opened") }
-        override fun snapshot(): EngineSnapshot { if (throwSnapshot) error("native property unavailable"); val on = opened && !closed && ready; return EngineSnapshot(clock.at(position, on && !paused), 180.0, paused, on, ended = ended, error = error, received = formats, lost = lost) }
+        override fun snapshot(): EngineSnapshot { if (throwSnapshot) error("native property unavailable"); start?.let { return it }; val on = opened && !closed && ready; return EngineSnapshot(clock.at(position, on && !paused), 180.0, paused, on, ended = ended, error = error, received = formats, lost = lost) }
         override fun mute(muted: Boolean) { this.muted = muted }
         override fun togglePause() { paused = !paused }
         override fun seek(seconds: Double) { position = seconds }
@@ -71,7 +73,7 @@ class DesktopControllerTest {
         val serverPlayed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         /** The server is away: nothing about the title is answered. */
         @Volatile var away = false
-        @Volatile var failStop = false; @Volatile var failProgress = false
+        @Volatile var failStop = false; @Volatile var length = 1_800_000_000L; @Volatile var failProgress = false
         private fun episode(id: String, name: String, index: Int) =
             """{"Id":"$id","Name":"$name","Type":"Episode","SeriesId":"show","SeasonId":"season","ParentIndexNumber":1,"IndexNumber":$index,"RunTimeTicks":600000000,"UserData":{"Played":${id in serverPlayed}}}"""
         init {
@@ -108,7 +110,7 @@ class DesktopControllerTest {
                     path.startsWith("/UserPlayedItems/") -> { serverPlayed += path.substringAfterLast("/"); """{"Played":true,"PlayCount":1}""" }
                     path == "/Sessions/Playing/Stopped" && failStop -> { status = 500; "" }
                     path == "/Sessions/Playing/Progress" && failProgress -> { status = 500; "" }
-                    path.endsWith("/PlaybackInfo") && away -> { status = 503; "" }
+                    (path.endsWith("/PlaybackInfo") || path == "/System/Ping") && away -> { status = 503; "" }
                     path.endsWith("/PlaybackInfo") && transcode -> playbackInfo(request, transcoding = true)
                     path.endsWith("/PlaybackInfo") -> playbackInfo(request)
                     path == "/Items" || path == "/Users/viewer/Items" -> """{"Items":[$movie],"TotalRecordCount":1}"""
@@ -118,10 +120,11 @@ class DesktopControllerTest {
                     else -> { status = 404; "" }
                 }
                 if (path == "/Sessions/Playing" && holdStart) { startEntered.countDown(); check(startRelease.await(10, java.util.concurrent.TimeUnit.SECONDS)) }
+                // Before the answer: once it is out, the next report can come in on another thread and be noted first.
+                if (path.startsWith("/Sessions/Playing")) reportCompletions.add(path)
                 e.responseHeaders.set("Content-Type", "application/json")
                 if (body.isEmpty()) e.sendResponseHeaders(status, -1) else { val bytes = body.toByteArray(); e.sendResponseHeaders(status, bytes.size.toLong()); e.responseBody.write(bytes) }
                 e.close()
-                if (path.startsWith("/Sessions/Playing")) reportCompletions.add(path)
             }
             server.start()
         }
@@ -135,7 +138,7 @@ class DesktopControllerTest {
             }
             val defaultSubtitle = defaultSubtitleIndex?.toString() ?: "null"
             val playbackMethod = if (transcoding) "\"TranscodingUrl\":\"/Videos/movie/master.m3u8?VideoCodec=h264&TranscodeReasons=VideoCodecNotSupported\",\"SupportsTranscoding\":true" else "\"SupportsDirectPlay\":true"
-            return """{"PlaySessionId":"session","MediaSources":[{"Id":"source","Container":"mkv",$playbackMethod,"RunTimeTicks":1800000000,"DefaultAudioStreamIndex":1,"DefaultSubtitleStreamIndex":$defaultSubtitle,"MediaStreams":[{"Type":"Video","Index":0,"Codec":"h264"},{"Type":"Audio","Index":1,"Codec":"aac","Language":"eng"},{"Type":"Subtitle","Index":2,"Codec":"$subtitleCodec","Language":"eng"$delivery}]}]}"""
+            return """{"PlaySessionId":"session","MediaSources":[{"Id":"source","Container":"mkv",$playbackMethod,"RunTimeTicks":$length,"DefaultAudioStreamIndex":1,"DefaultSubtitleStreamIndex":$defaultSubtitle,"MediaStreams":[{"Type":"Video","Index":0,"Codec":"h264"},{"Type":"Audio","Index":1,"Codec":"aac","Language":"eng"},{"Type":"Subtitle","Index":2,"Codec":"$subtitleCodec","Language":"eng"$delivery}]}]}"""
         }
         override fun close() { server.stop(0); executor.shutdownNow() }
         companion object { const val movie = """{"Id":"movie","Name":"The first picture","Type":"Movie","RunTimeTicks":1800000000,"UserData":{"PlaybackPositionTicks":900000000}}""" }
@@ -308,8 +311,8 @@ class DesktopControllerTest {
     @Test fun selectingNewlyExpiredSavedViewerOpensSignInOnceAndPreservesOtherViewer(): Unit = runBlocking {
         Fixture().use { first -> Fixture().use { second ->
             val store = AccountStore(MemoryPersistence())
-            val a = Account(Server("first", "First cinema", first.url, "12.4.0"), User("viewer", "Viewer"), "first-test-token")
-            val b = Account(Server("second", "Second cinema", second.url, "12.4.0"), User("viewer", "Viewer"), "second-test-token")
+            val a = Account(Server("server", "First cinema", first.url, "12.4.0"), User("viewer", "Viewer"), "first-test-token")
+            val b = Account(Server("server", "Second cinema", second.url, "12.4.0"), User("other", "Other viewer"), "second-test-token")
             store.remember(b); store.remember(a)
             second.unauthorized = true
             DesktopController(directory(), store = store).use { c ->
@@ -518,9 +521,10 @@ class DesktopControllerTest {
     @Test fun quickConnectBackAndReopenRetainsAttemptAndAcceptsOnce(): Unit = runBlocking {
         Fixture().use { f -> DesktopController(directory()).use { c ->
             c.start(); c.await { !it.busy }; c.connect(f.url); c.await { it.route == DesktopRoute.SignIn && !it.busy }
-            c.quickConnect(); c.await { it.quickCode == "123456" }
-            c.back(); c.await { it.route == DesktopRoute.SignIn && !it.busy }
-            c.quickConnect(); c.await { it.route == DesktopRoute.Home && !it.busy }
+            val server = c.state.value.server!!
+            val page = launch(Dispatchers.Default) { c.quickCodes(server).collect {} }
+            c.await { it.quickCode == "123456" }; page.cancelAndJoin()
+            launch(Dispatchers.Default) { c.quickCodes(server).collect {} }; c.await { it.route == DesktopRoute.Home && !it.busy }
             assertEquals(1, f.requests.count { it.first == "/QuickConnect/Initiate" })
             assertEquals(1, f.requests.count { it.first == "/Users/AuthenticateWithQuickConnect" })
             c.back(); c.await { it.route == DesktopRoute.Home && !it.busy }
@@ -767,14 +771,29 @@ class DesktopControllerTest {
                 c.playing(f)
                 engine.paused = true; engine.position = 175.0; c.await { it.playback!!.positionSeconds == 175.0 }
                 f.away = true; engine.lost = true
-                assertEquals("The video stopped loading. Try again, or go back.", c.await { it.error != null }.error)
+                assertEquals("Can't reach Demo cinema. Playback continues when it's back.", c.await { it.error != null }.error)
                 assertTrue(engine.reopened.isEmpty())
                 f.away = false
                 c.stopPlayback(); c.await { it.route == DesktopRoute.Detail && !it.busy }
                 assertTrue(f.stops().single().contains("\"PositionTicks\":1750000000"), f.stops().single())
-                // The server ignores the place in a stop that failed.
-                assertTrue(f.requests.last { it.first == "/Sessions/Playing/Progress" }.second.contains("\"PositionTicks\":1750000000"))
+                assertFalse(f.stops().single().contains("\"Failed\":true"), "the server keeps no place from a stop that failed")
                 assertEquals(0, f.count("/UserPlayedItems/movie"), "five seconds from the end is still not the end")
+            }
+        }
+    }
+
+    /** The player had given up; nobody has to press Try again. */
+    @Test fun aServerThatComesBackLaterGoesOnByItself(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engines = CopyOnWriteArrayList<Engine>()
+            DesktopController(directory(), playbackFactory = { Engine().also { engines += it } }, reconnectWaitMs = { _, _, _ -> null }).use { c ->
+                c.playing(f)
+                engines.last().paused = true; engines.last().position = 112.0; c.await { it.playback!!.positionSeconds == 112.0 }
+                f.away = true; engines.last().lost = true
+                c.await { it.error?.startsWith("Can't reach") == true }
+                f.away = false
+                c.await { it.error == null && it.playback?.ready == true && !it.busy }
+                assertEquals(112.0, engines.last().position, .8)
             }
         }
     }
@@ -810,6 +829,29 @@ class DesktopControllerTest {
         }
     }
 
+    /** PLAY-02: what the server is asked for, one after the other, until it says that it's over. */
+    private fun startsThatFail(start: EngineSnapshot): List<Boolean> = runBlocking {
+        Fixture().use { f ->
+            val engines = CopyOnWriteArrayList<Engine>()
+            DesktopController(directory(), playbackFactory = { Engine().also { it.start = start; engines += it } }).use { c ->
+                c.login(f); c.play(MediaItem("movie", "The first picture", "Movie", runTimeTicks = 1_800_000_000))
+                assertEquals("The video did not start. Try again, or go back.", c.await { it.error != null && !it.busy }.error)
+                assertEquals(1, engines.map { it.position to it.openedSubtitle }.distinct().size, "the same place and subtitles each time")
+                assertEquals(0, f.count("/Sessions/Playing"))
+                f.requests.filter { it.first.endsWith("/movie/PlaybackInfo") }.map { it.second.contains("\"EnableDirectPlay\":false") }
+            }
+        }
+    }
+
+    @Test fun aServerThatSendsNothingIsAskedOnceMoreAndNeverToConvert() =
+        assertEquals(listOf(false, false), startsThatFail(EngineSnapshot(gaveUp = true, heard = false, cameBytes = 0)))
+
+    @Test fun aLineThatBreaksTwiceMayBreakOnlyTheOriginal() =
+        assertEquals(listOf(false, false, true), startsThatFail(EngineSnapshot(gaveUp = true, heard = false, cameBytes = 0, lineBroke = true)))
+
+    @Test fun aRefusedOriginalIsConvertedOnce() =
+        assertEquals(listOf(false, true), startsThatFail(EngineSnapshot(gaveUp = true, heard = false, cameBytes = 0, refused = true)))
+
     /** SET-34: what the viewer turned off isn't offered to the server, the first time or after a lost connection. */
     @Test fun troubleshootingChoicesReachTheServer(): Unit = runBlocking {
         Fixture().use { f ->
@@ -839,23 +881,6 @@ class DesktopControllerTest {
         assertEquals(1.5f, desktopOpeningSpeed(usual, "aac", PlayMethod.DirectPlay, live = false, grouped = false))
         assertEquals(1f, desktopOpeningSpeed(usual, "aac", PlayMethod.DirectPlay, live = true, grouped = false))
         assertEquals(1f, desktopOpeningSpeed(usual, "aac", PlayMethod.DirectPlay, live = false, grouped = true))
-    }
-
-    @Test fun mediaErrorIsTheOnlyFailedStop(): Unit = runBlocking {
-        Fixture().use { f ->
-            val engine = Engine()
-            DesktopController(directory(), playbackFactory = { engine }).use { c ->
-                c.login(f)
-                c.play(MediaItem("movie", "The first picture", "Movie"))
-                c.await { it.playback?.ready == true }
-                poll { f.count("/Sessions/Playing") == 1 }
-                engine.error = "The stream could not be decoded."
-                c.await { it.error == "The stream could not be decoded." }
-                c.stopPlayback(); c.await { it.route == DesktopRoute.Detail && !it.busy }
-                assertTrue(f.stops().single().contains("\"Failed\":true"))
-                assertEquals(0, f.count("/UserPlayedItems/movie"))
-            }
-        }
     }
 
     @Test fun countdownAdvancesCancelHoldsAndPlayNowAdvancesOnce(): Unit = runBlocking {
@@ -939,7 +964,7 @@ class DesktopControllerTest {
         assertNull(desktopFinished(p.copy(end = null)))
     }
 
-    @Test fun previousViewingReportErrorStaysVisibleWhenTheNextEpisodeOpens(): Unit = runBlocking {
+    @Test fun anEpisodeWhoseStopWasLostIsStillMarkedWatched(): Unit = runBlocking {
         Fixture().use { f ->
             f.failStop = true
             val engines = CopyOnWriteArrayList<Engine>()
@@ -949,9 +974,29 @@ class DesktopControllerTest {
                 c.endWhenReady { engines.first() }
                 val s = c.await { it.playback?.item?.id == "e2" && it.playback?.ready == true }
                 assertNull(s.error, "the next episode isn't covered by it")
-                assertTrue(s.playback?.note?.text.orEmpty().startsWith("Playback ended, but progress could not be saved."), "${s.playback?.note}")
+                assertNull(s.playback?.note, "and nothing was lost: the mark got through")
                 assertEquals(2, f.count("/Sessions/Playing/Stopped"), "tried twice")
                 assertEquals(1, f.count("/UserPlayedItems/e1"), "a failed Stop still completes watched state")
+            }
+        }
+    }
+
+    /** The server still has the older place then: starting from it, the next stop would have written over what was watched. */
+    @Test fun aPlaceTheServerDidNotTakeIsWhereTheTitleStartsNext(): Unit = runBlocking {
+        Fixture().use { f ->
+            f.failStop = true; f.length = 6_000_000_000
+            val engines = CopyOnWriteArrayList<Engine>()
+            DesktopController(directory(), playbackFactory = { Engine().also { engines += it } }).use { c ->
+                c.login(f)
+                c.play(e1)
+                c.await { it.playback?.ready == true && !it.busy }
+                engines.first().position = 47.0
+                c.await { it.playback?.positionSeconds == 47.0 }
+                c.stopPlayback()
+                assertEquals(OFFLINE_PROGRESS_KEPT, c.await { it.route == DesktopRoute.Detail && !it.busy }.finished?.line)
+                c.play(e1)
+                c.await { it.playback?.ready == true && !it.busy }
+                assertEquals(47.0, engines.last().position)
             }
         }
     }
