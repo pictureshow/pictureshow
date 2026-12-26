@@ -11,7 +11,8 @@ package app.pictureshow.core.playback
  *   audio into a TS transcode (StreamBuilder.GetCompatibilityAudioCodec gets the transcoding container).
  * - HDR range types are what the decoder outputs and the display shows. Dolby Vision profile 8 with an HDR10, HLG or
  *   SDR base layer plays through the base layer when the display lacks Dolby Vision; profiles 5 and 7 need a Dolby
- *   Vision decoder and display. `DOVIInvalid` (which includes profile 8.6) is never allowed.
+ *   Vision decoder and display. `DOVIInvalid` (which includes profile 8.6) is allowed only for one file at a time, after
+ *   its own details showed a complete HDR10 picture ([Hdr10Base], [buildForHdr10Base]).
  */
 object DeviceProfileBuilder {
     private const val FULL_HD_WIDTH = 1920
@@ -32,6 +33,32 @@ object DeviceProfileBuilder {
             codecProfiles = guardedVideoCodecProfiles(reportedVideo, video, capabilities.display) +
                 (if (convert.fourK) listOf(belowFourK()) else emptyList()) + audioCodecProfiles(audio),
             subtitleProfiles = subtitleProfiles(capabilities.settings.tuning.subtitleBurnIn)
+        )
+    }
+
+    /**
+     * PLAY-68: the same profile for one file whose picture is complete HDR10 under an invalid Dolby Vision layer. The type
+     * joins every HEVC limit that already allows HDR10, so size, level, bit depth and frame rate are still the decoder's.
+     */
+    fun buildForHdr10Base(detected: DeviceCapabilities): DeviceProfile {
+        val base = build(detected)
+        return base.copy(
+            codecProfiles = base.codecProfiles.map { profile ->
+                if (profile.type != CodecType.Video || profile.codec != VideoCodec.HEVC.serverName) {
+                    profile
+                } else {
+                    profile.copy(
+                        conditions = profile.conditions.map { condition ->
+                            val ranges = condition.value.orEmpty().split('|')
+                            if (condition.property == ProfileConditionValue.VideoRangeType && VideoRangeType.HDR10.name in ranges) {
+                                condition.copy(value = (ranges + VideoRangeType.DOVIInvalid.name).joinToString("|"))
+                            } else {
+                                condition
+                            }
+                        }
+                    )
+                }
+            }
         )
     }
 

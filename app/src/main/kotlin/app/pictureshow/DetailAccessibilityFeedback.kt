@@ -21,6 +21,7 @@ import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.accessibility.AccessibilityNodeProviderCompat
+import app.pictureshow.core.tr
 
 private const val DETAIL_FAILURE_CUE = "app.pictureshow.detail.failure-cue"
 
@@ -30,6 +31,18 @@ private val heldDetailActionIds = setOf(
     "detail:favorite-pending",
     "detail:from-start-pending"
 )
+
+/** What those actions say while they are held, on a TV and on touch: once the reader has asked for one, the wait has been heard. */
+private val heldDetailWords: Set<String>
+    get() = setOf(
+        tr("Play when ready"),
+        tr("Play again when ready"),
+        tr("Play from start when ready"),
+        tr("Mark watched when ready"),
+        tr("Mark unwatched when ready"),
+        tr("Favorite when ready"),
+        tr("Unfavorite when ready")
+    )
 
 internal fun detailActionTarget(id: String?): String? = when (id?.removeSuffix("-label")?.removeSuffix("-pending")) {
     "detail:play" -> "primary"
@@ -286,7 +299,7 @@ internal class DetailPresentationProvider(
                 state.record(id)
             } else if (state != null &&
                 id?.endsWith("-pending-label") == true &&
-                (node.contentDescription ?: node.text)?.contains("when ready") == true
+                (node.contentDescription ?: node.text)?.let { said -> heldDetailWords.any { it in said } } == true
             ) {
                 val focused = original.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
                 try {

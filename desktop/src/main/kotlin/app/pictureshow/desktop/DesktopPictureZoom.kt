@@ -11,6 +11,7 @@ import app.pictureshow.core.playback.PictureBand
 import app.pictureshow.core.playback.PictureBandWatch
 import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import app.pictureshow.core.playback.pictureZoomFrame
+import app.pictureshow.core.tr
 import kotlin.math.abs
 import kotlin.math.log2
 import io.ktor.http.Url
@@ -36,7 +37,8 @@ data class DesktopPictureZoom(
     val offered: Boolean get() = zoomable && band != null
 
     /** The control's words: what pressing it does. */
-    val label: String get() = if (zoomed) "Whole frame" else "Zoom to picture"
+    // For translators: enlarges the picture to cut off black bars that are part of the video.
+    val label: String get() = if (zoomed) tr("Whole frame") else tr("Zoom to picture")
 
     /** The watch's latest finding. After the viewer has chosen, nothing the watch says changes the picture. */
     fun decide(found: PictureBand?): DesktopPictureZoom =
@@ -105,6 +107,7 @@ internal fun desktopPictureZoomable(decision: PlayDecision, subtitleIndex: Int):
     if (stream?.deliveryMethod == SubtitleDeliveryMethod.Encode) return false
     if (decision.method != PlayMethod.Transcode) return true
     return runCatching {
+        // Not shown: server query parameter and value.
         Url(decision.url).parameters.entries().none { (name, values) -> name.equals("SubtitleMethod", true) && values.any { it.equals("Encode", true) } }
     }.getOrDefault(true)
 }

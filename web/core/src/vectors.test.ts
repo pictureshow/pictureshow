@@ -306,6 +306,8 @@ const viewerSettingsExcluded: Record<string, string> = {
     "downloads-starting-limit": "no in-app offline downloads in the browser",
     "discovered-server-label":
         "a browser cannot look for servers on the network",
+    "server-choices":
+        "a browser cannot look for servers on the network, so it has only the servers used before to offer",
     "louder-sample": "the browser mixes the sound down itself",
 };
 const viewerSettings: Record<string, (i: any) => unknown> = {

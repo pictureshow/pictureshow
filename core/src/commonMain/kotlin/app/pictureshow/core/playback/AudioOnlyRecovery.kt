@@ -3,6 +3,7 @@
  */
 package app.pictureshow.core.playback
 
+import app.pictureshow.core.tr
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 
@@ -32,7 +33,7 @@ object AudioOnlyRecovery {
             // Audio recovery cannot silently drop captions or turn a working video into an encode.
             return PlayOutcome.Unplayable(
                 UnplayableReason.NO_COMPATIBLE_SOURCE,
-                "Audio recovery cannot keep these subtitles. Choose text subtitles or turn them off."
+                tr("Audio recovery cannot keep these subtitles. Choose text subtitles or turn them off.")
             )
         }
         val url = URLBuilder(decision.url).apply {

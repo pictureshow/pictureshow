@@ -38,6 +38,8 @@ class JellyfinClientTest {
 
     private fun TestScope.client(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData): JellyfinClient {
         val http = HttpClient(MockEngine) {
+            // As every app's own client.
+            followRedirects = false
             engine {
                 dispatcher = StandardTestDispatcher(testScheduler)
                 addHandler(handler)
@@ -67,9 +69,42 @@ class JellyfinClientTest {
         val result = client {
             requests += it.url.toString()
             if (it.url.protocol.name == "http" && it.url.port == 8096) respond(info()) else error("unreachable")
-        }.probe("example.test")
-        assertEquals("http://example.test:8096", assertIs<ClientResult.Success<Server>>(result).value.url)
+        }.probe("example.lan")
+        assertEquals("http://example.lan:8096", assertIs<ClientResult.Success<Server>>(result).value.url)
         assertEquals(4, requests.size)
+    }
+
+    @Test
+    fun awayFromHomeAnAddressWithoutEncryptionIsAskedAboutNotUsed() = runTest {
+        val client = client { if (it.url.protocol.name == "http") respond(info()) else error("unreachable") }
+        val asked = assertIs<ClientResult.Failure>(client.probe("example.test")).error
+        assertEquals(ErrorKind.UNENCRYPTED, asked.kind)
+        assertEquals("http://example.test", asked.address)
+        val yes = client.probe(checkNotNull(asked.address))
+        assertEquals("http://example.test", assertIs<ClientResult.Success<Server>>(yes).value.url)
+    }
+
+    @Test
+    fun aServerThatSendsOnToItsOwnHttpsIsUsedThereAndNeverTheOtherWay() = runTest {
+        val path = "/System/Info/Public"
+        fun moving(to: String) = client {
+            when (it.url.toString()) {
+                "http://example.test$path" -> respond("", HttpStatusCode.MovedPermanently, headersOf(HttpHeaders.Location, to + path))
+                "https://example.test:8443$path", "https://other.test$path" -> respond(info())
+                else -> error("unreachable")
+            }
+        }
+        val own = moving("https://example.test:8443").probe("http://example.test")
+        assertEquals("https://example.test:8443", assertIs<ClientResult.Success<Server>>(own).value.url)
+        assertIs<ClientResult.Failure>(moving("https://other.test").probe("http://example.test"))
+        val down = client {
+            if (it.url.protocol.name == "https") {
+                respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "http://example.test$path"))
+            } else {
+                respond(info())
+            }
+        }
+        assertEquals(ErrorKind.UNENCRYPTED, assertIs<ClientResult.Failure>(down.probe("example.test")).error.kind)
     }
 
     @Test

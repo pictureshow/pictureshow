@@ -12,6 +12,7 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.ItemPage
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.tr
 import io.ktor.client.HttpClient
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -127,21 +128,25 @@ class LiveTvClient(
     ): ClientResult<T> = try {
         val answer = send(account, path, parameters)
         when {
-            answer == null -> failure(ErrorKind.NETWORK, "The server took too long to respond. Retry when connected.")
+            answer == null -> failure(ErrorKind.NETWORK, tr("The server took too long to respond. Retry when connected."))
             answer.first in 200..299 -> ClientResult.Success(decode(answer.second))
-            answer.first == 401 -> failure(ErrorKind.INVALID_CREDENTIALS, "This sign-in has expired. Sign in again.", 401)
-            answer.first == 403 -> failure(ErrorKind.SERVER, "This account is not allowed to use this Live TV feature.", 403)
-            answer.first == 404 -> failure(ErrorKind.SERVER, "This channel, program or recording is no longer available.", 404)
-            else -> failure(ErrorKind.SERVER, "The server could not complete the Live TV request (${answer.first}). Retry.", answer.first)
+            answer.first == 401 -> failure(ErrorKind.INVALID_CREDENTIALS, tr("This sign-in has expired. Sign in again."), 401)
+            answer.first == 403 -> failure(ErrorKind.SERVER, tr("This account is not allowed to use this Live TV feature."), 403)
+            answer.first == 404 -> failure(ErrorKind.SERVER, tr("This channel, program or recording is no longer available."), 404)
+            else -> failure(
+                ErrorKind.SERVER,
+                tr("The server could not complete the Live TV request ({status}). Retry.", "status" to answer.first),
+                answer.first
+            )
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: SerializationException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned unreadable Live TV data.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned unreadable Live TV data."))
     } catch (_: IllegalArgumentException) {
-        failure(ErrorKind.INVALID_RESPONSE, "The server returned incomplete Live TV data.")
+        failure(ErrorKind.INVALID_RESPONSE, tr("The server returned incomplete Live TV data."))
     } catch (_: Exception) {
-        failure(ErrorKind.NETWORK, "Could not reach the server. Last loaded guide may be out of date. Retry when connected.")
+        failure(ErrorKind.NETWORK, tr("Could not reach the server. Last loaded guide may be out of date. Retry when connected."))
     }
 
     override suspend fun policy(account: Account): ClientResult<LivePolicy> =
@@ -186,7 +191,7 @@ class LiveTvClient(
                 ) {
                     return failure(
                         ErrorKind.INVALID_RESPONSE,
-                        "Too many channel pages. Narrow the server's channel list before searching."
+                        tr("Too many channel pages. Narrow the server's channel list before searching.")
                     )
                 }
             } while (true)
@@ -212,6 +217,21 @@ class LiveTvClient(
     override suspend fun channel(account: Account, id: String): ClientResult<LiveChannel> =
         read(account, "LiveTv/Channels/${id.encodeURLPathPart()}") { json.decodeFromString<LiveChannel>(it) }
 
+    /**
+     * The channel "Watch live" would open for a running recording, or null when Play should simply start it: nothing to ask,
+     * a channel this viewer may not watch, or no answer soon enough to keep somebody waiting who pressed Play.
+     */
+    suspend fun recordingChannel(account: Account, item: MediaItem): LiveChannel? {
+        val timer = item.timerId?.takeIf { recordingAsksWhere(item) } ?: return null
+        return withTimeoutOrNull(RECORDING_CHANNEL_MILLIS) {
+            val made = read(account, "LiveTv/Timers/${timer.encodeURLPathPart()}") {
+                LiveSchedule(json.parseToJsonElement(it).jsonObject)
+            }
+            val id = (made as? ClientResult.Success)?.value?.channelId
+            if (id.isNullOrBlank()) null else (channel(account, id) as? ClientResult.Success)?.value
+        }
+    }
+
     override suspend fun programs(
         account: Account,
         channelIds: List<String>,
@@ -221,6 +241,7 @@ class LiveTvClient(
         limit: Int
     ): ClientResult<LivePage<LiveProgram>> {
         require(startIndex >= 0 && limit in 1..500)
+        // Not shown: a mistake in the code that asks.
         require(channelIds.isNotEmpty() && channelIds.size <= 100) { "Fetch bounded channel batches." }
         guidePrograms(emptyList(), channelIds.toSet(), startUtc, endUtc)
         return read(
@@ -274,7 +295,14 @@ class LiveTvClient(
         is ClientResult.Success -> if (result.value.access && (if (delete) result.value.deleteContent else result.value.manage)) {
             null
         } else {
-            LiveWrite("denied", message = "This account cannot ${if (delete) "delete recorded files" else "manage recording schedules"}.")
+            LiveWrite(
+                "denied",
+                message = if (delete) {
+                    tr("This account cannot delete recorded files.")
+                } else {
+                    tr("This account cannot manage recording schedules.")
+                }
+            )
         }
     }
 
@@ -282,23 +310,29 @@ class LiveTvClient(
         try {
             val answer = send(account, path, method = method, body = body)
             when {
-                answer == null -> LiveWrite("unknown", message = "The result is unknown. Refresh schedules before trying again.")
+                answer == null -> LiveWrite("unknown", message = tr("The result is unknown. Refresh schedules before trying again."))
                 answer.first in 200..299 -> LiveWrite("ok")
                 answer.first in setOf(
                     401,
                     403,
                     404
-                ) -> LiveWrite("denied", message = "Permission changed or the item was removed. Refresh Live TV.")
-                answer.first >= 500 -> LiveWrite("unknown", message = "The server may have applied the change. Refresh before retrying.")
+                ) -> LiveWrite("denied", message = tr("Permission changed or the item was removed. Refresh Live TV."))
+                answer.first >= 500 -> LiveWrite(
+                    "unknown",
+                    message = tr("The server may have applied the change. Refresh before retrying.")
+                )
                 else -> LiveWrite(
                     "failed",
-                    message = "The server refused the change (${answer.first}). Your original schedule is unchanged locally."
+                    message = tr(
+                        "The server refused the change ({status}). Your original schedule is unchanged locally.",
+                        "status" to answer.first
+                    )
                 )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            LiveWrite("unknown", message = "Connection lost. The change may have reached the server; refresh before retrying.")
+            LiveWrite("unknown", message = tr("Connection lost. The change may have reached the server; refresh before retrying."))
         }
 
     /** Comparing all four scope fields distinguishes a different airing of the same episode. */
@@ -318,7 +352,11 @@ class LiveTvClient(
         return if (draft.fields.filterKeys { it in editable }.all { (key, value) -> saved.fields[key] == value }) {
             LiveWrite("ok", saved)
         } else {
-            LiveWrite("failed", saved, "A schedule for this airing exists with different recording options. Review or edit that schedule.")
+            LiveWrite(
+                "failed",
+                saved,
+                tr("A schedule for this airing exists with different recording options. Review or edit that schedule.")
+            )
         }
     }
 
@@ -329,7 +367,7 @@ class LiveTvClient(
         if (before !is ClientResult.Success) {
             return@withLock LiveWrite(
                 "failed",
-                message = "Could not refresh schedules. Nothing was submitted."
+                message = tr("Could not refresh schedules. Nothing was submitted.")
             )
         }
         // A server link identifies the series rule even when it was created from another episode/airing.
@@ -337,7 +375,7 @@ class LiveTvClient(
         if (refreshedSeriesProgram is ClientResult.Failure) {
             return@withLock LiveWrite(
                 if (refreshedSeriesProgram.error.status in setOf(401, 403, 404)) "denied" else "failed",
-                message = "Could not refresh this program. Nothing was submitted."
+                message = tr("Could not refresh this program. Nothing was submitted.")
             )
         }
         if (refreshedSeriesProgram is ClientResult.Success) {
@@ -347,13 +385,13 @@ class LiveTvClient(
                 if (linked.size != 1) {
                     return@withLock LiveWrite(
                         "failed",
-                        message = "This program identifies an existing series rule that could not be read. Refresh schedules."
+                        message = tr("This program identifies an existing series rule that could not be read. Refresh schedules.")
                     )
                 }
                 pendingWrites.remove(scope)
                 val result = confirmedCreate(draft, linked.single())
                 return@withLock if (result.outcome == "failed") {
-                    result.copy(message = "This series already has a rule with different recording options. Review or edit that rule.")
+                    result.copy(message = tr("This series already has a rule with different recording options. Review or edit that rule."))
                 } else {
                     result
                 }
@@ -367,14 +405,14 @@ class LiveTvClient(
         if (existing.size > 1 || pendingWrites.contains(scope)) {
             return@withLock LiveWrite(
                 "unknown",
-                message = "An earlier request is still unresolved. Check schedules before creating another recording."
+                message = tr("An earlier request is still unresolved. Check schedules before creating another recording.")
             )
         }
         val fresh = refreshedSeriesProgram ?: program(account, draft.programId)
         if (fresh !is ClientResult.Success) {
             return@withLock LiveWrite(
                 if (fresh is ClientResult.Failure && fresh.error.status in setOf(401, 403, 404)) "denied" else "failed",
-                message = "Could not refresh this program. Nothing was submitted."
+                message = tr("Could not refresh this program. Nothing was submitted.")
             )
         }
         val airing = fresh.value
@@ -391,7 +429,7 @@ class LiveTvClient(
         ) {
             return@withLock LiveWrite(
                 "failed",
-                message = "This airing changed, ended, or does not support a series recording. Refresh the program."
+                message = tr("This airing changed, ended, or does not support a series recording. Refresh the program.")
             )
         }
         val permittedChannel = channel(account, draft.channelId)
@@ -404,7 +442,7 @@ class LiveTvClient(
                 } else {
                     "failed"
                 },
-                message = "Could not confirm access to this channel. Refresh Live TV before recording."
+                message = tr("Could not confirm access to this channel. Refresh Live TV before recording.")
             )
         }
         // Mark BEFORE transport: cancellation can also occur after the server accepted a request.
@@ -422,7 +460,7 @@ class LiveTvClient(
             }
             return@withLock LiveWrite(
                 "unknown",
-                message = "The recording request needs confirmation. Refresh schedules; do not submit it again."
+                message = tr("The recording request needs confirmation. Refresh schedules; do not submit it again.")
             )
         }
         answer
@@ -436,14 +474,14 @@ class LiveTvClient(
         if (refreshed !is ClientResult.Success) {
             return@withLock LiveWrite(
                 "failed",
-                message = "Could not refresh the schedule. Nothing was submitted."
+                message = tr("Could not refresh the schedule. Nothing was submitted.")
             )
         }
         val dirty = JsonObject(schedule.fields.filterKeys { it in schedule.dirtyFields })
         val updated = try {
             editSchedule(refreshed.value, dirty, series)
         } catch (_: IllegalArgumentException) {
-            return@withLock LiveWrite("failed", message = "The provider no longer supports one of these edits. Refresh the form.")
+            return@withLock LiveWrite("failed", message = tr("The provider no longer supports one of these edits. Refresh the form."))
         }
         if (dirty.isEmpty()) return@withLock LiveWrite("ok", refreshed.value)
         val answer = write(account, path, updated.fields)
@@ -452,11 +490,11 @@ class LiveTvClient(
             is ClientResult.Success -> if (dirty.all { (key, value) -> after.value.fields[key] == value }) {
                 LiveWrite("ok", after.value)
             } else {
-                LiveWrite("failed", after.value, "The server did not retain every edit. Review its saved values before retrying.")
+                LiveWrite("failed", after.value, tr("The server did not retain every edit. Review its saved values before retrying."))
             }
             is ClientResult.Failure -> LiveWrite(
                 "unknown",
-                message = "The update was accepted, but its saved values could not be read. Refresh schedules."
+                message = tr("The update was accepted, but its saved values could not be read. Refresh schedules.")
             )
         }
     }
@@ -469,7 +507,7 @@ class LiveTvClient(
         if (after is ClientResult.Success && after.value.none { it.id == id && it.status != "Cancelled" }) {
             LiveWrite("ok")
         } else {
-            LiveWrite("unknown", message = "Cancellation was accepted but could not be confirmed. Refresh schedules.")
+            LiveWrite("unknown", message = tr("Cancellation was accepted but could not be confirmed. Refresh schedules."))
         }
     }
 
@@ -478,21 +516,21 @@ class LiveTvClient(
         if (rights !is ClientResult.Success) {
             return@withLock LiveWrite(
                 "failed",
-                message = "Could not refresh recording permissions. Nothing was deleted."
+                message = tr("Could not refresh recording permissions. Nothing was deleted.")
             )
         }
-        if (!rights.value.access) return@withLock LiveWrite("denied", message = "This account cannot access Live TV recordings.")
+        if (!rights.value.access) return@withLock LiveWrite("denied", message = tr("This account cannot access Live TV recordings."))
         val path = "LiveTv/Recordings/${id.encodeURLPathPart()}"
         val recording = read(account, path) { json.decodeFromString<MediaItem>(it) }
         if (recording !is ClientResult.Success) {
             return@withLock LiveWrite(
                 "failed",
-                message = "Could not refresh this recording. Nothing was deleted."
+                message = tr("Could not refresh this recording. Nothing was deleted.")
             )
         }
         val canDelete = recording.value.canDelete
         if (canDelete == false || (canDelete != true && !rights.value.deleteContent)) {
-            return@withLock LiveWrite("denied", message = "This account cannot delete this recorded file.")
+            return@withLock LiveWrite("denied", message = tr("This account cannot delete this recorded file."))
         }
         // The Live TV DELETE endpoint only unlists metadata on supported servers.
         // Recorded-file deletion is the normal permission-checked content operation.
@@ -505,19 +543,22 @@ class LiveTvClient(
                     is ClientResult.Failure -> if (item.error.status == 404) {
                         LiveWrite("ok")
                     } else {
-                        LiveWrite("unknown", message = "Content deletion could not be confirmed. Refresh recordings.")
+                        LiveWrite("unknown", message = tr("Content deletion could not be confirmed. Refresh recordings."))
                     }
-                    is ClientResult.Success -> LiveWrite("unknown", message = "The recorded item is still available. Refresh recordings.")
+                    is ClientResult.Success -> LiveWrite(
+                        "unknown",
+                        message = tr("The recorded item is still available. Refresh recordings.")
+                    )
                 }
             } else {
                 LiveWrite(
                     "unknown",
-                    message = "Deletion was accepted but could not be confirmed. Refresh recordings."
+                    message = tr("Deletion was accepted but could not be confirmed. Refresh recordings.")
                 )
             }
             is ClientResult.Success -> LiveWrite(
                 "unknown",
-                message = "The recorded file is still listed. Refresh recordings before retrying."
+                message = tr("The recorded file is still listed. Refresh recordings before retrying.")
             )
         }
     }
@@ -525,7 +566,7 @@ class LiveTvClient(
     override suspend fun favorite(account: Account, id: String, favorite: Boolean): ClientResult<LiveChannel> {
         val rights = policy(account)
         if (rights !is ClientResult.Success || !rights.value.access || !rights.value.userData) {
-            return failure(ErrorKind.SERVER, "This account cannot change channel favorites.", 403)
+            return failure(ErrorKind.SERVER, tr("This account cannot change channel favorites."), 403)
         }
         val answer = write(
             account,
@@ -537,9 +578,11 @@ class LiveTvClient(
         ) {
             channel(account, id)
         } else {
-            failure(ErrorKind.SERVER, answer.message ?: "Could not change the favorite.")
+            failure(ErrorKind.SERVER, answer.message ?: tr("Could not change the favorite."))
         }
     }
 
     private fun failure(kind: ErrorKind, message: String, status: Int? = null) = ClientResult.Failure(ClientError(kind, message, status))
 }
+
+private const val RECORDING_CHANNEL_MILLIS = 1_000L

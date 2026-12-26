@@ -77,7 +77,7 @@ class PanelMediaBridgeTest {
             assertEquals(1, selections, "Selecting commits before the window handoff and ignores another activation")
             shown.value = false // Activity Back while the old window is unfocusable.
         }
-        compose.mainClock.advanceTimeBy(64)
+        compose.mainClock.advanceTimeBy(64L + app.pictureshow.ui.Motion.sheetOut)
         compose.runOnIdle { assertEquals(1, selections) }
     }
 
@@ -121,7 +121,7 @@ class PanelMediaBridgeTest {
             assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
             focusWindow(activityHost)
         }
-        compose.mainClock.advanceTimeBy(64)
+        compose.mainClock.advanceTimeBy(64L + app.pictureshow.ui.Motion.sheetOut)
         compose.runOnIdle { assertTrue(completed) }
     }
 
@@ -162,7 +162,7 @@ class PanelMediaBridgeTest {
                 assertEquals(4, delivered.keys.size)
                 focusWindow(activityHost)
             }
-            compose.mainClock.advanceTimeBy(64)
+            compose.mainClock.advanceTimeBy(64L + app.pictureshow.ui.Motion.sheetOut)
             compose.runOnIdle { assertEquals(false, shown.value) }
         } finally {
             handle.close()

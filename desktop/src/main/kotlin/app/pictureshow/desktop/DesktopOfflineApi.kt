@@ -6,6 +6,8 @@ package app.pictureshow.desktop
 import app.pictureshow.core.Account
 import app.pictureshow.core.AuthorizationHeader
 import app.pictureshow.core.ClientIdentity
+import app.pictureshow.core.OWED_AT_MOST
+import app.pictureshow.core.Server
 import app.pictureshow.core.control.TemporaryEvent
 import app.pictureshow.core.control.TemporarySession
 import app.pictureshow.core.control.TemporaryState
@@ -193,15 +195,17 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
 
     /** Opens a media response; the caller reads and closes it. [onCall] gets what ends the request from another thread. */
     open fun open(url: String, headers: Map<String, String>, range: String?, onCall: (cancel: () -> Unit) -> Unit): DesktopOfflineHttpResponse {
-        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(180)).GET().apply {
+        val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(180)).GET().serverHeaders(url).apply {
             headers.forEach { (name, value) -> header(name, value) }
             // A compressed body would make Content-Length and resume offsets lie.
             header("Accept-Encoding", "identity")
             if (range != null) header("Range", range)
         }.build()
-        val future: CompletableFuture<HttpResponse<InputStream>> = http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())
-        onCall { future.cancel(true); runCatching { future.getNow(null)?.body()?.close() } }
-        val response = await(future)
+        val response = DesktopWhoAnswers.asked(url, headers["Authorization"], onCall) {
+            val future: CompletableFuture<HttpResponse<InputStream>> = http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())
+            onCall { future.cancel(true); runCatching { future.getNow(null)?.body()?.close() } }
+            await(future)
+        }
         val body = response.body()
         onCall { runCatching { body.close() } }
         return DesktopOfflineHttpResponse(response.statusCode(), { name -> response.headers().firstValue(name).orElse(null) }, body,
@@ -209,22 +213,25 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
     }
 
     private fun <T> await(future: CompletableFuture<T>): T = try { future.get() }
+    // Not shown: internal error, caught and mapped to a status or network loss.
     catch (e: ExecutionException) { throw (e.cause as? IOException) ?: IOException(e.cause?.javaClass?.simpleName ?: "request failed") }
     catch (e: java.util.concurrent.CancellationException) { throw IOException("cancelled") }
 
     protected open suspend fun call(url: String, authorization: String, body: String? = null, method: String? = null): String =
         withContext(Dispatchers.IO) {
             desktopWithCallCancel { onCall ->
-                val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).header("Authorization", authorization).apply {
+                val request = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).serverHeaders(url).header("Authorization", authorization).apply {
                     when {
                         method != null -> method(method, HttpRequest.BodyPublishers.noBody())
                         body != null -> header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body))
                         else -> GET()
                     }
                 }.build()
-                val future = http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                onCall { future.cancel(true) }
-                val response = await(future)
+                val response = DesktopWhoAnswers.asked(url, authorization, onCall) {
+                    val future = http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                    onCall { future.cancel(true) }
+                    await(future)
+                }
                 if (response.statusCode() !in 200..299) throw DesktopOfflineHttpException(response.statusCode())
                 response.body()
             }
@@ -283,6 +290,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
         val body = buildJsonObject {
             write.positionTicks?.let { put("PlaybackPositionTicks", it) }
             write.played?.let { put("Played", it) }
+            write.lastPlayedDate?.let { put("LastPlayedDate", it) }
         }
         call("${server(account)}/UserItems/$itemId/UserData?userId=${account.user.id}", interactive(account), body.toString())
     }
@@ -297,6 +305,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
         when (call("${serverUrl.trimEnd('/')}/QuickConnect/Enabled", authorization(identity.deviceId, null)).trim()) {
             "true" -> true
             "false" -> false
+            // Not shown: internal error, caught by caller.
             else -> throw IOException("Not this server's answer")
         }
 
@@ -316,6 +325,7 @@ internal open class DesktopOfflineApi(private val identity: ClientIdentity, priv
 
     private fun authResult(text: String): Pair<String, String> {
         val auth = json.decodeFromString<DesktopOfflineAuth>(text)
+        // Not shown: internal error, caught by caller.
         return (auth.token ?: throw IOException("No token")) to (auth.user?.id ?: throw IOException("No viewer"))
     }
 
@@ -334,7 +344,9 @@ internal fun desktopOfflineHttpClient(): HttpClient = HttpClient.newBuilder()
 internal data class DesktopOfflineSessionsFile(
     val state: TemporaryState = TemporaryState(),
     val tokens: Map<String, String> = emptyMap(),
-    val servers: Map<String, String> = emptyMap()
+    val servers: Map<String, String> = emptyMap(),
+    /** Since when each device's sign-out has been owed. */
+    val owedSince: Map<String, Long> = emptyMap()
 )
 
 internal sealed interface DesktopOfflineSetToken {
@@ -349,22 +361,43 @@ internal sealed interface DesktopOfflineSetToken {
  * written before the server call, so a crash after the issue still leaves something to revoke; sign-out revokes it, and a revocation
  * the server didn't hear stays pending and is retried.
  */
-internal class DesktopOfflineSessions(private val file: File, private val api: DesktopOfflineApi, private val installationDeviceId: () -> String) {
+internal class DesktopOfflineSessions(private val file: File, private val api: DesktopOfflineApi, private val tokens: DesktopTokenCipher? = null, private val clock: () -> Long = System::currentTimeMillis,
+    /** Where a server is now, as far as the saved sign-ins know; whether there is a network at all. */
+    private val addressOf: (String) -> String? = { null }, private val online: () -> Boolean = { true }, private val installationDeviceId: () -> String) {
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private fun load(): DesktopOfflineSessionsFile = runCatching { json.decodeFromString<DesktopOfflineSessionsFile>(file.readText()) }.getOrDefault(DesktopOfflineSessionsFile())
-    private fun save(value: DesktopOfflineSessionsFile) = atomicPrivateWrite(file, json.encodeToString(DesktopOfflineSessionsFile.serializer(), value).toByteArray())
+    private fun load(): DesktopOfflineSessionsFile = runCatching { json.decodeFromString<DesktopOfflineSessionsFile>(file.readText()) }.getOrDefault(DesktopOfflineSessionsFile()).let { saved ->
+        // A set whose key is gone gets a new token, as one that never had any. One that is only out of reach stays encrypted as it is.
+        saved.copy(tokens = saved.tokens.mapNotNull { (ref, token) ->
+            var kept: String? = null
+            (if (tokens == null) token else tokens.open(ref, token) { kept = token } ?: kept)?.let { ref to it }
+        }.toMap())
+    }
+    private fun locked(token: String) = tokens?.sealed(token) == true
+    private fun save(value: DesktopOfflineSessionsFile) = atomicPrivateWrite(file, json.encodeToString(DesktopOfflineSessionsFile.serializer(),
+        value.copy(tokens = value.tokens.mapValues { (ref, token) -> tokens?.seal(ref, token) ?: token })).toByteArray())
 
+    /** The viewer's own sign-in here, so that whoever removes it on the server's list of devices ends its downloads too (AUTH-24). */
     private fun binding(account: Account, generation: Long) = TemporarySession(account.server.id, account.user.id,
-        offlineDownloadSetDevice(installationDeviceId(), account.server.id, account.user.id), SENDER, generation)
+        offlineDownloadSetDevice(account.deviceId?.takeIf(String::isNotBlank) ?: installationDeviceId(), account.server.id, account.user.id), SENDER, generation)
 
     suspend fun token(account: Account, password: String? = null): DesktopOfflineSetToken = mutex.withLock {
         val wanted = binding(account, 0)
         var saved = load()
-        val existing = saved.state.records.firstOrNull { it.server == wanted.server && it.viewer == wanted.viewer && it.device == wanted.device }
-        if (existing?.phase == "active") saved.tokens[existing.secretRef]?.let { return DesktopOfflineSetToken.Ready(existing.device, it) }
-        if (existing != null) {
-            settle(existing)
+        // The server may have moved since the set was made: its sign-out has to find it too.
+        if (saved.servers[account.server.id].let { it != null && it != account.server.url }) {
+            saved = saved.copy(servers = saved.servers + (account.server.id to account.server.url)); save(saved)
+        }
+        val theirs = saved.state.records.filter { it.server == wanted.server && it.viewer == wanted.viewer }
+        // Up to desktop 89 it was the installation's. A set from then goes on until it ends.
+        val before = offlineDownloadSetDevice(installationDeviceId(), wanted.server, wanted.viewer)
+        val existing = theirs.firstOrNull { it.device == wanted.device } ?: theirs.firstOrNull { it.device == before }
+        if (existing?.phase == "active") saved.tokens[existing.secretRef]?.let {
+            DesktopWhoAnswers.belongs(it, account.server)
+            return if (locked(it)) DesktopOfflineSetToken.Unavailable("key-out-of-reach") else DesktopOfflineSetToken.Ready(existing.device, it)
+        }
+        if (theirs.isNotEmpty()) {
+            theirs.forEach { settle(it) }
             saved = load()
             if (saved.state.records.any { it.device == wanted.device }) return DesktopOfflineSetToken.Unavailable("revocation-pending")
         }
@@ -388,6 +421,7 @@ internal class DesktopOfflineSessions(private val file: File, private val api: D
         }
         if (pair == null) { dropRecord(); return DesktopOfflineSetToken.NeedsPassword }
         val (token, viewer) = pair
+        DesktopWhoAnswers.belongs(token, account.server)
         val secretRef = "dl:${binding.device}"
         val returned = if (viewer.replace("-", "").equals(account.user.id.replace("-", ""), ignoreCase = true)) account.user.id else viewer
         val next = reduceTemporary(saved.state, TemporaryEvent("issued", binding, returned, secretRef))
@@ -397,8 +431,24 @@ internal class DesktopOfflineSessions(private val file: File, private val api: D
         DesktopOfflineSetToken.Ready(binding.device, token)
     }
 
+    suspend fun has(serverId: String, viewerId: String): Boolean = mutex.withLock { load().state.records.any { it.server == serverId && it.viewer == viewerId } }
+
     suspend fun end(serverId: String, viewerId: String) = mutex.withLock {
         load().state.records.filter { it.server == serverId && it.viewer == viewerId }.forEach { settle(it) }
+    }
+
+    /** The server refused [token]. Only the sign-in it belongs to ends, not one a new password has just made (AUTH-30). */
+    suspend fun refused(serverId: String, viewerId: String, token: String) = mutex.withLock {
+        val saved = load()
+        if (!saved.another(serverId, viewerId, token)) saved.state.records.filter { it.server == serverId && it.viewer == viewerId }.forEach { settle(it) }
+    }
+
+    /** Whether the downloads have a sign-in other than [than]. */
+    suspend fun renewed(serverId: String, viewerId: String, than: String?): Boolean = mutex.withLock { load().another(serverId, viewerId, than) }
+
+    private fun DesktopOfflineSessionsFile.another(serverId: String, viewerId: String, than: String?) = state.records.any { record ->
+        record.server == serverId && record.viewer == viewerId && record.phase == "active" &&
+            tokens[record.secretRef].let { it != null && !locked(it) && it != than }
     }
 
     /** Retry owed revocations and end sets for removed or signed-out accounts. */
@@ -428,12 +478,20 @@ internal class DesktopOfflineSessions(private val file: File, private val api: D
         }
         val record = saved.state.records.firstOrNull { it.device == binding.device } ?: return
         val token = saved.tokens[record.secretRef]
-        val server = saved.servers[record.server]
-        val ok = token == null || server == null || try { api.logout(server, record.device, token); true }
+        // The server may have moved since anything was last downloaded.
+        val server = addressOf(record.server) ?: saved.servers[record.server]
+        if (server != null && server != saved.servers[record.server]) saved = saved.copy(servers = saved.servers + (record.server to server))
+        if (token != null && server != null) DesktopWhoAnswers.belongs(token, Server(record.server, "", server, ""))
+        val ok = token == null || server == null || !locked(token) && try { api.logout(server, record.device, token); true }
             catch (e: DesktopOfflineHttpException) { e.status == 401 } // an already-dead token is revoked
             catch (e: IOException) { false }
-        val after = reduceTemporary(saved.state, TemporaryEvent(if (ok) "logout-ok" else "logout-failed", record))
-        save(saved.copy(state = after, tokens = if (after.effect == "erase-secret") saved.tokens - record.secretRef.orEmpty() else saved.tokens))
+        // A server that hasn't answered for as long as this isn't asked any more, as with an account's own sign-out. It has to have been asked, though.
+        val now = clock()
+        val since = saved.owedSince[record.device]?.coerceAtMost(now) ?: now
+        val over = ok || now - since > OWED_AT_MOST && token != null && !locked(token) && online()
+        val after = reduceTemporary(saved.state, TemporaryEvent(if (over) "logout-ok" else "logout-failed", record))
+        save(saved.copy(state = after, tokens = if (after.effect == "erase-secret") saved.tokens - record.secretRef.orEmpty() else saved.tokens,
+            owedSince = if (over) saved.owedSince - record.device else saved.owedSince + (record.device to since)))
     }
 
     private companion object {

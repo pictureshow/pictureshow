@@ -18,6 +18,7 @@ internal enum class SyncNoticeKind {
     CHECK_ACCESS,
     ACCESS_DENIED,
     REQUEST_FAILED,
+    REQUEST_DENIED,
     SNAPSHOT,
     LEFT,
     DEPARTURE,
@@ -77,10 +78,14 @@ internal data class SyncPlayPresentation(
 
     /** Legacy diagnostic accessor used by protocol regression checks, never rendered by the panel. */
     val accessNotice: String? get() = when (access.notice) {
+        // Not shown.
         SyncAccessNotice.CHECKING -> "Checking watch-together access…"
+        // Not shown.
         SyncAccessNotice.UNKNOWN -> "Refresh to check watch-together access."
+        // Not shown.
         SyncAccessNotice.UNAVAILABLE -> "Watch-together access could not be confirmed. Refresh to try again."
         SyncAccessNotice.DENIED ->
+            // Not shown.
             "This viewer is not allowed to join watch-together groups. Ask the server administrator to enable SyncPlay access."
         SyncAccessNotice.ALLOWED -> null
     }

@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -55,6 +54,7 @@ import app.pictureshow.core.playback.PlaybackEngine
 import app.pictureshow.core.playback.PlaybackEngineChoice
 import app.pictureshow.core.playback.PlaybackInformation
 import app.pictureshow.core.playback.PlaybackSpeeds
+import app.pictureshow.core.tr
 import kotlinx.coroutines.launch
 
 @Composable
@@ -64,7 +64,7 @@ internal fun SpeedChoices(state: PlaybackSpeedState, transcode: Boolean, onSelec
         available.map { (it * 100).toInt() to PlaybackSpeeds.label(it) },
         (state.speed * 100).toInt(),
         { onSelect(it / 100f) },
-        title = "Playback speed",
+        title = tr("Playback speed"),
         touchEnabled = true,
         // TV TalkBack moves only between D-pad stops. With encoded audio 1× is the panel's only stop,
         // so its limitation must be part of that stop rather than footer text the reader never reaches.
@@ -129,7 +129,7 @@ internal fun PlaybackInformationContent(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            "Playback info",
+            tr("Playback info"),
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             // The window/pane already names Playback info; keep the visual title consistent with other sheets.
@@ -143,13 +143,7 @@ internal fun PlaybackInformationContent(
             }
             val switch = { onEngine(next) }
             TvSheetLinkRow(
-                label = stringResource(
-                    if (next == PlaybackEngineChoice.Mpv) {
-                        R.string.engine_switch_mpv
-                    } else {
-                        R.string.engine_switch_automatic
-                    }
-                ),
+                label = engineSwitchLabel(toMpv = next == PlaybackEngineChoice.Mpv),
                 onClick = switch,
                 modifier = Modifier
                     .focusRequester(initialFocus)
@@ -185,7 +179,7 @@ internal fun PlaybackInformationContent(
         ) {
             if (decision == null) {
                 Text(
-                    "Waiting for playback information…",
+                    tr("Waiting for playback information…"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -208,13 +202,15 @@ internal fun PlaybackInformationContent(
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
                 InformationLine(
-                    stringResource(R.string.engine_title) + ": " +
-                        stringResource(if (mpv) R.string.engine_info_mpv else R.string.engine_info_media3),
+                    if (mpv) tr("Player engine: MPV") else tr("Player engine: Built-in (Media3)"),
                     modifier = Modifier.testTag("playback:engine")
                 )
                 if (mpv) {
                     Text(
-                        stringResource(R.string.engine_mpv_missing),
+                        tr(
+                            "Not with MPV: subtitle styles from your device's caption settings, image subtitle opacity, " +
+                                "and lowering quality automatically when the network slows."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -256,17 +252,18 @@ internal fun PlaybackInformationContent(
 
 @Composable
 private fun InformationLine(line: String, modifier: Modifier = Modifier) {
-    val cut = line.indexOf(": ")
+    // Chinese writes the colon its own way, with no space.
+    val label = LINE_LABEL.find(line)?.value
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val valueColor = MaterialTheme.colorScheme.onSurface
-    if (cut > 0) {
+    if (label != null) {
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(color = labelColor)) {
-                    append(line.substring(0, cut + 2))
+                    append(label)
                 }
                 withStyle(SpanStyle(color = valueColor, fontWeight = FontWeight.Medium)) {
-                    append(line.substring(cut + 2))
+                    append(line.substring(label.length))
                 }
             },
             style = MaterialTheme.typography.bodyMedium,
@@ -277,12 +274,22 @@ private fun InformationLine(line: String, modifier: Modifier = Modifier) {
     }
 }
 
-internal const val PLAYBACK_INFORMATION_NOTE =
-    "Server metadata may describe the converted stream. Received formats are read from the player; missing values are not estimated."
+/** What a line is about, up to its colon. */
+private val LINE_LABEL = Regex("^.+?(?:: |：)")
 
-internal const val PLAYBACK_INFORMATION_FILE = "The file"
+internal val PLAYBACK_INFORMATION_NOTE: String
+    get() = tr(
+        "Server metadata may describe the converted stream. Received formats are read from the player; missing values are not estimated."
+    )
 
-internal const val PLAYBACK_SPEED_NOTE = "Pitch is preserved. Resets to 1× next time."
+internal val PLAYBACK_INFORMATION_FILE: String
+    // For translators: a heading over the facts of the video file as the server has it.
+    get() = tr("The file")
+
+internal val PLAYBACK_SPEED_NOTE get() = tr("Pitch is preserved. Resets to 1× next time.")
+
+internal fun engineSwitchLabel(toMpv: Boolean): String =
+    if (toMpv) tr("Having trouble? Try the other player") else tr("Go back to the usual player")
 
 /** What both modes offer in the speed panel: encoded audio can't change rate, so only what it allows is listed. */
 internal fun availablePlaybackSpeeds(state: PlaybackSpeedState): List<Float> =
@@ -304,14 +311,17 @@ internal fun playbackInformationLead(
     val converting = decision.method == app.pictureshow.core.playback.PlayMethod.Transcode
     return when {
         converting && (state.converted != null || explanation.kind != "remux") -> PlaybackInformationLead(
-            "The server is converting this",
+            tr("The server is converting this"),
             listOf(conversionReason(decision, state, device, tuning, maxBitrate)) +
                 explanation.remedies.takeIf { state.converted == null }.orEmpty()
         )
-        explanation.kind == "direct" -> PlaybackInformationLead("Playing the original file", emptyList())
-        else -> PlaybackInformationLead("Playing at original quality", listOf(explanation.summary))
+        explanation.kind == "direct" -> PlaybackInformationLead(tr("Playing the original file"), emptyList())
+        else -> PlaybackInformationLead(tr("Playing at original quality"), listOf(explanation.summary))
     }
 }
+
+/** The server's codes that core words as a cap on quality wherever one is set. */
+private val CAP_REASONS = listOf("containerbitrateexceedslimit", "videobitratenotsupported")
 
 /** PLAY-26's content after its lead: the file, what this device plays, then the server's reasons in its own terms. */
 internal fun playbackInformationSections(
@@ -324,10 +334,11 @@ internal fun playbackInformationSections(
     activeBitrate: Int? = null,
     adaptiveNotice: String? = null,
     receiverAudio: Boolean = false,
+    // Not shown: see forDevice.
     device: String = "this device"
 ): List<PlaybackInformationSection> = buildList {
     val source = decision.mediaSource
-    adaptiveNotice?.let { add(PlaybackInformationSection("Quality", listOf(it))) }
+    adaptiveNotice?.let { add(PlaybackInformationSection(tr("Quality"), listOf(it))) }
     val receivedGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
     val received = receivedGroup?.let { group ->
         (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let(group::getTrackFormat)
@@ -356,23 +367,30 @@ internal fun playbackInformationSections(
         PlaybackInformationSection(
             PLAYBACK_INFORMATION_FILE,
             buildList {
-                add("Container: ${PlaybackInformation.codec(source.container)}")
-                add("Total bitrate: ${PlaybackInformation.bitrate(source.bitrate)}")
-                add("Video: ${PlaybackInformation.codec(video?.codec)}")
-                add("Resolution: ${PlaybackInformation.resolution(video?.width, video?.height)}")
-                add("Video bitrate: ${PlaybackInformation.bitrate(video?.bitRate)}")
-                add(if (audioIndex < 0) "Audio: Off" else "Audio: ${PlaybackInformation.codec(audio?.codec)}")
-                if (audioIndex >= 0) add("Audio bitrate: ${PlaybackInformation.bitrate(audio?.bitRate)}")
-                add("Subtitles: ${PlaybackInformation.subtitle(source, subtitleIndex)}")
+                add(tr("Container: {value}", "value" to PlaybackInformation.codec(source.container)))
+                add(tr("Total bitrate: {value}", "value" to PlaybackInformation.bitrate(source.bitrate)))
+                add(tr("Video: {value}", "value" to PlaybackInformation.codec(video?.codec)))
+                add(tr("Resolution: {value}", "value" to PlaybackInformation.resolution(video?.width, video?.height)))
+                add(tr("Video bitrate: {value}", "value" to PlaybackInformation.bitrate(video?.bitRate)))
+                add(if (audioIndex < 0) tr("Audio: Off") else tr("Audio: {value}", "value" to PlaybackInformation.codec(audio?.codec)))
+                if (audioIndex >= 0) add(tr("Audio bitrate: {value}", "value" to PlaybackInformation.bitrate(audio?.bitRate)))
+                add(tr("Subtitles: {value}", "value" to PlaybackInformation.subtitle(source, subtitleIndex)))
             }
         )
     )
     add(
         PlaybackInformationSection(
-            "What $device plays",
+            // For translators: a heading over the picture and sound as they arrive here, after any conversion.
+            forDevice(
+                device,
+                tr("What this TV plays"),
+                tr("What this phone plays"),
+                tr("What this tablet plays"),
+                tr("What this device plays")
+            ),
             buildList {
                 if (!converting) addAll(observations)
-                listOf(C.TRACK_TYPE_VIDEO to "Video", C.TRACK_TYPE_AUDIO to "Audio").forEach { (type, label) ->
+                listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO).forEach { type ->
                     val group = tracks.groups.firstOrNull { it.type == type && it.isSelected }
                     val format = group?.let { selected ->
                         (0 until selected.length).firstOrNull { selected.isTrackSelected(it) }?.let(selected::getTrackFormat)
@@ -385,18 +403,24 @@ internal fun playbackInformationSections(
                         else -> format?.codecs ?: format?.sampleMimeType?.substringAfter('/')
                     }
                     val rate = format?.averageBitrate?.takeIf { it > 0 } ?: format?.peakBitrate
-                    add("$label: ${PlaybackInformation.codec(codec)}")
-                    if (type == C.TRACK_TYPE_VIDEO) add("Resolution: ${PlaybackInformation.resolution(format?.width, format?.height)}")
-                    add("$label bitrate: ${PlaybackInformation.bitrate(rate)}")
+                    if (type == C.TRACK_TYPE_VIDEO) {
+                        add(tr("Video: {value}", "value" to PlaybackInformation.codec(codec)))
+                        add(tr("Resolution: {value}", "value" to PlaybackInformation.resolution(format?.width, format?.height)))
+                        add(tr("Video bitrate: {value}", "value" to PlaybackInformation.bitrate(rate)))
+                    } else {
+                        add(tr("Audio: {value}", "value" to PlaybackInformation.codec(codec)))
+                        add(tr("Audio bitrate: {value}", "value" to PlaybackInformation.bitrate(rate)))
+                    }
                 }
             }
         )
     )
     if (converting) {
-        val why = PlaybackInformation.reasons(decision, qualityMbps, tuning, activeBitrate, audioIndex).filterNot {
-            adaptiveNotice != null && it.startsWith("Quality is capped")
-        }
-        add(PlaybackInformationSection("The server's reasons", why + observations, reasons = true))
+        // The notice above already says that quality is capped.
+        val capped = adaptiveNotice != null && ((activeBitrate ?: 0) > 0 || (qualityMbps ?: 0) > 0)
+        val told = if (capped) CAP_REASONS.map { PlaybackInformation.reason(it, qualityMbps, tuning, activeBitrate) } else emptyList()
+        val why = PlaybackInformation.reasons(decision, qualityMbps, tuning, activeBitrate, audioIndex) - told.toSet()
+        add(PlaybackInformationSection(tr("The server's reasons"), why + observations, reasons = true))
     }
 }
 

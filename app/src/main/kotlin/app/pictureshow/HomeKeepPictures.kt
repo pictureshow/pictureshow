@@ -4,6 +4,7 @@
 package app.pictureshow
 
 import android.content.Context
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account

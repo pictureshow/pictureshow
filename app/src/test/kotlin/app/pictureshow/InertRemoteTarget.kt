@@ -47,7 +47,7 @@ internal fun inertMusicHost(accounts: AccountStore) = RuntimeEnvironment.getAppl
         accounts,
         MusicStore(context),
         object : MusicGateway {
-            override suspend fun negotiate(account: Account, media: String, ceiling: Int) =
+            override suspend fun negotiate(account: Account, media: String, ceiling: Int, converting: Boolean) =
                 ClientResult.Failure(ClientError(ErrorKind.NETWORK, "An inert music host has no server"))
 
             override suspend fun start(account: Account, info: PlaybackProgressInfo) = Unit

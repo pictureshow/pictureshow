@@ -106,6 +106,22 @@ class DesktopAccountsStreamTest {
         assertNull(restarted.state.value.prompt)
     }
 
+    @Test fun aViewerWithAPinLetsNoDeviceInWithoutIt() = runBlocking {
+        val clock = Clock()
+        val lock = DesktopProfileLock(dir(), scope, { clock.now })
+        lock.load(); setPin(lock, ana, "2468"); lock.viewerChanged(ana)
+        val asked = CompletableDeferred<Unit>()
+        lock.askBeforeApproving(ana) { asked.complete(Unit) }
+        lock.submit("1357")
+        await("wrong") { lock.state.value.prompt?.note == DesktopPinNote.WRONG }
+        assertFalse(asked.isCompleted)
+        lock.submit("2468")
+        withTimeout(10_000) { asked.await() }
+        val open = CompletableDeferred<Unit>()
+        lock.askBeforeApproving(ben) { open.complete(Unit) }
+        assertTrue(open.isCompleted, "Ben has none")
+    }
+
     @Test fun changingOrRemovingAsksForTheCurrentPinAfterLeavingSettings() = runBlocking {
         val d = dir(); val clock = Clock()
         val lock = DesktopProfileLock(d, scope, { clock.now })
@@ -132,6 +148,15 @@ class DesktopAccountsStreamTest {
         assertEquals(DesktopPinNote.MISMATCH, lock.state.value.setup?.note)
         assertNull(lock.state.value.setup?.first)
         assertEquals("12345678", desktopPinInput("12a34-5678 99"))
+    }
+
+    @Test fun timeAwayClosesNothingForAViewerWithoutAPin() = runBlocking {
+        val clock = Clock()
+        val lock = DesktopProfileLock(dir(), scope, { clock.now })
+        lock.load(); setPin(lock, ana, "2468"); lock.viewerChanged(ben)
+        var relocks = 0; lock.onRelock = { relocks++ }
+        lock.window(focused = false); clock.now += 3_600_000; lock.window(focused = true)
+        assertEquals(0, relocks); assertNull(lock.state.value.gate)
     }
 
     @Test fun fiveMinutesAwayRelocksButPlayingInTheBackgroundDoesNot() = runBlocking {
@@ -233,6 +258,7 @@ class DesktopAccountsStreamTest {
                     if ("\"password\":\"right\"" in body) { ex.responseHeaders.add("Set-Cookie", "connect.sid=good; Path=/; HttpOnly"); reply(ex, 200, """{"id":7,"displayName":"Ana","permissions":32}""") }
                     else reply(ex, 401, """{"message":"Unauthorized"}""")
                 }
+                path == "settings/public" -> reply(ex, 200, """{"initialized":true,"vapidPublic":"BAna"}""")
                 !authed -> reply(ex, 403, """{"message":"Unauthorized"}""")
                 path == "auth/me" -> reply(ex, 200, """{"id":7,"displayName":"Ana","permissions":32}""")
                 path.startsWith("search") -> reply(ex, 200, """{"page":1,"totalPages":1,"results":[
@@ -310,6 +336,17 @@ class DesktopAccountsStreamTest {
             val failure = assertFailsWith<SeerrFailure> { store.connect(ana, "http://127.0.0.1:${http.address.port}", null, "Ana", "right") { false } }
             assertEquals(SeerrError.EXPIRED, failure.reason)
             assertTrue(store.connections.value.isEmpty())
+        } finally { http.stop(0) }
+    }
+
+    /** A request can wait in line while the computer goes elsewhere: who answered on the network before counts for nothing. */
+    @Test fun nothingSignedGoesToSeerrOnceTheNetworkIsAnother() = runBlocking {
+        val (http, seen) = fakeSeerr()
+        try {
+            val store = DesktopSeerrStore(dir(), network = { "the network before" })
+            val failure = assertFailsWith<SeerrFailure> { store.connect(ana, "http://127.0.0.1:${http.address.port}", null, "Ana", "right") { true } }
+            assertEquals(SeerrError.UNREACHABLE, failure.reason)
+            assertEquals(setOf("GET settings/public "), seen.toSet())
         } finally { http.stop(0) }
     }
 

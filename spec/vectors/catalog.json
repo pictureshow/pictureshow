@@ -53,7 +53,7 @@
                 "viewer"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount"
               ],
               "includeHidden": [
                 "true"
@@ -101,7 +101,7 @@
                 "24"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Trickplay"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount,Trickplay"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -140,7 +140,7 @@
                 "24"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Trickplay"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount,Trickplay"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -186,7 +186,7 @@
                 "24"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount"
               ],
               "recursive": [
                 "true"
@@ -243,7 +243,7 @@
                 "viewer"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -285,7 +285,7 @@
                 "season"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Trickplay"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount,Trickplay"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -325,7 +325,7 @@
                 "24"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Trickplay"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount,Trickplay"
               ],
               "seriesId": [
                 "series"
@@ -385,7 +385,7 @@
                 "true"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -451,7 +451,7 @@
                 "true"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -563,7 +563,7 @@
                 "true"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Settings"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount,Settings"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -577,6 +577,43 @@
     },
     {
       "id": "catalog-played-true",
+      "operation": "http",
+      "input": {
+        "action": "catalog.played",
+        "itemId": "film",
+        "value": true,
+        "responses": [
+          {
+            "status": 200,
+            "body": {}
+          }
+        ],
+        "at": "2026-12-24T09:00:00Z"
+      },
+      "expected": {
+        "requests": [
+          {
+            "method": "POST",
+            "path": "/jellyfin/UserPlayedItems/film",
+            "query": {
+              "userId": [
+                "viewer"
+              ],
+              "datePlayed": [
+                "2026-12-24T09:00:00Z"
+              ]
+            },
+            "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
+            "body": null
+          }
+        ],
+        "result": {
+          "kind": "success"
+        }
+      }
+    },
+    {
+      "id": "catalog-played-after-playing-sends-no-time",
       "operation": "http",
       "input": {
         "action": "catalog.played",
@@ -620,7 +657,8 @@
             "status": 200,
             "body": {}
           }
-        ]
+        ],
+        "at": "2026-12-24T09:00:00Z"
       },
       "expected": {
         "requests": [
@@ -748,7 +786,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -801,7 +839,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -854,7 +892,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -907,7 +945,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,Settings"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount,Settings"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -1001,7 +1039,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -1048,7 +1086,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -1101,7 +1139,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,SortName,ParentId"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount,SortName,ParentId"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -1154,10 +1192,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
-              ],
-              "mediaTypes": [
-                "Audio"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -1243,7 +1278,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -1285,7 +1320,7 @@
                 "24"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Trickplay"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount,Trickplay"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -1328,7 +1363,7 @@
                 "24"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Trickplay"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount,Trickplay"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
@@ -1666,7 +1701,7 @@
                 "16"
               ],
               "fields": [
-                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,MediaSourceCount"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",

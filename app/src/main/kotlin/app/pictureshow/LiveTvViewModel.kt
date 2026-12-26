@@ -18,6 +18,7 @@ import app.pictureshow.core.livetv.LiveWrite
 import app.pictureshow.core.livetv.guidePrograms
 import app.pictureshow.core.livetv.sortChannels
 import app.pictureshow.core.livetv.timerDraft
+import app.pictureshow.core.tr
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -95,7 +96,7 @@ internal class LiveTvViewModel(
                         loading = false,
                         policy = policy,
                         windowStart = start,
-                        error = "Live TV access is disabled for this viewer. Ask your server administrator."
+                        error = tr("Live TV access is disabled for this viewer. Ask your server administrator.")
                     )
                     return@launch
                 }
@@ -186,13 +187,13 @@ internal class LiveTvViewModel(
         mutable.value = mutable.value.copy(writing = true, error = null)
         try {
             val policy = api.policy(account).required()
-            if (!policy.access || !policy.manage) throw LiveReadFailure("Recording management is disabled for this viewer.")
+            if (!policy.access || !policy.manage) throw LiveReadFailure(tr("Recording management is disabled for this viewer."))
             val fresh = api.program(account, program.id).required()
             val defaults = api.defaults(account, program.id).required()
             mutable.value = mutable.value.copy(
                 policy = policy,
                 draft = timerDraft(defaults, fresh, series)
-                    ?: throw LiveReadFailure("This program no longer has valid schedule dates. Refresh Live TV."),
+                    ?: throw LiveReadFailure(tr("This program no longer has valid schedule dates. Refresh Live TV.")),
                 draftSeries = series
             )
         } catch (failure: LiveReadFailure) {
@@ -223,7 +224,7 @@ internal class LiveTvViewModel(
                 if (!policy.access ||
                     !(if (deleting) itemDeleteAllowed == true || policy.deleteContent && itemDeleteAllowed != false else policy.manage)
                 ) {
-                    throw LiveReadFailure("This viewer does not have permission for this recording change.")
+                    throw LiveReadFailure(tr("This viewer does not have permission for this recording change."))
                 }
                 val result = operation()
                 mutable.value =
@@ -246,7 +247,7 @@ internal class LiveTvViewModel(
         mutable.value = mutable.value.copy(writing = true, error = null)
         try {
             val policy = api.policy(account).required()
-            if (!policy.userData) throw LiveReadFailure("Favorites are disabled for this viewer.")
+            if (!policy.userData) throw LiveReadFailure(tr("Favorites are disabled for this viewer."))
             api.favorite(account, channel.id, !channel.userData.isFavorite).required()
             refresh()
         } catch (failure: LiveReadFailure) {
@@ -279,9 +280,9 @@ internal fun LiveTvState.actionsAvailable(now: Long): Boolean = LiveGuideCache(
 
 /** Reference descriptions remain readable while an explicit refresh recovers stale actions. */
 internal fun LiveTvState.guideReferenceNotice(now: Long): String? = when {
-    offline -> "Saved guide is for reference. Reconnect before scheduling or tuning."
+    offline -> tr("Saved guide is for reference. Reconnect before scheduling or tuning.")
     fetchedAt == null -> null
-    now < fetchedAt -> "Guide freshness is unavailable. Refresh before scheduling or tuning."
-    !copy(loading = false).actionsAvailable(now) -> "Guide is out of date. Refresh before scheduling or tuning."
+    now < fetchedAt -> tr("Guide freshness is unavailable. Refresh before scheduling or tuning.")
+    !copy(loading = false).actionsAvailable(now) -> tr("Guide is out of date. Refresh before scheduling or tuning.")
     else -> null
 }

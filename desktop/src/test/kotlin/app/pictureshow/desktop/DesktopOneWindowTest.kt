@@ -28,6 +28,16 @@ class DesktopOneWindowTest {
         assertNotNull(DesktopOneWindow.claim(directory)?.held).close()
     }
 
+    @Test fun theInstallerClosesTheOpenWindowAndWaitsForIt() {
+        assertTrue(DesktopOneWindow.closeOpen(directory))
+        val first = assertNotNull(DesktopOneWindow.claim(directory)?.held)
+        val asked = AtomicInteger()
+        first.quit = { if (asked.incrementAndGet() == 1) thread { Thread.sleep(500); first.close() } }
+        assertTrue(DesktopOneWindow.closeOpen(directory))
+        assertTrue(asked.get() >= 1)
+        assertNotNull(DesktopOneWindow.claim(directory)?.held).close()
+    }
+
     @Test fun oneThatNeverAnswersDoesNotKeepTheViewerOut() {
         val first = assertNotNull(DesktopOneWindow.claim(directory)?.held)
         first.show = { false }

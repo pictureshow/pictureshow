@@ -208,7 +208,7 @@ class QuickConnectNavigationTest {
     }
 
     private fun usePassword() {
-        waitForText("123456")
+        waitForText("123 456")
         compose.onNodeWithText("Use a password").performSemanticsAction(SemanticsActions.OnClick) { it() }
     }
 
@@ -240,9 +240,9 @@ class QuickConnectNavigationTest {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch(forRecreation = true)
         usePassword()
-        compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Use a code").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
-        waitForText("123456")
+        waitForText("123 456")
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         val oldActivity = compose.activity
         val callback = object : Application.ActivityLifecycleCallbacks {
@@ -263,7 +263,7 @@ class QuickConnectNavigationTest {
         app.registerActivityLifecycleCallbacks(callback)
         try {
             compose.activityRule.scenario.recreate()
-            waitForText("123456")
+            waitForText("123 456")
             compose.runOnIdle {
                 assertEquals(2, serviceEvents.count { it == "quick:start" })
                 assertEquals(1, quickInitiations)
@@ -281,14 +281,14 @@ class QuickConnectNavigationTest {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
         usePassword()
-        compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Use a code").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
-        waitForText("123456")
+        waitForText("123 456")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForText("Sign in to Screen room")
-        compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Use a code").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
-        waitForText("123456")
+        waitForText("123 456")
         compose.runOnIdle { assertEquals(1, serviceEvents.count { it == "quick:start" }) }
     }
 
@@ -297,14 +297,14 @@ class QuickConnectNavigationTest {
         runBlocking { accounts.remember(account.copy(accessToken = "", expired = true)) }
         launch()
         usePassword()
-        compose.onNodeWithText("Use Quick Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Use a code").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
-        waitForText("123456")
+        waitForText("123 456")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForText("Sign in to Screen room")
-        compose.onNodeWithText("Use Quick Connect").assertIsFocused()
+        compose.onNodeWithText("Use a code").assertIsFocused()
         key(Key.DirectionCenter)
-        waitForText("123456")
+        waitForText("123 456")
         compose.runOnIdle { assertEquals(1, serviceEvents.count { it == "quick:start" }) }
         compose.runOnIdle { quickAuthorized.complete(account) }
         assertFirstHomeCardAfterDelayedLoad()
@@ -317,7 +317,7 @@ class QuickConnectNavigationTest {
         launch()
         waitForText("Viewer")
         compose.switchUser()
-        waitForText("Who’s watching?")
+        waitForText("Who's watching?")
         compose.runOnIdle {
             runBlocking {
                 CatalogSession(CatalogModelsTest.FakeCatalog(), accounts).call<Unit>(account) {
@@ -339,8 +339,8 @@ class QuickConnectNavigationTest {
             accounts.removeAccount(account.key)
         }
         launch()
-        waitForText("Sign in to Screen room")
-        compose.onNodeWithText("Sign in to Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        waitForText("Screen room")
+        compose.onNodeWithText("Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         usePassword()
         waitForText("Sign in to Screen room")
@@ -365,7 +365,7 @@ class QuickConnectNavigationTest {
         launch()
         waitForText("Viewer")
         compose.switchUser()
-        waitForText("Who’s watching?")
+        waitForText("Who's watching?")
         compose.onNodeWithContentDescription("Add user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         usePassword()
